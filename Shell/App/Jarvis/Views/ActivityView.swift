@@ -20,6 +20,7 @@ struct ActivityView: View {
     var body: some View {
         // Read here and not in the rows, which are made later: this view then hears of a change.
         let promotable = model.promotableFlows
+        let known = model.memory.flows.filter { !$0.retired }
         return ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 ScreenTitle(title: "Activity", identifier: "activity.title")
@@ -39,17 +40,26 @@ struct ActivityView: View {
                 if !model.memory.flows.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionLabel(text: "Learned tasks")
-                        Text("Jarvis knows these by heart and does them faster")
-                            .font(Theme.meta)
-                            .foregroundStyle(Theme.textTertiary)
-                            .padding(.horizontal, 4)
-                        FlowChips(flows: showsAllFlows ? model.memory.flows : Array(model.memory.flows.prefix(Self.firstFlows)),
-                                  names: model.learnedNames)
-                        if !showsAllFlows, model.memory.flows.count > Self.firstFlows {
-                            Button("Show all \(model.memory.flows.count)") { showsAllFlows = true }
+                        if !known.isEmpty {
+                            Text("Jarvis knows these by heart and does them faster")
+                                .font(Theme.meta)
+                                .foregroundStyle(Theme.textTertiary)
+                                .padding(.horizontal, 4)
+                        }
+                        FlowChips(flows: showsAllFlows ? known : Array(known.prefix(Self.firstFlows)), names: model.learnedNames)
+                        if !showsAllFlows, known.count > Self.firstFlows {
+                            Button("Show all \(known.count)") { showsAllFlows = true }
                                 .buttonStyle(SecondaryButtonStyle())
                                 .accessibilityIdentifier("activity.flows.all")
                         }
+                        NavigationLink {
+                            LearnedTasksView()
+                        } label: {
+                            NavRow(icon: .replay, title: "What Jarvis does", detail: "See the steps, or forget")
+                        }
+                        .buttonStyle(.plain)
+                        .card()
+                        .accessibilityIdentifier("activity.flows.list")
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("activity.flows")
@@ -228,7 +238,7 @@ private struct ActivityRow: View {
 
     private var summary: some View {
         HStack(alignment: textSize.isAccessibilitySize ? .top : .center, spacing: Theme.gap) {
-            StatusTile(status: record.status)
+            StatusTile(record: record)
             TextAndTrailing {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(record.task).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
@@ -241,9 +251,11 @@ private struct ActivityRow: View {
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
             } trailing: {
-                Text(OwnerText.duration(ms: record.durationMs))
-                    .font(Theme.meta)
-                    .foregroundStyle(Theme.textTertiary)
+                if let took = record.tookText {
+                    Text(took)
+                        .font(Theme.meta)
+                        .foregroundStyle(Theme.textTertiary)
+                }
             }
         }
         .padding(.leading, nested ? Theme.gutter + 28 : Theme.gutter)
@@ -275,7 +287,7 @@ private struct TaskRecordView: View {
                     .accessibilityIdentifier("activity.record.task")
                 VStack(alignment: .leading, spacing: Theme.gapSmall) {
                     HStack(spacing: Theme.gapSmall) {
-                        Image.decorative(record.status.icon, size: Theme.iconProminent)
+                        Image.decorative(record.icon, size: Theme.iconProminent)
                             .foregroundStyle(record.status == .cancelled ? Theme.textSoft : record.status.color)
                         Text(record.closedText ?? record.status.title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
                     }

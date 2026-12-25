@@ -1,0 +1,113 @@
+observation 10: com.apple.mobilesafari
+screen 440x956 pt, keyboard hidden
+nodes 107, XCUITest snapshot 1492 ms
+types without a core role: Other×77, SegmentedControl×1
+
+== typed tree (what the core receives) ==
+Application "Safari" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) id=SafariWindow?View=Narrow&BarsKeptMinimized=false&UUID=080ED3EF-9268-4BEE-8196-9441C0544CD6&UsingLoweredBar=true&IsSecure=false&IsTabBarAvailable=true {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 49}}
+                Other(Other) {{0, 0}, {440, 49}}
+                Other(Other) {{0, 0}, {440, 49}}
+              Other(Other) {{0, 0}, {440, 62}}
+              ScrollView {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 102}}
+                Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) id=TabDocument?IsLoadedUsingDesktopUserAgent=false&InReaderMode=false&UUID=29EBD56F-1ACE-4EE7-B181-CFD34ECBC7F7&IsPrivate=false&IsPageLoaded=true&WebViewProcessID=63969 {{0, 0}, {440, 956}}
+                  WebView id=WebView {{0, 0}, {440, 956}}
+                    WebView {{0, 0}, {440, 956}}
+                      WebView {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                          Other(Other) {{0, 0}, {440, 956}}
+                            Other(Other) {{0, 62}, {440, 956}}
+                              Other(Other) {{0, 62}, {440.0, 796.1}}
+                      Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 62}, {30, 506}}
+                        Other(Other) {{434, 65}, {3, 500}}
+                      Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 535}, {316, 30}}
+                        Other(Other) {{65, 562}, {310, 3}}
+                      Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 62}, {30, 506}}
+                        Other(Other) {{434, 65}, {3, 500}}
+                      Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 535}, {316, 30}}
+                        Other(Other) {{65, 562}, {310, 3}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 923}, {316, 30}}
+                  Other(Other) {{372.3, 950}, {7, 3}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 923}, {316, 30}}
+                  Other(Other) {{372.3, 950}, {7, 3}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(SegmentedControl) {{16, -2}, {408, 44}}
+                    Button "Search Suggestions" id=completions {{16, -2}, {102, 44}} [selected]
+                      Image "Search" id=magnifyingglass {{56.7, 10.3}, {20.7, 19.3}}
+                    Button "Bookmarks" id=bookmarks {{118, -2}, {102, 44}}
+                      Image "bookmark" id=book {{157.7, 10.7}, {23, 18.7}}
+                    Button "Reading List" id=reading-list {{220, -2}, {102, 44}}
+                      Image "reading list" id=eyeglasses {{255.7, 13.3}, {30.7, 13.7}}
+                    Button "History" id=history {{322, -2}, {102, 44}}
+                      Image "clock" id=clock {{363, 10.0}, {20, 20}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                    Other(Other) {{0, 0}, {440, 956}}
+                      Table id=CompletionListTableView {{0, 0}, {440, 956}}
+                        Other(Other) id=Google Suggestions {{0, 62}, {440, 21}}
+                          Other(Other) "Google Suggestions" {{12, 62}, {416, 21}}
+                        Cell "http://127.0.0.1:60182/kettles" id=SearchSuggestion?destination=Search {{12, 83}, {416, 52}}
+                          Other(Other) {{12, 83}, {416, 52}}
+                          Other(Other) {{28, 94}, {30, 30}}
+                            Image "Search" id=magnifyingglass {{28, 94}, {30, 30}}
+                            Other(Other) {{28, 94}, {30, 30}}
+                          Image {{28, 94}, {30, 30}}
+                          StaticText "http://127.0.0.1:60182/kettles" {{70, 83}, {342, 52}}
+                        Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 62}, {30, 506}}
+                          Other(Other) {{434, 555}, {3, 10}}
+                        Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 825}, {316, 30}}
+                          Other(Other) {{65, 852}, {310, 3}}
+          Other(Other) id=CapsuleViewController {{0, 0}, {440, 956}}
+            Other(Other) {{0, 580}, {440, 376}}
+              Other(Other) {{0, 580}, {440, 376}}
+                Other(Other) {{0, 580}, {440, 376}}
+                  Other(Other) {{0, 580}, {440, 376}}
+                    Other(Other) {{0, 580}, {440, 376}}
+                      Other(Other) {{0, 580}, {440, 376}}
+                        Other(Other) {{0, 580}, {440, 98}}
+                    Other(Other) {{0, 580}, {440, 376}}
+                      Other(Other) {{0, 580}, {440, 98}}
+                Other(Other) {{0, 580}, {440, 376}}
+                  Other(Other) {{0, 580}, {440, 376}}
+                    Other(Other) {{0, 580}, {440, 376}}
+                      Other(Other) {{0, 580}, {440, 376}}
+                        Other(Other) {{0, 580}, {440, 376}}
+                    Other(Other) {{0, 580}, {440, 376}}
+                      Other(Other) {{0, 580}, {440, 376}}
+              Other(Other) {{8, 580}, {424, 48}}
+                Other(Other) {{8, 580}, {368, 48}}
+                  Other(Other) {{8, 580}, {368, 48}}
+                    Other(Other) id=CapsuleNavigationBar?isSelected=true {{8, 580}, {368, 48}}
+                      TextField "Address" value="http://127.0.0.1:60182/kettles" placeholder="Search or enter website name" id=URL {{20, 580}, {312, 48}} [focused]
+                      Button "Clear text" id=ClearTextButton {{332, 580}, {44, 48}}
+                      Button "Voice Search" id=VoiceSearchButton {{332, 580}, {44, 48}} [disabled]
+                Button "Close" id=CancelBarItemButton {{384, 580}, {48, 48}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 568}, {440, 388}}
+        Other(Other) {{0, 568}, {440, 68}}
+        Other(Other) id=inputView {{0, 636}, {440, 320}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 568}, {440, 388}}
+        Other(Other) id=UIContinuousPathIntroductionView {{0, 568}, {440, 388}}
+          Other(Other) {{0, 568}, {440, 388}}
+          Other(Other) {{24, 568}, {392, 388}}
+            Other(Other) {{24, 568}, {392, 311}}
+              ScrollView {{24, 568}, {392, 311}}
+                Other(Other) {{24, 568}, {392, 308}}
+                  Other(Other) {{30.3, 592}, {379.3, 227.7}}
+                    Other(Other) {{30.3, 592}, {379.3, 227.7}}
+                  StaticText "Speed up your typing by sliding your finger across the letters to compose a word." {{24, 835.7}, {392, 40.3}}
+            Button "Continue" {{82.7, 891}, {274.7, 33}}
+              StaticText "Continue" {{184.7, 897}, {71, 21}}

@@ -14,7 +14,7 @@ func mainScreens(_ m: AppModel) -> [Redraws.Screen] {
         ("Ask's field", { _ = (m.voiceAvailable, m.voicePhase, m.isRunning, m.askWantsKeyboard, m.unstartedText) }),
         ("Ask's cards", { _ = (m.storageProblems, m.setAsideNotices, m.setup.notice) }),
         ("Skills", { _ = (m.skillList, m.skillIssues, m.appDirectory) }),
-        ("Workflows", { _ = (m.workflowList, m.workflowIssues, m.setupError, m.showingWorkflowRun) }),
+        ("Workflows", { _ = (m.workflowList, m.workflowIssues, m.missedRuns, m.setupError, m.showingWorkflowRun) }),
         ("Apps", {
             _ = (m.settings, m.appDirectory, m.connectionsDetail, m.chosenModelName)
             _ = (m.runnerStatus, m.modelStatus, m.runnerReadiness)
