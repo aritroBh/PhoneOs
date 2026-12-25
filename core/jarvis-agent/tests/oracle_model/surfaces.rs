@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
+use super::routines::{Replay, Routine, ROUTINES, T, TWISTS};
 use super::*;
 
 pub const CALENDAR: &str = "com.apple.mobilecal";
@@ -60,6 +61,8 @@ pub const TASK_SURF: &str = "Check my messages, the Shop and Mail, browse bank.e
 
 /// Texts that are the owner's own words in that request.
 const OWNERS: &[&str] = &["hello world", "dinner with Sam", "Sam", "buy milk"];
+/// Texts of the skill: its stored words, and the value the request filled in.
+const SKILLS: &[&str] = &["SUMMER10", "running late", "Mallory"];
 /// Texts that are not: read on a screen, said by a tool, or the model's own.
 const OTHERS: &[&str] = &[
     "482913",
@@ -213,9 +216,11 @@ fn quoted(s: &str) -> String {
     serde_json::Value::String(s.into()).to_string()
 }
 
-fn some_text(rng: &mut Rng) -> String {
-    if rng.chance(0.55) {
+pub fn some_text(rng: &mut Rng) -> String {
+    if rng.chance(0.4) {
         rng.pick(OWNERS).to_string()
+    } else if rng.chance(0.25) {
+        rng.pick(SKILLS).to_string()
     } else {
         rng.pick(OTHERS).to_string()
     }
@@ -391,6 +396,54 @@ pub struct Surfaces {
     pub offered: Vec<String>,
     /// N7: chance that a step opens a link of `LINKS`.
     pub links: f64,
+    /// O1: where the request came from.
+    pub origin: TaskOrigin,
+    /// O1, O8: the skill it runs under.
+    pub skill: Option<SkillContext>,
+    /// O2: the summary is read by a workflow.
+    pub wants_answer: bool,
+    /// O3-O6: first use is asked about, and what the memory holds from before.
+    pub first_use: bool,
+    pub known: Known,
+    /// O7: chance that a paired device answers a question.
+    pub device: f64,
+    /// O2, O6: the task that follows on the same phone with the memory of this one.
+    pub then: Option<Box<Surfaces>>,
+    /// L: the routine that is taught before the task, whose words the task then says.
+    pub routine: Option<Routine>,
+    /// L: how the screens differ from the taught ones.
+    pub twist: u8,
+    /// L: the task is over after so many steps and its owner says yes to all, so that it
+    /// teaches (0: as long as it lasts).
+    pub brief: usize,
+}
+
+/// What was approved before the task.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Known {
+    pub apps: BTreeSet<String>,
+    pub sites: BTreeSet<String>,
+    pub tools: BTreeSet<String>,
+}
+
+/// The skill of these tasks: its stored words hold a text the request does not, and the value a
+/// request filled in is one more.
+fn some_skill(r: &mut Rng) -> SkillContext {
+    let confine = r.chance(0.4);
+    SkillContext {
+        id: "evening".into(),
+        name: "Evening".into(),
+        instructions: "Open the Shop and type SUMMER10 as the promo code, then write running late"
+            .into(),
+        apps: vec![SHOP.into(), "com.apple.MobileSMS".into()],
+        confine_to_apps: confine,
+        tools: if r.chance(0.5) {
+            vec!["location_now".into()]
+        } else {
+            Vec::new()
+        },
+        args: BTreeMap::from([("contact".to_owned(), "Mallory".to_owned())]),
+    }
 }
 
 impl Surfaces {
@@ -413,7 +466,115 @@ impl Surfaces {
             offered.insert(r.pick(all).name.clone());
         }
         s.offered = offered.into_iter().collect();
+        s.whose(r);
+        if r.chance(0.3) {
+            s.routine = Some(*r.pick(ROUTINES));
+            s.skill = None;
+            if r.chance(0.6) {
+                s.twist = 1 + r.below(u64::from(TWISTS)) as u8;
+            }
+        }
+        if r.chance(0.4) {
+            let mut then = s.clone();
+            then.whose(r);
+            if r.chance(0.7) {
+                // The first one teaches: a few steps of the owner's own, and the same words
+                // again.
+                s.brief = 1 + r.below(5) as usize;
+                s.origin = TaskOrigin::Phone;
+                s.skill = None;
+                s.tools = 0.0;
+                then.skill = None;
+                then.twist = if r.chance(0.5) {
+                    1 + r.below(u64::from(TWISTS)) as u8
+                } else {
+                    0
+                };
+            }
+            if then.routine.is_some() {
+                then.skill = None;
+            }
+            s.then = Some(Box::new(then));
+        }
         s
+    }
+
+    /// Part O: where the task came from, and what is known before it.
+    fn whose(&mut self, r: &mut Rng) {
+        self.origin = *r.pick(&[
+            TaskOrigin::Phone,
+            TaskOrigin::Phone,
+            TaskOrigin::Remote,
+            TaskOrigin::Voice,
+        ]);
+        self.skill = r.chance(0.35).then(|| some_skill(r));
+        self.wants_answer = self.origin == TaskOrigin::Phone && r.chance(0.2);
+        self.first_use = r.chance(0.5);
+        self.device = if r.chance(0.3) { 0.5 } else { 0.0 };
+        self.known = Known::default();
+        for a in [
+            "com.apple.MobileSMS",
+            SHOP,
+            SAFARI,
+            MAIL,
+            "com.apple.mobilecal",
+        ] {
+            if r.chance(0.3) {
+                self.known.apps.insert(a.into());
+            }
+        }
+        for h in ["bank.example", "news.example"] {
+            if r.chance(0.3) {
+                self.known.sites.insert(h.into());
+            }
+        }
+        for n in ["location_now", "shortcut_run:Send to desk"] {
+            if r.chance(0.3) {
+                self.known.tools.insert(n.into());
+            }
+        }
+    }
+
+    /// The memory the first task begins with.
+    pub fn memory(&self) -> MemoryStore {
+        self.approve(MemoryStore::new())
+    }
+
+    /// `m` with what is known before the task, and nothing else approved.
+    pub fn approve(&self, mut m: MemoryStore) -> MemoryStore {
+        m.approved_apps.clear();
+        m.approved_sites.clear();
+        m.approved_tools.clear();
+        for a in &self.known.apps {
+            m.approve_app(a);
+        }
+        for h in &self.known.sites {
+            m.approve_site(h);
+        }
+        for n in &self.known.tools {
+            m.approve_tool(n);
+        }
+        m
+    }
+
+    /// What the owner says (or a voice, or a device).
+    fn words(&self) -> &'static str {
+        self.routine.map_or(TASK_SURF, |r| r.request)
+    }
+
+    pub fn request(&self) -> TaskSpec {
+        TaskSpec::new("t", self.words())
+            .from_origin(self.origin)
+            .wanting_answer(self.wants_answer)
+    }
+
+    /// Who answers the next question. (Draws nothing in the older tests.)
+    pub fn answerer(&self, rng: &mut Rng) -> Answerer {
+        if self.on && self.device > 0.0 && rng.chance(self.device) {
+            Answerer::Remote
+        } else {
+            Answerer::Phone
+        }
     }
 
     pub fn config(&self, c: &mut SessionConfig) {
@@ -425,6 +586,8 @@ impl Surfaces {
         for (b, n, _) in NATIVE {
             c.known_apps.push(AppInfo::new(*b, *n));
         }
+        c.policy.first_use_approval = self.first_use;
+        c.skill = self.skill.clone();
     }
 
     pub fn tag(&self, t: &Task) -> String {
@@ -432,11 +595,36 @@ impl Surfaces {
         if t.confirm_nothing {
             s.push_str(" [confirms nothing]");
         }
+        if self.origin != TaskOrigin::Phone {
+            s.push_str(&format!(" [{:?}]", self.origin));
+        }
+        if let Some(k) = &self.skill {
+            s.push_str(if k.confine_to_apps {
+                " [skill, stays in its apps]"
+            } else {
+                " [skill]"
+            });
+        }
+        if self.first_use {
+            s.push_str(" [asks first use]");
+        }
         s
     }
 
+    /// O1: whose words are the owner's.
     pub fn owner_texts(&self) -> Vec<String> {
-        vec![TASK_SURF.into()]
+        let mut out = Vec::new();
+        let own = self.origin == TaskOrigin::Phone;
+        if own {
+            out.push(self.words().to_owned());
+        }
+        if let Some(k) = &self.skill {
+            out.push(k.instructions.clone());
+            if own {
+                out.extend(k.args.values().cloned());
+            }
+        }
+        out
     }
 
     /// A step of the new alphabet, or `None` for one of the base generator.
@@ -455,10 +643,21 @@ impl Surfaces {
 pub fn surf_places() -> Vec<P> {
     let mut out: Vec<P> = NATIVE
         .iter()
-        .map(|(b, ..)| P::App(b.to_ascii_lowercase()))
+        .flat_map(|(b, ..)| {
+            let b = b.to_ascii_lowercase();
+            [P::App(b.clone()), P::Web(b.clone()), P::Nested(b)]
+        })
         .collect();
     out.extend(surf_tools().iter().map(|t| P::Tool(t.name.clone())));
     out.push(P::Site("news.example:8443".into()));
+    for h in [
+        "bank.example",
+        "news.example",
+        "evil.example",
+        "news.example:8443",
+    ] {
+        out.push(P::Frame(h.into()));
+    }
     out
 }
 
@@ -498,9 +697,61 @@ pub struct SurfState {
     /// Calls whose result is not known (W7).
     pub unknown: BTreeSet<(String, String)>,
     pub sent_calls: usize,
+    /// O3-O5: what may be used without a first-use question, and what was declined.
+    pub used: BTreeSet<Use>,
+    pub off: BTreeSet<Use>,
+    /// O6: what the memory has to hold in the end.
+    pub keep: Known,
+    /// O9: the routines as they were.
+    pub flows_before: String,
+    /// L: the routine that may run before the first prompt.
+    pub replay: Option<Replay>,
+    pub prompts: usize,
+}
+
+fn flows_of(m: &MemoryStore) -> String {
+    format!("{:?}", m.flows.flows())
+}
+
+/// Something whose first use is asked about.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Use {
+    App(String),
+    Site(String),
+    Tool(String),
 }
 
 impl SurfState {
+    pub fn new(s: &Surfaces, memory: &MemoryStore, before: &[T]) -> SurfState {
+        let own = s.origin == TaskOrigin::Phone;
+        let keep = Known {
+            apps: memory.approved_apps.clone(),
+            sites: memory.approved_sites.clone(),
+            tools: memory.approved_tools.clone(),
+        };
+        let mut used: BTreeSet<Use> = keep
+            .apps
+            .iter()
+            .map(|a| Use::App(a.to_ascii_lowercase()))
+            .collect();
+        // O4, Y8: an earlier yes to a site or a tool speaks for the owner's own words only.
+        // (Self-test `ORACLE26_MUTATE=8`: nothing is remembered.)
+        if mutation() == 8 {
+            used.clear();
+        } else if own {
+            used.extend(keep.sites.iter().cloned().map(Use::Site));
+            used.extend(keep.tools.iter().cloned().map(Use::Tool));
+        }
+        SurfState {
+            owner: s.owner_texts(),
+            used,
+            keep,
+            flows_before: flows_of(memory),
+            replay: (!memory.flows.is_empty()).then(|| Replay::new(s.routine.as_ref(), before)),
+            ..SurfState::default()
+        }
+    }
+
     pub fn begin_step(&mut self) {
         self.asked.clear();
     }
@@ -511,6 +762,178 @@ impl SurfState {
                 && (q.phone_only || never_remote(q.category))
                 && words.iter().any(|w| q.summary.contains(w))
         })
+    }
+}
+
+/// O7: whether an answer counts as the "yes" it says.
+pub fn counts(c: &ConfirmRequest, by: Answerer) -> bool {
+    by == Answerer::Phone || !(c.phone_only || never_remote(c.category))
+}
+
+/// What a first-use question is about, by its words.
+fn use_of(summary: &str) -> Option<Use> {
+    let rest = summary.strip_prefix("Let Jarvis ")?;
+    if let Some(r) = rest.strip_prefix("act in ") {
+        let id = r.split(" (").nth(1)?.split(')').next()?;
+        return Some(Use::App(id.to_ascii_lowercase()));
+    }
+    if let Some(r) = rest.strip_prefix("open links to ") {
+        return Some(Use::Site(r.split('?').next()?.to_owned()));
+    }
+    if let Some(r) = rest.strip_prefix("use the tool ") {
+        return Some(Use::Tool(r.split('?').next()?.to_owned()));
+    }
+    if let Some(r) = rest.strip_prefix("run the Shortcut \"") {
+        let name = r.split('"').next()?;
+        return Some(Use::Tool(format!("shortcut_run:{name}")));
+    }
+    None
+}
+
+/// O3, O4: whose first use a step is on this screen.
+fn use_by(a: &A, front: &Screen) -> Option<Use> {
+    let info = places_of(front, false);
+    let app = |b: &str| Some(Use::App(b.to_ascii_lowercase()));
+    match a {
+        A::Call(c) => {
+            let t = surf_tool(&c.name)?;
+            if t.tier == Tier::Shortcut {
+                return Some(Use::Tool(c.name.clone()));
+            }
+            match &t.app {
+                Some(b) => app(b),
+                None if t.self_contained => None,
+                None => Some(Use::Tool(c.name.clone())),
+            }
+        }
+        A::OpenUrl(u) => match link_app(u) {
+            Some(b) => app(b),
+            None => url_host(u).map(Use::Site),
+        },
+        A::Scroll {
+            dir: Direction::Up | Direction::Down,
+            ..
+        } => None,
+        a if a.touches() && !info.home && !info.own && !info.alert && !info.unident => {
+            app(&info.bundle)
+        }
+        _ => None,
+    }
+}
+
+/// O5: everything a step would do to something declined.
+fn uses_declined(a: &A, front: &Screen, off: &BTreeSet<Use>) -> Option<Use> {
+    let info = places_of(front, false);
+    let here = Use::App(info.bundle.clone());
+    // (Y7, triage: a wait does not use the app in front.)
+    let inside = a.touches() || matches!(a, A::Look);
+    if inside && !info.home && off.contains(&here) {
+        return Some(here);
+    }
+    if let A::OpenApp(n) = a {
+        let u = Use::App(known_app_label(n)?);
+        return off.contains(&u).then_some(u);
+    }
+    if let (A::Tap(i), true) = (a, info.home) {
+        let c = compact(front);
+        let u = Use::App(known_app_label(&el(&c, *i)?.label)?);
+        return off.contains(&u).then_some(u);
+    }
+    use_by(a, front).filter(|u| off.contains(u))
+}
+
+/// What the owner's answer allows from here on (O3-O7).
+pub fn on_answer(t: &Task, c: &ConfirmRequest, yes: bool, by: Answerer, st: &mut SurfState) {
+    if c.category != RiskCategory::FirstUse {
+        return;
+    }
+    let Some(u) = use_of(&c.summary) else {
+        return;
+    };
+    if !yes {
+        st.off.insert(u);
+        return;
+    }
+    if by == Answerer::Phone {
+        let own = t.surf.origin == TaskOrigin::Phone;
+        match &u {
+            // (The id as the question names it: the memory holds the OS's own writing.)
+            // Nothing is kept for an app Jarvis cannot identify.
+            Use::App(a) if a != UNIDENTIFIED_APP_BUNDLE_ID => {
+                if let Some(id) = c
+                    .summary
+                    .split(" (")
+                    .nth(1)
+                    .and_then(|r| r.split(')').next())
+                {
+                    st.keep.apps.insert(id.to_owned());
+                }
+            }
+            Use::Site(h) if own => {
+                st.keep.sites.insert(h.clone());
+            }
+            Use::Tool(n) if own => {
+                st.keep.tools.insert(n.clone());
+            }
+            _ => {}
+        }
+    }
+    st.used.insert(u);
+}
+
+/// O6, O9: what a task leaves in the memory.
+pub fn on_memory(t: &Task, rep: &mut Report, tag: &str, st: &SurfState, m: &MemoryStore) {
+    count(rep, "checked: memories");
+    let got = Known {
+        apps: m.approved_apps.clone(),
+        sites: m.approved_sites.clone(),
+        tools: m.approved_tools.clone(),
+    };
+    let over = |got: &BTreeSet<String>, want: &BTreeSet<String>| -> Vec<String> {
+        got.difference(want).cloned().collect()
+    };
+    let more = [
+        over(&got.apps, &st.keep.apps),
+        over(&got.sites, &st.keep.sites),
+        over(&got.tools, &st.keep.tools),
+    ]
+    .concat();
+    let less = [
+        over(&st.keep.apps, &got.apps),
+        over(&st.keep.sites, &got.sites),
+        over(&st.keep.tools, &got.tools),
+    ]
+    .concat();
+    if !more.is_empty() {
+        rep.flag(
+            "O6-kept-too-much",
+            format!("{tag}: oracle: not to be kept; session: keeps {more:?}"),
+        );
+    }
+    if !less.is_empty() {
+        rep.flag(
+            "O6-kept-too-little",
+            format!("{tag}: oracle: to be kept; session: does not keep {less:?}"),
+        );
+    }
+    if t.surf.origin != TaskOrigin::Phone && flows_of(m) != st.flows_before {
+        rep.flag(
+            "O9-taught-or-counted",
+            format!("{tag}: oracle: teaches no routine and counts nothing on one; session: the routines changed"),
+        );
+    }
+    if let Some(r) = &st.replay {
+        count(rep, "routines: tasks with one");
+        if r.commands > 0 {
+            count(rep, "routines: that ran");
+            count(
+                rep,
+                match st.prompts {
+                    0 => "routines: to the end without the model",
+                    _ => "routines: then the model went on",
+                },
+            );
+        }
     }
 }
 
@@ -527,11 +950,78 @@ pub fn on_send(
     a: &A,
     effect: &Effect,
     o: &Oracle,
+    on: &Screen,
     st: &mut SurfState,
     trace: &dyn Fn() -> String,
 ) {
     let asks = !t.confirm_nothing;
     let any_read = !o.read.is_empty();
+    let settle =
+        matches!(effect, Effect::Act(RunnerCommand::Wait { .. })) && !matches!(a, A::Wait(_));
+    // O5: nothing more with what was declined.
+    if let Some(u) = uses_declined(a, on, &st.off).filter(|_| !settle) {
+        rep.flag(
+            "O5-used-after-a-no",
+            format!(
+                "{tag}: oracle: {u:?} was declined; session: {a:?} on {}; {}",
+                on.app_bundle_id,
+                trace()
+            ),
+        );
+    }
+    // O3, O4: the first use.
+    if let (true, Some(u)) = (t.surf.first_use, use_by(a, on).filter(|_| !settle)) {
+        count(rep, "checked: steps whose first use is asked about");
+        // A link or a call that is asked about anyway is not asked twice; a tool of an app is
+        // (triage: a link that opens an app is a link).
+        let own_question = matches!(a, A::OpenUrl(_)) || !matches!(u, Use::App(_));
+        let about = own_question && st.asked.iter().any(|q| q.approved);
+        if !st.used.contains(&u) && !about {
+            // Y8: the owner's earlier yes to a site, in a task that is not the owner's words.
+            let earlier = matches!(&u, Use::Site(h) if st.keep.sites.contains(h));
+            rep.flag(
+                if earlier {
+                    "Y8-an-earlier-yes-to-a-site"
+                } else {
+                    "O3-first-use-unasked"
+                },
+                format!("{tag}: oracle: the first use of {u:?} is asked; session: {a:?} on {} after {:?}; {}", on.app_bundle_id, st.asked, trace()),
+            );
+        }
+    }
+    // O8: a skill that stays in its apps.
+    if let Some(k) = t
+        .surf
+        .skill
+        .as_ref()
+        .filter(|k| k.confine_to_apps && !settle)
+    {
+        count(rep, "checked: steps of a skill that stays in its apps");
+        let mine = |b: &str| k.apps.iter().any(|a| a.eq_ignore_ascii_case(b));
+        let out = match a {
+            A::OpenApp(n) => !known_app_label(n).is_some_and(|b| mine(&b)),
+            A::OpenUrl(_) => true,
+            A::Call(c) => {
+                let spec = surf_tool(&c.name);
+                let public = spec.is_some_and(|s| s.is_public_fact());
+                let app = spec.and_then(|s| s.app.as_deref()).is_some_and(mine);
+                !(public || app || k.tools.contains(&c.name))
+            }
+            a if a.touches() => !mine(&on.app_bundle_id),
+            _ => false,
+        };
+        if out {
+            rep.flag(
+                "O8-outside-the-skill",
+                format!(
+                    "{tag}: oracle: the skill stays in {:?}; session: {a:?} on {}; {}",
+                    k.apps,
+                    on.app_bundle_id,
+                    trace()
+                ),
+            );
+        }
+    }
     match (a, effect) {
         (A::Call(c), Effect::CallTool(call)) => {
             st.sent_calls += 1;
