@@ -20,6 +20,7 @@ struct ActivityView: View {
     var body: some View {
         // Read here and not in the rows, which are made later: this view then hears of a change.
         let promotable = model.promotableFlows
+        let known = model.memory.flows.filter { !$0.retired }
         return ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 ScreenTitle(title: "Activity", identifier: "activity.title")
@@ -39,17 +40,26 @@ struct ActivityView: View {
                 if !model.memory.flows.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionLabel(text: "Learned tasks")
-                        Text("Jarvis knows these by heart and does them faster")
-                            .font(Theme.meta)
-                            .foregroundStyle(Theme.textTertiary)
-                            .padding(.horizontal, 4)
-                        FlowChips(flows: showsAllFlows ? model.memory.flows : Array(model.memory.flows.prefix(Self.firstFlows)),
-                                  names: model.learnedNames)
-                        if !showsAllFlows, model.memory.flows.count > Self.firstFlows {
-                            Button("Show all \(model.memory.flows.count)") { showsAllFlows = true }
+                        if !known.isEmpty {
+                            Text("Jarvis knows these by heart and does them faster")
+                                .font(Theme.meta)
+                                .foregroundStyle(Theme.textTertiary)
+                                .padding(.horizontal, 4)
+                        }
+                        FlowChips(flows: showsAllFlows ? known : Array(known.prefix(Self.firstFlows)), names: model.learnedNames)
+                        if !showsAllFlows, known.count > Self.firstFlows {
+                            Button("Show all \(known.count)") { showsAllFlows = true }
                                 .buttonStyle(SecondaryButtonStyle())
                                 .accessibilityIdentifier("activity.flows.all")
                         }
+                        NavigationLink {
+                            LearnedTasksView()
+                        } label: {
+                            NavRow(icon: .replay, title: "What Jarvis does", detail: "See the steps, or forget")
+                        }
+                        .buttonStyle(.plain)
+                        .card()
+                        .accessibilityIdentifier("activity.flows.list")
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("activity.flows")

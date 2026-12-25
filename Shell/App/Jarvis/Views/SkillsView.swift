@@ -388,10 +388,9 @@ struct SkillDetailView: View {
         // its text off when the text is large.
         .alert("Delete this skill?", isPresented: $confirmingDelete) {
             Button("Delete", role: .destructive) {
-                if let message = model.deleteSkill(id: skillID) {
-                    error = message
-                } else {
-                    dismiss()
+                Task {
+                    error = await model.deleteSkill(id: skillID)
+                    if error == nil { dismiss() }
                 }
             }
             .accessibilityIdentifier("skill.detail.confirmDelete")
@@ -490,7 +489,14 @@ struct SkillDetailView: View {
                         get: { skill.enabled },
                         set: { on in error = model.setSkillEnabled(on, id: skill.id) }
                     )) {
-                        Text("Use this skill").font(Theme.body).foregroundStyle(Theme.textPrimary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Use this skill").font(Theme.body).foregroundStyle(Theme.textPrimary)
+                            Text("When you switch it off, Jarvis forgets the way it learned for it.")
+                                .font(Theme.meta)
+                                .foregroundStyle(Theme.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.vertical, 8)
                     }
                     .tint(Theme.connected)
                     .padding(.horizontal, Theme.gutter)
