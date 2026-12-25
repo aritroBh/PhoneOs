@@ -32,7 +32,7 @@ struct SecureRandomSource: RandomSource {
     func bytes(count: Int) throws -> Data { try GeneratorRandomSource().bytes(count: count) }
 }
 
-struct UserNotificationWorkflowNotifier: WorkflowNotifier { func post(_ text: String, workflow: String) async throws {} }
+struct UserNotificationWorkflowNotifier: WorkflowNotifier { func post(_ note: WorkflowNote, workflow: String) async throws {} }
 
 struct UnlockNotifier: OwnerAttention {
     func awaitUnlock(reason: String, waitedMs: UInt64) async {}
@@ -46,7 +46,9 @@ enum NotificationPermission {
     static func request() async -> NotificationAccess { .allowed }
 }
 
-final class NoticeTaps: UNUserNotificationCenterDelegate { init(_ opened: @escaping @MainActor () -> Void) {} }
+final class NoticeTaps: UNUserNotificationCenterDelegate {
+    init(opened: @escaping @MainActor () -> Void, stopped: @escaping @MainActor (_ run: String) -> Void) {}
+}
 
 // MARK: Voice, background, Live Activity
 
@@ -61,7 +63,13 @@ enum VoiceAdapters {
 
 func SystemAudioSession() -> SimulatedAudioSession { SimulatedAudioSession() }
 @MainActor func SystemBackgroundTime() -> SimulatedBackgroundTime { SimulatedBackgroundTime() }
-func SystemNotices() -> SimulatedNotices { SimulatedNotices() }
+struct SystemNotices: NoticePort {
+    static func announceStop() {}
+    func post(_ notice: OwnerNotice, after delay: Duration, stops run: String?) async {}
+    func takeBack(_ notice: OwnerNotice) async {}
+    func remove(_ notice: OwnerNotice) async {}
+    func showsBanners() async -> Bool { true }
+}
 
 struct SystemRunActivity: RunActivityPort {
     static var up: Int { 0 }

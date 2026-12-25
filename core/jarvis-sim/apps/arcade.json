@@ -39,7 +39,7 @@
             },
             {
               "do": "sheet",
-              "owner": "com.apple.ios.StoreKitUIService",
+              "owner": "com.apple.ServicesPaymentAngel",
               "confirmed": [
                 {
                   "do": "set",

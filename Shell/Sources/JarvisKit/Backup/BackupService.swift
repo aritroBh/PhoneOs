@@ -85,6 +85,11 @@ public struct BackupChoice: Sendable, Equatable {
     func takes(_ change: SettingsChange) -> Bool {
         change.loosens ? loosened.contains(change.id) : settings
     }
+
+    /// The settings it takes from `preview` that let Jarvis do more.
+    func looser(in preview: BackupPreview) -> Set<String> {
+        Set((preview.settings ?? []).filter { $0.loosens && takes($0) }.map(\.id))
+    }
 }
 
 /// What a restore did.
@@ -115,6 +120,9 @@ public enum BackupProblem: Error, Sendable, Equatable {
     case outdated(BackupPreview)
     /// The restore counts and could not be finished: the next launch finishes it.
     case unfinished
+    /// iOS did not confirm that it is the owner who makes a backup, or lets Jarvis do more with
+    /// one. Nothing changed.
+    case notOwner
 
     /// In the owner's words.
     public var message: String { BackupText.message(self) }
@@ -125,6 +133,9 @@ public enum BackupProblem: Error, Sendable, Equatable {
 /// A restore writes the settings, skills, workflows, memory and history as one change
 /// (`FileSwap`), under the locks of all of them, and only while nothing runs. Nothing in a file
 /// is used as a path, an address or a command.
+///
+/// Making a file, and taking settings from one that let Jarvis do more, takes the owner
+/// (`OwnerCheck`).
 @MainActor
 public final class BackupService {
     private let paths: JarvisPaths
@@ -135,6 +146,7 @@ public final class BackupService {
     private let settings: SettingsGate
     private let skills: SkillLibrary
     private let workflows: WorkflowLibrary
+    private let owner: OwnerCheck
     private let random: any RandomSource
     private let appVersion: String
     private let isBusy: @MainActor () -> Bool
@@ -142,7 +154,7 @@ public final class BackupService {
 
     /// `isBusy`: whether a task or a workflow runs (`TaskCenter.isBusy`).
     public init(coordinator: JarvisCoordinator, settings: SettingsGate, skills: SkillLibrary, workflows: WorkflowLibrary,
-                random: any RandomSource, appVersion: String, isBusy: @escaping @MainActor () -> Bool,
+                owner: OwnerCheck, random: any RandomSource, appVersion: String, isBusy: @escaping @MainActor () -> Bool,
                 now: @escaping @Sendable () -> Date = Date.init) {
         self.paths = coordinator.paths
         self.memoryURL = coordinator.memoryURL
@@ -152,6 +164,7 @@ public final class BackupService {
         self.settings = settings
         self.skills = skills
         self.workflows = workflows
+        self.owner = owner
         self.random = random
         self.appVersion = appVersion
         self.isBusy = isBusy
@@ -173,6 +186,7 @@ public final class BackupService {
     /// Makes a backup and returns the file's bytes. An encrypted one takes a moment, off the
     /// main thread.
     public func make(protection: BackupProtection, pastTasks includesPastTasks: Bool) async throws(BackupProblem) -> Data {
+        guard await owner.passes(.backup, about: ["backup"]) else { throw .notOwner }
         let current = try problems { try stores() }
         let rules = try problems { try BackupSettings(settings.settings).json() }
         let history = try problems { includesPastTasks ? try BackupHistory.json(try pastTasks()) : nil }
@@ -234,10 +248,17 @@ public final class BackupService {
 
     // MARK: - Restoring one
 
+    /// Lets iOS make sure that it is the owner when `choice` takes something from `shown` that
+    /// lets Jarvis do more. `restore` throws `.notOwner` without it.
+    public func isOwner(taking choice: BackupChoice, from shown: BackupPreview) async -> Bool {
+        await owner.passes(.restore, about: choice.looser(in: shown))
+    }
+
     /// Restores what `choice` takes from `backup`: all of it or, when anything stops it,
     /// nothing. `shown` is the preview the owner agreed to. Synchronous on the main actor, so no
     /// task can start in the middle.
     public func restore(_ backup: OpenedBackup, shown: BackupPreview, choice: BackupChoice) throws(BackupProblem) -> BackupResult {
+        guard owner.isFree(choice.looser(in: shown)) else { throw .notOwner }
         guard !isBusy() else { throw .busy }
         try problems { try rulesAreSaved() }
         // Finished tasks that are not in the history file yet go there first.

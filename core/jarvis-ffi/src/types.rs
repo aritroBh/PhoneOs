@@ -510,7 +510,8 @@ pub enum TrustLevel {
     Denied,
 }
 
-/// A per-app trust level; the longest matching prefix wins.
+/// A per-app trust level; the longest matching prefix wins, of two equally long ones the
+/// stricter.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct AppRule {
     /// Bundle id or bundle id prefix (matched at `.` boundaries).

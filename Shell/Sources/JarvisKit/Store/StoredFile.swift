@@ -168,6 +168,25 @@ enum StoredFile {
         }
     }
 
+    /// Removes `url` and what is beside it under its name: damaged files that were set aside
+    /// (`setAside`) and what a killed save left. For what the owner deletes for good. Goes on to
+    /// the last one, then throws the first error.
+    static func removeWithCopies(_ url: URL, files: any FileLayer = DiskFiles()) throws {
+        try exclusively(url) {
+            let directory = url.deletingLastPathComponent(), name = url.lastPathComponent
+            var failure: (any Error)?
+            for other in try files.names(in: directory)
+            where other == name || other.hasPrefix(name + ".corrupt-") || other == temporaryURL(of: url).lastPathComponent {
+                do {
+                    try files.remove(directory.appendingPathComponent(other))
+                } catch {
+                    if failure == nil { failure = error }
+                }
+            }
+            if let failure { throw failure }
+        }
+    }
+
     /// Runs `body` while no other thread of this process reads, sets aside or saves `url`
     /// through these functions. A store that reads, changes and writes wraps all three, so two
     /// savers at once both keep their change. The same thread may enter again.

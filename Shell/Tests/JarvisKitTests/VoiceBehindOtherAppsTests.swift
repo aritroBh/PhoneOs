@@ -143,15 +143,17 @@ struct VoiceBehindOtherAppsTests {
         rig.voice.setLocked(true)
         try await eventually("nothing listens") { rig.wake.armed == nil && rig.voice.isSettled }
         #expect(!rig.phone.now.isActive)
-        // Unlocked with another app in front: iOS refuses the microphone, and Jarvis does not
-        // go on asking.
+        // Unlocked with another app in front: iOS would refuse the microphone, so it is not asked
+        // for. (Before IPH-14 it was, once, and Control showed an error of the audio session.)
+        let before = rig.phone.now.log
         rig.voice.setLocked(false)
-        try await eventually("refused") { rig.voice.lastError != nil && rig.voice.isSettled }
-        let refused = rig.phone.now.log.count
-        for _ in 1...5 { rig.pass(6) }
-        try await eventually("settled") { rig.voice.isSettled }
-        #expect(rig.phone.now.log.count == refused)
-        #expect(!rig.voice.status.wakeArmed)
+        for _ in 1...5 {
+            rig.pass(6)
+            try await eventually("settled") { rig.voice.isSettled }
+        }
+        #expect(rig.phone.now.log == before)
+        #expect(!rig.voice.status.wakeArmed && rig.voice.status.needsOwner)
+        #expect(rig.voice.lastError == nil)
 
         rig.phone.set { $0.inBackground = false }
         rig.voice.setScene(.active)

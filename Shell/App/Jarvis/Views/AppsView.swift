@@ -191,7 +191,7 @@ private struct FoundApp: View {
     var done: () -> Void
 
     var body: some View {
-        let added = model.appAccess.contains { $0.bundleId == app.bundleId }
+        let added = model.appDirectory.lists(app.bundleId)
         let level = app.suggestedTrust ?? .guarded
         TextAndTrailing {
             VStack(alignment: .leading, spacing: 2) {

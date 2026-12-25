@@ -106,22 +106,27 @@ struct BackupSettings: Codable, Equatable, Sendable {
 
     /// The levels for apps, each under its id as the core reads it. The owner can type anything
     /// for an id, and all of it counts: `com.bank.*` stands for `com.bank`, and what no app's
-    /// id can be still keeps Jarvis out of an app with that name. As in the core, the first of
-    /// two levels for one id counts, and one without an id does not.
+    /// id can be still keeps Jarvis out of an app with that name. As in the core, the stricter
+    /// of two levels for one id counts, and one without an id does not.
     static func levels(_ all: [AppTrust]) -> [AppTrust] {
-        var ids: Set<String> = [""]
-        return all.compactMap { level in
-            var level = level
+        let counting = AppLevels(all)
+        var seen: Set<String> = []
+        return all.compactMap { entry in
+            guard !id(entry.bundleIdPrefix).isEmpty, seen.insert(entry.key).inserted,
+                  var level = counting.entry(for: entry.bundleIdPrefix) else { return nil }
             level.bundleIdPrefix = id(level.bundleIdPrefix)
-            return ids.insert(level.bundleIdPrefix.lowercased()).inserted ? level : nil
+            return level
         }
     }
 
-    /// An app's id as the core reads it (`rule_prefix` in `jarvis_safety`): without spaces
-    /// around it and a `*` or `.` at its end; also without hidden characters, so what is shown
-    /// is what is there.
+    /// An id as the owner typed or pasted it, without spaces around it and hidden characters: no
+    /// app's id has any, and what is shown is what is there.
+    static func typed(_ text: String) -> String { BackupText.oneLine(text, most: 256) }
+
+    /// An app's id as the core reads it (`rule_prefix` in `jarvis_safety`): `typed`, also without
+    /// a `*` or `.` at its end.
     static func id(_ text: String) -> String {
-        var id = BackupText.oneLine(text, most: 256)[...]
+        var id = typed(text)[...]
         while id.last == "*" { id = id.dropLast() }
         while id.last == "." { id = id.dropLast() }
         return id.trimmingCharacters(in: .whitespaces)
@@ -183,12 +188,7 @@ public struct SettingsChange: Sendable, Equatable, Identifiable {
         case .maxSteps(let n): settings.maxSteps = n
         case .maxMinutes(let n): settings.maxMinutes = n
         case .maxLockedWaitMinutes(let n): settings.maxLockedWaitMinutes = n
-        case .trust(let trust):
-            if let i = settings.appTrust.firstIndex(where: { $0.bundleIdPrefix == trust.bundleIdPrefix }) {
-                settings.appTrust[i].level = trust.level
-            } else {
-                settings.appTrust.append(trust)
-            }
+        case .trust(let trust): settings.setTrust(trust.level, for: trust.bundleIdPrefix, name: trust.name)
         case .awayProximity(let on): settings.awayProximity = on
         case .liveViewScreenshots(let on): settings.liveViewScreenshots = on
         case .approvalScreenshots(let on): settings.approvalScreenshots = on
@@ -254,10 +254,10 @@ extension BackupSettings {
             1...240, minutes) { .maxLockedWaitMinutes($0) }
 
         let levels = appTrust ?? []
-        let own = Dictionary(settings.appTrust.map { (Self.id($0.bundleIdPrefix).lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+        let own = AppLevels(settings.appTrust)
         for (trust, counts) in zip(levels, Self.counting(levels.map(\.bundleIdPrefix), under: settings)) {
             let id = trust.bundleIdPrefix
-            let mine = own[id.lowercased()]
+            let mine = own.entry(for: id)
             // Only the phone's own level for this very id makes the file's one superfluous: one
             // that says the same for more apps, or by an app's name, may change with this file.
             if mine?.level == trust.level { continue }
@@ -323,11 +323,15 @@ extension BackupSettings {
     /// the owner set says so (else the rule for all apps does). When the core cannot say, an
     /// app counts as denied: every level of the file then waits for a switch of its own.
     private static func counting(_ ids: [String], under settings: JarvisSettings) -> [(level: TrustLevelOption, byRule: Bool)] {
-        guard !ids.isEmpty, var policy = try? defaultPolicy() else { return ids.map { _ in (.denied, true) } }
+        levels(of: ids, under: settings) ?? ids.map { _ in (.denied, true) }
+    }
+
+    /// The same, `nil` when the core cannot say.
+    fileprivate static func levels(of ids: [String], under settings: JarvisSettings) -> [(level: TrustLevelOption, byRule: Bool)]? {
+        guard !ids.isEmpty else { return [] }
+        guard var policy = try? defaultPolicy() else { return nil }
         settings.apply(to: &policy)
-        guard let levels = try? backupAppLevels(policy: policy, apps: ids), levels.count == ids.count else {
-            return ids.map { _ in (.denied, true) }
-        }
+        guard let levels = try? backupAppLevels(policy: policy, apps: ids), levels.count == ids.count else { return nil }
         return levels.map { counts in
             (TrustLevelOption.allCases.first { $0.core == counts.level } ?? .denied, counts.byRule)
         }
@@ -341,6 +345,53 @@ extension BackupSettings {
         let name = BackupText.oneLine(trust.name, most: 60)
         let taken = trust.level != .denied && KnownApps.common.contains { $0.name.caseInsensitiveCompare(name) == .orderedSame }
         return name.isEmpty || taken ? trust.bundleIdPrefix : name
+    }
+}
+
+extension SettingsChange {
+    /// What gets looser when the owner's settings go from `old` to `new`: the names of the
+    /// settings, as in a restore (`id`), none when nothing does. The owner can also take back or
+    /// change what a file only adds (a level for an app, a listed Shortcut) and say where the
+    /// text of the screens goes, which no file does.
+    static func loosened(from old: JarvisSettings, to new: JarvisSettings) -> Set<String> {
+        var simple = BackupSettings(new)
+        (simple.appTrust, simple.connections) = (nil, nil)
+        var names = Set(simple.changes(on: old).filter(\.loosens).map(\.id))
+
+        if new.appTrust != old.appTrust {
+            let apps = BackupSettings.levels(old.appTrust + new.appTrust).map(\.bundleIdPrefix)
+            // An id stands for the apps below it too, and the core reads one without a dot as a
+            // name: both are looked up.
+            let all = apps + apps.map { "\($0).0" }
+            if let before = BackupSettings.levels(of: all, under: old), let after = BackupSettings.levels(of: all, under: new) {
+                for (app, levels) in zip(apps + apps, zip(before, after)) where levels.1.level.freedom > levels.0.level.freedom {
+                    names.insert("app_trust.\(app)")
+                }
+            } else {
+                names.insert("app_trust")
+            }
+            // The core also keeps Jarvis out of whatever is called like a denied app.
+            let denied = { (all: [AppTrust]) in Set(all.filter { $0.level == .denied }.map { $0.name.lowercased() }) }
+            if !denied(old.appTrust).isSubset(of: denied(new.appTrust)) { names.insert("app_trust") }
+        }
+        for shortcut in new.connections.shortcuts {
+            // Asking every time and getting no text are the careful sides.
+            if let was = old.connections.shortcuts.first(where: { $0.id == shortcut.id }) {
+                var careful = was
+                careful.asksEveryTime = was.asksEveryTime || shortcut.asksEveryTime
+                careful.takesText = was.takesText && shortcut.takesText
+                if shortcut == careful { continue }
+            }
+            names.insert("shortcut.\(shortcut.id.uuidString)")
+        }
+        // Whoever answers there reads every screen, and at the runner's address also taps.
+        if new.modelBackend == .openAICompatible, old.modelBackend != .openAICompatible || old.modelBaseURL != new.modelBaseURL {
+            names.insert("model_base_url")
+        }
+        if new.runnerKind == .textRunner, old.runnerKind != .textRunner || old.runnerBaseURL != new.runnerBaseURL {
+            names.insert("runner_base_url")
+        }
+        return names
     }
 }
 
