@@ -112,6 +112,10 @@ public struct LiveRun: Sendable, Equatable {
         return nil
     }
 
+    /// There is a task, and nothing has come from its run yet. The run view is up by then, and
+    /// "Standing by" over a task that was just started reads as if nothing happened.
+    public var isStarting: Bool { status == .standingBy && result == nil && !task.isEmpty }
+
     /// Whether the view offers the words again, to be changed: the task is over and did not do
     /// what was asked. ("Run again" alone starts the very words that did not work.)
     public var canChangeWords: Bool {

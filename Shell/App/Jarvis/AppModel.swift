@@ -400,9 +400,10 @@ final class AppModel: ObservableObject {
         Task { @MainActor [weak self] in
             guard let self else { return }
             self.background.questionChanged()
-            self.update(\.prompt, to: self.broker.pending)
+            self.showQuestion()
         }
     }
+    @ObservationIgnored private var arrival = QuestionArrival()
     /// The one entry every task takes (Ask, Siri, Run now, workflow steps, paired devices).
     @ObservationIgnored private(set) lazy var center = TaskCenter(coordinator: coordinator, broker: broker, attention: UnlockNotifier(),
                                               settings: { [weak self] in self?.settings ?? JarvisSettings() },
@@ -974,6 +975,21 @@ final class AppModel: ObservableObject {
     private func showRun(_ event: RunEvent) {
         run.apply(event) { viewer, event in
             remote.feedLiveView(viewer, event)
+        }
+        if arrival.take(event) { showQuestion() }
+    }
+
+    /// Brings up the sheet of the question that is open, or takes it away. A question whose picture
+    /// is on its way comes with it (`QuestionArrival`).
+    private func showQuestion() {
+        let pending = broker.pending
+        if pending == nil { arrival.forget() }
+        guard !arrival.isComplete(pending) else { return update(\.prompt, to: pending) }
+        Task { [weak self] in
+            try? await Task.sleep(for: QuestionArrival.patience)
+            // Answered, or another one: that has its own turn.
+            guard let self, self.broker.pending == pending else { return }
+            self.update(\.prompt, to: pending)
         }
     }
 
