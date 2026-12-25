@@ -13,7 +13,7 @@ final class BackgroundHarness {
     let time = SimulatedBackgroundTime()
     let notices: SimulatedNotices
     let screen: SimulatedRunActivity
-    let clock = ManualClock()
+    let clock: ManualClock
     let running: BackgroundRunning
     var settings = JarvisSettings()
     /// As iOS does: no Live Activity starts from behind another app.
@@ -31,14 +31,16 @@ final class BackgroundHarness {
     /// `delay`: every call to iOS takes this long.
     init(_ name: String, rules: ScriptedOwner.Rules = ScriptedOwner.Rules(), delay: Duration = .zero,
          phone: SimulatedAudioSession = SimulatedAudioSession(),
-         settingsProblem: @escaping @MainActor () -> String? = { nil }, gate: StartGate? = nil,
+         settingsProblem: @escaping @MainActor () -> String? = { nil }, libraryNow: @escaping @Sendable () -> Date = Date.init,
+         gate: StartGate? = nil, device: (any DevicePort)? = nil,
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
          demoModel: (@Sendable (String) -> any ModelProvider)? = nil, away: AwayModeController? = nil,
-         configuration: DriverConfiguration = DriverConfiguration()) {
+         clock: ManualClock = ManualClock(), configuration: DriverConfiguration = DriverConfiguration()) {
         self.phone = phone
+        self.clock = clock
         self.away = away
-        app = AppHarness(name, rules: rules, settingsProblem: settingsProblem, gate: gate, demoRunner: demoRunner, demoModel: demoModel,
-                         configuration: configuration)
+        app = AppHarness(name, rules: rules, libraryNow: libraryNow, settingsProblem: settingsProblem, gate: gate, device: device,
+                         demoRunner: demoRunner, demoModel: demoModel, configuration: configuration)
         notices = SimulatedNotices(delay: delay)
         screen = SimulatedRunActivity(delay: delay)
         audio = AudioSessionCoordinator(port: phone)

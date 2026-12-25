@@ -389,7 +389,8 @@ impl Session {
     /// `asked`: the same suggestion in the same place, or the button that sends the form.
     pub(super) fn covered_by_sign_in(&self, gate: &Action, asked: RiskCategory) -> bool {
         match self.sign_in_of(gate) {
-            Some(s) => self.sign_ins.contains(&s.key),
+            // (Not on a screen that was not read to its end, where every touch asks: FLO-6.)
+            Some(s) => self.current.source == ScreenSource::Typed && self.sign_ins.contains(&s.key),
             None => self.covers_sign_in_button(gate, asked),
         }
     }

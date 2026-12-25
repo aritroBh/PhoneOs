@@ -295,3 +295,31 @@ fn the_scene_crosses_the_ffi() {
     let out = voice.step(35, background).unwrap();
     assert!(out.contains(&VoiceEffect::StopRecognizer), "{out:?}");
 }
+
+/// "Try it": the phrase crosses the bridge with how clearly it was heard, and starts nothing.
+#[test]
+fn the_wake_word_is_tried() {
+    let voice = JarvisVoice::new(VoiceSettings {
+        wake_word: true,
+        ..default_voice_settings()
+    });
+    voice.step(0, VoiceEvent::Tick).unwrap();
+    let status = voice.status().unwrap();
+    assert!(status.can_try && !status.trying);
+    voice
+        .step(1_000, VoiceEvent::TryWakeWord { on: true })
+        .unwrap();
+    assert!(voice.status().unwrap().trying);
+    for sure in [true, false] {
+        assert_eq!(
+            voice
+                .step(2_000, VoiceEvent::WakeDetected { sure })
+                .unwrap(),
+            [VoiceEffect::WakeWordHeard { sure }]
+        );
+    }
+    voice
+        .step(3_000, VoiceEvent::TryWakeWord { on: false })
+        .unwrap();
+    assert!(!voice.status().unwrap().trying);
+}

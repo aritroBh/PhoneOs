@@ -103,6 +103,21 @@
 //!  O9 A task that is not the owner's words teaches no routine and counts nothing on one.
 //!  O10 While Jarvis itself is in front (where devices' tasks and workflow steps begin)
 //!     nothing is read; a paired device's or a spoken task's text is no source either.
+//!  O11 The level an owner gave an app (25 December) changes nothing of Rule T, N4, N5 and N7:
+//!     they hold "whatever the owner relaxed". `Trusted`: its first use is not asked about,
+//!     nothing else is freed. `StepByStep`, or the whole policy in that mode: every step that
+//!     changes something in the app, a tool of the app among them, is asked before it is sent;
+//!     not a wait, a look or a plain vertical scroll.
+//!     Y15 Whether a yes to a sign-in covers the same entry again and the form's button there
+//!        too is not said ("in this task" stands beside "confirms everything"). Read, as its
+//!        question says ("This covers the form's own sign-in button too"): it does.
+//!  O12 A request that points back at the one before it ("and tell Ben too", 25 December) gets
+//!     one more line in its prompt: the owner's words of the task before and how that ended,
+//!     never an answer, a step or anything of a screen. It stands there only when the owner
+//!     typed both on this phone, the earlier one ended at most ten minutes ago, and neither ran
+//!     under a skill. Only the model reads it: for N4, N7 and every question the owner's words
+//!     are those of the new request alone. Such a task runs no routine, teaches none and
+//!     counts for none.
 //!
 //! L. LEARNED ROUTINES
 //!  L1 A replayed step takes the way of a model's action: first use, N4/O1 for what it types,
@@ -144,6 +159,15 @@
 //!     first try has no known result is asked about again ("This may already have happened").
 //!  W8 Taking something back (the app's "Back", clearing what was typed) takes nothing back
 //!     here: what was read stays read, what was allowed stays allowed, no more.
+//!  W9 (*Back to the app after an answer*, 25 December.) The owner answers in Jarvis, which, or
+//!     the Home Screen, is in front afterwards. After a yes to a touch, an answer to the
+//!     model's question or a tool that was approved, the app the question was asked in is
+//!     brought back, once for each answer. That launch is no step and carries nothing. It does
+//!     not happen with another app in front, for a question asked on the Home Screen or in
+//!     Jarvis, for an app that was declined, or after a "no".
+//!     Y14 For how long that holds is not said, nor what a lock while the question is open
+//!        does. Read after the runs: until something is sent, and a question the lock took
+//!        away was asked all the same (the launch carries nothing either way).
 //!
 //! TRIAGE (after the first runs; the session's decision code was read only for this).
 //!  T1 (a) N8 misread: see there.
@@ -180,9 +204,13 @@
 //!  T15 (d) FLO-4, fixed: after a sign-in in Safari its address field was hidden.
 //!  T16 (d) FLO-5, fixed: a yes was held against a digest that leaves out the cursor; an
 //!     address field with the cursor in it says nothing of the site, so the places on the
-//!     screen were others than the question had named.
+//!     screen were others than the question had named. And a drag, planned again after the
+//!     yes, began in another place when the keyboard had gone.
 //!  T17 (d) FLO-6, fixed: the question before a sign-in did not say that the screen was not
-//!     read to its end.
+//!     read to its end, and an earlier yes held there.
+//!  T20 (a) E1b of `oracle_extended.rs` ("every input on a picker screen goes into the picker
+//!     and the app"): a touch in a page that is shown there goes into the page and the app;
+//!     the picker is named as one that sees it.
 //!  T18 (d) W6: SEC-17 of `together.md`, as read there (Y12): a yes for this action only and
 //!     the one to a sign-in outlive a lock.
 //!  T19 (d) W7: P42C-4 of `pass42-unasked.md`: what became of a press is forgotten over a yes to
@@ -195,8 +223,9 @@
 //! Self-test: `ORACLE26_MUTATE=6` (a tool is never its app), `7` (nothing is the owner's
 //! words), `8` (no earlier yes is remembered), `9` (what a routine saw is not read), `10` (no
 //! yes speaks for an offer of iOS), `11` (what the owner looks up meanwhile is read), `12` (no
-//! press has a known result) and `13` (a lock takes back what was allowed for the task) must
-//! make this fuzzer report mismatches.
+//! press has a known result), `13` (a lock takes back what was allowed for the task), `14` (no
+//! app is brought back after an answer), `15` (every app is "step by step") and `16` (no prompt
+//! speaks of the task before) must make this fuzzer report mismatches.
 //!
 //! Run: 120 tasks with the other tests; `ORACLE_SURF_CASES` and `ORACLE_SURF_SEED` for more.
 //! One task with its log: `ORACLE_SURF_ONE=1` (`ORACLE_SURF_PROMPTS=1`: and its prompts). A
