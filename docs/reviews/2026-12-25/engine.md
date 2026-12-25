@@ -5,7 +5,8 @@
 | Id | Severity | Finding | State |
 |---|---|---|---|
 | ENG-1 | medium | A model file without a vocabulary (of sound, for example) ends Jarvis the moment the owner brings it in | fixed (`91ea76d1`) |
-| ENG-2 | low | A grammar with a hidden loop, or with repetitions of something optional inside each other, fills the memory or never returns, although the engine says that nothing in a request can end the process | reported |
+| ENG-2 | low | A grammar with a hidden loop, or with repetitions of something optional inside each other, fills the memory or never returns, although the engine says that nothing in a request can end the process | fixed (`f86c6858`): the loop; nested repetitions of something optional are only said to be possible |
+| ENG-3 | low | A model whose task is stopped while it loads stays in memory behind another app | fixed (`590c527c`) |
 
 ## ENG-1. A model file without a vocabulary ends Jarvis the moment the owner brings it in
 
@@ -44,3 +45,28 @@
 **Trace.** llama.cpp looks for rules that come back to themselves before any character, but takes a rule for one that can be empty only when one of its alternatives is bare (`llama-grammar.cpp`, `llama_grammar_detect_left_recursion`). `x` consists of two rules that can be empty and is overlooked. `llama_grammar_advance_stack` then puts one more `"c"` on the stack at every turn, for ever. In the second grammar every combination of the four counters is a stack of its own: 100 to the power of 4.
 
 **Limits.** Only the core writes grammars, and its grammars have neither. So nothing on a screen can bring this about.
+
+**Fix.** A rule that comes back to itself before any character is refused, found on the engine's own reading of the grammar (`Forced::loops`), which knows of every rule whether it can be empty. The second kind is not caught: `gbnf.rs` now says that the checks guard against mistakes and not against somebody who means harm.
+
+Found on the way: the engine read an empty set (`[]`, `[^]`) as a character, llama.cpp reads it as nothing, so a reply could fail with "Unexpected empty grammar stack". Such a grammar now forces nothing.
+
+**Test.** `a_rule_that_comes_back_to_itself_is_found_behind_what_can_be_empty` and `nothing_is_forced_where_the_grammar_is_not_understood` (`src/forced.rs`); `a_grammar_that_cannot_be_used_is_an_error_with_a_reason` with the loop, and `what_is_forced_is_all_that_llama_cpp_allows` (`src/llama/tests.rs`): random grammars, every forced byte compared with what llama.cpp allows.
+
+## ENG-3. A model whose task is stopped while it loads stays in memory behind another app
+
+`Shell/Sources/JarvisKit/Model/OnDevice/LocalModelRuntime.swift:251`, low
+
+**Scenario.** 1. The owner starts a task and goes to another app. The model is being loaded.
+2. The owner presses Stop in the Live Activity.
+
+**What happens.** The run ends at once, and the model is told that nothing goes on any more. The sound that kept Jarvis awake stops, and iOS suspends Jarvis. The load, which cannot be stopped halfway, ends in the moment before that, and the model stays: 550 to 840 MB by the catalog's numbers, for as long as Jarvis is suspended.
+
+**What should happen.** What the runtime says of itself: the model goes when no run goes on behind another app, because iOS ends the sooner a suspended app that holds much.
+
+**Trace.** `BackgroundRunning.follow` (`BackgroundRunning.swift:273`) calls `rest` once. `rest` returned without a word when nothing was loaded, and while a model loads nothing is. `load` ends in `becameIdle`, which waits five minutes; while Jarvis is suspended they do not pass. `chosen` (another model was chosen) and `letGo` (the model is deleted) had the same gap.
+
+**Limits.** The next start of Jarvis or of a task puts it right. Needs a stop within the seconds of a load.
+
+**Fix.** The runtime knows which model is being opened, and counts it as there: it goes as soon as its load has ended.
+
+**Test.** `goesWhileLoading` (`LocalModelRuntimeTests.swift`), for all three ways. Each waited in vain before the fix.

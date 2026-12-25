@@ -12,6 +12,7 @@
 //! | tab bar, keyboard, text rows | `login_keyboard` |
 //! | alert, permission alert, action sheet | `alert_dialog`, `alert_notification_permission_springboard`, `p4c-modals-02` |
 //! | web page, address bar | `p6a-safari-page-01`, `run147-safari-form-07` |
+//! | the same with the keyboard up | `safari_form_keyboard` |
 //! | home screen | `springboard_home` |
 //! | wheels, month grid | `controls`, `p4d-controls-10` |
 //! | menu of a held row, of an icon, of a button | `context_menu`, `p4c-modals-18`, `home_icon_menu`, `p6b-safari-inputs-01-select` |
@@ -43,6 +44,7 @@
 
 mod menu;
 mod spotlight;
+mod web;
 
 use std::collections::BTreeMap;
 
@@ -76,6 +78,8 @@ const TAB_Y: f64 = 873.0;
 const TOOLBAR_Y: f64 = 870.0;
 /// Top of the keyboard with its prediction bar (`login_keyboard`).
 pub const KEYBOARD_Y: f64 = 611.0;
+/// Top of a keyboard without that bar (`spotlight_settings`, `safari_form_keyboard`).
+const BARE_KEYBOARD_Y: f64 = 638.0;
 /// Top of a web page's content and of the browser's bar (`p6a-safari-page-01`).
 const WEB_TOP: f64 = 62.0;
 const WEB_BAR_Y: f64 = 858.0;
@@ -234,6 +238,8 @@ struct Builder<'a> {
     return_key: String,
     insets: Insets,
     web: bool,
+    /// Keys of the text inputs of a web page, in their order.
+    inputs: Vec<String>,
 }
 
 impl<'a> Builder<'a> {
@@ -1253,13 +1259,10 @@ impl<'a> Builder<'a> {
     }
 
     /// The keyboard with its prediction bar (`login_keyboard`), as the window's children. The
-    /// system's search has none (`spotlight_settings`).
+    /// system's search has none (`spotlight_settings`), a web page another one ([`web`]).
     fn keyboard(&mut self) -> Vec<UiNode> {
-        let top = if self.rt.def.id == SPOTLIGHT {
-            spotlight::KEYBOARD_Y
-        } else {
-            KEYBOARD_Y
-        };
+        let bare = self.web || self.rt.def.id == SPOTLIGHT;
+        let top = if bare { BARE_KEYBOARD_Y } else { KEYBOARD_Y };
         let area = rect(0.0, top, SCREEN_W, SCREEN_H - top);
         self.swallow(area, Role::Keyboard);
         let keys_frame = rect(0.0, 655.0, SCREEN_W, 243.0);
@@ -1354,9 +1357,17 @@ impl<'a> Builder<'a> {
         };
         let foot = rect(0.0, 655.0, SCREEN_W, 301.0);
         let mut parts = Vec::new();
-        if self.rt.def.id != SPOTLIGHT {
+        let mut whole = area;
+        let mut input = Vec::new();
+        if self.web {
+            let bar = self.done_bar();
+            whole = rect(0.0, bar.frame.y, SCREEN_W, SCREEN_H - bar.frame.y);
+            parts.push(other(bar.frame));
+            input.push(bar);
+        } else if !bare {
             parts.push(predictions);
         }
+        input.push(other(area).with_identifier("inputView"));
         parts.extend([
             wrapped(area, 3, Vec::new()),
             other(keys_frame).with_children(vec![UiNode::new(Role::Keyboard, keys_frame)
@@ -1372,14 +1383,11 @@ impl<'a> Builder<'a> {
             ]),
         ]);
         vec![
-            UiNode::new(Role::Window, full()).with_children(vec![other(full()).with_children(
-                vec![
-                    other(full()),
-                    other(area).with_children(vec![other(area).with_identifier("inputView")]),
-                ],
-            )]),
+            UiNode::new(Role::Window, full())
+                .with_children(vec![other(full())
+                    .with_children(vec![other(full()), other(whole).with_children(input)])]),
             UiNode::new(Role::Window, full()).with_children(vec![
-                other(full()).with_children(vec![other(area).with_children(parts)])
+                other(full()).with_children(vec![other(whole).with_children(parts)])
             ]),
         ]
     }
@@ -1727,7 +1735,7 @@ impl<'a> Builder<'a> {
         self.insets = Insets {
             top: WEB_TOP,
             bottom: if self.keyboard {
-                SCREEN_H - KEYBOARD_Y
+                SCREEN_H - web::SMALL_BAR_Y
             } else {
                 SCREEN_H - WEB_BAR_Y
             },
@@ -1736,6 +1744,8 @@ impl<'a> Builder<'a> {
         let mut cursor = 0.0;
         let area = rect(0.0, self.insets.top, SCREEN_W, 0.0);
         let mut content = self.column(&screen.elements, area, 0.0, 1, &empty_scope(), &mut cursor);
+        let inputs = self.hits.iter().filter(|h| h.bind.is_some() && h.enabled);
+        self.inputs = inputs.filter_map(|h| h.key.clone()).collect();
         let content_h = self.insets.top + cursor + self.insets.bottom;
         let page = ElementDef {
             id: Some("page".to_owned()),
@@ -1794,11 +1804,12 @@ impl<'a> Builder<'a> {
                     ]),
                 ],
             )]);
-        let mut parts = vec![page];
-        if !self.keyboard {
-            parts.push(self.address_bar(address));
-        }
-        parts
+        let bar = if self.keyboard {
+            self.small_bar(address)
+        } else {
+            self.address_bar(address)
+        };
+        vec![page, bar]
     }
 
     fn address_bar(&mut self, address: &str) -> UiNode {
@@ -2004,6 +2015,7 @@ fn draw(rt: &AppRuntime, focus: Option<&str>, keyboard: bool, found: &[Section])
             bottom: HOME_INDICATOR,
         },
         web: false,
+        inputs: Vec::new(),
     };
     let alert = rt.alert.as_ref().and_then(|a| {
         rt.def
@@ -2073,9 +2085,10 @@ pub fn banner_node() -> UiNode {
 }
 
 /// How far a scrolled view must move so that `frame` (a focused input) is clear of the
-/// keyboard: positive moves the content up. 0 when it already is.
-pub fn clear_of_keyboard(frame: Rect) -> f64 {
-    let lowest = KEYBOARD_Y - 16.0;
+/// keyboard, and of the browser's small bar on a web page: positive moves the content up. 0
+/// when it already is.
+pub fn clear_of_keyboard(frame: Rect, web: bool) -> f64 {
+    let lowest = if web { web::SMALL_BAR_Y } else { KEYBOARD_Y } - 16.0;
     if frame.max_y() > lowest {
         frame.max_y() - lowest
     } else {

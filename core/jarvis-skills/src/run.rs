@@ -55,14 +55,19 @@ use jarvis_proto::{OutcomeStatus, SkillContext};
 use serde::{Deserialize, Serialize};
 
 use crate::store::SkillStore;
-use crate::text::{clean_arg, truncate_chars};
+use crate::text::{clean_arg, longer_than, truncate_chars};
 use crate::workflow::{
     Condition, OnFailure, Step, Workflow, WorkflowOutcome, WorkflowStatus, MAX_WAIT_STEP_MS,
     MAX_WORKFLOW_STEPS,
 };
 
-/// Longest summary kept from a session or put in an outcome, in characters.
-const MAX_SUMMARY_CHARS: usize = 300;
+/// Longest summary kept from a session or put in an outcome, in characters: as long as a
+/// session's own (`jarvis_agent`). A condition ("unless the summary contains …") reads it, so
+/// nothing of it may be missing.
+const MAX_SUMMARY_CHARS: usize = 2_000;
+/// Longest answer a notification passes on, in characters: iOS shows about half of that until
+/// it is opened. The whole answer stands in Jarvis.
+const MAX_NOTIFIED_CHARS: usize = 300;
 
 /// Limits for one run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -240,7 +245,11 @@ const WORKED: &str = "Done.";
 /// The notification `text` with what the last task answered (`last`: whether it worked, and its
 /// summary).
 fn with_the_result(text: &str, last: &(bool, String)) -> WorkflowEffect {
-    let (worked, answer) = (last.0, clean_arg(&last.1));
+    let (worked, mut answer) = (last.0, clean_arg(&last.1));
+    if longer_than(&answer, MAX_NOTIFIED_CHARS) {
+        let begins = truncate_chars(&answer, MAX_NOTIFIED_CHARS - 1).trim_end();
+        answer = format!("{begins}\u{2026}");
+    }
     let (what, is_answer) = if !worked {
         (DID_NOT_WORK, false)
     } else if says_nothing(&answer) {

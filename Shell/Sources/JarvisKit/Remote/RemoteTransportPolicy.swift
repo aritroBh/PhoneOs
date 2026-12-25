@@ -111,6 +111,12 @@ public enum RemoteAnnouncement {
     /// The key of the mark in the announcement's TXT record. The mark is the only entry: it
     /// says something to the phone's own devices alone (`remotePhoneRecognised`).
     public static let markKey = "m"
+
+    /// The names of the phones that announce themselves, each once and in order, without the one
+    /// whose mark is `own`: a phone with Remote control on finds itself too.
+    public static func others(_ found: [(name: String, mark: String?)], own: String?) -> [String] {
+        Set(found.filter { $0.mark == nil || $0.mark != own }.map(\.name)).sorted()
+    }
 }
 
 /// Which port the listener asks for: the one it had last, because a device that knows the

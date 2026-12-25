@@ -290,8 +290,10 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   double exits never write 0. `AwayModeCopy` holds the owner-facing costs (PLAN §3.1).
 - **Voice** (`Voice/`): `VoiceService` runs the core's `JarvisVoice`; `KeywordWakeWord` gives the
   microphone's sound to the core's keyword engine and the speech recogniser what follows a
-  detection; `MicrophoneRoute` decides who gets which piece of sound (one tap, one owner). All
-  three run on Linux with recorded sound (`WakeWordRecordingTests`); the rules are in
+  detection; `MicrophoneKeeper` decides when the microphone runs and `MicrophoneRoute` who gets
+  which piece of its sound (one microphone, one owner); `ListeningNotice` tells once that it was
+  lost behind another app. All run on Linux, with recorded sound (`WakeWordRecordingTests`) and
+  over a microphone with iOS's rules (`OneMicrophoneTests`); the rules are in
   `docs/ARCHITECTURE.md`, "Voice".
 - **`AppAccessCatalog.make`** (`App/AppAccess.swift`): one row per app from the trust list, the
   known apps and the tools that declare an app. Screen = not denied (by the owner or the core's
@@ -405,7 +407,9 @@ is the shell's thin adapter: it maps each `RunEvent` (the same stream `LiveRun` 
 `CoreViewerUpdate` and feeds it (one FFI call per update), republishes the light timeline only
 when the core says something changed, caches a few wireframes by screen id (bounded, dropped when
 the timeline no longer refers to them), and passes on the per-frame `scene(query:)` and the replay
-controls; FFI errors leave it usable (the view draws nothing rather than crash). The SwiftUI view
+controls; FFI errors leave it usable (the view draws nothing rather than crash). There is one for
+the task that runs or ran last (`RunScreen`); its own page shows it, or that of the workflow it is a
+step of (`RunScreen.belongs`). The SwiftUI view
 (`App/Jarvis/Views/LiveScreenView.swift`) draws the scene's view-point values only. The backdrop is a
 wireframe of the typed tree, or, with "Show real screen in Live view" on
 (`DriverConfiguration.viewerScreenshots`, off by default), screenshots kept in a
@@ -531,7 +535,8 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   pictures, see *Approval preview*). Workflows: list (trigger, steps, on/off, next run,
   load-issue banner, schedule note), detail as a node chain, editor (trigger kinds, ordered
   steps with add/remove/reorder, on-failure, the core's messages inline, skill warnings), Run
-  now with the workflow run view (step states, the session inside, Stop, outcome). Ask runs a
+  now with the workflow run view (step states, the task inside with its Live view, list and steps
+  (`TaskSight`, as on a task's own page; after the task its replay), Stop, outcome). Ask runs a
   workflow by its phrase (`resolveUtterance`); the chooser offers workflows too. Remote
   control: master switch, status, Pair a device (code, QR from `CIQRCodeGenerator`, countdown,
   Cancel; the code is read from the model each second and gone when the offer ends), devices
@@ -541,7 +546,10 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   (shortened), where Jarvis taps and what it types. Never pictures, and never the lock
   screen.", a "Watching now" line while it watches), the core's never-remote list, rename,
   remove, lockout, audit log (watch start/stop/refusal and the permission's changes in
-  words). App Intents: `AskJarvisIntent`, `RunJarvisWorkflowIntent` (behind; to the front
+  words). Control another phone: the phones on this Wi-Fi, each with what it needs
+  (`FoundPhoneRow`), the scanner for the pairing code (`PairingScanSheet`; the camera adapter
+  `PairingCamera` decides nothing, `PairingScan` in JarvisKit does), the code field for typing.
+  App Intents: `AskJarvisIntent`, `RunJarvisWorkflowIntent` (behind; to the front
   for a workflow with a task in it, `ExternalDesk.needsFront`);
   both go through `ExternalDesk` (JarvisKit, tested), wait up to 25 s for the outcome with
   `value(of:within:)` (returns `nil` at the limit without cancelling the task) and otherwise
@@ -595,6 +603,8 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   `-jarvis-seed-connections` (playground: Connections as after some use,
   `NativeToolsDemo.connections`), `-jarvis-real-connections` (playground: the native tools reach
   the simulator's own calendar and the rest instead of a phone in memory),
+  `-jarvis-camera <state>` (playground: how the pairing scanner's camera stands,
+  `PairingCameraState`; it never opens one, and without this there is none),
   `-jarvis-setup <name>` (playground: what the setup finds, `SetupFixture`; nothing is missing
   without it), `-jarvis-first-run` (the first run comes up; starts with `-jarvis-playground` or
   `-jarvis-reset` go past it otherwise).

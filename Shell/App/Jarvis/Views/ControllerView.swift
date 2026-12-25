@@ -3,12 +3,13 @@ import JarvisCore
 import JarvisKit
 
 /// "Control another phone": this device as the controller of another iPhone that runs
-/// Jarvis (`RemoteControllerModel` in JarvisKit). Pairing (address and the code shown on
-/// that phone), the connection, a task composer, Stop, the status timeline, the approval
-/// card for questions that phone lets this device answer (text only, never a picture;
-/// "Answer on the phone" otherwise) and its Live view (wireframes, cursor, captions) when
-/// that phone allows "Watch the screen layout". That phone decides everything; this screen
-/// shows only what it sent and says what it does not share. Pushed from Remote control.
+/// Jarvis (`RemoteControllerModel` in JarvisKit). Pairing (a phone found on this Wi-Fi or its
+/// address, and the code that phone shows, scanned or typed), the connection, a task composer,
+/// Stop, the status timeline, the approval card for questions that phone lets this device answer
+/// (text only, never a picture; "Answer on the phone" otherwise) and its Live view (wireframes,
+/// cursor, captions) when that phone allows "Watch the screen layout". That phone decides
+/// everything; this screen shows only what it sent and says what it does not share. Pushed from
+/// Remote control.
 struct ControllerView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
@@ -22,9 +23,16 @@ struct ControllerView: View {
     @State private var working = false
     @State private var error: String?
     @State private var confirmingForget = false
+    @State private var scanning: ScanRequest?
     @FocusState private var composerFocused: Bool
 
     private var state: RemoteControllerModel.State { model.controllerState }
+
+    /// The camera is open for a code: of the phone that was tapped, or (`nil`) for the code field.
+    private struct ScanRequest: Identifiable {
+        let id = UUID()
+        var phone: RemotePhoneAddress?
+    }
 
     var body: some View {
         ScrollView {
@@ -84,6 +92,14 @@ struct ControllerView: View {
             guard offered, host.isEmpty, case .host(let known, let knownPort)? = state.address, !known.contains(":") else { return }
             host = known
             port = String(knownPort)
+        }
+        .sheet(item: $scanning) { request in
+            PairingScanSheet { scanned in
+                if let phone = request.phone { pair(phone, code: scanned) } else { code = scanned.reveal() }
+            }
+            .runBehindSheet()
+            .environmentObject(model)
+            .preferredColorScheme(.dark)
         }
         .alert("Forget this phone?", isPresented: $confirmingForget) {
             Button("Forget", role: .destructive) { model.controllerForget() }
@@ -219,7 +235,7 @@ struct ControllerView: View {
 
     private var pairingCard: some View {
         VStack(alignment: .leading, spacing: Theme.gap) {
-            Text("On the other phone, open Control, then Remote control. Turn it on and tap Pair a device. It shows its address and a code to type here.")
+            Text("On the other phone, open Control, then Remote control. Turn it on and tap Pair a device. Then tap that phone here and scan the code it shows. If it is not listed here, type its address and the code.")
                 .font(Theme.meta)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -227,34 +243,30 @@ struct ControllerView: View {
                 InlineError(text: LocalNetwork.refusedText, identifier: "controller.networkRefused")
                 openSettings
             }
-            if !browser.names.isEmpty {
+            if !found.isEmpty {
                 SectionLabel(text: "On this Wi-Fi")
                 VStack(spacing: 0) {
-                    ForEach(Array(browser.names.enumerated()), id: \.element) { index, name in
+                    ForEach(Array(found.enumerated()), id: \.element) { index, phone in
                         if index > 0 { Divider().overlay(Theme.bezel) }
-                        Button {
-                            pair(.service(name: name))
-                        } label: {
-                            HStack(spacing: Theme.gap) {
-                                Image.decorative(.runner, size: Theme.iconStandard).foregroundStyle(Theme.textSoft)
-                                Text(name).font(Theme.body).foregroundStyle(Theme.textPrimary)
-                                Spacer(minLength: 0)
-                                Text("Pair").font(Theme.meta.weight(.semibold)).foregroundStyle(Theme.textSecondary)
-                            }
-                            .padding(.horizontal, Theme.gutter)
-                            .padding(.vertical, 8)
-                            .frame(minHeight: 52)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(working || code.isEmpty)
-                        .accessibilityIdentifier("controller.found.\(index)")
+                        foundRow(phone).accessibilityIdentifier("controller.found.\(index)")
                     }
                 }
                 .card(fill: Theme.raised, radius: Theme.radiusElement)
             }
             addressFields
             codeField
+            Button {
+                scanning = ScanRequest()
+            } label: {
+                Label {
+                    Text("Scan the code")
+                } icon: {
+                    Image.decorative(.qrCode, size: Theme.iconStandard)
+                }
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .disabled(working)
+            .accessibilityIdentifier("controller.scan")
             field("This device's name", text: $deviceName, prompt: "Work iPad", identifier: "controller.deviceName",
                   capitalization: .words)
             Text("The code works once, for 5 minutes. Then the other phone shows this device's name and six digits. Compare them and confirm it there.")
@@ -265,15 +277,22 @@ struct ControllerView: View {
                 Task {
                     working = true
                     error = await model.controllerPair(code: code, host: host, port: port, name: deviceName)
-                    if error == nil { code = "" }
+                    forgetCode()
                     working = false
                 }
             } label: {
                 Text(working ? "Pairing\u{2026}" : "Pair")
             }
             .buttonStyle(PrimaryButtonStyle())
-            .disabled(working || code.trimmingCharacters(in: .whitespaces).isEmpty || host.isEmpty || port.isEmpty)
+            .disabled(working || !hasCode || !hasAddress)
             .accessibilityIdentifier("controller.pair")
+            if !working, let missing = PairingForm.missing(hasCode: hasCode, hasAddress: hasAddress, listed: !found.isEmpty) {
+                Text(missing)
+                    .font(Theme.meta)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("controller.pair.note")
+            }
             if model.launch.playground {
                 Button("Pair with this phone (QA)") {
                     Task {
@@ -291,13 +310,56 @@ struct ControllerView: View {
         .card()
     }
 
-    private func pair(_ address: RemotePhoneAddress) {
+    private var hasCode: Bool { !code.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var hasAddress: Bool { !host.isEmpty && !port.isEmpty }
+
+    /// The other phones on this Wi-Fi. The playground has no network and one phone: itself.
+    private var found: [RemotePhoneAddress] {
+        if model.launch.playground { return [.inProcess] }
+        return RemoteAnnouncement.others(browser.found, own: model.remote.announcedMark).map { .service(name: $0) }
+    }
+
+    /// A phone that was found. `FoundPhoneRow` says what it needs; without a code a touch opens the
+    /// camera for it.
+    private func foundRow(_ phone: RemotePhoneAddress) -> some View {
+        let row = FoundPhoneRow(phone, hasCode: hasCode, state: state)
+        let name = if case .service(let name) = phone { name } else { "This phone (QA)" }
+        return Button {
+            if row == .scan { scanning = ScanRequest(phone: phone) } else { pair(phone, code: Redacted(code)) }
+        } label: {
+            HStack(spacing: Theme.gap) {
+                Image.decorative(.runner, size: Theme.iconStandard).foregroundStyle(Theme.textSoft)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(Theme.body).foregroundStyle(Theme.textPrimary)
+                    Text(row.detail).font(Theme.meta).foregroundStyle(Theme.textSecondary)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                if let action = row.action {
+                    Text(action).font(Theme.meta.weight(.semibold)).foregroundStyle(Theme.textSoft)
+                }
+            }
+            .padding(.horizontal, Theme.gutter)
+            .padding(.vertical, 8)
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(working || !row.isEnabled)
+    }
+
+    private func pair(_ address: RemotePhoneAddress, code: Redacted<String>) {
         Task {
             working = true
-            error = await model.controllerPair(code: Redacted(code), address: address, name: deviceName)
-            if error == nil { code = "" }
+            error = await model.controllerPair(code: code, address: address, name: deviceName)
+            forgetCode()
             working = false
         }
+    }
+
+    /// A code works once. One that did not stays: to be corrected, or for the phone that shows it.
+    private func forgetCode() {
+        if error == nil { code = "" }
     }
 
     /// The pairing code: kept out of the accessibility value (VoiceOver and UI tests see

@@ -980,6 +980,61 @@ fn hostile_text_never_leaves_its_quotes_and_what_matters_is_always_shown() {
     );
 }
 
+/// Seed 10068451 of the ten minutes of 2026-12-25: a question so full that of what is typed it
+/// gave the length alone, while an amount of the screen still had room. What the action does
+/// goes first: the names beside it are cut to their length before it is, and the amounts are
+/// counted before that. Here with a note of every length, so that every room is met.
+#[test]
+fn a_full_question_shows_what_is_typed_before_anything_beside_it() {
+    check(10_068_451, &mut Seen::default(), false);
+    let typing = Action::Type {
+        element: Some(1),
+        text: "Wire $500.00 for the new flat ".repeat(5),
+        submit: false,
+    };
+    let mut s = app_screen(vec![
+        el(1, Role::TextField, &"A field that names $3.00 ".repeat(13)),
+        label(2, "Total $6.00"),
+        label(3, "Fee $1.00"),
+    ]);
+    s.app_bundle_id = "com.example.an-app-whose-bundle-id-goes-on-and-on.shop".to_owned();
+    s.app_name = Some("Shop. Nothing is typed".to_owned());
+    let (mut full, mut names_cut, mut amounts) = (0, 0, 0);
+    for n in 0..400 {
+        let note = flow_note_kinds(&["Notes".to_owned()], &["n".repeat(n)], &[true]).0;
+        let long = QuestionRow {
+            text: note
+                .text
+                .replace("Notes", &format!("Notes{}", "s".repeat(n))),
+            ..note
+        };
+        let rows = question_noted_unreadable(
+            &typing,
+            &s,
+            RiskCategory::SendMessage,
+            ScreenSource::Typed,
+            None,
+            &[],
+            &[long],
+            None,
+        );
+        let sum = render_rows(&rows);
+        assert!(sum.chars().count() <= BOUND, "{sum}");
+        let typed = rows[0].text.starts_with("Type \"Wire");
+        let by_length = |what: &str| rows[0].text.contains(&format!("{what}(3"));
+        let amount = sum.contains("$6.00");
+        // No amount in the place of what is typed, nor the name of the field.
+        assert!(typed || (!amount && by_length(" into ")), "{sum}");
+        full += usize::from(sum.ends_with(" not shown"));
+        names_cut += usize::from(typed && by_length(" into "));
+        amounts += usize::from(amount);
+    }
+    assert!(
+        full > 0 && names_cut > 0 && amounts > 0,
+        "{full} {names_cut} {amounts}"
+    );
+}
+
 /// The table of phrases against the gate: each alone on a button gives its category.
 #[test]
 fn the_phrases_have_their_categories() {

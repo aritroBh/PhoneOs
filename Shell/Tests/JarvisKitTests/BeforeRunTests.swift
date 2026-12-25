@@ -240,6 +240,24 @@ struct BeforeRunTests {
         #expect(posts(other, .goesOnSoon) == 0)
     }
 
+    @Test("Jarvis was suspended and is in front again: the runner may have opened it, so the page counts the time down first")
+    func openedAfterASuspension() async throws {
+        let phone = PhoneWithApps(front: App.jarvis, locked: true)
+        let h = harness("after-suspension", phone)
+        defer { h.cleanUp() }
+        let run = try h.app.center.start("Check the weather", unasked: nil).get()
+        try await eventually("the lock") { phone.read == ["the lock screen"] }
+        h.clock.advance(by: .seconds(600))
+        phone.setLocked(false)
+        h.open()
+        try await eventually("the countdown") { h.running.startsAt != nil }
+        try await h.beat(4)
+        #expect(h.running.startsAt != nil && phone.commands.isEmpty)
+        try await h.beat()
+        #expect(try await value(of: run, "the run").outcome.status == .success)
+        #expect(posts(h, .goesOnSoon) == 0)
+    }
+
     @Test("the phone locks meanwhile: the notification goes, and comes again after the unlock")
     func locked() async throws {
         let phone = PhoneWithApps(front: App.messages)
