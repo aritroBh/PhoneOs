@@ -16,7 +16,7 @@ use crate::schema::{action_gbnf_for, Offer};
 use crate::tools::{check_call, relevant, tells_today, ToolError};
 use jarvis_memory::Profile;
 use jarvis_proto::{
-    Action, AppInfo, CompactScreen, Direction, Effect, Element, Key, ParamKind, RawNode, Rect,
+    Action, AppInfo, CompactScreen, Direction, Element, Key, ParamKind, RawNode, Rect,
     RiskCategory, Role, RunnerCommand, Size, Tier, ToolParam, ToolSpec,
 };
 use jarvis_safety::ScreenTree;
@@ -62,17 +62,11 @@ fn screen(app: &str, elements: Vec<Element>) -> CompactScreen {
 #[test]
 fn a_gesture_expects_its_app_and_home_does_not() {
     let sent = |cmd: RunnerCommand, front: &str| {
-        let mut state = TypedState::default();
-        match state.emit(cmd, None, front).into_effect() {
-            Effect::Act(c) => match c {
-                RunnerCommand::Tap { expect, .. }
-                | RunnerCommand::Swipe { expect, .. }
-                | RunnerCommand::TypeText { expect, .. }
-                | RunnerCommand::PressKey { expect, .. } => expect.map(|e| e.bundle_id),
-                other => panic!("{other:?}"),
-            },
-            other => panic!("{other:?}"),
-        }
+        let out = TypedState::default().emit(cmd, None, front);
+        let sent = serde_json::to_value(out.into_effect()).unwrap_or_default();
+        assert_eq!(sent["type"], "act");
+        let app = sent["command"]["expect"]["bundle_id"].as_str();
+        app.map(str::to_owned)
     };
     let key = |key| RunnerCommand::PressKey { key, expect: None };
     let tap = RunnerCommand::Tap {

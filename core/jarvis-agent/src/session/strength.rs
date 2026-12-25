@@ -5,6 +5,9 @@
 use super::*;
 use jarvis_proto::{AppRule, ModelProfile, Policy, Rect, Role, TrustLevel};
 
+mod steps;
+mod turns;
+
 /// A change made to a screen, and its name.
 type Change<'a, T> = (&'a str, &'a dyn Fn(&mut T));
 
@@ -365,6 +368,7 @@ fn an_app_name_that_reads_like_the_question_is_seen() {
         "Mail; Notes",
         "Jarvis cannot tell its parts apart",
         "All web content",
+        "Another party",
     ] {
         assert!(name_reads_as_list(name), "{name}");
     }
