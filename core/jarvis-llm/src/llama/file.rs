@@ -115,6 +115,14 @@ impl ModelFile {
             start: None,
             bytes: Vec::new(),
         };
+        // Every question about a token is asserted when there are none: a model of sound or of
+        // pictures, which llama.cpp opens like any other.
+        // SAFETY: the vocabulary belongs to the model that was just loaded.
+        if unsafe { sys::llama_vocab_type(this.vocab) } == sys::LLAMA_VOCAB_TYPE_NONE {
+            return Err(LlmError::Unsupported {
+                reason: "a model without a vocabulary, which writes no text".to_owned(),
+            });
+        }
         this.check_numbers()?;
         this.read_vocabulary();
         Ok(this)
