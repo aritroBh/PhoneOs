@@ -33,6 +33,10 @@ extension OwnerText {
         if let what = middle(of: summary, "Stuck: ", " warnings."), let end = what.range(of: " was chosen again after ") {
             return "Jarvis got stuck: it kept choosing the same step (\(what[..<end.lowerBound]))."
         }
+        if let what = middle(of: summary, "Stuck: the same ", "."), what.contains(" steps were chosen again after "),
+           let steps = what.range(of: " warnings: ") {
+            return "Jarvis got stuck: it went round in circles (\(what[steps.upperBound...]))."
+        }
         return workflowOutcome(summary, appName: appName) ?? summary
     }
 
@@ -41,6 +45,8 @@ extension OwnerText {
         "Cancelled by the owner.": "You stopped it.",
         "Time budget used up.": "Jarvis ran out of time for this task.",
         "The agent gave up.": "Jarvis gave up.",
+        "Stuck: the same action kept being chosen on an unchanged screen.": "Jarvis got stuck: it kept choosing the same step, and nothing changed.",
+        "Stuck: the same steps kept leading back to the same screen.": "Jarvis got stuck: it went round in circles.",
         "Done (saved routine).": "Done, the way Jarvis had learned it.",
         "The core did not finish after Cancel.": "You stopped it. Jarvis could not say how far it got.",
         "No outcome.": "The task ended without a result.",
@@ -52,7 +58,8 @@ extension OwnerText {
     static let cores = [
         "Done. ", "Step budget used up (", "Gave up after ", " is on the deny list, so Jarvis will not operate it.",
         "Blocked: the owner already declined a ", "Not done: the owner declined ", "Not confirmed: ", "(The agent said: ",
-        "Model error: ", "The model's reply could not be understood: ", " was chosen again after ", "Stopped at step ", " did not hold.",
+        "Model error: ", "The model's reply could not be understood: ", " was chosen again after ", " steps were chosen again after ",
+        "Stopped at step ", " did not hold.",
         ": the question was not answered.",
         "the last step succeeded", "the last result mentions ", "the owner said yes", "was blocked", "was cancelled", "was interrupted",
     ]

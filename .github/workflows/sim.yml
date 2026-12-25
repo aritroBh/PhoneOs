@@ -137,7 +137,9 @@ jobs:
         if: always() && inputs.shard == 'app'
         timeout-minutes: 12
         continue-on-error: true
-        run: Shell/scripts/runner-alone-sim.sh
+        run: |
+          mkdir -p Shell/build/qa
+          Shell/scripts/runner-alone-sim.sh 2>&1 | tee Shell/build/qa/runner-alone.txt
 
       # Failures in the log itself: the planner reads job logs, not artifacts.
       - name: Failure details

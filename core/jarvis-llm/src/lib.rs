@@ -45,6 +45,9 @@ mod clock;
 mod engine;
 #[cfg(test)]
 mod fake;
+#[cfg(feature = "fuzz")]
+#[doc(hidden)]
+pub mod fuzz;
 mod gbnf;
 #[cfg(feature = "llama")]
 mod llama;
