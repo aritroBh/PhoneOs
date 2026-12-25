@@ -50,6 +50,7 @@ struct ReminderTools {
             PlainText.key($0.title) == PlainText.key(title) && $0.due == due && (list == nil || $0.list == list)
         }
         if let same { throw ToolError.failed("Nothing was added: this reminder is there already, \(entry(same)).") }
+        try Task.checkCancellation()
         let saved = try await port.add(title: title, due: due, list: list, notes: notes)
         return (["Added: \(entry(saved))."] + remarks).joined(separator: " ")
     }
@@ -86,6 +87,7 @@ struct ReminderTools {
         if reminder.repeats, day == nil, let due = reminder.due.map(self.day), due > time.today {
             return try failed("Nothing was changed: “\(PlainText.line(reminder.title, max: 60))” repeats and is next due on \(due.named). To mark that one as done already, call again with day=\(due).")
         }
+        try Task.checkCancellation()
         try await port.complete(reminder)
         // Two of the same title in the same list: the one due first, and the result says so.
         let more = named.count > 1 ? " \(named.count - 1) more of this title stay open; this was the one due first." : ""

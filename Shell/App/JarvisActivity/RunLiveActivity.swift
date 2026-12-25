@@ -61,6 +61,11 @@ struct RunLook {
         switch state.phase {
         case .working:
             (icon, color, title) = (.ask, Theme.tally, "Working")
+        case .resting:
+            // The model on the phone has used the processor as long as iOS allows for now.
+            (icon, color, title) = (.ask, Theme.tally, "Pausing, goes on by itself")
+        case .cooling:
+            (icon, color, title) = (.ask, Theme.warning, "Slower: the iPhone is hot")
         case .needsOK:
             (icon, color, title) = (.guardrail, Theme.warning, "Waiting for your OK")
         case .needsUnlock:
@@ -77,7 +82,7 @@ struct RunLook {
         switch state.phase {
         case .done, .stopped, .failed:
             canStop = false
-        case .working, .needsOK, .needsUnlock, .needsYou:
+        case .working, .resting, .cooling, .needsOK, .needsUnlock, .needsYou:
             // Jarvis's last word is some seconds old, so it may not be true any more: iOS does
             // not take its updates while another app is in front, or Jarvis was suspended or
             // closed. When the task began stays true whatever happened. (A question and an

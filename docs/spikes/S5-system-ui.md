@@ -18,6 +18,8 @@ Pass: every row is filled.
 
 How it is meant to work: `docs/ARCHITECTURE.md`, *Signing in*. Use accounts you can do without, not your bank's. About 30 minutes.
 
+Known from the simulator (iOS 27.2): who draws each sheet (the table there). Not known, because the simulator never shows it: the account or the code above the keyboard. There it has only the key *Passwords*, also with a saved password. Rows 1, 4 and 6 are about that; if your phone shows the key alone too, Jarvis leaves the password to you, and you tap the key.
+
 Before you start: have one password saved in Passwords for an app and one for a site, and a passkey for a site (`passkeys.io` makes one for trying out). Sign out of all three. In every row look at Jarvis too: does it say "Needs you", and what exactly?
 
 | # | Do | Write down |

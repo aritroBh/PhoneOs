@@ -240,6 +240,20 @@ struct RunnerLinkOpener: LinkOpener {
     }
 }
 
+extension ToolSpec {
+    /// This tool as a task of `origin` gets it. A Shortcut can do anything, open a door too, and a
+    /// call of it need not hold one word that would show whose request it is. So a task that was
+    /// only heard, or came from a paired device, asks before every run, on the phone, also where
+    /// the owner switched "Ask me every time" off. The owner's list is not touched: a run whose
+    /// entry is not the one on the list is refused (`NativeToolkit.ownersRefusal`).
+    func offered(toTaskOf origin: TaskOrigin) -> ToolSpec {
+        guard tier == .shortcut, !origin.isOwnersWords else { return self }
+        var asking = self
+        asking.alwaysAsk = true
+        return asking
+    }
+}
+
 /// The tools of the owner's list: one per Shortcut, so each has its own first use, its own
 /// "ask every time" and its own place in the core's flow rule.
 struct ShortcutTools {

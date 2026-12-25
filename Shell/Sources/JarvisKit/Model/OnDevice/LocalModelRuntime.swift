@@ -10,15 +10,16 @@ import Synchronization
 /// - **Checked, then opened.** A file is compared with its record right before it is opened,
 ///   and must still be the same file right after.
 /// - **Kept between tasks.** A loaded model stays for `idleRelease` after the last task, so
-///   that the next one starts at once, also when that task ended behind another app. It goes
-///   earlier when the system is short of memory or another model was chosen, but never while a
-///   task uses it.
+///   that the next one starts at once. It goes earlier when no run goes on behind another app
+///   (`rest`), when the system is short of memory or when another model was chosen, but never
+///   while a task uses it.
 /// - **At full speed in front only.** The engine is told whether Jarvis is on the screen
-///   (`setInFront`); behind another app it rests in between.
+///   (`setInFront`); behind another app it rests in between, longer when the phone is hot or the
+///   microphone is open (`ModelPace`). When iOS calls the heat critical nothing is computed.
 /// - **A stop reaches the model.** Cancelling the Swift task that waits for a reply (the
 ///   owner's Stop, the driver's deadline, a lock) returns at once and ends the reply that is
 ///   being written, and only that one.
-public final class LocalModelRuntime: Sendable {
+public final class LocalModelRuntime: RunningModel {
     /// Five minutes. Chosen, not measured: longer than the pause between two requests of
     /// somebody using Jarvis, short enough that a phone put away has its memory back.
     public static let idleRelease: Duration = .seconds(300)
@@ -49,6 +50,12 @@ public final class LocalModelRuntime: Sendable {
         /// Whether Jarvis is on the screen. Until somebody says so it is not: a model that
         /// rests without need is slow, one that never rests can end Jarvis.
         var inFront = false
+        var heat = PhoneHeat.nominal
+        var microphoneIsOpen = false
+
+        /// Tells the loaded model how much it may work. The engine only takes note, and refuses
+        /// nothing `ModelPace` asks for.
+        func passOnLimits() { try? loaded?.model.setCpuLimits(limits: ModelPace.limits(heat: heat, microphoneIsOpen: microphoneIsOpen)) }
     }
 
     /// One engine call, and whether it is still wanted.
@@ -107,6 +114,35 @@ public final class LocalModelRuntime: Sendable {
         }
     }
 
+    /// iOS says how hot the phone is. At "critical" the reply that is being written ends, and with
+    /// it the task: `TooHot.words`.
+    public func setHeat(_ heat: PhoneHeat) {
+        let unwanted = state.withLock { s -> Call? in
+            s.heat = heat
+            s.passOnLimits()
+            return heat == .critical ? s.running?.call : nil
+        }
+        if let unwanted { stop(unwanted) }
+    }
+
+    /// Whether nothing is computed because of the heat.
+    public var isTooHot: Bool { state.withLock { $0.heat == .critical } }
+
+    public func setMicrophoneOpen(_ isOpen: Bool) {
+        state.withLock { s in
+            guard s.microphoneIsOpen != isOpen else { return }
+            s.microphoneIsOpen = isOpen
+            s.passOnLimits()
+        }
+    }
+
+    public var pause: ModelPause? {
+        state.withLock { s in
+            guard s.running?.model.progress().waitingMs != nil else { return nil }
+            return s.heat >= .serious ? .heat : .processorLimit
+        }
+    }
+
     // MARK: - Lending
 
     /// Loads `model` (or takes the loaded one) for one task. The task holds it until
@@ -157,6 +193,7 @@ public final class LocalModelRuntime: Sendable {
         state.withLock { s in
             s.loaded = Loaded(entry: entry, model: opened)
             opened.setInFront(inFront: s.inFront)
+            s.passOnLimits()
         }
         opened.setBeat(beat: beat)
         // Nobody may be waiting any more (stopped while it loaded): then it is idle already.
@@ -207,6 +244,14 @@ public final class LocalModelRuntime: Sendable {
 
     /// The system is short of memory: a model nobody uses goes.
     public func memoryWarning() { releaseIfIdle() }
+
+    /// The run is over behind another app. iOS suspends Jarvis there as soon as the sound stops that
+    /// kept it awake, and ends the sooner a suspended app that holds much. The next task loads the
+    /// model again.
+    public func rest() {
+        guard loadedID != nil else { return }
+        releaseIfIdle()
+    }
 
     /// The owner chose `id` (or another way to run tasks: nil): any other loaded model goes,
     /// at the latest when the task that uses it has ended.
@@ -259,6 +304,10 @@ public final class LocalModelRuntime: Sendable {
         defer { beat.stopListening(ear) }
         return try await withTaskCancellationHandler {
             worker.add { [self] in
+                if isTooHot, !call.stop.isSet {
+                    answer.give(.failure(TooHot()))
+                    return
+                }
                 let model = state.withLock { s -> (any LoadedModel)? in
                     guard !call.stop.isSet, s.leases[lease] != nil, let model = s.loaded?.model else { return nil }
                     s.running = (call, model)
@@ -351,8 +400,11 @@ public final class LocalModelProvider: ModelProvider, PromptWarming {
                                  maxReplyTokens: request.maxTokens, temperature: 0, seed: 0, turns: request.turns)
         do {
             return try await runtime.call(lease) { try $0.generate(request: asked) }
+        } catch is TooHot {
+            throw ModelError.onDevice(TooHot.words)
         } catch let error as LocalModelError {
-            throw ModelError.onDevice(error.words(entry.name))
+            // (A call that the heat ended says "stopped".)
+            throw ModelError.onDevice(error == .Cancelled && runtime.isTooHot ? TooHot.words : error.words(entry.name))
         }
     }
 

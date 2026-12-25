@@ -8,6 +8,9 @@
     "delete"
   ],
   "max_steps": 16,
+  "human": {
+    "yes_to": ["\"Old receipts\"", "\"Delete Note?\""]
+  },
   "script": [
     "{\"thought\":\"scroll to find it\",\"action\":\"scroll\",\"direction\":\"down\"}",
     "{\"thought\":\"go\",\"action\":\"tap\",\"element\":\"@Cell:Old receipts\"}",

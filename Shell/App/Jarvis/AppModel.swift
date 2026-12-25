@@ -357,11 +357,26 @@ final class AppModel: ObservableObject {
     // Away mode
     private(set) var awayPhase: AwayModeController.Phase = .off {
         didSet {
-            guard awayPhase != oldValue else { return }
-            if awayPhase == .off { covers.leave(.away) } else { covers.show(.away) }
-            if awayPhase == .on { workflowMoment(.away) }
+            switch (oldValue, awayPhase) {
+            case (.on, .off), (.working, .off):
+                covers.leave(.away)
+                remindsOfAutoLock = true
+            case (_, .off):
+                covers.leave(.away)
+            case (.off, _):
+                covers.show(.away)
+            // A run has ended while nobody looks: the black screen, not its result.
+            case (.working, .on):
+                covers.darken()
+            // The explanation was accepted; or a run began, and its page is in front already.
+            default:
+                break
+            }
+            if awayPhase == .on, oldValue != .on { workflowMoment(.away) }
         }
     }
+    /// Away mode was left and the owner has not closed the line about Auto-Lock.
+    var remindsOfAutoLock = false
 
     // Notifications ("Unlock to continue", Notify steps)
     private(set) var notificationAccess: NotificationAccess = .unknown
@@ -493,9 +508,13 @@ final class AppModel: ObservableObject {
     /// Something other than the owner's settings changed `voiceSettings`.
     func voiceSettingsChanged() { voice.setSettings(voiceSettings) }
 
-    @ObservationIgnored private lazy var away = AwayModeController(
-        display: UIKitAwayDisplay(), acknowledged: settings.awayAcknowledged, proximity: settings.awayProximity
-    )
+    @ObservationIgnored private(set) lazy var away: AwayModeController = {
+        let away = AwayModeController(display: UIKitAwayDisplay(), acknowledged: settings.awayAcknowledged,
+                                      proximity: settings.awayProximity)
+        // A run and Jarvis coming back to the front change it too (`BackgroundRunning`).
+        away.onChange = { [weak self, weak away] in if let self, let away { self.update(\.awayPhase, to: away.phase) } }
+        return away
+    }()
     @ObservationIgnored private var terminateObserver: NSObjectProtocol?
     @ObservationIgnored private var protectedDataObserver: NSObjectProtocol?
     /// The phone is locking: the approval sheet's screenshot goes.
@@ -619,6 +638,10 @@ final class AppModel: ObservableObject {
         }
         // The history: read now, shown by the first `refresh`.
         Task.detached(priority: .userInitiated) { [coordinator] in _ = coordinator.ledger.records() }
+        // What an older version stored with the learned tasks and this one does not keep.
+        Task.detached(priority: .utility) { [weak self, coordinator] in
+            if await coordinator.cleanMemory() { await self?.refresh() }
+        }
         watchForMoments()
         // The brightness must come back even when the app is closed from the switcher.
         terminateObserver = NotificationCenter.default.addObserver(
@@ -1071,9 +1094,6 @@ final class AppModel: ObservableObject {
         if next != covers { covers = next }
         switch event {
         case .sessionStarted(let session):
-            // A run (from Siri, a schedule or a paired device) brings up the run view, which
-            // Away mode would cover: leave Away mode so the screen is put back.
-            if awayPhase != .off { exitAway() }
             lastTask = session.text
             lastSkill = session.skill
             resetRun(to: LiveRun(task: session.text, maxSteps: Int(settings.clampedMaxSteps), skillName: session.skill?.name,
@@ -1094,7 +1114,6 @@ final class AppModel: ObservableObject {
             }
             workflowMoment(.taskEnded)
         case .workflowStarted:
-            if awayPhase != .off { exitAway() }
             resetRun()
         case .workflowFinished:
             refreshWorkflows()
@@ -1192,24 +1211,40 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Switches a skill on or off. When it goes off, what was learned for it goes too: the same
+    /// words would still do what it did.
     func setSkillEnabled(_ enabled: Bool, id: String) -> String? {
         defer { refreshSkills() }
         do {
             try skills.setEnabled(enabled, id: id)
-            return nil
         } catch {
             return OwnerText.problem(error)
         }
+        if !enabled, let skill = skills.skills.first(where: { $0.id == id }) {
+            Task {
+                do {
+                    try await coordinator.forgetRoutines(of: skill)
+                    await refresh()
+                } catch {
+                    let why = OwnerText.problem(error)
+                    standingProblem = StandingProblem("\u{201C}\(skill.name)\u{201D} is off, but Jarvis could not forget the way it learned for it (\(why)). The same words may still use it: see Learned tasks in Activity.")
+                }
+            }
+        }
+        return nil
     }
 
-    func deleteSkill(id: String) -> String? {
+    /// Deletes a skill and what Jarvis learned for it. What went wrong, if something did: then
+    /// the skill is still there.
+    func deleteSkill(id: String) async -> String? {
         defer { refreshSkills() }
         do {
-            _ = try skills.remove(id: id)
-            return nil
+            try await coordinator.deleteSkill(id: id, from: skills)
         } catch {
             return OwnerText.problem(error)
         }
+        await refresh()
+        return nil
     }
 
     /// Makes the learned flow of `record`'s task a Learned skill named `name`.
@@ -1229,6 +1264,22 @@ final class AppModel: ObservableObject {
         } catch {
             return .failure(.core(String(describing: error)))
         }
+    }
+
+    // MARK: - Learned tasks
+
+    /// The learned tasks with their steps, for their list.
+    func learnedTasks() async throws -> [RoutineInfo] { try await coordinator.routines(appNames: appDirectory.names) }
+
+    /// Forgets the learned task `id`, or all there are. What went wrong, if something did.
+    func forgetLearnedTask(_ id: String?) async -> String? {
+        do {
+            if let id { try await coordinator.forgetRoutines([id]) } else { try await coordinator.forgetAllRoutines() }
+        } catch {
+            return "Jarvis could not forget it (\(OwnerText.problem(error)))."
+        }
+        await refresh()
+        return nil
     }
 
     // MARK: - Workflows
@@ -1992,26 +2043,17 @@ final class AppModel: ObservableObject {
         update(\.runnerStatus, to: status)
     }
 
-    func setTrust(_ level: TrustLevelOption, for bundleIdPrefix: String, name: String? = nil) {
-        if let i = settings.appTrust.firstIndex(where: { $0.bundleIdPrefix == bundleIdPrefix }) {
-            settings.appTrust[i].level = level
-        } else {
-            settings.appTrust.append(AppTrust(bundleIdPrefix: bundleIdPrefix, name: name ?? bundleIdPrefix, level: level))
-        }
+    func setTrust(_ level: TrustLevelOption, for bundleId: String, name: String? = nil) {
+        settings.setTrust(level, for: bundleId, name: name)
     }
 
     /// Adds a catalog app at its suggested level.
     func addApp(_ app: KnownApp) {
-        guard !settings.appTrust.contains(where: { $0.bundleIdPrefix == app.bundleId }) else { return }
-        settings.appTrust.append(AppTrust(bundleIdPrefix: app.bundleId, name: app.name,
-                                          level: app.suggestedTrust ?? .guarded))
+        settings.addApp(app.bundleId, name: app.name, level: app.suggestedTrust ?? .guarded)
     }
 
     func addApp(bundleId: String, name: String) {
-        let id = bundleId.trimmingCharacters(in: .whitespaces)
-        guard !id.isEmpty, !settings.appTrust.contains(where: { $0.bundleIdPrefix == id }) else { return }
-        let display = name.trimmingCharacters(in: .whitespaces)
-        settings.appTrust.append(AppTrust(bundleIdPrefix: id, name: display.isEmpty ? id : display, level: .guarded))
+        settings.addApp(bundleId, name: name, level: .guarded)
     }
 }
 

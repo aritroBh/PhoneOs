@@ -27,9 +27,13 @@ public enum ModelReadiness: Sendable, Equatable {
     case unreadable
     /// This build has no engine that runs a model file.
     case noEngine
+    /// It is here, and iOS calls the phone's heat critical.
+    case tooHot
 
     /// Apple's built-in model.
     case apple(AppleModelAvailability)
+    /// It is there, and iOS takes no more questions for it from a Jarvis that is not in front.
+    case appleRests
 
     /// The owner connected a model that runs somewhere else (their own computer), and it answers.
     case connectedAnswers
@@ -88,8 +92,12 @@ public struct ModelCheck: ReadinessCheck {
             .needsOwner("Jarvis cannot read its models yet.", .lookAgain)
         case .noEngine:
             .needsOwner("This version of Jarvis cannot run a model file on the phone.", chooseAnother)
+        case .tooHot:
+            .needsOwner("This iPhone is too hot to run a model now.", .lookAgain)
         case .apple(.available):
             .ready("Apple's model is ready.")
+        case .appleRests:
+            .needsOwner("Apple's model answers again after you have opened Jarvis.", .lookAgain)
         case .apple(.notSupported):
             .needsOwner("This iPhone does not have Apple's model.", chooseAnother)
         case .apple(.switchedOff):
@@ -126,13 +134,16 @@ extension PhoneModels {
         case .openAICompatible:
             return nil
         case .apple:
-            return .apple(appleAvailability)
+            let availability = appleAvailability
+            guard availability == .available else { return .apple(availability) }
+            return runtime.isTooHot ? .tooHot : isAppleResting ? .appleRests : .apple(.available)
         case .onDevice:
             if engineProblem != nil { return .noEngine }
             if library.problem != nil { return .unreadable }
             guard let item = item(for: settings) else { return ModelReadiness.none }
             switch item.state {
-            case .installed: return item.id == settings.onDeviceModel ? .ready : .notChosen
+            case .installed where item.id != settings.onDeviceModel: return .notChosen
+            case .installed: return runtime.isTooHot ? .tooHot : .ready
             case .checking: return .checking
             case .paused(let bytes, let total): return .paused(progress: Self.share(bytes, of: total))
             case .downloading(let bytes, let total):
@@ -157,7 +168,7 @@ extension PhoneModels {
             // Before one is chosen: the first that can run here, which is the one to get. When
             // none can, the one that needs the least memory shows by how much.
             let offered = library.items.filter { $0.entry.url != nil }
-            guard let item = item(for: settings) ?? offered.first(where: { $0.obstacle == nil })
+            guard let item = item(for: settings) ?? offered.first(where: { $0.id == library.recommended })
                 ?? offered.min(by: { $0.entry.memoryBytes < $1.entry.memoryBytes }) else { return .partOfIOS }
             // (While the list cannot be read nobody knows what is here; `ModelCheck` says that.)
             return .file(storage: library.problem == nil ? library.storageNeeded(item.id) : 0, memory: item.entry.memoryBytes)

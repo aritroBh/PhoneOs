@@ -247,7 +247,8 @@ fn the_summary_keeps_amounts_and_recipients_while_sends_can_give() {
     // `To/Account: Send to: Checking ••••4521; Also @alex`.
     assert!(
         // Eleventh review (F3a): a heading pair read from the screen's text is shown under `Screen says:`, never under `To/Account:` (only the form's recipient fields are).
-        sum.contains("Screen says: Send to: Checking ••••4521"),
+        // Review pass 41 (F4): the page's text stands in quotes (was without).
+        sum.contains("Screen says: \"Send to: Checking ••••4521\""),
         "{sum}"
     );
     assert!(!sum.contains("@alex"), "{sum}");
@@ -264,7 +265,9 @@ fn the_summary_keeps_amounts_and_recipients_while_sends_can_give() {
     // was 4), which leaves the other facts room to quote the options shortened (was
     // `Selected: 2 options`).
     assert!(sum.contains("Sends: 6 fields (3 shown)"), "{sum}");
-    assert!(sum.contains("Selected: Annual plan with"), "{sum}");
+    // Review pass 41 (F2, F4): quoted, both ends kept, the cut counted (was
+    // `Selected: Annual plan with…`).
+    assert!(sum.contains("Selected: \"Annual plan … "), "{sum}");
 }
 
 /// Sent fields are listed recipient- and amount-like first, then the ones Jarvis typed,
@@ -312,7 +315,7 @@ fn the_sent_list_puts_recipients_and_typed_fields_first() {
 }
 
 /// Whatever is on the screen, the composed summary fits the bound before the final
-/// sanitising cut (which `finish_summary` checks in debug builds, so this test also fails
+/// sanitising cut (which `finish_question` checks in debug builds, so this test also fails
 /// on a fact being cut there).
 #[test]
 fn composed_summaries_fit_the_bound_before_the_final_cut() {

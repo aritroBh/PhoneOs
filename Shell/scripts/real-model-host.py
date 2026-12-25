@@ -220,29 +220,54 @@ def film(udid, log, folder, round_number):
 
 
 def results(root, run):
-    """What RealModelAgentTests attached for every task, with the round it is from."""
+    """What the tests attached for every task, with the round it is from; and the tests that left
+    nothing: skipped before they began, or broken."""
     found = []
     for name in sorted(os.listdir(root)):
         number = re.fullmatch(re.escape(run) + r"-(\d+)", name)
         if not number:
             continue
-        folder = os.path.join(root, name, "attachments")
-        manifest = os.path.join(folder, "manifest.json")
-        if not os.path.exists(manifest):
-            continue
-        with open(manifest) as f:
-            tests = json.load(f)
-        for test in tests:
-            for attachment in test.get("attachments", []):
-                # The export writes "real-add-contact.real-task_0_<id>.json" for the attachment
-                # "real-add-contact.real-task.json".
-                if ".real-task" not in (attachment.get("suggestedHumanReadableName") or ""):
-                    continue
-                with open(os.path.join(folder, attachment["exportedFileName"])) as f:
-                    result = json.load(f)
-                result["round"] = int(number.group(1))
-                found.append(result)
+        rows = attached(os.path.join(root, name, "attachments"))
+        rows += without_result(os.path.join(root, name, "xcodebuild-test.log"), {r.get("test") for r in rows})
+        found += [dict(row, round=int(number.group(1))) for row in rows]
     return found
+
+
+def attached(folder):
+    manifest = os.path.join(folder, "manifest.json")
+    if not os.path.exists(manifest):
+        return []
+    with open(manifest) as f:
+        tests = json.load(f)
+    rows = []
+    for test in tests:
+        for attachment in test.get("attachments", []):
+            # The export writes "real-add-contact.real-task_0_<id>.json" for the attachment
+            # "real-add-contact.real-task.json".
+            if ".real-task" not in (attachment.get("suggestedHumanReadableName") or ""):
+                continue
+            with open(os.path.join(folder, attachment["exportedFileName"])) as f:
+                rows.append(json.load(f))
+    return rows
+
+
+def without_result(log, known):
+    """The log's tests that are not in `known`: "Test skipped - not started: …" is what a test says
+    that did not begin; a test that broke says something else, and has no result to show."""
+    if not os.path.exists(log):
+        return []
+    with open(log, errors="replace") as f:
+        text = f.read()
+    rows = []
+    for name in dict.fromkeys(re.findall(r"Test Case '-\[JarvisUITests\.RealModel\w+ (\w+)\]' started", text)):
+        if name in known:
+            continue
+        skipped = re.search(r"JarvisUITests\.\w+ %s\] : Test skipped - (?:not started: )?(.+)" % name, text)
+        broken = re.search(r"error: -\[JarvisUITests\.\w+ %s\] : (.+)" % name, text)
+        end, why = ("not started", skipped.group(1)) if skipped else ("no result", broken.group(1) if broken else "the test ended without one")
+        rows.append({"name": name, "test": name, "words": "", "end": end, "why": why, "evidence": "", "status": "", "summary": "",
+                     "steps": 0, "questions": [], "ms": {}})
+    return rows
 
 
 def table(root, run):
@@ -252,14 +277,24 @@ def table(root, run):
         return
     with open(os.path.join(root, run + ".json"), "w") as f:
         json.dump(rows, f, indent=1, sort_keys=True)
-    passed = sum(r["passed"] for r in rows)
-    print("### Real tasks: %d of %d runs passed\n" % (passed, len(rows)))
-    print("| Task | Passed | Steps | Model calls | Seconds per step: model / runner / core | Whole run, s | Questions |")
+    begun = [r for r in rows if r["end"] not in ("not started", "no result")]
+    heading = "%d of %d finished" % (sum(r["end"] == "finished" for r in begun), len(begun))
+    for end, words in (("not started", "not started"), ("no result", "without a result")):
+        if any(r["end"] == end for r in rows):
+            heading += ", %d %s" % (sum(r["end"] == end for r in rows), words)
+    print("### Real tasks: %s\n" % heading)
+    print("| Task | End | Steps | Model calls | Seconds per step: model / runner / core | Whole run, s | Questions |")
     print("|---|---|---|---|---|---|---|")
     by_name = {}
     for r in rows:
         by_name.setdefault(r["name"], []).append(r)
     for name, runs in by_name.items():
+        ends = [r["end"] for r in runs]
+        end = ends[0] if len(runs) == 1 else ", ".join("%d %s" % (ends.count(e), e) for e in dict.fromkeys(ends))
+        runs = [r for r in runs if r in begun]
+        if not runs:
+            print("| %s | %s | | | | | |" % (name, end))
+            continue
         steps = [max(1, r["steps"]) for r in runs]
 
         def per(key, form):
@@ -273,13 +308,18 @@ def table(root, run):
                 return "not seen"
             return str(values[0]) if len(set(values)) == 1 else "%d to %d" % (min(values), max(values))
 
-        print("| %s | %d of %d | %s | %s | %s / %s / %s | %.0f | %s |" % (
-            name, sum(r["passed"] for r in runs), len(runs), spread([r["steps"] for r in runs]),
+        print("| %s | %s | %s | %s | %s / %s / %s | %.0f | %s |" % (
+            name, end, spread([r["steps"] for r in runs]),
             spread([r.get("model_calls") for r in runs]), per("model", "%.1f"), per("runner", "%.1f"), per("core", "%.3f"),
             statistics.mean(r["ms"]["whole"] for r in runs) / 1000, spread([len(r["questions"]) for r in runs])))
     for r in rows:
-        print("\n**%s, round %d: %s.** %s" % (r["name"], r["round"], "passed" if r["passed"] else "FAILED", r["words"]))
-        print("- ended %s: %s" % (r["status"], r["summary"]))
+        print("\n**%s, round %d: %s.** %s" % (r["name"], r["round"], r["end"], r["words"]))
+        if r["why"]:
+            print("- why: %s" % " ".join(r["why"].split()))
+        if r not in begun:
+            continue
+        if r["summary"] != r["why"]:
+            print("- Jarvis said (%s): %s" % (r["status"], " ".join(r["summary"].split())))
         print("- iOS afterwards: %s" % r["evidence"])
         for q in r["questions"]:
             print("- asked (%s, %s): %s" % (q["category"], "yes" if q["approved"] else "no", " ".join(q["summary"].split())))

@@ -51,6 +51,8 @@ struct RunView: View {
         .padding(.bottom, 12)
         .screenBackground(underBars: false)
         .ownerPrompts(active: model.showingRun)
+        // The model screen, for the offer on the result.
+        .setupPages(active: model.showingRun && live.result != nil)
     }
 
     /// Where Jarvis is, the task in the owner's words, and what it runs under.
@@ -285,6 +287,18 @@ private struct ResultCard: View {
                     .font(Theme.meta)
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityIdentifier("run.stepsAndTime")
+            }
+            if let offer = model.modelOffer(after: result.outcome.summary) {
+                Text(offer.text)
+                    .font(Theme.body)
+                    .foregroundStyle(Theme.textSoft)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("run.offer.text")
+                Button(offer.button) { model.setupPage = .model }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .strayTapGuard()
+                    .accessibilityHint("Opens the models on this iPhone.")
+                    .accessibilityIdentifier("run.offer")
             }
             if canChangeWords {
                 Button("Change the words") { model.changeWords() }

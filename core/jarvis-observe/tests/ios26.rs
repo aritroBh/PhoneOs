@@ -396,21 +396,21 @@ fn alert_scopes_to_its_own_content() {
 /// are 141 and 248.)
 ///
 /// What the numbers contain: the home screen's icons (listed since the hidden-parent bug was
-/// fixed), the Settings search field, one line per scroll and page cue, the cover markers.
-/// Nothing else may grow.
+/// fixed), the Settings search field, one line per scroll and page cue, the cover markers, the
+/// flag of a back button (3 tokens). Nothing else may grow.
 #[test]
 fn token_estimates_stay_close_to_the_known_numbers() {
     // (fixture, counted, ceiling of the estimate)
     let table = [
         ("springboard_home", 141, 149),
         ("playground_home", 111, 114),
-        ("toggles_off", 95, 95),
+        ("toggles_off", 98, 98),
         ("safari_start_page", 208, 220),
         ("settings_root", 186, 195),
-        ("settings_general", 248, 260),
-        ("settings_about", 223, 230),
-        ("login_keyboard", 75, 80),
-        ("long_list_scrolled", 317, 300),
+        ("settings_general", 251, 260),
+        ("settings_about", 226, 230),
+        ("login_keyboard", 78, 83),
+        ("long_list_scrolled", 320, 300),
         ("alert_dialog", 50, 55),
     ];
     for (name, counted, ceiling) in table {
