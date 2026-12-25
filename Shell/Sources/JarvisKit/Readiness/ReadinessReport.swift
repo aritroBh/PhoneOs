@@ -91,6 +91,12 @@ public struct ReadinessBlock: Error, Sendable, Equatable {
         return SetupAction("Open Setup", .page(.setup))
     }
 
+    /// Whether nothing is missing but what may be there again by itself in a moment. A schedule
+    /// tries again then, instead of giving up the run of that day.
+    public var mayPass: Bool {
+        missing.allSatisfy { $0.state == .noAnswer || $0.id == .runner && RunnerCheck.mayPass($0.state) }
+    }
+
     /// The check `action` belongs to; `nil` when it only opens the Setup page.
     public var actionOwner: ReadinessCheckID? {
         missing.count == 1 && missing[0].state.action != nil ? missing[0].id : nil

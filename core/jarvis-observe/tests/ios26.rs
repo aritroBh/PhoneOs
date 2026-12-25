@@ -320,13 +320,13 @@ fn safari_form_with_keyboard_lists_the_minimized_address_bar() {
     for gone in ["Page Menu", "refresh", "Back", "More"] {
         assert_eq!(count_label(&c, gone), 0, "{gone}");
     }
-    // Token ceiling, measured when the fixture was added (96), as in
-    // `token_estimates_stay_close_to_the_known_numbers`.
+    // Token ceiling, as in `token_estimates_stay_close_to_the_known_numbers`: 137 counted
+    // (it was 96 while the estimate was bytes / 4).
     let t = tokens(&c);
     println!("safari_form_keyboard: {t} tokens");
-    assert!(t <= 96, "safari_form_keyboard: {t} tokens (ceiling 96)");
+    assert!(t <= 141, "safari_form_keyboard: {t} tokens (ceiling 141)");
     assert!(
-        t >= 96 * 9 / 10,
+        t >= 137 * 9 / 10,
         "safari_form_keyboard: {t} tokens, suspiciously few"
     );
 }
@@ -385,36 +385,40 @@ fn alert_scopes_to_its_own_content() {
 
 // ---- token budget --------------------------------------------------------------------------
 
-/// Token estimates (bytes / 4) of the full render of each fixture, before this change and now.
-/// Fixing the hidden-parent bug adds the home screen's icons (51 -> 120 tokens) and the Settings
-/// search field. The scroll and page cues add one short line where the tree says there is more
-/// (home screen page, Settings lists, the long list, the alert's text); switches shown as
-/// `(off)` instead of `value="0"` save a little. Nothing else may grow.
+/// Tokens of the full render of each fixture: counted with Qwen3.5's own tokenizer
+/// (`jarvis-sim tokens --long --tokenizer URL`), and the estimate, which must stay close to
+/// that count and must not grow. (Until 2026-12-24 the estimate was bytes / 4, and the table
+/// held those numbers: 101 for the home screen, 185 for Settings > General; the real counts
+/// are 141 and 248.)
+///
+/// What the numbers contain: the home screen's icons (listed since the hidden-parent bug was
+/// fixed), the Settings search field, one line per scroll and page cue, the cover markers.
+/// Nothing else may grow.
 #[test]
 fn token_estimates_stay_close_to_the_known_numbers() {
-    // (fixture, tokens before the fix, ceiling now)
+    // (fixture, counted, ceiling of the estimate)
     let table = [
-        ("springboard_home", 51, 131),
-        ("playground_home", 71, 71),
-        ("toggles_off", 62, 62),
-        ("safari_start_page", 149, 149),
-        ("settings_root", 119, 145), // 140 with the cover markers on rows under the tab bar
-        ("settings_general", 178, 185),
-        ("settings_about", 134, 134),
-        ("login_keyboard", 61, 61),
-        ("long_list_scrolled", 151, 175), // 171 with the cover markers
-        ("alert_dialog", 34, 41),
+        ("springboard_home", 141, 149),
+        ("playground_home", 111, 114),
+        ("toggles_off", 95, 95),
+        ("safari_start_page", 208, 220),
+        ("settings_root", 186, 195),
+        ("settings_general", 248, 260),
+        ("settings_about", 223, 230),
+        ("login_keyboard", 75, 80),
+        ("long_list_scrolled", 317, 300),
+        ("alert_dialog", 50, 55),
     ];
-    for (name, before, ceiling) in table {
+    for (name, counted, ceiling) in table {
         let t = tokens(&compact_fixture(name));
-        println!("{name}: {before} -> {t} tokens");
+        println!("{name}: {counted} counted, {t} estimated");
         assert!(
             t <= ceiling,
-            "{name}: {t} tokens (was {before}, ceiling {ceiling})"
+            "{name}: {t} tokens (counted {counted}, ceiling {ceiling})"
         );
         assert!(
-            t >= before.min(ceiling) * 9 / 10,
-            "{name}: {t} tokens, suspiciously few"
+            t >= counted * 85 / 100 && t <= counted * 125 / 100,
+            "{name}: {t} tokens estimated, {counted} counted"
         );
     }
 }
@@ -625,7 +629,8 @@ fn long_list_scrolled_bar_controls_are_tapped_at_their_centres() {
 /// controls contest) refuses nothing v2 did not; toolbar precedence adds `Passcode`.
 const KNOWN_REFUSALS: &[(&str, &str)] = &[
     (
-        "settings_root: [14] Button \"Passcode\" covered by Bar(Tool)",
+        // [14] until the search field's "Dictate" was listed before it (OBS-1).
+        "settings_root: [15] Button \"Passcode\" covered by Bar(Tool)",
         "row scrolled wholly under the floating search toolbar ({20, 918.3} 400 x 37.7 shown, toolbar {0, 870} 440 x 86)",
     ),
     (

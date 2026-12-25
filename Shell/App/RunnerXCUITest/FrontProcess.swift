@@ -101,26 +101,6 @@ enum FrontProcess {
         NSStringFromClass(type(of: object))
     }
 
-    /// `-[NSObject getter]` returning an object, through `perform(_:)` (an Objective-C object
-    /// return at +0, the shape `perform` is for), only when the object responds to it and the
-    /// method takes no argument and returns an object.
-    private static func objectGetter(_ object: NSObject, _ name: String) -> AnyObject? {
-        let selector = NSSelectorFromString(name)
-        guard object.responds(to: selector),
-              let cls = object_getClass(object),
-              let method = class_getInstanceMethod(cls, selector),
-              method_getNumberOfArguments(method) == 2,
-              returnType(method) == "@" else { return nil }
-        return object.perform(selector)?.takeUnretainedValue()
-    }
-
-    /// The return type encoding of `method` (`"@"` for an object, `"i"` for `int`).
-    private static func returnType(_ method: Method) -> String {
-        let pointer = method_copyReturnType(method)
-        defer { free(pointer) }
-        return String(cString: pointer)
-    }
-
     /// The type encoding of argument `index` of `method` (0 self, 1 the selector).
     private static func argumentType(_ method: Method, _ index: UInt32) -> String? {
         guard let pointer = method_copyArgumentType(method, index) else { return nil }
@@ -134,7 +114,7 @@ enum FrontProcess {
     private static func shapeMismatch(_ method: Method, arguments: UInt32, returns: String,
                                       argument2: String? = nil, argument3: String? = nil) -> String? {
         let count = method_getNumberOfArguments(method)
-        let returned = returnType(method)
+        let returned = PrivateCalls.returnType(method)
         let second = argumentType(method, 2)
         let third = argumentType(method, 3)
         if count == arguments, returned == returns,
@@ -144,19 +124,6 @@ enum FrontProcess {
         }
         let shape = "method shape arguments=\(count) return=\(returned) arg=\(second ?? "none")"
         return argument3 == nil ? shape : shape + " arg3=\(third ?? "none")"
-    }
-
-    /// `+[Class selector]` returning an object, through its implementation cast to the exact
-    /// C signature `(id self, SEL _cmd) -> id`, only when the method exists with no argument
-    /// and an object return.
-    private typealias ClassObjectGetter = @convention(c) (AnyObject, Selector) -> AnyObject?
-    private static func classObjectGetter(_ cls: AnyClass, _ name: String) -> NSObject? {
-        let selector = NSSelectorFromString(name)
-        guard let method = class_getClassMethod(cls, selector),
-              method_getNumberOfArguments(method) == 2,
-              returnType(method) == "@" else { return nil }
-        let function = unsafeBitCast(method_getImplementation(method), to: ClassObjectGetter.self)
-        return function(cls as AnyObject, selector) as? NSObject
     }
 
     /// A method taking one `pid_t` (`int`, encoding `"i"`) and returning an object, called
@@ -184,24 +151,10 @@ enum FrontProcess {
     /// (Not `identifier`: on an `XCUIApplication` that is the element's accessibility
     /// identifier, read from the app's own tree, and no bundle id.)
     private static func bundleID(of application: NSObject) -> Result<String, Unavailable> {
-        if let id = objectGetter(application, "bundleID") as? String, !id.isEmpty {
+        if let id = PrivateCalls.object(application, "bundleID") as? String, !id.isEmpty {
             return .success(id)
         }
         return .failure(Unavailable(reason: "application (\(className(application))) has no bundleID"))
-    }
-
-    /// The accessibility client: `XCUIDevice.shared.accessibilityInterface` (current
-    /// WebDriverAgent), else `+[XCAXClient_iOS sharedClient]` (older Xcode).
-    private static func accessibilityClient() -> (client: NSObject, path: String)? {
-        let device: NSObject = XCUIDevice.shared
-        if let interface = objectGetter(device, "accessibilityInterface") as? NSObject {
-            return (client: interface, path: "XCUIDevice.accessibilityInterface")
-        }
-        if let cls = NSClassFromString("XCAXClient_iOS"),
-           let shared = classObjectGetter(cls, "sharedClient") {
-            return (client: shared, path: "XCAXClient_iOS.sharedClient")
-        }
-        return nil
     }
 
     /// The process identifier of an active-application element, or why none: its
@@ -226,7 +179,7 @@ enum FrontProcess {
         } else if let number = element.value(forKey: "processIdentifier") as? NSNumber {
             pid = number.int32Value
         } else {
-            return .failure(Unavailable(reason: "processIdentifier unreadable, return=\(returnType(method))"))
+            return .failure(Unavailable(reason: "processIdentifier unreadable, return=\(PrivateCalls.returnType(method))"))
         }
         return pid > 0 ? .success(pid) : .failure(Unavailable(reason: "pid \(pid)"))
     }
@@ -283,10 +236,10 @@ enum FrontProcess {
         guard let cls = NSClassFromString("XCTRunnerDaemonSession") else {
             return .failure(Unavailable(reason: "no XCTRunnerDaemonSession"))
         }
-        guard let session = classObjectGetter(cls, "sharedSession") else {
+        guard let session = PrivateCalls.classObject(cls, "sharedSession") else {
             return .failure(Unavailable(reason: "no XCTRunnerDaemonSession.sharedSession"))
         }
-        guard let proxy = objectGetter(session, "daemonProxy"),
+        guard let proxy = PrivateCalls.object(session, "daemonProxy"),
               let messaging = proxy as? NSObjectProtocol else {
             return .failure(Unavailable(reason: "no daemonProxy"))
         }
@@ -343,7 +296,7 @@ enum FrontProcess {
             }
         }
         let monitored = "monitoredApplicationWithProcessIdentifier:"
-        let trackerObject = objectGetter(client, "applicationProcessTracker")
+        let trackerObject = PrivateCalls.object(client, "applicationProcessTracker")
         if let tracker = trackerObject as? NSObject {
             add(instanceLookup(tracker, monitored, owner: "tracker", short: "tracker.app",
                                path: "applicationProcessTracker -> \(monitored) -> bundleID"))
@@ -377,13 +330,13 @@ enum FrontProcess {
     }
 
     private static func activeBundleIds() -> Result<Reading, Unavailable> {
-        guard let found = accessibilityClient() else {
+        guard let found = PrivateCalls.client() else {
             return .failure(Unavailable(reason: "no accessibility client (XCUIDevice.accessibilityInterface, XCAXClient_iOS.sharedClient)"))
         }
         let client = found.client
         let clientPath = found.path
         let clientNote = "client \(className(client)) via \(clientPath)"
-        guard let list = objectGetter(client, "activeApplications") as? NSArray else {
+        guard let list = PrivateCalls.object(client, "activeApplications") as? NSArray else {
             return .failure(Unavailable(reason: "\(clientNote) has no activeApplications"))
         }
         guard list.count > 0 else {

@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use jarvis_llm::{LlmError, LocalModel, ModelOptions, Reply, Request, Template};
+use jarvis_llm::{LlmError, LocalModel, ModelOptions, Reply, Request, Template, Turn};
 use jarvis_proto::{ModelOutput, ModelRequest, RequestKind};
 
 use crate::model::{Model, ModelError, ModelUsage};
@@ -83,6 +83,14 @@ impl Model for InProcessModel {
             .model
             .generate(&Request {
                 system: req.system.clone(),
+                turns: req
+                    .turns
+                    .iter()
+                    .map(|t| Turn {
+                        user: t.user.clone(),
+                        reply: t.reply.clone(),
+                    })
+                    .collect(),
                 user: req.user.clone(),
                 grammar: req.grammar.clone(),
                 max_reply_tokens: req.max_tokens,

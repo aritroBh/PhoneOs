@@ -905,6 +905,12 @@ App: com.apple.springboard
 [1] SearchField "App Library" @ 31,94 378x48
 [2] Button "Other" @ 29,172 181x203
 [3] Button " System" @ 230,172 181x203
+[4] Button "Jarvis" @ 43,186 72x72
+[5] Button "JarvisUITests-Runner" @ 123,186 72x72
+[6] Button "Watch" @ 244,186 72x72
+[7] Button "Files" @ 325,186 72x72
+[8] Button "Fitness" @ 244,267 72x72
+[9] Button " System folder" value="17 apps" @ 325,267 72x72
 
 == p15-springboard-06-app-library-runner-tree
 as p15-springboard-05-app-library-tree
@@ -1263,14 +1269,16 @@ App: Jarvis (dev.jarvis.app)
 [14] Button "Show tabs" @ 20,674 400x52
 [15] Cell "Values" @ 20,744 400x40
 [16] Button "Probe stepper 2" value="2" @ 40,794 360x32
-[17] StaticText "Probe compact date" @ 40,858 155x20
-[18] Button "Date Picker" value="Jan 15, 2027" @ 279,851 121x34
-[19] Button "Playground" (selected) @ 25,877 90x54
-[20] Button "Ask" @ 100,877 90x54
-[21] Button "Skills" @ 175,877 90x54
-[22] Button "Apps" @ 250,877 90x54
-[23] Button "Control" @ 325,877 90x54
-[24] Switch "Probe toggle" (on) (under the tab bar: scroll) @ 339,913 63x28 refused: the tab bar
+[17] Button "Probe stepper 2, Decrement" value="2" @ 306,794 47x32
+[18] Button "Probe stepper 2, Increment" value="2" @ 353,794 47x32
+[19] StaticText "Probe compact date" @ 40,858 155x20
+[20] Button "Date Picker" value="Jan 15, 2027" @ 279,851 121x34
+[21] Button "Playground" (selected) @ 25,877 90x54
+[22] Button "Ask" @ 100,877 90x54
+[23] Button "Skills" @ 175,877 90x54
+[24] Button "Apps" @ 250,877 90x54
+[25] Button "Control" @ 325,877 90x54
+[26] Switch "Probe toggle" (on) (under the tab bar: scroll) @ 339,913 63x28 refused: the tab bar
 … more below; scroll down
 
 == p4d-controls-03-row1-after-runner-swipe-tree
@@ -1293,14 +1301,16 @@ App: Jarvis (dev.jarvis.app)
 [16] Button "Show tabs" @ 20,674 400x52
 [17] Cell "Values" @ 20,744 400x40
 [18] Button "Probe stepper 2" value="2" @ 40,794 360x32
-[19] StaticText "Probe compact date" @ 40,858 155x20
-[20] Button "Date Picker" value="Jan 15, 2027" @ 279,851 121x34
-[21] Button "Playground" (selected) @ 25,877 90x54
-[22] Button "Ask" @ 100,877 90x54
-[23] Button "Skills" @ 175,877 90x54
-[24] Button "Apps" @ 250,877 90x54
-[25] Button "Control" @ 325,877 90x54
-[26] Switch "Probe toggle" (on) (under the tab bar: scroll) @ 339,913 63x28 refused: the tab bar
+[19] Button "Probe stepper 2, Decrement" value="2" @ 306,794 47x32
+[20] Button "Probe stepper 2, Increment" value="2" @ 353,794 47x32
+[21] StaticText "Probe compact date" @ 40,858 155x20
+[22] Button "Date Picker" value="Jan 15, 2027" @ 279,851 121x34
+[23] Button "Playground" (selected) @ 25,877 90x54
+[24] Button "Ask" @ 100,877 90x54
+[25] Button "Skills" @ 175,877 90x54
+[26] Button "Apps" @ 250,877 90x54
+[27] Button "Control" @ 325,877 90x54
+[28] Switch "Probe toggle" (on) (under the tab bar: scroll) @ 339,913 63x28 refused: the tab bar
 … more below; scroll down
 
 == p4d-controls-04-controls-before-full-swipe-runner-tree
@@ -1323,15 +1333,17 @@ App: Jarvis (dev.jarvis.app)
 [13] Button "Show tabs" @ 20,622 400x52
 [14] Cell "Values" @ 20,692 400x40
 [15] Button "Probe stepper 2" value="2" @ 40,742 360x32
-[16] StaticText "Probe compact date" @ 40,806 155x20
-[17] Button "Date Picker" value="Jan 15, 2027" @ 279,799 121x34
-[18] Switch "Probe toggle" (on) @ 339,861 63x28 tap 371,870
-[19] Button "Playground" (selected) @ 25,877 90x54
-[20] Button "Ask" @ 100,877 90x54
-[21] Button "Skills" @ 175,877 90x54
-[22] Button "Apps" @ 250,877 90x54
-[23] Button "Control" @ 325,877 90x54
-[24] SecureTextField "Probe empty secret" (under the tab bar: scroll) @ 40,916 360x21 refused: the tab bar
+[16] Button "Probe stepper 2, Decrement" value="2" @ 306,742 47x32
+[17] Button "Probe stepper 2, Increment" value="2" @ 353,742 47x32
+[18] StaticText "Probe compact date" @ 40,806 155x20
+[19] Button "Date Picker" value="Jan 15, 2027" @ 279,799 121x34
+[20] Switch "Probe toggle" (on) @ 339,861 63x28 tap 371,870
+[21] Button "Playground" (selected) @ 25,877 90x54
+[22] Button "Ask" @ 100,877 90x54
+[23] Button "Skills" @ 175,877 90x54
+[24] Button "Apps" @ 250,877 90x54
+[25] Button "Control" @ 325,877 90x54
+[26] SecureTextField "Probe empty secret" (under the tab bar: scroll) @ 40,916 360x21 refused: the tab bar
 … more below; scroll down
 
 == p4d-controls-06-tabs-tree
@@ -1351,63 +1363,68 @@ App: Jarvis (dev.jarvis.app)
 [4] StaticText "Controls 2" @ 179,74 82x21
 [5] Cell "Values" @ 20,88 400x40 tap 220,122
 [6] Button "Probe stepper 2" value="2" @ 40,139 360x32
-[7] StaticText "Probe compact date" @ 40,203 155x20
-[8] Button "Date Picker" value="Jan 15, 2027" @ 279,196 121x34
-[9] Switch "Probe toggle" (on) @ 339,257 63x28
-[10] SecureTextField "Probe empty secret" @ 40,313 360x21
-[11] SecureTextField "Probe filled secret" @ 40,365 360x20
-[12] Picker value="8 o’clock" @ 110,403 55x291
-[13] Picker value="00 minutes" @ 170,403 50x291
-[14] Picker value="AM" @ 225,403 65x291
-[15] StaticText "Probe wheel time" @ 40,417 132x20
-[16] Cell "Selection" @ 20,690 400x40
-[17] Cell "Probe inline choice" @ 20,730 400x52
-[18] Button "Alpha" @ 20,782 400x52
-[19] Button "Beta" (selected) @ 20,834 400x52
-[20] Button "Playground" (selected) @ 25,877 90x54
-[21] Button "Ask" @ 100,877 90x54
-[22] Button "Skills" @ 175,877 90x54
-[23] Button "Apps" @ 250,877 90x54
-[24] Button "Control" @ 325,877 90x54
-[25] Button "Gamma" (under the tab bar: scroll) @ 20,886 400x52 refused: the tab bar
-[26] Button "Check row 1" (under the tab bar: scroll) @ 20,938 400x18 refused: the tab bar
+[7] Button "Probe stepper 2, Decrement" value="2" @ 306,139 47x32
+[8] Button "Probe stepper 2, Increment" value="2" @ 353,139 47x32
+[9] StaticText "Probe compact date" @ 40,203 155x20
+[10] Button "Date Picker" value="Jan 15, 2027" @ 279,196 121x34
+[11] Switch "Probe toggle" (on) @ 339,257 63x28
+[12] SecureTextField "Probe empty secret" @ 40,313 360x21
+[13] SecureTextField "Probe filled secret" @ 40,365 360x20
+[14] Picker value="8 o’clock" @ 110,403 55x291
+[15] Picker value="00 minutes" @ 170,403 50x291
+[16] Picker value="AM" @ 225,403 65x291
+[17] StaticText "Probe wheel time" @ 40,417 132x20
+[18] Cell "Selection" @ 20,690 400x40
+[19] Cell "Probe inline choice" @ 20,730 400x52
+[20] Button "Alpha" @ 20,782 400x52
+[21] Button "Beta" (selected) @ 20,834 400x52
+[22] Button "Playground" (selected) @ 25,877 90x54
+[23] Button "Ask" @ 100,877 90x54
+[24] Button "Skills" @ 175,877 90x54
+[25] Button "Apps" @ 250,877 90x54
+[26] Button "Control" @ 325,877 90x54
+[27] Button "Gamma" (under the tab bar: scroll) @ 20,886 400x52 refused: the tab bar
+[28] Button "Check row 1" (under the tab bar: scroll) @ 20,938 400x18 refused: the tab bar
 … more below; scroll down
 
 == p4d-controls-10-compact-date-open-tree
 App: Jarvis (dev.jarvis.app)
 [1] Button "dismiss popup" @ 0,0 440x956 tap 220,637
 [2] Button "Month" value="January 2027" @ 83,255 320x38
-[3] Button "Friday, January 1" @ 307,325 43x38
-[4] Button "Saturday, January 2" @ 349,325 43x38
-[5] Button "Sunday, January 3" @ 93,363 43x38
-[6] Button "Monday, January 4" @ 136,363 43x38
-[7] Button "Tuesday, January 5" @ 179,363 43x38
-[8] Button "Wednesday, January 6" @ 221,363 43x38
-[9] Button "Thursday, January 7" @ 264,363 43x38
-[10] Button "Friday, January 8" @ 307,363 43x38
-[11] Button "Saturday, January 9" @ 349,363 43x38
-[12] Button "Sunday, January 10" @ 93,401 43x38
-[13] Button "Monday, January 11" @ 136,401 43x38
-[14] Button "Tuesday, January 12" @ 179,401 43x38
-[15] Button "Wednesday, January 13" @ 221,401 43x38
-[16] Button "Thursday, January 14" @ 264,401 43x38
-[17] Button "Friday, January 15" (selected) @ 307,401 43x38
-[18] Button "Saturday, January 16" @ 349,401 43x38
-[19] Button "Sunday, January 17" @ 93,439 43x38
-[20] Button "Monday, January 18" @ 136,439 43x38
-[21] Button "Tuesday, January 19" @ 179,439 43x38
-[22] Button "Wednesday, January 20" @ 221,439 43x38
-[23] Button "Thursday, January 21" @ 264,439 43x38
-[24] Button "Friday, January 22" @ 307,439 43x38
-[25] Button "Saturday, January 23" @ 349,439 43x38
-[26] Button "Sunday, January 24" @ 93,477 43x38
-[27] Button "Monday, January 25" @ 136,477 43x38
-[28] Button "Tuesday, January 26" @ 179,477 43x38
-[29] Button "Wednesday, January 27" @ 221,477 43x38
-[30] Button "Thursday, January 28" @ 264,477 43x38
-[31] Button "Friday, January 29" @ 307,477 43x38
-[32] Button "Saturday, January 30" @ 349,477 43x38
-[33] Button "Sunday, January 31" @ 93,515 43x38
+[3] Button "Show year picker" value="January 2027" @ 99,255 132x38
+[4] Button "Previous Month" @ 314,255 43x38
+[5] Button "Next Month" @ 358,255 43x38
+[6] Button "Friday, January 1" @ 307,325 43x38
+[7] Button "Saturday, January 2" @ 349,325 43x38
+[8] Button "Sunday, January 3" @ 93,363 43x38
+[9] Button "Monday, January 4" @ 136,363 43x38
+[10] Button "Tuesday, January 5" @ 179,363 43x38
+[11] Button "Wednesday, January 6" @ 221,363 43x38
+[12] Button "Thursday, January 7" @ 264,363 43x38
+[13] Button "Friday, January 8" @ 307,363 43x38
+[14] Button "Saturday, January 9" @ 349,363 43x38
+[15] Button "Sunday, January 10" @ 93,401 43x38
+[16] Button "Monday, January 11" @ 136,401 43x38
+[17] Button "Tuesday, January 12" @ 179,401 43x38
+[18] Button "Wednesday, January 13" @ 221,401 43x38
+[19] Button "Thursday, January 14" @ 264,401 43x38
+[20] Button "Friday, January 15" (selected) @ 307,401 43x38
+[21] Button "Saturday, January 16" @ 349,401 43x38
+[22] Button "Sunday, January 17" @ 93,439 43x38
+[23] Button "Monday, January 18" @ 136,439 43x38
+[24] Button "Tuesday, January 19" @ 179,439 43x38
+[25] Button "Wednesday, January 20" @ 221,439 43x38
+[26] Button "Thursday, January 21" @ 264,439 43x38
+[27] Button "Friday, January 22" @ 307,439 43x38
+[28] Button "Saturday, January 23" @ 349,439 43x38
+[29] Button "Sunday, January 24" @ 93,477 43x38
+[30] Button "Monday, January 25" @ 136,477 43x38
+[31] Button "Tuesday, January 26" @ 179,477 43x38
+[32] Button "Wednesday, January 27" @ 221,477 43x38
+[33] Button "Thursday, January 28" @ 264,477 43x38
+[34] Button "Friday, January 29" @ 307,477 43x38
+[35] Button "Saturday, January 30" @ 349,477 43x38
+[36] Button "Sunday, January 31" @ 93,515 43x38
 
 == p4d-controls-12-controls-selection-tree
 App: Jarvis (dev.jarvis.app)
@@ -1528,38 +1545,41 @@ App: Safari (com.apple.mobilesafari)
 == p6b-safari-inputs-04-date-input-tree
 App: Safari (com.apple.mobilesafari)
 [1] Button "Month" value="November 2026" @ 44,287 352x38
-[2] Button "Sunday, November 1" @ 52,357 48x50
-[3] Button "Monday, November 2" @ 100,357 48x50
-[4] Button "Tuesday, November 3" @ 148,357 48x50
-[5] Button "Wednesday, November 4" @ 196,357 48x50
-[6] Button "Thursday, November 5" @ 244,357 48x50
-[7] Button "Friday, November 6" @ 292,357 48x50
-[8] Button "Saturday, November 7" @ 340,357 48x50
-[9] Button "Sunday, November 8" @ 52,407 48x50
-[10] Button "Monday, November 9" @ 100,407 48x50
-[11] Button "Tuesday, November 10" @ 148,407 48x50
-[12] Button "Wednesday, November 11" @ 196,407 48x50
-[13] Button "Thursday, November 12" @ 244,407 48x50
-[14] Button "Friday, November 13" @ 292,407 48x50
-[15] Button "Saturday, November 14" @ 340,407 48x50
-[16] Button "Sunday, November 15" @ 52,457 48x50
-[17] Button "Monday, November 16" @ 100,457 48x50
-[18] Button "Tuesday, November 17" @ 148,457 48x50
-[19] Button "Wednesday, November 18" @ 196,457 48x50
-[20] Button "Thursday, November 19" @ 244,457 48x50
-[21] Button "Friday, November 20" @ 292,457 48x50
-[22] Button "Saturday, November 21" @ 340,457 48x50
-[23] Button "Sunday, November 22" @ 52,507 48x50
-[24] Button "Monday, November 23" @ 100,507 48x50
-[25] Button "Tuesday, November 24" @ 148,507 48x50
-[26] Button "Today, Wednesday, November 25" (selected) @ 196,507 48x50
-[27] Button "Thursday, November 26" @ 244,507 48x50
-[28] Button "Friday, November 27" @ 292,507 48x50
-[29] Button "Saturday, November 28" @ 340,507 48x50
-[30] Button "Sunday, November 29" @ 52,557 48x50
-[31] Button "Monday, November 30" @ 100,557 48x50
-[32] Button "Reset" @ 75,630 67x38
-[33] Button "Done" @ 327,630 38x38
+[2] Button "Show year picker" value="November 2026" @ 60,287 151x38
+[3] Button "Previous Month" @ 307,287 43x38
+[4] Button "Next Month" @ 351,287 43x38
+[5] Button "Sunday, November 1" @ 52,357 48x50
+[6] Button "Monday, November 2" @ 100,357 48x50
+[7] Button "Tuesday, November 3" @ 148,357 48x50
+[8] Button "Wednesday, November 4" @ 196,357 48x50
+[9] Button "Thursday, November 5" @ 244,357 48x50
+[10] Button "Friday, November 6" @ 292,357 48x50
+[11] Button "Saturday, November 7" @ 340,357 48x50
+[12] Button "Sunday, November 8" @ 52,407 48x50
+[13] Button "Monday, November 9" @ 100,407 48x50
+[14] Button "Tuesday, November 10" @ 148,407 48x50
+[15] Button "Wednesday, November 11" @ 196,407 48x50
+[16] Button "Thursday, November 12" @ 244,407 48x50
+[17] Button "Friday, November 13" @ 292,407 48x50
+[18] Button "Saturday, November 14" @ 340,407 48x50
+[19] Button "Sunday, November 15" @ 52,457 48x50
+[20] Button "Monday, November 16" @ 100,457 48x50
+[21] Button "Tuesday, November 17" @ 148,457 48x50
+[22] Button "Wednesday, November 18" @ 196,457 48x50
+[23] Button "Thursday, November 19" @ 244,457 48x50
+[24] Button "Friday, November 20" @ 292,457 48x50
+[25] Button "Saturday, November 21" @ 340,457 48x50
+[26] Button "Sunday, November 22" @ 52,507 48x50
+[27] Button "Monday, November 23" @ 100,507 48x50
+[28] Button "Tuesday, November 24" @ 148,507 48x50
+[29] Button "Today, Wednesday, November 25" (selected) @ 196,507 48x50
+[30] Button "Thursday, November 26" @ 244,507 48x50
+[31] Button "Friday, November 27" @ 292,507 48x50
+[32] Button "Saturday, November 28" @ 340,507 48x50
+[33] Button "Sunday, November 29" @ 52,557 48x50
+[34] Button "Monday, November 30" @ 100,557 48x50
+[35] Button "Reset" @ 75,630 67x38
+[36] Button "Done" @ 327,630 38x38
 
 == p6b-safari-inputs-07-file-input-tree
 App: Safari (com.apple.mobilesafari)
@@ -1648,16 +1668,25 @@ Keyboard: visible
 [1] Button "Emoji" @ 0,3 65x80
 [2] Button "Back" (disabled) @ 72,10 44x44 tap 94,17
 [3] Button "Bookmarks" @ 128,10 44x44 tap 150,17
-[4] Button "Address" value="‎127.0.0.1" (selected) (covered) @ 298,10 360x44 refused: TextField "Address" inside it
-[5] Button "Share" @ 752,10 44x44 tap 774,17
-[6] Button "New tab" @ 796,10 44x44 tap 818,17
-[7] Button "Tabs" @ 840,10 44x44 tap 862,17
-[8] StaticText "Web probe" @ 72,30 111x27
-[9] Button (covered) @ 72,64 812x36 refused: Other "Probe3 web"
-[10] Button "Probe tap target" (covered) @ 72,65 152x29 refused: Button ""
-[11] StaticText "taps:1" @ 228,63 59x28 no point
-[12] TextField "Probe mirror" value="land" (focused) @ 72,105 216x12
-[13] StaticText "typed:land" @ 291,104 106x13
+[4] Button "Address" value="‎127.0.0.1" (selected) @ 298,10 360x44 tap 478,17
+[5] Button "Page Menu" (covered) @ 302,14 38x36 refused: Other "Web probe"
+[6] Button "Reload Page" @ 619,10 30x44 tap 634,17
+[7] Button "Share" @ 752,10 44x44 tap 774,17
+[8] Button "New tab" @ 796,10 44x44 tap 818,17
+[9] Button "Tabs" @ 840,10 44x44 tap 862,17
+[10] StaticText "Web probe" @ 72,30 111x27
+[11] Button (covered) @ 72,64 812x36 refused: Other "Probe3 web"
+[12] Button "Probe tap target" (covered) @ 72,65 152x29 refused: [13]
+[13] Button value="Start Page" (covered) @ 74,66 132x32 refused: [12]
+[14] Button value="Received" (covered) @ 209,66 132x32 refused: [15]
+[15] StaticText "taps:1" @ 228,63 59x28 no point
+[16] Button value="Probe3 web" (covered) @ 344,66 132x32 refused: Other "Probe3 web"
+[17] Button value="Received" (covered) @ 479,66 132x32 refused: Other "Probe3 web"
+[18] Button value="127.0.0.1" (covered) @ 615,66 132x32 refused: Other "Probe3 web"
+[19] Button value="Probe3 web" (selected) (covered) @ 750,66 132x32 refused: Other "Probe3 web"
+[20] Button "Close" (covered) @ 750,66 32x32 refused: Other "Probe3 web"
+[21] TextField "Probe mirror" value="land" (focused) @ 72,105 216x12
+[22] StaticText "typed:land" @ 291,104 106x13
 … more below; scroll down
 
 == run147-safari-form-05-tree

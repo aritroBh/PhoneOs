@@ -1,4 +1,5 @@
 import Foundation
+import JarvisCore
 
 /// What Siri or a Shortcuts automation is answered when it started a task or a workflow.
 ///
@@ -9,8 +10,13 @@ import Foundation
 public enum ExternalAnswer: Sendable, Equatable {
     /// It did not start: why, in the owner's words.
     case refused(String)
+    /// Jarvis cannot read its rules or its workflows (yet). The words name nothing of the owner's,
+    /// so a locked phone says them too: before the first unlock they are the reason.
+    case notReady(String)
     /// No workflow that is on has this key, name or id.
     case unknown(String)
+    /// The workflow of that name starts by hand or with its phrase only.
+    case startsOtherwise(Workflow)
     /// Its schedule started the workflow for this minute: it does not start twice.
     case startedBySchedule(workflow: String)
     /// It goes on after the time iOS gives an intent (`nil`: a plain task).
@@ -20,8 +26,10 @@ public enum ExternalAnswer: Sendable, Equatable {
     public func text(phoneLocked: Bool) -> String {
         if phoneLocked {
             return switch self {
+            case .notReady(let why): why
             case .refused: "Jarvis could not start it. Unlock the phone and open Jarvis to see why."
-            case .unknown: "Jarvis has no such workflow, or it is off."
+            // The same words for both: a locked phone does not tell whether there is one.
+            case .unknown, .startsOtherwise: "Jarvis has no such workflow for Siri and Shortcuts, or it is off."
             case .startedBySchedule: "Its schedule has started it already."
             case .running: "Jarvis is working on it."
             case .ended(_, _, succeeded: true): "Jarvis is done."
@@ -29,8 +37,9 @@ public enum ExternalAnswer: Sendable, Equatable {
             }
         }
         return switch self {
-        case .refused(let why): why
+        case .refused(let why), .notReady(let why): why
         case .unknown(let key): "There is no workflow \u{201C}\(key)\u{201D} (or it is off)."
+        case .startsOtherwise(let workflow): Self.howItStarts(workflow)
         case .startedBySchedule(let name):
             "\u{201C}\(name)\u{201D} was already started by its schedule for this time. Run now on its page in Jarvis starts it again."
         case .running(workflow: nil): "Jarvis is still working on it."
@@ -38,5 +47,13 @@ public enum ExternalAnswer: Sendable, Equatable {
         case .ended(workflow: nil, let summary, _): summary
         case .ended(let name?, let summary, _): "\(name): \(summary)"
         }
+    }
+
+    private static func howItStarts(_ workflow: Workflow) -> String {
+        if case .phrase(let phrase) = workflow.trigger {
+            return "\u{201C}\(workflow.name)\u{201D} starts with its phrase: \u{201C}\(phrase)\u{201D}. Say or type it on Ask, or tell Siri \u{201C}Ask Jarvis\u{201D}."
+        }
+        return "\u{201C}\(workflow.name)\u{201D} starts only by hand: tap Run now on its page in Jarvis. "
+            + "To start it from Shortcuts, edit it and choose Shortcuts under When."
     }
 }

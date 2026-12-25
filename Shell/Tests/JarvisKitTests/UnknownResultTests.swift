@@ -85,7 +85,9 @@ struct UnknownResultTests {
         let unknown = events.compactMap { if case .actResult(let r) = $0, r.failure == .unanswered { return r } else { return nil } }
         #expect(unknown.count == 1)
         #expect(unknown.first?.error?.contains("timed out") == true)
-        #expect(model.requests.last?.user.contains("seems done: no answer from the phone's runner") == true)
+        // The turn after that tap said so.
+        let told = model.requests.last?.userParts ?? []
+        #expect(told.filter { $0.contains("seems done: no answer from the phone's runner") }.count == 1)
     }
 
     @Test("a command that never left is a failed one, with the reason")
