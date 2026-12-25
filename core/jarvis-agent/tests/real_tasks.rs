@@ -910,6 +910,36 @@ fn what_lies_over_a_page_is_seen_in_recorded_trees() {
     }
 }
 
+/// A step that is sent on the page as it is now counts as an answer that came in time: refused
+/// ones before it and after it are no longer in a row, after which a task ends (LAST-10).
+#[test]
+fn a_step_that_is_sent_after_all_ends_the_row_of_refused_answers() {
+    let shop = page("Shop", rows(&["Welcome", "Button:Delete list"]));
+    let more = page(
+        "Shop",
+        rows(&["Welcome", "Button:Coupons", "Button:Delete list"]),
+    );
+    let settings = recorded("settings-at-first");
+    let then = recorded("settings-optimizing-row");
+    let mut p = Phone1::new(config(), "Do it");
+    let refused = |p: &mut Phone1| {
+        let question = p.yes(&shop, &tap(&shop, "Delete list"));
+        assert_eq!(question.category, RiskCategory::Delete);
+        assert_refused(&came(&p.looks(&more)), "a deletion");
+        let waits = p.model(r#"{"action":"wait","ms":1000}"#);
+        assert!(matches!(waits, Effect::Act(_)), "{waits:?}");
+        p.step(Event::ActResult(RunnerResult::ok()));
+    };
+    refused(&mut p);
+    refused(&mut p);
+    // Asked about what was read in the shop.
+    let question = p.yes(&settings, &tap(&settings, "General"));
+    assert!(question.flow_only);
+    assert_pressed(&came(&p.looks(&then)), &then, "General");
+    p.step(Event::ActResult(RunnerResult::ok()));
+    refused(&mut p);
+}
+
 // ---- REAL-6: a step that was left out, and the `done` after it ---------------------------
 
 /// The step `reply` on `asked`, answered with yes and then left out because the phone shows

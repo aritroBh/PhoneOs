@@ -2901,6 +2901,10 @@ impl Session {
             );
         }
         if let Some((action, step)) = self.found_again(&look) {
+            if matches!(step, Prepared::Execute(_)) {
+                // (It is sent, as after an answer that comes in time.)
+                self.stale_approvals = 0;
+            }
             return self.dispatch(now, &action, look.pending.source, Ok(step));
         }
         self.approval_stale(now, &look.pending)
