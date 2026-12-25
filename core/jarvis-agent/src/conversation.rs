@@ -233,9 +233,10 @@ impl Conversation {
             .map(|r| r.number)
     }
 
-    /// The numbers of the rows in front of the model.
-    pub(crate) fn numbers(&self) -> impl Iterator<Item = u32> + '_ {
-        self.rows.iter().map(|r| r.number)
+    /// The rows in front of the model: the place of each on the screen, and the number the
+    /// model knows it by.
+    pub(crate) fn rows(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.rows.iter().map(|r| (r.index, r.number))
     }
 
     /// The first and the last number the same rows get in a whole prompt, if there are any.
@@ -501,6 +502,7 @@ mod tests {
     fn parts(screen: &CompactScreen) -> PromptParts<'_> {
         PromptParts {
             task: "t",
+            address: None,
             answers: &[],
             tools: Vec::new(),
             tools_note: None,

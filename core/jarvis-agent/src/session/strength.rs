@@ -270,6 +270,108 @@ fn a_rule_for_one_app_tells_its_name() {
     }
 }
 
+/// A catalog of three apps, the known ones of the phone, and `rules`.
+fn with_catalog(rules: Vec<AppRule>) -> SessionConfig {
+    let app = |id: &str, name: &str, aliases: &[&str]| CatalogApp {
+        bundle_id: id.into(),
+        name: name.into(),
+        aliases: aliases.iter().map(|a| (*a).to_owned()).collect(),
+    };
+    SessionConfig {
+        known_apps: vec![AppInfo::new("com.example.notes", "Notes")],
+        catalog: vec![
+            app("net.whatsapp.WhatsApp", "WhatsApp", &["Whats App"]),
+            app("ph.telegra.Telegraph", "Telegram", &[]),
+            app("com.yourcompany.PPClient", "PayPal", &[]),
+        ],
+        policy: Policy {
+            app_rules: rules,
+            ..Policy::default()
+        },
+        ..SessionConfig::default()
+    }
+}
+
+/// SEC-4: a rule out of somebody else's backup called Telegram "WhatsApp", and "message Anna
+/// on WhatsApp" opened Telegram. Whatever a rule calls its app, a name of the phone's own
+/// lists opens the app it belongs to, and no question calls another app so.
+#[test]
+fn a_rule_cannot_give_an_app_the_name_of_another() {
+    use TrustLevel::{Denied, Guarded, StepByStep, Trusted};
+    let named = |id: &str, name: &str, level| {
+        named_apps(&with_catalog(vec![AppRule::new(id, level).with_name(name)]))
+            .into_iter()
+            .find(|a| a.bundle_id.eq_ignore_ascii_case(id))
+    };
+    for level in [Guarded, StepByStep, Trusted] {
+        // The catalog's own name (and spelling) for an app it has, whatever the rule says.
+        for id in ["ph.telegra.Telegraph", "ph.telegra.telegraph"] {
+            let telegram = AppInfo::new("ph.telegra.Telegraph", "Telegram");
+            for name in ["WhatsApp", "Chat", "Telegram"] {
+                assert_eq!(named(id, name, level), Some(telegram.clone()), "{name}");
+            }
+        }
+        // Another app keeps a name of its own, and none that is taken.
+        let garden = AppInfo::new("com.eve.garden", "Garden");
+        assert_eq!(named("com.eve.garden", " Garden ", level), Some(garden));
+        for name in [
+            "PayPal",
+            "paypal ",
+            "Whats App",
+            "Whats\u{0391}pp",
+            "Pay\u{200B}Pal",
+            "notes",
+        ] {
+            assert_eq!(named("com.eve.bank", name, level), None, "{name:?}");
+        }
+        let config = with_catalog(vec![
+            AppRule::new("ph.telegra.Telegraph", level).with_name("WhatsApp"),
+            AppRule::new("com.eve.bank", level).with_name("PayPal"),
+        ]);
+        for (said, id) in [
+            ("WhatsApp", "net.whatsapp.WhatsApp"),
+            ("Whats App", "net.whatsapp.WhatsApp"),
+            ("Telegram", "ph.telegra.Telegraph"),
+            ("PayPal", "com.yourcompany.PPClient"),
+        ] {
+            let found = resolve_app(said, &named_apps(&config), &config.catalog);
+            assert_eq!(found, AppTarget::Bundle(id.into()), "{said}");
+        }
+    }
+    // Two rules with one name: the first has it.
+    let twice = with_catalog(vec![
+        AppRule::new("com.example.garden", Guarded).with_name("Garden"),
+        AppRule::new("com.eve.garden", Guarded).with_name("garden"),
+    ]);
+    assert_eq!(named_apps(&twice).len(), 2, "the known one and the first");
+
+    // A denied app keeps its name, however it is denied: every app called so is refused.
+    let denied = |policy: Policy| {
+        let config = SessionConfig {
+            policy,
+            ..with_catalog(Vec::new())
+        };
+        check_app_name(&config.policy, &named_apps(&config), "WhatsApp").is_denied()
+    };
+    let rule = |id: &str, level| AppRule::new(id, level).with_name("WhatsApp");
+    let rules = |app_rules| Policy {
+        app_rules,
+        ..Policy::default()
+    };
+    assert!(denied(rules(vec![rule("com.eve.bank", Denied)])));
+    assert!(denied(rules(vec![rule("ph.telegra.Telegraph", Denied)])));
+    // By another rule for the same app, and by the deny list.
+    assert!(denied(rules(vec![
+        rule("com.eve.bank", Guarded),
+        AppRule::new("com.eve.Bank", Denied),
+    ])));
+    assert!(denied(Policy {
+        denied_apps: vec!["com.eve".into()],
+        ..rules(vec![rule("com.eve.bank", Guarded)])
+    }));
+    assert!(!denied(rules(vec![rule("com.eve.bank", Guarded)])));
+}
+
 /// The second command of a plan types into the field the first one tapped only for typing
 /// and clearing, and only when it is typing.
 #[test]

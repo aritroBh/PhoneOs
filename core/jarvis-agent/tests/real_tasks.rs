@@ -674,6 +674,15 @@ fn a_step_that_would_be_asked_about_on_the_new_screen_is_not_done() {
     assert_refused(&first_use(&with_first("Total $49.00")), "a price came in");
     let harmless = with_first("New");
     assert_pressed(&first_use(&harmless), &harmless, "Continue");
+    // The other way round: they said yes to a payment, and the price is gone.
+    let priced = with_first("Total $49.00");
+    let mut p = Phone1::new(config(), "Do it");
+    let question = p.yes(&priced, &tap(&priced, "Continue"));
+    assert_ne!(question.category, RiskCategory::None);
+    assert_refused(
+        &came(&p.looks(&harmless)),
+        "another question than was answered",
+    );
     // What was read in Messages may reach the shop. The advertisement is somebody else's.
     let asked = page_of(&["Welcome", "Button:Orders", "Button:Lists", "Button:Help"]);
     let rows_then = [
@@ -1061,6 +1070,16 @@ fn a_step_left_out_without_a_question_is_judged_alike() {
             "" => scroll("swipe", "up"),
             _ => tap(asked, label),
         };
+        // Given back once, with another app in front.
+        let mut p = Phone1::new(config(), "What does the blue kettle cost?");
+        assert!(matches!(p.shows(asked), Effect::Infer(_)));
+        assert!(matches!(p.model(&reply), Effect::Act(_)));
+        p.step(Event::ActResult(RunnerResult::stale("com.example.other")));
+        assert!(matches!(p.shows(asked), Effect::Infer(_)));
+        let outcome = p.says_done();
+        judge(&outcome, &format!("given back: {label}"));
+
+        // Until it counts as left out.
         let mut p = Phone1::new(config(), "What does the blue kettle cost?");
         assert!(matches!(p.shows(asked), Effect::Infer(_)));
         loop {

@@ -571,6 +571,7 @@ fn progress_for_viewer(p_: SessionProgress) -> p::Progress {
         stale_plans,
         screen_locked,
         screen_hidden,
+        private_end,
         owner_need,
         owner_wait_ms,
     } = p_;
@@ -588,6 +589,7 @@ fn progress_for_viewer(p_: SessionProgress) -> p::Progress {
         stale_plans,
         screen_locked,
         screen_hidden,
+        private_end,
         owner_need: owner_need.map(Into::into),
         owner_wait_ms,
     }

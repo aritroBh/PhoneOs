@@ -27,19 +27,23 @@ impl Session {
     /// any other ([`Session::record_failure`]), but where it only leads somewhere it does not
     /// speak against a `done`.
     pub(super) fn record_left_out(&mut self, pending: &Pending, result: &str) {
-        let risk = self.tried_step(pending).risk;
-        let look = Look {
-            screen: pending.before.clone(),
-            around: pending.around.clone(),
-        };
-        if pending.stage != Stage::Whole
-            || !only_leads(&pending.gate, risk, &look, pending.bound_raw.as_deref())
-        {
+        if !self.only_led(pending) {
             return self.record_failure(pending, result);
         }
         self.budget.record_failure();
         self.recorder.step_failed();
         self.did_not_work(pending, result);
+    }
+
+    /// Whether `pending`, of which nothing was sent, would only have led somewhere.
+    pub(super) fn only_led(&self, pending: &Pending) -> bool {
+        let risk = self.tried_step(pending).risk;
+        let look = Look {
+            screen: pending.before.clone(),
+            around: pending.around.clone(),
+        };
+        pending.stage == Stage::Whole
+            && only_leads(&pending.gate, risk, &look, pending.bound_raw.as_deref())
     }
 }
 

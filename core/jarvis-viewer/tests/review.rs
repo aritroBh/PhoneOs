@@ -485,6 +485,7 @@ fn unknowns_round_trip() {
         elements_truncated: false,
         frame_key: None,
         focused_input_secure: None,
+        withheld: false,
     };
     let step = ViewerStep {
         number: 1,
