@@ -57,34 +57,49 @@ fn the_look_at_a_denied_app_is_withheld() {
         let ended = matches!(&effect, Effect::Finished(o) if o.status == OutcomeStatus::Blocked);
         assert_eq!(ended, denied, "{app}: {effect:?}");
         assert_eq!(s.progress().screen_hidden, denied, "{app}");
+        // The sentence names the app: a device is told the end in other words.
+        assert_eq!(s.progress().private_end, denied, "{app}");
     }
 }
 
-/// A task that wants a denied app opened ends when it does not leave it. No screen of that app
-/// was seen, but the last sentence names it, so this end is withheld like a look at it.
-/// Failed before: nothing was said to be hidden.
+/// A task that keeps going for a denied app ends with a sentence that names it, and so does one
+/// whose model calls that a success. No screen of the app was seen; the session says that no
+/// device is told these words. An end without such an app keeps them.
+/// Failed before: nothing said so.
 #[test]
-fn an_end_that_names_a_denied_app_is_withheld() {
-    let task = TaskSpec::new("t", "Open Passwords");
-    let mut s = Session::new(SessionConfig::default(), task, MemoryStore::new());
-    let _ = s.step(TimedEvent::new(1, Event::Start));
-    let mut effect = s.step(TimedEvent::new(2, look("com.example.shop")));
-    for now in 3..20 {
-        if let Effect::Finished(o) = &effect {
-            assert_eq!(o.status, OutcomeStatus::Blocked, "{o:?}");
-            assert!(o.summary.contains("com.apple.Passwords"), "{o:?}");
-            assert!(s.progress().screen_hidden);
-            return;
+fn an_end_that_names_a_denied_app_is_for_the_owner_alone() {
+    let open = r#"{"action":"open_app","app":"com.apple.Passwords"}"#;
+    let done = r#"{"action":"done","summary":"All done"}"#;
+    let shop = r#"{"action":"open_app","app":"No Such App"}"#;
+    for (replies, private) in [
+        ([open, open], true),
+        ([open, done], true),
+        ([shop, done], false),
+    ] {
+        let task = TaskSpec::new("t", "Open Passwords");
+        let mut s = Session::new(SessionConfig::default(), task, MemoryStore::new());
+        let _ = s.step(TimedEvent::new(1, Event::Start));
+        let mut effect = s.step(TimedEvent::new(2, look("com.example.shop")));
+        let mut replies = replies.into_iter();
+        for now in 3..20 {
+            if matches!(effect, Effect::Finished(_)) {
+                break;
+            }
+            assert!(!s.progress().private_end, "{effect:?}");
+            let event = match effect {
+                Effect::Infer(_) => Event::ModelOutput(ModelOutput {
+                    text: replies.next().unwrap_or(done).into(),
+                }),
+                Effect::Observe { .. } => look("com.example.shop"),
+                other => panic!("{other:?}"),
+            };
+            effect = s.step(TimedEvent::new(now, event));
         }
-        assert!(!s.progress().screen_hidden, "{effect:?}");
-        let event = match effect {
-            Effect::Infer(_) => Event::ModelOutput(ModelOutput {
-                text: r#"{"action":"open_app","app":"com.apple.Passwords"}"#.into(),
-            }),
-            Effect::Observe { .. } => look("com.example.shop"),
-            other => panic!("{other:?}"),
+        let Effect::Finished(end) = effect else {
+            panic!("did not end: {effect:?}")
         };
-        effect = s.step(TimedEvent::new(now, event));
+        assert_ne!(end.status, OutcomeStatus::Success, "{end:?}");
+        assert_eq!(end.summary.contains("Passwords"), private, "{end:?}");
+        assert_eq!(s.progress().private_end, private, "{end:?}");
     }
-    panic!("did not end: {effect:?}");
 }

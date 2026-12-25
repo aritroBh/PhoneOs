@@ -217,7 +217,8 @@ fn a_paired_device_hears_nothing_of_a_sign_in() {
 
 const NOBODY_CAME: &str = "Task stopped: it waited too long for a step only you can do";
 
-fn step(phase: Phase, need: Option<OwnerNeed>, app: &str, hidden: bool) -> LocalEvent {
+/// `private`: the screen is one no device may see, and an end says what is the owner's alone.
+fn step(phase: Phase, need: Option<OwnerNeed>, app: &str, private: bool) -> LocalEvent {
     LocalEvent::Progress {
         progress: Progress {
             step: 3,
@@ -225,7 +226,8 @@ fn step(phase: Phase, need: Option<OwnerNeed>, app: &str, hidden: bool) -> Local
             owner_need: need,
             app: Some(app.into()),
             last_action: Some(Action::Tap { element: 4 }),
-            screen_hidden: hidden,
+            screen_hidden: private,
+            private_end: private && phase == Phase::Finished,
             ..Progress::default()
         },
         screen_text: Some("Pay $4.99 with Visa".into()),
@@ -279,16 +281,16 @@ fn the_end_of_a_wait_says_neither_where_nor_for_what() {
     let sheet = "com.apple.PassbookUIService";
     let pay = Some(OwnerNeed::ApplePay);
     let summary = "Stopped: Jarvis waited 10 min for you in Acme, for Apple Pay (the limit is 10 min). Nothing went wrong with the task; run it again when you have the phone at hand.";
-    let ends = |hidden: bool| {
+    let ends = |private: bool| {
         [
             step(Phase::WaitingForOwner, pay, sheet, false),
             // The step that ends the task: it waits for nothing any more.
-            step(Phase::Finished, None, sheet, hidden),
+            step(Phase::Finished, None, sheet, private),
         ]
     };
-    // Also when the core did not say that this last screen is hidden.
-    for hidden in [true, false] {
-        for told in told_of_the_end(&ends(hidden), OutcomeStatus::Interrupted, summary) {
+    // Also when the core did not say so of this last step.
+    for private in [true, false] {
+        for told in told_of_the_end(&ends(private), OutcomeStatus::Interrupted, summary) {
             assert!(told.contains(NOBODY_CAME), "{told}");
             for secret in ["Passbook", "Acme", "Apple Pay", "Visa", "tap", "locked"] {
                 assert!(!told.contains(secret), "{secret}: {told}");
@@ -318,16 +320,26 @@ fn the_end_of_a_wait_says_neither_where_nor_for_what() {
 }
 
 /// A task that came to an app the owner denies ends there. Which app, and why, is on the
-/// phone; a device hears that the safety policy stopped the task. A stop for another reason
-/// keeps its words. Failed before: the sentence and the progress named the app.
+/// phone; a device hears that the safety policy stopped the task, or that it failed. A stop
+/// for another reason keeps its words. Failed before: the sentence and the progress named it.
 #[test]
 fn a_denied_app_is_not_named_to_a_device() {
     let bank = "com.example.bank";
-    let summary = "Stopped: com.example.bank is on the deny list, so Jarvis will not operate it.";
     let at_it = [step(Phase::Finished, None, bank, true)];
-    for told in told_of_the_end(&at_it, OutcomeStatus::Blocked, summary) {
-        assert!(told.contains("Task stopped by the safety policy"), "{told}");
-        assert!(!told.contains("bank") && !told.contains("deny"), "{told}");
+    let stopped = "Stopped: com.example.bank is on the deny list, so Jarvis will not operate it.";
+    let failed = "Not confirmed: the last step failed (com.example.bank is on the deny list).";
+    for (status, summary, general) in [
+        (
+            OutcomeStatus::Blocked,
+            stopped,
+            "Task stopped by the safety policy",
+        ),
+        (OutcomeStatus::Failed, failed, "Task failed"),
+    ] {
+        for told in told_of_the_end(&at_it, status, summary) {
+            assert!(told.contains(general), "{told}");
+            assert!(!told.contains("bank") && !told.contains("deny"), "{told}");
+        }
     }
     let elsewhere = [step(Phase::Finished, None, "com.example.shop", false)];
     let summary = "Blocked: the owner already declined a payment action.";

@@ -828,6 +828,7 @@ impl Session {
     /// The owner said no to the sign-in `secret` starts.
     pub(super) fn sign_in_declined(&mut self, secret: Option<&SecretStep>) {
         if let Some(SecretStep::Fill(s)) = secret {
+            self.guarded = true;
             self.sign_ins_refused.insert(s.key.clone());
         }
     }
@@ -1012,6 +1013,7 @@ impl Session {
 
     fn start_wait(&mut self, now: u64, wait: OwnerWait) -> Out {
         self.owners_turn = true;
+        self.guarded = true;
         self.owner_wait_ms = 0;
         self.owner_last_ms = now;
         self.await_owner(now, Box::new(wait))
@@ -1029,6 +1031,7 @@ impl Session {
                 wait.need.what(),
                 minutes(max)
             );
+            self.private_end = true;
             return self.finish(now, OutcomeStatus::Interrupted, &summary);
         }
         let mut reason = wait.need.sentence(some(Some(wait.place.as_str())));

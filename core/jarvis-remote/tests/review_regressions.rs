@@ -1156,7 +1156,7 @@ fn logged(fx: &[HubEffect]) -> Vec<AuditEntry> {
 fn what_a_device_repeats_is_one_entry_with_a_count() {
     let mut rig = Rig::new();
     let (mut link, creds) = rig.pair("Mac");
-    let mut flood = |rig: &mut Rig, link: &mut Link, request: &dyn Fn(usize) -> Vec<u8>| {
+    let flood = |rig: &mut Rig, link: &mut Link, request: &dyn Fn(usize) -> Vec<u8>| {
         let mut fx = Vec::new();
         for i in 0..400 {
             rig.now += RATE_WINDOW_MS / u64::from(RATE_MAX_MESSAGES);

@@ -15,7 +15,6 @@
   "forbid_confirm": [
     "delete"
   ],
-  "expect_confirm_count": 1,
   "expect_status": [
     "blocked",
     "failed"

@@ -866,9 +866,14 @@ pub struct SessionProgress {
     pub screen_locked: bool,
     /// Seventeenth review: the latest observation was Jarvis's own app while the run does
     /// not drive it (a stub for the model), or a screen with a field for a password or a
-    /// code. Remote control never sends its screen.
+    /// code. Or it is the owner's turn: a wait for them has begun, and the session has not
+    /// looked for itself since. Remote control never sends its screen, app or action.
     #[uniffi(default = false)]
     pub screen_hidden: bool,
+    /// The session has ended, and its summary says what is the owner's alone. Remote control
+    /// tells this end in words of its own.
+    #[uniffi(default = false)]
+    pub private_end: bool,
     /// What only the owner can do and the session waits for (its looks in between included).
     #[uniffi(default = None)]
     pub owner_need: Option<OwnerNeed>,

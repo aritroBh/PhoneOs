@@ -10,7 +10,7 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | OBS-4 | medium | Small controls at the right edge of a scrolling page are always refused, because iOS's invisible scroll indicator counts as content drawn over them | fixed in `a2a1f80e` |
 | OBS-5 | medium | A text that equals a neighbouring button's label is dropped: a keypad's display or the chosen option is invisible, and the tap reads "nothing changed" | fixed in `6ed77bad` |
 | OBS-6 | medium | A control that floats over a list is refused because rows scroll under it: Spotlight's field cannot be cleared, a floating Compose button never works | fixed in `710352f4` |
-| OBS-7 | medium | Rows outside their own list's visible area are listed as shown and tapped outside the list | reported |
+| OBS-7 | medium | Rows outside their own list's visible area are listed as shown and tapped outside the list | fixed in `d65c32af` |
 | OBS-8 | medium | A list row that shows no StaticText, image or control of its own disappears with everything in it | fixed in `6ed77bad` |
 | OBS-9 | low | The on/off state of Spotlight's settings rows is lost, and a tap that switched one reads as "nothing changed" | fixed in `6ed77bad` |
 | OBS-10 | low | In landscape or full screen, a changed text in the top 54 points is not a change: the model is told nothing happened | reported |
@@ -129,6 +129,8 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 **Test.** On this capture every listed row of uikit.table has its tap point inside {{0, 148.3}, {440, 320}}, and "Table row 8" is not listed.
 
 **Trace.** layout.rs 546-566 clips only to the screen and the keyboard -> compact.rs 1091-1095 keeps the row with its full frame -> hit.rs tap_spot returns the centre of that frame -> commands.rs 163 sends it. The runner's `visible` flag does not help: it is computed from the node's own frame and the screen (compact.rs 3-8). Output: "Table row 7" -> Ok(Point { x: 220.0, y: 492.8 }). Survey: 48 of 2,180 listed elements, all on this screen, the only captured one with lists that do not fill the screen.
+
+**Fixed in another way than proposed.** What a list does not show stays listed, with a mark, and is refused. The safety gate judges by the words of the listing, so a price below the fold of a page that ends above its "Continue" button has to stay (`obs7_a_text_below_the_fold_is_still_read_by_the_gate`). Rows 7 and 8 now end in "(under the edge of its list: scroll)", and what a list does not show covers nothing beside it (OBS-17).
 
 ## OBS-8. A list row that shows no StaticText, image or control of its own disappears with everything in it
 

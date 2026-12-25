@@ -137,7 +137,11 @@ fn in_the_background_the_model_keeps_to_the_limit() {
     let used = most(&seen, window);
     println!("{took:?} of processor time; limit {limit:?} in {window:?}, used {used:?}; {reply:?}");
     assert!(used <= limit, "{used:?} of {limit:?}");
-    // It did have to wait, said so while it did and afterwards, and used what it was given.
+    // It did have to wait, and said so while it did and afterwards.
     assert!(waits > 0 && reply.waited_ms > 1_000, "{waits} {reply:?}");
-    assert!(used > limit * 2 / 3, "{used:?} of {limit:?}");
+    // It used what it was given: the prompt goes in as three pieces, each half of the limit. On a
+    // machine with other work a piece can cost more than in the first call, and then only one
+    // fits into a window. How exactly the limit is used is tested with a clock of its own
+    // (`pace.rs`).
+    assert!(used > limit / 3, "{used:?} of {limit:?}");
 }

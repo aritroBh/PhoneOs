@@ -1674,6 +1674,7 @@ impl From<p::Progress> for SessionProgress {
             stale_plans,
             screen_locked,
             screen_hidden,
+            private_end,
             owner_need,
             owner_wait_ms,
         } = v;
@@ -1691,6 +1692,7 @@ impl From<p::Progress> for SessionProgress {
             stale_plans,
             screen_locked,
             screen_hidden,
+            private_end,
             owner_need: owner_need.map(Into::into),
             owner_wait_ms,
         }
@@ -1715,6 +1717,7 @@ impl TryFrom<SessionProgress> for p::Progress {
             stale_plans,
             screen_locked,
             screen_hidden,
+            private_end,
             owner_need,
             owner_wait_ms,
         } = v;
@@ -1732,6 +1735,7 @@ impl TryFrom<SessionProgress> for p::Progress {
             stale_plans,
             screen_locked,
             screen_hidden,
+            private_end,
             owner_need: owner_need.map(Into::into),
             owner_wait_ms,
         })

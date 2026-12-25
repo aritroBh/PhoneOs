@@ -1098,6 +1098,7 @@ fn every_phase_and_progress_round_trips() {
             stale_plans: 1,
             screen_locked: phase == p::Phase::WaitingForUnlock,
             screen_hidden: phase == p::Phase::Acting,
+            private_end: phase == p::Phase::Finished,
             owner_need: (phase == p::Phase::WaitingForOwner).then_some(p::OwnerNeed::Purchase),
             owner_wait_ms: 11,
         });

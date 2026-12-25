@@ -577,6 +577,18 @@ fn drive(mut c: Case) -> Run {
             Effect::AwaitUnlock { .. } => Event::DeviceUnlocked,
             Effect::CallTool(_) => panic!("no tools here"),
             Effect::Finished(o) => {
+                // An end in the session's own words that names what it needed the owner for,
+                // where, or with which account is not for a paired device.
+                let own = ["Stopped:", "Blocked:", "Not done:", "Not confirmed:"];
+                let names = |s: &str| {
+                    let told = [
+                        "Face ID", "passcode", "password", "account", "Acme", "alex", "code",
+                    ];
+                    own.iter().any(|w| s.starts_with(w)) && told.iter().any(|w| s.contains(w))
+                };
+                let private = session.progress().private_end;
+                assert!(private || !names(&o.summary), "{o:?}");
+                assert!(!private || o.status != OutcomeStatus::Success, "{o:?}");
                 r.outcome = o;
                 r.memory = session.into_memory();
                 r.world = c.world;

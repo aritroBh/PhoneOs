@@ -750,8 +750,8 @@ struct OwnEnd {
 struct Seen {
     /// The task waited for its owner at the last progress before its end.
     owner_awaited: bool,
-    /// The last progress, its end's included, was about a screen no device may see.
-    hidden: bool,
+    /// The task has ended with words that are the owner's alone (`Progress::private_end`).
+    private_end: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1523,7 +1523,7 @@ impl RemoteHub {
                 if progress.phase != jarvis_proto::Phase::Finished {
                     self.seen.owner_awaited = progress.owner_need.is_some();
                 }
-                self.seen.hidden = hidden;
+                self.seen.private_end = progress.private_end;
                 let screen_text = screen_text
                     .filter(|_| !progress.screen_locked && !progress.waiting_for_unlock && !hidden);
                 let app = progress.app.as_deref().filter(|_| !hidden);
@@ -3525,13 +3525,14 @@ fn finished_message(
 
 impl Seen {
     /// What every device is told of an end whose own words say what is the owner's alone: what
-    /// Jarvis waited for and where when nobody came, and which app they deny when it stopped
-    /// at one. A stop at any other screen no device may see is told the same way.
+    /// Jarvis needed them for and where, which account, which app they deny. When nobody came,
+    /// also if the session did not say so.
     fn fixed_end(self, status: OutcomeStatus) -> Option<&'static str> {
         match status {
-            OutcomeStatus::Interrupted if self.owner_awaited => Some(NOBODY_CAME),
-            OutcomeStatus::Blocked if self.hidden => Some(generic_finish(status)),
-            _ => None,
+            OutcomeStatus::Interrupted if self.owner_awaited || self.private_end => {
+                Some(NOBODY_CAME)
+            }
+            _ => self.private_end.then(|| generic_finish(status)),
         }
     }
 }
