@@ -282,7 +282,7 @@ pub use phrases::{
 };
 pub use redact::{
     contains_secret, credential_like_field, redact, redact_element, redact_screen, ACCOUNT_MASK,
-    CARD_MASK, CODE_MASK, KEY_MASK, SECRET_MASK,
+    CARD_MASK, CODE_MASK, KEY_MASK, NO_VALUE, SECRET_MASK,
 };
 pub use sanitize::{
     sanitize_screen_text, sanitize_screen_text_with_limit, MAX_SCREEN_TEXT_CHARS, SCREEN_BLOCK_END,
