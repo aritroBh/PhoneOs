@@ -365,6 +365,7 @@ final class HubProbe: JarvisRemoteHubProtocol, @unchecked Sendable {
     func cancelPairing() throws { try check(); try hub.cancelPairing() }
     func clockMs() throws -> UInt64 { try hub.clockMs() }
     func connectionClosed(connId: UInt64, nowMs: UInt64) throws -> [HubEffect] { try check(); return keep(try hub.connectionClosed(connId: connId, nowMs: nowMs)) }
+    func connectedDevice(connId: UInt64) throws -> String? { try hub.connectedDevice(connId: connId) }
     func connectionCount() throws -> UInt32 { try hub.connectionCount() }
     /// While set, the phone closes every new connection before its handshake (as a phone
     /// that does not accept the device does; the hub's own reasons for that, a removed

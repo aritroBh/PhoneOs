@@ -129,6 +129,10 @@ pub const FAILURE_MEMORY_MS: u64 = 15 * 60_000;
 /// Pre-authentication audit entries are merged per window of this length: the first
 /// event in a window is logged in full, the rest are counted in one summary entry.
 pub const PREAUTH_AUDIT_WINDOW_MS: u64 = 60_000;
+/// The same for what an authenticated device does, for each device and kind of entry: a
+/// device that repeats itself cannot fill the owner's log. What a device started or decided,
+/// and what the owner decided about it, is always logged in full.
+pub const DEVICE_AUDIT_WINDOW_MS: u64 = 60_000;
 /// `(device id, remote nonce)` pairs remembered to refuse replayed connect requests.
 pub const RECENT_CONNECTS: usize = 1_024;
 /// The phone-nonce counter is leased in blocks of this size (one persist per block).
@@ -226,6 +230,11 @@ pub struct AuditEntry {
     pub device_id: Option<DeviceId>,
     /// What happened.
     pub event: AuditEvent,
+    /// 0: this happened once, now. Otherwise the entry stands for what the device repeated in
+    /// the minute ([`DEVICE_AUDIT_WINDOW_MS`]) after an entry of this kind: so many more, one
+    /// after the other, without their details.
+    #[serde(default)]
+    pub more: u32,
 }
 
 /// What an [`AuditEntry`] records.
@@ -306,6 +315,66 @@ pub enum AuditEvent {
         permissions: RemotePermissions,
     },
 }
+
+/// The part of the owner's log an entry belongs to. Each part has room there that the others
+/// never use up, so that no device can push out what the owner may want to look up later.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuditShare {
+    /// What a device decided (the answer to a question), and what was decided about a device:
+    /// paired, confirmed, its permissions, removed.
+    Decided,
+    /// What a device started. A part of its own: a device can start and stop as often as it
+    /// likes.
+    Started,
+    /// The rest: who connected, what was refused, who looked on.
+    Rest,
+}
+
+impl AuditEvent {
+    /// The part of the log it belongs to.
+    pub fn share(&self) -> AuditShare {
+        match self {
+            AuditEvent::Paired { .. }
+            | AuditEvent::DeviceConfirmed
+            | AuditEvent::PendingExpired
+            | AuditEvent::Revoked
+            | AuditEvent::PermissionsChanged { .. } => AuditShare::Decided,
+            AuditEvent::Accepted { request, .. } => match request.as_str() {
+                "decision" | WATCH_SCREEN_PERMISSION => AuditShare::Decided,
+                "start_task" | "run_skill" | "run_workflow" => AuditShare::Started,
+                _ => AuditShare::Rest,
+            },
+            _ => AuditShare::Rest,
+        }
+    }
+
+    /// The entry without what may differ from one time to the next, when a device can bring it
+    /// about as often as it likes: two with the same rest are of one kind. What was started or
+    /// decided is none: every one of those is logged in full. There are only so many kinds: a
+    /// name the device chose itself (of a message nobody knows) is left out.
+    fn repeatable(&self) -> Option<AuditEvent> {
+        if self.share() != AuditShare::Rest {
+            return None;
+        }
+        match self {
+            AuditEvent::Connected | AuditEvent::Closed { .. } | AuditEvent::Denied { .. } => {
+                Some(self.clone())
+            }
+            AuditEvent::Accepted { request, .. } => Some(AuditEvent::Accepted {
+                request: request.clone(),
+                detail: None,
+            }),
+            AuditEvent::Rejected { request, code } => Some(AuditEvent::Rejected {
+                request: (request.clone()).filter(|_| *code != ErrorCode::UnknownMessage),
+                code: *code,
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// The name the change of the `watch_screen` permission has in the log.
+const WATCH_SCREEN_PERMISSION: &str = "watch_screen_permission";
 
 /// What the shell must do. Carry them out in order.
 #[derive(Debug, Clone, PartialEq)]
@@ -714,6 +783,16 @@ struct Pending {
     remote: bool,
 }
 
+/// Entries of one kind by one device since the last that was logged in full.
+#[derive(Debug)]
+struct Repeats {
+    device_id: DeviceId,
+    /// The entry without what differs from one time to the next ([`AuditEvent::repeatable`]).
+    kind: AuditEvent,
+    since_ms: u64,
+    more: u32,
+}
+
 #[derive(Debug, Default)]
 struct PreAuthAudit {
     started: bool,
@@ -756,6 +835,8 @@ pub struct RemoteHub {
     nonce_lease: u64,
     recent_connects: VecDeque<(DeviceId, [u8; NONCE_LEN])>,
     preauth: PreAuthAudit,
+    /// What authenticated devices repeat: at most one for each device and kind of entry.
+    repeats: Vec<Repeats>,
     /// Devices holding the `watch_screen` permission.
     watch_allowed: BTreeSet<DeviceId>,
     /// The Live view stream's encoder (fed by [`RemoteHub::viewer_update`]).
@@ -831,6 +912,7 @@ impl RemoteHub {
             nonce_lease: store.nonce_lease,
             recent_connects: VecDeque::new(),
             preauth: PreAuthAudit::default(),
+            repeats: Vec::new(),
             watch_allowed: watch,
             viewer: DeltaEncoder::new(),
             store_dirty: false,
@@ -1120,6 +1202,19 @@ impl RemoteHub {
             self.conns.get(&conn_id).map(|c| &c.phase),
             Some(Phase::Established { .. })
         )
+    }
+
+    /// The device on `conn_id`, once it is one this phone keeps (paired, whether confirmed yet
+    /// or not). Ask this for who is connected: the log does not say it of every connection.
+    pub fn connected_device(&self, conn_id: ConnId) -> Option<DeviceId> {
+        match self.conns.get(&conn_id)?.phase {
+            Phase::Established {
+                device_id,
+                provisional: None,
+                ..
+            } => Some(device_id),
+            _ => None,
+        }
     }
 
     /// The hub's monotonic clock as of the last call (see the module docs): the clock
@@ -1766,6 +1861,7 @@ impl RemoteHub {
         self.watch_allowed.remove(&device_id);
         self.own_ends.remove(&device_id);
         fx.push(HubEffect::StoreChanged);
+        self.flush_repeats(Some(device_id), fx);
         self.audit(None, Some(device_id), AuditEvent::Revoked, fx);
         self.close_removed(device_id, fx);
         // Stop what this device asked for, and nothing else.
@@ -1932,6 +2028,7 @@ impl RemoteHub {
             self.device_lockouts.remove(&device_id);
             self.recent_connects.retain(|(d, _)| *d != device_id);
             fx.push(HubEffect::StoreChanged);
+            self.flush_repeats(Some(device_id), fx);
             self.audit(None, Some(device_id), AuditEvent::PendingExpired, fx);
             self.close_removed(device_id, fx);
         }
@@ -1952,6 +2049,8 @@ impl RemoteHub {
             self.send(id, &ServerMessage::Removed, fx);
             self.close(id, CloseReason::Revoked, fx);
         }
+        // Its name is gone: nothing more is counted for it.
+        self.repeats.retain(|r| r.device_id != device_id);
     }
 
     fn permissions(&self, device_id: Option<DeviceId>) -> Option<RemotePermissions> {
@@ -1963,19 +2062,57 @@ impl RemoteHub {
     }
 
     fn audit(
-        &self,
+        &mut self,
         conn_id: Option<ConnId>,
         device_id: Option<DeviceId>,
         event: AuditEvent,
         fx: &mut Vec<HubEffect>,
     ) {
+        if let Some((device_id, kind)) = device_id.zip(event.repeatable()) {
+            let known = |r: &&mut Repeats| r.device_id == device_id && r.kind == kind;
+            if let Some(r) = self.repeats.iter_mut().find(known) {
+                r.more = r.more.saturating_add(1);
+                return;
+            }
+            self.repeats.push(Repeats {
+                device_id,
+                kind,
+                since_ms: self.last_now_ms,
+                more: 0,
+            });
+        }
         fx.push(HubEffect::Audit {
             entry: AuditEntry {
                 at_ms: self.last_now_ms,
                 conn_id,
                 device_id,
                 event,
+                more: 0,
             },
+        });
+    }
+
+    /// Logs what devices repeated, one entry for each kind: when its minute is over, and what
+    /// `leaving` did at once, before it is removed and its name with it.
+    fn flush_repeats(&mut self, leaving: Option<DeviceId>, fx: &mut Vec<HubEffect>) {
+        let now = self.last_now_ms;
+        self.repeats.retain(|r| {
+            let over = now.saturating_sub(r.since_ms) >= DEVICE_AUDIT_WINDOW_MS;
+            if !over && leaving != Some(r.device_id) {
+                return true;
+            }
+            if r.more > 0 {
+                fx.push(HubEffect::Audit {
+                    entry: AuditEntry {
+                        at_ms: now,
+                        conn_id: None,
+                        device_id: Some(r.device_id),
+                        event: r.kind.clone(),
+                        more: r.more,
+                    },
+                });
+            }
+            false
         });
     }
 
@@ -2032,6 +2169,7 @@ impl RemoteHub {
             fx.push(HubEffect::StoreChanged);
         }
         self.flush_preauth(fx);
+        self.flush_repeats(None, fx);
         if self.offer.as_ref().is_some_and(|o| now >= o.expires_at_ms) {
             self.offer = None;
             self.audit(None, None, AuditEvent::PairingExpired, fx);
@@ -2690,6 +2828,7 @@ impl RemoteHub {
                     };
                     if msg.to_bytes().is_ok() || (skills.is_empty() && workflows.is_empty()) {
                         self.send(conn_id, &msg, fx);
+                        self.accept(conn_id, device_id, request, None, fx);
                         break;
                     }
                     if skills.len() >= workflows.len() {
@@ -2782,7 +2921,7 @@ impl RemoteHub {
     }
 
     fn accept(
-        &self,
+        &mut self,
         conn_id: ConnId,
         device_id: DeviceId,
         request: &str,
@@ -3109,7 +3248,7 @@ impl RemoteHub {
             None,
             Some(device_id),
             AuditEvent::Accepted {
-                request: "watch_screen_permission".to_owned(),
+                request: WATCH_SCREEN_PERMISSION.to_owned(),
                 detail: Some(if allowed { "on" } else { "off" }.to_owned()),
             },
             fx,
@@ -3324,15 +3463,21 @@ fn clean_args(args: BTreeMap<String, String>) -> Option<BTreeMap<String, String>
     (total <= MAX_SKILL_ARGS_TOTAL_CHARS).then_some(out)
 }
 
+/// What devices may list and run. A name is often the words of a task the owner typed, and the
+/// id repeats it: an entry with something in either that no device is told (a card number, a
+/// labelled code) is left out, so no device can run it.
 fn clean_catalog(entries: Vec<CatalogEntry>) -> Vec<CatalogEntry> {
+    let secret = |text: &str| redact_text(text, usize::MAX) != clean_text(text, usize::MAX, false);
     entries
         .into_iter()
         .filter(|e| !e.id.is_empty() && e.id.chars().count() <= MAX_ID_CHARS)
+        // The id has the letters and digits of the name, and "-" between them.
+        .filter(|e| !secret(&e.name) && !secret(&e.id) && !secret(&e.id.replace('-', " ")))
         .take(MAX_CATALOG_ENTRIES)
         .map(|e| CatalogEntry {
             id: e.id,
-            name: clean_text(&e.name, 64, false),
-            summary: clean_text(&e.summary, 200, false),
+            name: redact_text(&e.name, 64),
+            summary: redact_text(&e.summary, 200),
         })
         .collect()
 }

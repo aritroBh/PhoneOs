@@ -1455,6 +1455,18 @@ pub enum AuditEvent {
     PendingExpired,
 }
 
+/// The part of the log an entry belongs to; each has room the others never use up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum AuditShare {
+    /// What a device decided, and what was decided about one: paired, confirmed, its
+    /// permissions, removed.
+    Decided,
+    /// What a device started.
+    Started,
+    /// Who connected, what was refused, who looked on.
+    Rest,
+}
+
 /// One entry of the phone's remote-control audit log (append it on `HubEffect.audit`).
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct AuditEntry {
@@ -1464,6 +1476,11 @@ pub struct AuditEntry {
     /// 32 hex characters, when a device is involved.
     pub device_id: Option<String>,
     pub event: AuditEvent,
+    /// 0: this happened once. Otherwise the device did the same so many more times in the
+    /// minute after an entry of its own, and this one stands for all of them.
+    pub more: u32,
+    /// The part of the log it belongs to.
+    pub share: AuditShare,
 }
 
 /// What the shell must do for the hub. Carry them out IN ORDER: on `storeChanged`, write

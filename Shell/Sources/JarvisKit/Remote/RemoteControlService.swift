@@ -571,7 +571,7 @@ public final class RemoteControlService {
         defer { stopWhatRuns { $0.remoteDeviceId == deviceId } }
         try ownerAction { try $0.revokeDevice(nowMs: self.clock(), deviceId: deviceId) }
         if let pending {
-            note("Removed \u{201C}\(pending.device.name)\u{201D} before it was confirmed", device: nil, warning: false)
+            note("Removed \u{201C}\(pending.device.name)\u{201D} before it was confirmed", device: nil, warning: false, share: .decided)
         }
     }
 
@@ -872,10 +872,10 @@ public final class RemoteControlService {
                 refreshDevices()
                 let check = pendingCheck(device.id).map { " (it shows \($0))" } ?? ""
                 note("Paired \u{201C}\(device.name)\u{201D}\(check): waiting for you to confirm it on this phone",
-                     device: nil, warning: false)
+                     device: nil, warning: false, share: .decided)
             case .deviceConfirmed(let device):
                 refreshDevices()
-                note("Confirmed \u{201C}\(device.name)\u{201D} on this phone", device: device.id, warning: false)
+                note("Confirmed \u{201C}\(device.name)\u{201D} on this phone", device: device.id, warning: false, share: .decided)
             case .audit(let entry):
                 record(entry)
             }
@@ -962,7 +962,8 @@ public final class RemoteControlService {
             return
         }
         desk.resolveConfirmation(onScreen.id, approved: approved)
-        note("\(approved ? "Approved" : "Declined") \(riskCategoryTitle(category).lowercased()) from \(who)", device: deviceId, warning: false)
+        note("\(approved ? "Approved" : "Declined") \(riskCategoryTitle(category).lowercased()) from \(who)", device: deviceId, warning: false,
+             share: .decided)
     }
 
     // MARK: - What happens on the phone
@@ -1098,20 +1099,16 @@ public final class RemoteControlService {
     }
 
     private func record(_ entry: AuditEntry) {
-        if case .connected = entry.event, let conn = entry.connId, let device = entry.deviceId {
-            connected[conn] = device
-        }
-        if case .closed = entry.event, let conn = entry.connId { connected[conn] = nil }
-        let (text, warning) = RemoteAuditText.describe(entry.event, phoneTime: phoneTime)
+        let (text, warning) = RemoteAuditText.describe(entry, phoneTime: phoneTime)
         audit.append(RemoteAuditRecord(at: phoneTime(entry.atMs),
                                        device: entry.deviceId.map { deviceName($0) ?? Self.shortId($0) },
-                                       text: text, isWarning: warning))
+                                       text: text, isWarning: warning, share: .init(entry.share)))
     }
 
-    private func note(_ text: String, device: String?, warning: Bool) {
+    private func note(_ text: String, device: String?, warning: Bool, share: RemoteAuditRecord.Share = .rest) {
         audit.append(RemoteAuditRecord(at: Date(timeIntervalSince1970: Double(clock()) / 1_000),
                                        device: device.map { deviceName($0) ?? Self.shortId($0) },
-                                       text: text, isWarning: warning))
+                                       text: text, isWarning: warning, share: share))
     }
 
     static func shortId(_ id: String) -> String { "device \(id.prefix(6))" }
@@ -1119,6 +1116,9 @@ public final class RemoteControlService {
     private func refreshDevices() {
         devices = (try? hub?.devices()) ?? []
         pendingDevices = (try? hub?.pendingDevices()) ?? []
+        // Asked of the hub: the log does not name every connection.
+        connected = [:]
+        for conn in open { connected[conn] = (try? hub?.connectedDevice(connId: conn)) ?? nil }
         var now: Set<String> = []
         if let hub {
             for (conn, device) in connected where (try? hub.isWatching(connId: conn)) == true { now.insert(device) }

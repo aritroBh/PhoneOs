@@ -2901,6 +2901,16 @@ impl From<AuditEvent> for r::AuditEvent {
     }
 }
 
+impl From<r::AuditShare> for AuditShare {
+    fn from(v: r::AuditShare) -> Self {
+        match v {
+            r::AuditShare::Decided => AuditShare::Decided,
+            r::AuditShare::Started => AuditShare::Started,
+            r::AuditShare::Rest => AuditShare::Rest,
+        }
+    }
+}
+
 impl From<r::AuditEntry> for AuditEntry {
     fn from(v: r::AuditEntry) -> Self {
         let r::AuditEntry {
@@ -2908,12 +2918,15 @@ impl From<r::AuditEntry> for AuditEntry {
             conn_id,
             device_id,
             event,
+            more,
         } = v;
         AuditEntry {
             at_ms,
             conn_id,
             device_id: device_id.map(|d| d.to_hex()),
+            share: event.share().into(),
             event: event.into(),
+            more,
         }
     }
 }
@@ -2922,17 +2935,21 @@ impl TryFrom<AuditEntry> for r::AuditEntry {
     type Error = JarvisError;
 
     fn try_from(v: AuditEntry) -> Result<Self, JarvisError> {
+        // The share follows from the event.
         let AuditEntry {
             at_ms,
             conn_id,
             device_id,
             event,
+            more,
+            share: _,
         } = v;
         Ok(r::AuditEntry {
             at_ms,
             conn_id,
             device_id: opt_device_id_from(device_id)?,
             event: event.into(),
+            more,
         })
     }
 }

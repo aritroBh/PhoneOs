@@ -1136,3 +1136,145 @@ fn corrupt_persistence_errors_never_quote_the_input() {
         "corrupt device store: not JSON at line 1 column 2"
     );
 }
+
+// ---- SEC-12: a paired device cannot fill the owner's log -----------------------------
+
+fn logged(fx: &[HubEffect]) -> Vec<AuditEntry> {
+    fx.iter()
+        .filter_map(|e| match e {
+            HubEffect::Audit { entry } => Some(entry.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A device repeats, as fast as the phone takes messages, what it may not do, what it may do
+/// and leaves again, names nobody knows, and connecting. The log gets the first of each kind
+/// in full and one entry with the number of the rest when the minute is over.
+/// Failed before: one entry for each, 400 in 20 seconds, and the log holds 300.
+#[test]
+fn what_a_device_repeats_is_one_entry_with_a_count() {
+    let mut rig = Rig::new();
+    let (mut link, creds) = rig.pair("Mac");
+    let mut flood = |rig: &mut Rig, link: &mut Link, request: &dyn Fn(usize) -> Vec<u8>| {
+        let mut fx = Vec::new();
+        for i in 0..400 {
+            rig.now += RATE_WINDOW_MS / u64::from(RATE_MAX_MESSAGES);
+            let raw = link.client.send_raw(&request(i)).unwrap();
+            let got = rig.hub.receive(link.conn, &raw, rig.now);
+            let back = sends(&got, link.conn);
+            link.client.receive_all(&back).unwrap();
+            fx.extend(got);
+        }
+        assert!(logged(&fx).len() < 10, "{:?}", logged(&fx).len());
+        fx.extend(rig.a_minute_later(link));
+        assert!(logged(&fx).len() < 10, "{:?}", logged(&fx));
+        fx
+    };
+    let start = br#"{"type":"start_watching"}"#.to_vec();
+    let stop = br#"{"type":"stop_watching"}"#.to_vec();
+
+    let fx = flood(&mut rig, &mut link, &|_| start.clone());
+    let refused = |a: &AuditEvent| matches!(a, AuditEvent::Denied { .. });
+    assert_eq!(times_logged(&fx, refused), 400);
+    assert!(
+        logged(&fx).iter().any(|e| e.more == 399),
+        "{:?}",
+        logged(&fx)
+    );
+
+    rig.hub.set_watch_screen(creds.device_id, true, rig.now);
+    let by_turns = |i: usize| {
+        if i % 2 == 0 {
+            start.clone()
+        } else {
+            stop.clone()
+        }
+    };
+    let fx = flood(&mut rig, &mut link, &by_turns);
+    let looked = |a: &AuditEvent| matches!(a, AuditEvent::Accepted { .. });
+    assert_eq!(times_logged(&fx, looked), 400);
+
+    // The names are the device's own: they make no kinds of entries.
+    let unknown = |i: usize| format!(r#"{{"type":"wish_{i}"}}"#).into_bytes();
+    let fx = flood(&mut rig, &mut link, &unknown);
+    let rejected = |a: &AuditEvent| matches!(a, AuditEvent::Rejected { .. });
+    assert_eq!(times_logged(&fx, rejected), 400);
+    let names = logged(&fx)
+        .iter()
+        .filter(|e| format!("{e:?}").contains("wish_"))
+        .count();
+    assert_eq!(names, 1, "{:?}", logged(&fx));
+
+    // Connecting and closing, 200 times in a minute.
+    let mut fx = Vec::new();
+    for _ in 0..200 {
+        rig.now += 200;
+        let (again, opened, _) = {
+            let client = RemoteClient::connect(creds.clone(), &rig.seed()).unwrap();
+            rig.open(client)
+        };
+        fx.extend(opened);
+        assert_eq!(rig.hub.connected_device(again.conn), Some(creds.device_id));
+        fx.extend(rig.hub.connection_closed(again.conn));
+        assert_eq!(rig.hub.connected_device(again.conn), None);
+    }
+    assert!(logged(&fx).len() < 10, "{:?}", logged(&fx).len());
+}
+
+/// What a device started or decided, and what the owner decided about it, is logged in full
+/// each time, also in the middle of a flood, and belongs to a part of the log of its own.
+#[test]
+fn what_a_device_did_is_always_logged_in_full() {
+    let (mut rig, mut link, creds) = viewer();
+    let mut done = Vec::new();
+    for _ in 0..5 {
+        rig.now += 1_000;
+        let (fx, _) = rig.request(&mut link, ClientMessage::StartTask { text: "go".into() });
+        let id = task_id(&fx);
+        done.extend(logged(&fx));
+        rig.local_to(&mut link, started(id));
+        rig.local_to(
+            &mut link,
+            confirm_event(RiskCategory::SendMessage, "Send it?"),
+        );
+        let request_id = rig.hub.pending_request_id().unwrap();
+        let yes = ClientMessage::Decision {
+            request_id,
+            approved: true,
+        };
+        done.extend(logged(&rig.request(&mut link, yes.clone()).0));
+        rig.resolve_to(&mut link, true);
+        // Too late: refused, and only counted from the second on.
+        rig.request(&mut link, yes);
+        rig.local_to(&mut link, finished(id, OutcomeStatus::Success, "Done."));
+    }
+    let names: Vec<String> = (done.iter())
+        .map(|e| match &e.event {
+            AuditEvent::Accepted { request, .. } => request.clone(),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(names, ["start_task", "decision"].repeat(5));
+    assert!(done.iter().all(|e| e.more == 0));
+    let shares: Vec<AuditShare> = done.iter().map(|e| e.event.share()).collect();
+    assert_eq!(shares, [AuditShare::Started, AuditShare::Decided].repeat(5));
+
+    // The owner's side: permissions as often as they change, and what was only counted comes
+    // before the entry that the device is gone, while it still has its name.
+    for allowed in [true, false, true] {
+        let fx = rig.hub.set_watch_screen(creds.device_id, allowed, rig.now);
+        let own = |a: &&AuditEntry| a.event.share() == AuditShare::Decided && a.more == 0;
+        assert_eq!(logged(&fx).iter().filter(own).count(), 1, "{fx:?}");
+    }
+    let fx = rig.local(LocalEvent::DeviceRevoked {
+        device_id: creds.device_id,
+    });
+    let last = logged(&fx);
+    let gone = |e: &AuditEntry| e.event == AuditEvent::Revoked;
+    let removed = last.iter().position(gone).unwrap();
+    assert_eq!(last[removed].event.share(), AuditShare::Decided);
+    let late = |e: &&AuditEntry| matches!(e.event, AuditEvent::Denied { .. }) && e.more == 4;
+    assert_eq!(last[..removed].iter().filter(late).count(), 1, "{last:?}");
+    assert!(logged(&rig.hub.tick(rig.now + 2 * DEVICE_AUDIT_WINDOW_MS)).is_empty());
+}

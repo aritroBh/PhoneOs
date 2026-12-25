@@ -304,7 +304,7 @@ private struct DeviceCard: View {
             permissionRow("See what Jarvis sees", isOn: device.permissions.seeScreenText, id: "seeScreen") { p, on in
                 p.seeScreenText = on
             }
-            note("Sends this device the text on the screen, what Jarvis asks you, and the result. With this and Watch the screen layout off, it only learns that a task runs, waits for you or is over.")
+            note("Sends this device the text on the screen, what Jarvis asks you, and the result. With this and Watch the screen layout off, it learns only the names of your skills and workflows, and that a task runs, waits for you or is over.")
                 .padding(.bottom, Theme.gap)
                 .accessibilityIdentifier("\(prefix).seeScreenNote")
             Divider().overlay(Theme.bezel)
