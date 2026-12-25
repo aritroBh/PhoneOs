@@ -32,7 +32,7 @@ const OPENING: &[&str] = &[
     "jaki jaka jakie jaką który która które którą kto kogo komu co kiedy gdzie dokąd dlaczego \
      czemu jak ile czy",
     "jaký jaká jaké jakou který která které kterou kdo koho komu co kdy kde kam proč jak kolik",
-    "melyik milyen ki kit kinek mi mit mikor hol hova hová miért hogyan hány mennyi",
+    "melyik milyen ki kit kinek mi mikor hol hova hová miért hogyan hány mennyi",
     "hangi hangisi hangileri kim kime kimi ne nerede nereye neden niçin nasıl kaç",
     // Indonesian, Vietnamese
     "apa apakah siapa kapan mana mengapa kenapa bagaimana berapa",
@@ -186,10 +186,137 @@ pub(crate) fn says_required(text: &str) -> bool {
     text.ends_with('*') || REQUIRED.iter().any(|w| text.contains(w))
 }
 
+/// What a task says that wants a text written and not sent, by language: beginnings of words, as
+/// they stand in it.
+const NOT_TO_BE_SENT: &[&str] = &[
+    "draft",
+    "don't send",
+    "don’t send",
+    "not send",
+    "without sending",
+    "entwurf",
+    "entwürfe",
+    "nicht senden",
+    "nicht absenden",
+    "nicht abschicken",
+    "nicht schicken",
+    "nicht verschicken",
+    "ohne zu senden",
+    "ohne es zu senden",
+    "concept",
+    "niet verzend",
+    "niet verstur",
+    "zonder te verzenden",
+    "brouillon",
+    "envoie pas",
+    "envoyez pas",
+    "sans envoyer",
+    "sans l'envoyer",
+    "borrador",
+    "no lo env",
+    "no la env",
+    "no env",
+    "sin enviar",
+    "bozza",
+    "non inviar",
+    "senza inviar",
+    "rascunho",
+    "não envi",
+    "sem enviar",
+    "ciorn",
+    "nu trimit",
+    "fără să trimi",
+    "utkast",
+    "skicka inte",
+    "inte skicka",
+    "utan att skicka",
+    "udkast",
+    "kladde",
+    "send ikke",
+    "ikke send",
+    "uden at sende",
+    "uten å sende",
+    "szkic",
+    "nie wysyłaj",
+    "bez wysyłania",
+    "koncept",
+    "neposíl",
+    "neodesíl",
+    "piszkozat",
+    "ne küld",
+    "taslak",
+    "gönderme",
+    "konsep",
+    "jangan kirim",
+    "jangan dikirim",
+    "nháp",
+    "đừng gửi",
+    "чернов",
+    "не отправл",
+    "чернетк",
+    "не надсил",
+    "не відправл",
+    "πρόχειρ",
+    "μην το στείλ",
+    "χωρίς να το στείλ",
+    "مسودة",
+    "لا ترسل",
+    "טיוט",
+    "אל תשלח",
+    "בלי לשלוח",
+    "मसौद",
+    "ड्राफ",
+    "मत भेज",
+    "入力",
+    "記入",
+    "输入",
+    "填写",
+    "填入",
+    "輸入",
+    "填寫",
+    "입력",
+    "กรอก",
+    "ป้อน",
+    "下書き",
+    "送信しない",
+    "送らない",
+    "草稿",
+    "不要发",
+    "别发",
+    "不要發",
+    "別發",
+    "초안",
+    "보내지 마",
+    "ร่าง",
+    "อย่าส่ง",
+    "ไม่ต้องส่ง",
+];
+
+/// Words for entering a text somewhere, by language. (Not "write": one writes to somebody.)
+const TYPING: &[&str] = &[
+    "enter type fill paste insert",
+    "eingeben eintragen eintippen ausfüllen einfügen tippe trage fülle typ typen invullen invoeren \
+     vul voer",
+    "saisis saisir saisissez tape taper tapez remplis remplir remplissez insère insérer",
+    "introduce introducir ingresa ingresar rellena rellenar teclea inserisci inserire digita \
+     compila compilare digite digitar preencha preenche preencher insira inserir introdu tastează \
+     completează",
+    "fyll ange indtast udfyld tast wpisz wprowadź wypełnij zadej zadejte vyplň vyplňte töltsd",
+    "gir girin doldur doldurun masukkan ketik isi isikan nhập điền gõ",
+    "введи введите заполни заполните впиши впишите введіть заповни заповніть",
+    "πληκτρολόγησε συμπλήρωσε εισήγαγε أدخل املأ הזן הקלד מלא टाइप भरें भरो दर्ज",
+];
+
 /// The owner's answer to a question is a question itself ("Which ones are there?").
 pub(crate) fn asks_back(answer: &str) -> bool {
     let first = words(answer).next();
     is_marked(answer) || first.is_some_and(|w| listed(OPENING, &w)) || closes(answer)
+}
+
+/// The owner's words want a text written and no more: a draft, or something entered in a form.
+pub(crate) fn wants_it_only_typed(text: &str) -> bool {
+    let small = text.to_lowercase();
+    NOT_TO_BE_SENT.iter().any(|w| small.contains(w)) || words(text).any(|w| listed(TYPING, &w))
 }
 
 /// The owner's words want something undone or done anew: "off and on again".
@@ -314,6 +441,50 @@ mod tests {
             "",
         ] {
             assert!(!wants_again(one), "{one}");
+        }
+    }
+
+    #[test]
+    fn a_text_that_is_only_typed_is_told_from_a_message() {
+        for draft in [
+            "Write a draft to Nadia: see you",
+            "Type it into the chat but do not send it",
+            "Mail an Nadia, aber nicht abschicken",
+            "Zet een concept klaar voor Nadia",
+            "Prépare un mail sans l'envoyer",
+            "Escribe a Nadia, pero no lo envíes",
+            "Scrivi a Nadia senza inviare",
+            "Escreve um rascunho",
+            "Skriv till Nadia utan att skicka",
+            "Napisz do Nadii, ale nie wysyłaj",
+            "Nadia'ya bir taslak yaz",
+            "Напиши Наде, но не отправляй",
+            "اكتب لنادية ولا ترسل",
+            "כתוב טיוטה לנדיה",
+            "ナディアに書いて、まだ送らないで",
+            "给纳迪亚写，但先不要发",
+            "나디아에게 초안을 써 줘",
+            "Enter 5551234567",
+            "Fill in the form with my name",
+            "Trage die Adresse ein",
+            "Remplis le formulaire",
+            "Введите номер",
+            "名前を入力して",
+            "填写表格",
+        ] {
+            assert!(wants_it_only_typed(draft), "{draft}");
+        }
+        for message in [
+            "Answer Nadia: see you",
+            "Schreib Nadia: bis dann",
+            "Envoie à Nadia : à demain",
+            "Escribe a Nadia: hasta luego",
+            "Напиши Наде: до завтра",
+            "ナディアに「また明日」と送って",
+            "给纳迪亚发消息",
+            "",
+        ] {
+            assert!(!wants_it_only_typed(message), "{message}");
         }
     }
 }
