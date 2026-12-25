@@ -2,8 +2,8 @@
 //! (`jarvis_safety::tap_spot`).
 //!
 //! The rule takes a control, and labelled content listed later, for something drawn over
-//! what it overlaps. Four kinds of node iOS lists are not (review of 2026-12-24, OBS-1,
-//! OBS-2 and OBS-4; all seen in the captured trees of iOS 26.5 and 27.2):
+//! what it overlaps. Five kinds of node iOS lists are not (review of 2026-12-24, OBS-1,
+//! OBS-2, OBS-4 and OBS-20; all seen in the captured trees of iOS 26.5 and 27.2):
 //!
 //! * the **region around a popover** that a tap closes it with (`PopoverDismissRegion`, as
 //!   large as the screen) lies behind its popover. Most trees list it first; the compact
@@ -11,8 +11,12 @@
 //! * a **scroll indicator** takes no tap from what its scroll view shows. Its frame is a
 //!   strip 30 points wide along the edge, whether it is drawn or not, and a small button
 //!   there was always refused;
-//! * a group the page **reports twice**, every part at the same place (the photo picker's
-//!   notice with its "Close" and "Learn More…"): the second one is the first one again;
+//! * a group a page, or a control in a search field, that iOS **reports twice**, every part
+//!   at the same place (the photo picker's notice with its "Close" and "Learn More…", the
+//!   "Dictate" of Settings' search field): the second one is the first one again;
+//! * the **title of a button** that is a text field: Safari's landscape bar draws the address
+//!   and each tab as a button filled by a field "Address". A tap there is one on the button,
+//!   and beside its title a tab has its "Close", the address its "Page Menu";
 //! * a **group around a page** that reaches up under the navigation bar (the photo picker's
 //!   `Other "Photos"` around its grid) lies under the bar, as the page in it does.
 //!
@@ -25,15 +29,15 @@ use std::collections::HashMap;
 use jarvis_proto::{BarNode, RawNode, Rect, Role, Screen, UiNode};
 use jarvis_safety::{takes_taps, PAGE_MIN_BAR_HEIGHTS, PAGE_MIN_WIDTH};
 
-use crate::compact::{is_secure, round};
+use crate::compact::{contains_rect, is_secure, round};
 use crate::digest::is_scroll_indicator;
 use crate::layout::{addr, is_content_role, RawIndex};
 
 /// The identifier UIKit gives the region around a popover that a tap closes it with.
 const DISMISS_REGION_ID: &str = "PopoverDismissRegion";
 
-/// What makes two nodes of a page one thing on screen: the scroll view they are in, the
-/// role, the label, the value and the place in whole points.
+/// What makes two nodes of a page one thing on screen: the scroll view they are in (outside
+/// one, the control), the role, the label, the value and the place in whole points.
 type Look<'a> = (u32, &'a Role, &'a str, &'a str, [i64; 4]);
 
 /// What the walk over the drawn nodes has seen so far (see the module docs).
@@ -47,6 +51,8 @@ pub(crate) struct Yields<'a> {
     /// The scroll views the walk is in, the innermost last: the node, and one past its last
     /// descendant.
     scrollers: Vec<(u32, u32)>,
+    /// The controls the walk is in, in the same way.
+    controls: Vec<(u32, u32, &'a UiNode)>,
     /// The first node of each look.
     first: HashMap<Look<'a>, u32>,
     /// The second copy the walk is in: one past its last node, and the first copy.
@@ -61,6 +67,7 @@ impl<'a> Yields<'a> {
             width: screen.size.width,
             regions: HashMap::new(),
             scrollers: Vec::new(),
+            controls: Vec::new(),
             first: HashMap::new(),
             copy: None,
         }
@@ -71,6 +78,9 @@ impl<'a> Yields<'a> {
     pub fn enter(&mut self, i: u32, node: &UiNode, in_content: bool) {
         while self.scrollers.last().is_some_and(|(_, end)| i >= *end) {
             self.scrollers.pop();
+        }
+        while self.controls.last().is_some_and(|(_, end, _)| i >= *end) {
+            self.controls.pop();
         }
         if !in_content {
             self.popover(node);
@@ -113,18 +123,25 @@ impl<'a> Yields<'a> {
     /// What the node just entered gives way to, if it is drawn on the screen and no part of
     /// the keyboard.
     pub fn drawn(&mut self, i: u32, node: &'a UiNode) -> Option<u32> {
-        let around = self.scrollers.last().map(|(s, _)| *s);
+        let scroller = self.scrollers.last().map(|(s, _)| *s);
+        let holder = self.controls.last().map(|(c, _, n)| (*c, *n));
+        let page = scroller.or_else(|| self.controls.first().map(|(c, _, _)| *c));
         if is_content_role(&node.role) {
             self.scrollers.push((i, self.index.end(i)));
+        }
+        if takes_taps(&node.role) && node.role != Role::Cell {
+            self.controls.push((i, self.index.end(i), node));
         }
         if let Some(popover) = self.regions.get(&i) {
             return Some(*popover);
         }
-        let around = around?;
-        if is_scroll_indicator(node) {
-            return Some(around);
+        if let Some((button, _)) = holder.filter(|(_, h)| is_title_of(node, h)) {
+            return Some(button);
         }
-        self.first_copy(i, node, around)
+        if let Some(view) = scroller.filter(|_| is_scroll_indicator(node)) {
+            return Some(view);
+        }
+        self.first_copy(i, node, page?)
     }
 
     /// The first copy of the group that `node` repeats, if it is a second copy, or a part of
@@ -215,6 +232,15 @@ impl<'a> Yields<'a> {
             }
         }
     }
+}
+
+/// Whether the text field `node` fills the button (or other control that takes no text)
+/// `holder` around it: it's the button's title then, not something to type into.
+pub(crate) fn is_title_of(node: &UiNode, holder: &UiNode) -> bool {
+    node.role.is_text_input()
+        && !holder.role.is_text_input()
+        && contains_rect(&holder.frame, &node.frame)
+        && contains_rect(&node.frame, &holder.frame)
 }
 
 /// XCUITest's type name of a view that is nothing in particular.

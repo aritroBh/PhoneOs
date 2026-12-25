@@ -440,6 +440,9 @@ def alerts(r):
     came, answered = r.step("odd_screens").need("alerts_shown", "alerts_answered")
     if not came:
         raise Unanswered("no alert came up")
+    if r.step("runner_link").get("lacks_alert_switch"):
+        return change("The test framework pressed a button in %d of %d, and this version of it has no switch for that." % (answered, came),
+                      "XCTestHabits.leaveAlertsAlone: find the switch's new name; no task in other apps before that")
     if answered:
         return change("The test framework pressed a button in %d of %d, and nobody was asked." % (answered, came),
                       "XCTestHabits.leaveAlertsAlone: the switch does not work on this version of iOS; no task in other apps until it does")
@@ -465,6 +468,9 @@ def first_taps(r):
             todo.append("XCUITestPhoneRunner.press(.home): look whether it came, and press again")
     if not said:
         raise Unanswered(tap.why_not())
+    if r.step("runner_link").get("lacks_idle_switch"):
+        said.append("the runner cannot switch off XCTest's wait for an idle app")
+        todo.append("XCTestHabits.withoutIdleWait: its methods have other names on this version")
     text = "; ".join(said)
     text = text[0].upper() + text[1:] + "."
     return change(text, *todo) if todo else keep(text)
@@ -492,6 +498,12 @@ def reading(r):
         todo.append("DriverConfiguration.actTimeout from 20 s to %d s, and JarvisRunnerTiming with it" % round(max(opening.values()) * 2.5 / 1000))
     if slowest > 8000:
         todo.append("DriverConfiguration.observeTimeout from 20 s to %d s, and JarvisRunnerTiming with it" % round(slowest * 2.5 / 1000))
+    link = r.step("runner_link")
+    if link.get("lacks_direct_tree"):
+        said += " The runner asks for every tree as a whole, which has no time limit."
+        todo.append("DirectTree: the direct request does not work on this version (a look's notes say why); an app that hangs blocks the runner until it does")
+    if link.get("lacks_answer_limit"):
+        todo.append("XCTestHabits: a question about one element can take 30 s; its limit has another name on this version")
     if elements > 1500 or characters > 60000 or cut:
         todo.append("Shorten trees like this before the prompt (core/jarvis-observe)")
     return change(said, *todo) if todo else keep(said)
@@ -503,10 +515,10 @@ def deep_screen(r):
     levels, seen = step.need("deep_levels", "deep_seen")
     after = "" if step.get("sees_after") is not False else " After it the runner saw nothing any more, on any screen."
     if seen >= levels and not after:
-        return keep("%d levels are read in %s." % (levels, ms(step.number("deep_ms") or 0)))
+        return keep("%d levels are read in %s, in %d requests." % (levels, ms(step.number("deep_ms") or 0), step.number("deep_requests") or 1))
     found = "It cannot be read at all" if not seen else "Only the first %d levels are there" % seen
     return change("%s (%d levels, %s).%s" % (found, levels, ms(step.number("deep_ms") or 0), after),
-                  "XCUITestPhoneRunner.tree: read to depth 56, then on from every element where it was cut")
+                  "BoundedReader reads 56 levels at a time and goes on from there: find out what this version of iOS does with its requests")
 
 
 @question(11, "Locking and unlocking")

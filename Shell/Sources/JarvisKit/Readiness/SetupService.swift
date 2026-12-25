@@ -222,8 +222,8 @@ public final class SetupService {
         case .sessionRefused(let session, _):
             // A paired device hears of it on its own screen; the owner did not ask for that task.
             if !session.origin.isRemote { startWasBlocked(for: .task) }
-        case .workflowRefused(let slot, _):
-            if !slot.origin.isRemote { startWasBlocked(for: .task) }
+        case .workflowRefused(let slot, let block):
+            if !slot.origin.isRemote, !slot.isTriedAgain(after: block) { startWasBlocked(for: .task) }
         case .sessionStarted(let session):
             refusedUse = nil
             if session.isTryIt { tryIt = nil }
