@@ -2282,7 +2282,7 @@ impl Session {
                 ObservePurpose::Reconsider(pending) => (Resume::Reconsider(pending), None),
                 ObservePurpose::Approved(look) => (self.approval_interrupted(look.pending), None),
                 ObservePurpose::Verify(pending) => {
-                    self.locked_result(&pending, prompt::RESULT_LOCK_UNVERIFIED);
+                    self.locked_unseen(&pending);
                     (Resume::Decide, None)
                 }
                 // The text was typed; its Return was not pressed and is not pressed after
@@ -2347,7 +2347,7 @@ impl Session {
             // The wait before another look at the typed field: as a lock during that look
             // (the text was typed; what the field holds is unknown).
             State::AwaitingTypeWait { pending } => {
-                self.locked_result(&pending, prompt::RESULT_LOCK_UNVERIFIED);
+                self.locked_unseen(&pending);
                 (Resume::Decide, by_event.then_some(Late::Act))
             }
             // Run 147: the settle wait or repeated tap of a typing's focus check: as a lock
@@ -2359,7 +2359,7 @@ impl Session {
             // Run 146: the settle wait before the one more verify look: as a lock during the
             // verify look (the action was sent; what it did is unknown).
             State::AwaitingVerifyWait { pending } => {
-                self.locked_result(&pending, prompt::RESULT_LOCK_UNVERIFIED);
+                self.locked_unseen(&pending);
                 (Resume::Decide, by_event.then_some(Late::Act))
             }
             // The settle wait before one more look for a learned routine's next step: as a
@@ -3116,6 +3116,17 @@ impl Session {
     /// An action whose result the lock made unknown ([`Self::unknown_result`]).
     fn locked_result(&mut self, pending: &Pending, msg: &str) {
         self.unknown_result(pending, msg, Silence::Lock);
+    }
+
+    /// The phone locked before a look showed what came of `pending`. That it was done is only
+    /// known when the runner said so.
+    fn locked_unseen(&mut self, pending: &Pending) {
+        let msg = if pending.unanswered {
+            prompt::RESULT_LOCK_UNKNOWN
+        } else {
+            prompt::RESULT_LOCK_UNVERIFIED
+        };
+        self.locked_result(pending, msg);
     }
 
     /// An action whose result is not known (the phone locked while it ran, or it was not

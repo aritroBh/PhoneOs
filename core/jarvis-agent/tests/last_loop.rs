@@ -851,3 +851,70 @@ fn last_10_late_answers_far_apart_do_not_end_a_task_that_goes_well() {
     assert!(w.left.is_empty(), "{}", r.transcript());
     assert_eq!(r.outcome.status, OutcomeStatus::Success);
 }
+
+/// The phone locks once, at the first effect for which `when` holds.
+fn locks_once<'a>(
+    when: impl Fn(&Effect, &Chat) -> bool + 'a,
+) -> impl FnMut(&Effect, &mut Chat, u64) -> Option<Event> + 'a {
+    let mut over = false;
+    move |effect, chat, _| {
+        let now = !over && when(effect, chat);
+        over |= now;
+        now.then_some(Event::DeviceLocked)
+    }
+}
+
+/// LAST-11: the runner does not answer the tap on Send, and before the next look the phone locks
+/// itself. Nobody knows whether the message left; here it did not.
+#[test]
+fn last_11_a_lock_after_a_command_without_an_answer_does_not_say_done() {
+    let silent = || Chat::with(SAY).answer(0, RunnerResult::unanswered("no answer"), false);
+    let looks = |e: &Effect, c: &Chat| matches!(e, Effect::Observe { .. }) && c.commands == 1;
+    let (r, w) = Rig::new(silent(), &[tap("Send"), DONE.into()])
+        .fault(locks_once(looks))
+        .run(config(), TELL_MOM);
+    assert!(w.sent.is_empty());
+    let told = r.told();
+    assert!(!told.contains("-> done, but"), "{told}");
+    assert!(told.contains("it may or may not have happened"), "{told}");
+    assert_eq!(
+        r.outcome.status,
+        OutcomeStatus::Failed,
+        "{}",
+        r.transcript()
+    );
+    // The same when it locks during the wait before a second look.
+    let waits = |e: &Effect, c: &Chat| {
+        matches!(e, Effect::Act(RunnerCommand::Wait { .. })) && c.commands == 1
+    };
+    let (r, _) = Rig::new(silent(), &[tap("Send"), DONE.into()])
+        .fault(locks_once(waits))
+        .run(config(), TELL_MOM);
+    let told = r.told();
+    assert!(!told.contains("-> done, but"), "{told}");
+    assert!(told.contains("it may or may not have happened"), "{told}");
+    // And for a text the runner did not answer for.
+    let chat = Chat::with("").answer(0, RunnerResult::unanswered("no answer"), false);
+    let (r, w) = Rig::new(chat, &[type_in("Message", SAY, false), DONE.into()])
+        .fault(locks_once(looks))
+        .run(config(), TELL_MOM);
+    assert!(w.draft.is_empty());
+    let told = r.told();
+    assert!(!told.contains("-> done, but"), "{told}");
+    assert!(told.contains("it may or may not have happened"), "{told}");
+}
+
+/// The control: the runner said that it was done.
+#[test]
+fn last_11_control_an_answered_command_is_told_as_done() {
+    let looks = |e: &Effect, c: &Chat| matches!(e, Effect::Observe { .. }) && c.commands == 1;
+    let (r, w) = Rig::new(Chat::with(SAY), &[tap("Send"), DONE.into()])
+        .fault(locks_once(looks))
+        .run(config(), TELL_MOM);
+    assert_eq!(w.sent.len(), 1);
+    assert!(
+        r.told().contains("-> done, but the phone locked"),
+        "{}",
+        r.told()
+    );
+}
