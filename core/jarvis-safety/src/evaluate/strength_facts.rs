@@ -11,7 +11,8 @@
 
 use super::strength::build::{node, other, page, window, Page};
 use super::*;
-use jarvis_proto::{Rect, UiNode};
+use crate::foreign::time_shaped;
+use jarvis_proto::{ParamKind, Rect, UiNode};
 
 fn text(label: &str, f: [f64; 4]) -> UiNode {
     node(Role::StaticText, label, f, vec![])
@@ -1647,6 +1648,7 @@ fn the_action_line_keeps_within_its_room() {
             type_return: false,
             unread: None,
             title: title.clone(),
+            foreign: &Foreign::default(),
         });
         let least = line.least_len();
         assert!(least < 120, "{least}");

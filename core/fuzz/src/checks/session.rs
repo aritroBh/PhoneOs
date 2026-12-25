@@ -567,6 +567,7 @@ pub(super) fn config(s: &mut Src<'_>) -> SessionConfig {
             .collect(),
         agent_bundle_ids: vec!["dev.jarvis.app".to_owned()],
         drive_own_app: s.chance(10),
+        front_app_by_chance: s.chance(30),
         skill,
     }
 }

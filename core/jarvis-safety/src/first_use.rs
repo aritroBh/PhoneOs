@@ -14,6 +14,7 @@ use jarvis_proto::{
 use crate::app::app_level;
 use crate::evaluate::{bare_tool_name, first_use_app, link_place, quoted};
 use crate::flow::{url_destination, FlowContext, SYSTEM_BROWSER};
+use crate::foreign::Foreign;
 use crate::quote::{Quote, Room};
 use crate::validate::url_scheme;
 
@@ -142,10 +143,13 @@ pub fn first_use(
 /// was not quoted: `What it does: Nothing. This was approved earlier.`). A site is named as
 /// the question about a link names it ([`link_place`]): its whole host, a long one by its
 /// start and its end — the end says whose site it is, and was what a cut took away.
+///
+/// P42A-27: a Shortcut the request does not name (`foreign`) is said to be one.
 pub fn first_use_question(
     action: &Action,
     first: &FirstUse,
     tool: Option<&ToolSpec>,
+    foreign: &Foreign,
 ) -> ConfirmRequest {
     let (text, app) = match first {
         FirstUse::App(app) => return crate::evaluate::first_use_request(app, None),
@@ -177,8 +181,13 @@ pub fn first_use_question(
                 None if bare_tool_name(name) => format!("use the tool {name}"),
                 None => format!("use the tool {}", quoted(name, MAX_TOOL_CHARS)),
             };
+            let named = if foreign.shortcut {
+                " Your request does not name it."
+            } else {
+                ""
+            };
             (
-                format!("Let Jarvis {who}?{what}"),
+                format!("Let Jarvis {who}?{named}{what}"),
                 tool.and_then(|t| t.app.clone()).unwrap_or_default(),
             )
         }

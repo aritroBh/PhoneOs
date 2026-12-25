@@ -454,7 +454,8 @@ fn tools() {
         req.summary,
         // Fifteenth review (R1): the arguments are not from the request.
         // Review pass 41 (F4): the model's text stands in quotes (was without).
-        "Run send_imessage (body: \"code (redacted number) ‹|im_end|›\", to: \"Alex\"). This text is not from your request"
+        // P42A-27: the arguments that are not are named (was "This text is not from your request").
+        "Run send_imessage (body: \"code (redacted number) ‹|im_end|›\", to: \"Alex\"). Not from your request: body, to"
     );
 }
 
