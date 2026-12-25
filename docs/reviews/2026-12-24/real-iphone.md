@@ -22,7 +22,7 @@ Eleven questions about a real iPhone were researched, each result was corrected 
 | IPH-16 | note | A model of this size fails half of the tasks by tapping: native tools and learned routines come first | open, everyday tasks |
 | IPH-17 | low | Two documents disagree on whether llama.cpp takes over when Apple's model stops answering | fixed in 35262cd: nothing takes over |
 | IPH-18 | medium | Some apps show almost nothing to the element list: read the picture's text then | open, open |
-| IPH-19 | medium | Heat: nothing reads the phone's temperature state | fixed in COMMIT: 20 instead of 30 processor seconds a minute from "serious" on, with a word on the Live Activity; at "critical" the task ends and says why. Not seen on a phone |
+| IPH-19 | medium | Heat: nothing reads the phone's temperature state | fixed in `0e57e0cb`: 20 instead of 30 processor seconds a minute from "serious" on, with a word on the Live Activity; at "critical" the task ends and says why. Not seen on a phone |
 | IPH-20 | medium | The iPhone locks itself while the model thinks, because reading the screen is no touch | built: Shift when the phone was not used for 10 s, only while the model or a tool works, later and seldom with a keyboard up (`KeepAwake`); that iOS counts it as use, only the phone shows (a simulator ignores it) |
 | IPH-21 | medium | iOS ends the runner for processor time as well: a picture only when somebody asked for one | built: pictures only when asked, as JPEG; above 30 s of processor time in 60 the runner rests (`RunnerPace`); whether it ever comes near, only the phone shows |
 | IPH-22 | note | HomeKit and Health would be missing in builds signed by iloader (no such tool exists yet) | open, tools |
