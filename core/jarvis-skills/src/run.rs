@@ -55,7 +55,7 @@ use jarvis_proto::{OutcomeStatus, SkillContext};
 use serde::{Deserialize, Serialize};
 
 use crate::store::SkillStore;
-use crate::text::truncate_chars;
+use crate::text::{clean_arg, truncate_chars};
 use crate::workflow::{
     Condition, OnFailure, Step, Workflow, WorkflowOutcome, WorkflowStatus, MAX_WAIT_STEP_MS,
     MAX_WORKFLOW_STEPS,
@@ -159,6 +159,9 @@ pub enum WorkflowEffect {
     Notify {
         /// The text.
         text: String,
+        /// The same without what a task answered, for a place where others may read it (a locked
+        /// phone). `None` when nothing in `text` comes from a screen.
+        locked_text: Option<String>,
     },
     /// Answer with `WaitElapsed` once the shell's clock reaches `until_ms`.
     Wait {
@@ -224,6 +227,52 @@ enum State {
     Notified { step: usize },
     Waiting { step: usize, until_ms: u64 },
     Finished(WorkflowOutcome),
+}
+
+/// What a notification says about a task that did not work. Not the reason: it can quote a
+/// screen, and in the words of the shell it was never cleaned.
+const DID_NOT_WORK: &str = "That did not work.";
+/// What it says where the answer must not be read.
+const READ_IT_IN_JARVIS: &str = "Open Jarvis to read it.";
+/// What it says when the task worked and answered nothing.
+const WORKED: &str = "Done.";
+
+/// The notification `text` with what the last task answered (`last`: whether it worked, and its
+/// summary).
+fn with_the_result(text: &str, last: &(bool, String)) -> WorkflowEffect {
+    let (worked, answer) = (last.0, clean_arg(&last.1));
+    let (what, is_answer) = if !worked {
+        (DID_NOT_WORK, false)
+    } else if says_nothing(&answer) {
+        (WORKED, false)
+    } else {
+        (answer.as_str(), true)
+    };
+    WorkflowEffect::Notify {
+        text: followed_by(text, what),
+        locked_text: is_answer.then(|| followed_by(text, READ_IT_IN_JARVIS)),
+    }
+}
+
+/// Whether a summary says no more than that the task worked: the session's own words when the
+/// model gave none, and those of a learned routine.
+fn says_nothing(summary: &str) -> bool {
+    ["", "done", "done.", "done (saved routine)."].contains(&summary.to_lowercase().as_str())
+}
+
+/// "Weather" and "12 degrees" make "Weather: 12 degrees"; after a text that ends in
+/// punctuation it simply goes on.
+fn followed_by(text: &str, what: &str) -> String {
+    let text = text.trim_end();
+    let ends = |c: char| {
+        c.is_ascii_punctuation() && !")]}\"'%*".contains(c)
+            || matches!(
+                c,
+                '\u{2026}' | '\u{2013}' | '\u{2014}' | '\u{3002}' | '\u{ff1a}'
+            )
+    };
+    let between = if text.ends_with(ends) { " " } else { ": " };
+    format!("{text}{between}{what}")
 }
 
 /// One run of a workflow. See the module docs.
@@ -305,7 +354,8 @@ impl WorkflowRun {
     }
 
     /// Whether a later step reads what the session in progress says in the end: a "stop
-    /// unless the summary contains" before another session starts. Its last words then have
+    /// unless the summary contains", or a notification that passes it on, before another
+    /// session starts. Its last words then have
     /// to come from the screen of this run (`TaskSpec::wants_answer`): a learned routine that
     /// only says "done" would stop the workflow, or worse, let it go on.
     pub fn answer_needed(&self) -> bool {
@@ -322,6 +372,9 @@ impl WorkflowRun {
                     s,
                     Step::StopUnless {
                         condition: Condition::LastSummaryContains { .. }
+                    } | Step::Notify {
+                        with_result: true,
+                        ..
                     }
                 )
             })
@@ -509,9 +562,15 @@ impl WorkflowRun {
                     self.state = State::Answer { step: index };
                     return WorkflowEffect::AskOwner { question };
                 }
-                Step::Notify { text } => {
+                Step::Notify { text, with_result } => {
                     self.state = State::Notified { step: index };
-                    return WorkflowEffect::Notify { text };
+                    return match &self.last_result {
+                        Some(last) if with_result => with_the_result(&text, last),
+                        _ => WorkflowEffect::Notify {
+                            text,
+                            locked_text: None,
+                        },
+                    };
                 }
                 Step::Wait { ms } => {
                     let until_ms = now.saturating_add(ms);

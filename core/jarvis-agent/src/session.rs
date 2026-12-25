@@ -149,17 +149,17 @@ use jarvis_safety::gestures::denormalize;
 use jarvis_safety::{
     approval_context, check_app, check_app_name, check_confinement, classify_from, control_at,
     copy_control, egress_owned_by, evaluate_sheeted, first_use, first_use_question,
-    first_use_request, flow_checked, flow_note_into, flow_note_kinds, handoff_control,
-    handoff_note, home_view, in_alert, insert_control, is_launcher, is_spotlight, is_springboard,
-    is_unidentified_app, label_names_denied_app, link_app, not_owner_note, observed_places,
-    paste_note, point_is_clear, question_noted_unreadable, redact, redact_screen,
-    return_question_noted_unreadable, sanitize_screen_text, sanitize_screen_text_with_limit,
-    search_names_denied_app, sensitive_note, tool_place, touches_screen, url_destination, verb_of,
-    wait_level, widget_names_denied_app, Budget, BudgetVerdict, Confinement, Covered, CoveredBy,
-    Decision, FirstUse, FlowContext, InputKind, PointError, ScreenPlaces, ScreenSource, ScreenTree,
-    TypedText, Verdict, COVERS_ALL, COVERS_ALL_PREFIX, HOME_SCREEN_READ, MAX_LONG_PRESS_MS,
-    MAX_SCREEN_TEXT_CHARS, MAX_WAIT_MS, SCREEN_PICTURE, SPOTLIGHT, SYSTEM_ALERT, UNIDENTIFIED_APP,
-    UNREADABLE_SCREEN_PREFIX,
+    first_use_request, flow_checked, flow_note_in, handoff_control, handoff_note, home_view,
+    in_alert, insert_control, is_launcher, is_spotlight, is_springboard, is_unidentified_app,
+    label_names_denied_app, leaves_out, link_app, names_the_flow, not_owner_note, observed_places,
+    paste_note, plain_app_name, point_is_clear, question_noted_unreadable, quoted_text, redact,
+    redact_screen, return_question_noted_unreadable, sanitize_screen_text,
+    sanitize_screen_text_with_limit, search_names_denied_app, sensitive_note, tool_place,
+    touches_screen, url_destination, verb_of, wait_level, widget_names_denied_app, Budget,
+    BudgetVerdict, Confinement, Covered, CoveredBy, Decision, FirstUse, FlowContext, FlowRoom,
+    InputKind, PointError, ScreenPlaces, ScreenSource, ScreenTree, TypedText, Verdict, COVERS_ALL,
+    COVERS_ALL_PREFIX, HOME_SCREEN_READ, MAX_LONG_PRESS_MS, MAX_SCREEN_TEXT_CHARS, MAX_WAIT_MS,
+    SCREEN_PICTURE, SPOTLIGHT, SYSTEM_ALERT, UNIDENTIFIED_APP, UNREADABLE_SCREEN_PREFIX,
 };
 
 use crate::act::{Out, TypedState};
@@ -1899,27 +1899,10 @@ impl Session {
                                 // Eighteenth review (E7): the Return of a `type … submit`
                                 // is decided again alone; its text is already typed.
                                 // Twenty-first review (F2b): an action that needs no further
-                                // question is the consequence of this approval: it goes
-                                // through the look after an approval (digest, target and gate
-                                // re-checked on a fresh look), never straight to the runner.
-                                if pending.stage == Stage::Return {
-                                    let field = match &pending.gate {
-                                        Action::Type {
-                                            element: Some(i), ..
-                                        } => self.current.screen.get(*i).map(|e| e.fingerprint),
-                                        _ => None,
-                                    };
-                                    return self.gate_return_after(now, *pending, field, true);
-                                }
-                                let action = pending.action.clone();
-                                let source = pending.source;
-                                let prepared = match self.prepare(&action, source) {
-                                    Ok(Prepared::Execute(next)) => {
-                                        return self.look_then_act(now, next, None);
-                                    }
-                                    other => other,
-                                };
-                                return self.dispatch(now, &action, source, prepared);
+                                // question is the consequence of this approval: it is sent
+                                // only on a fresh look, never on the one before it. Review
+                                // pass 41 (e): the next question is composed on that look too.
+                                return self.look_then_ask(now, *pending, None);
                             }
                         }
                     }
@@ -1931,10 +1914,16 @@ impl Session {
                         // Eighteenth review: for the first use of a home-screen launch Jarvis
                         // cannot name too (no app to approve; was: the look found no approved
                         // flow question and voided the approval).
+                        // A first use asks about what is used alone, nothing on the screen:
+                        // it is asked at once, and the look after it checks both answers.
                         if then_approves.is_some() || next.category == RiskCategory::FirstUse {
                             self.prior_approval = Some(request);
+                            return self.ask_confirm(now, *pending, next, then_approves, None);
                         }
-                        self.ask_confirm(now, *pending, next, then_approves, None)
+                        // Review pass 41 (e): what the action would do is asked on a look
+                        // taken after the answer about the app (it was the question written
+                        // before that answer, whatever the screen had become).
+                        self.look_then_ask(now, *pending, Some(request))
                     }
                     None => {
                         let request = match self.prior_approval.take() {
@@ -2478,6 +2467,7 @@ impl Session {
         let look = ApprovalLook {
             pending: Box::new(pending),
             approved,
+            asks_next: None,
             activated: false,
             settled: false,
         };
@@ -2485,6 +2475,100 @@ impl Session {
             Owed::AfterApproval,
             ObservePurpose::Approved(Box::new(look)),
         )
+    }
+
+    /// Review pass 41 (e): the look after an approval that another question about the same
+    /// action may follow (`answered`: the one just answered, when it approved a first use).
+    /// While the owner read the first question the screen may have changed: the next one is
+    /// written on what the screen shows then ([`Self::ask_next`]), never on the look from
+    /// before the answer. A tool uses no screen and is decided again at once.
+    fn look_then_ask(
+        &mut self,
+        now: u64,
+        pending: Pending,
+        answered: Option<ConfirmRequest>,
+    ) -> Out {
+        let basis = PlanBasis {
+            action: pending.gate.clone(),
+            source: pending.source,
+            seen: self.current.clone(),
+        };
+        let look = ApprovalLook {
+            pending: Box::new(pending),
+            approved: answered,
+            asks_next: Some(Box::new(basis)),
+            activated: false,
+            settled: false,
+        };
+        if matches!(look.pending.exec, Exec::Tool(_)) {
+            return self.ask_next(now, look);
+        }
+        self.observe(
+            Owed::AfterApproval,
+            ObservePurpose::Approved(Box::new(look)),
+        )
+    }
+
+    /// Review pass 41 (e): the action of `look` decided again on the current (fresh) look,
+    /// with the approvals given so far. Asked when it still asks. When nothing more asks, it
+    /// is the consequence of the answered question (twenty-first review, F2b) and is sent
+    /// only on the very screen that question was about ([`Self::as_asked`]), like any
+    /// approved action; else [`Self::look_again`].
+    ///
+    /// A launch Jarvis cannot name an app for, and the first use of an app it cannot identify,
+    /// are approved for this action only and kept nowhere (`look.approved`): when the fresh
+    /// look asks the very same question again, the answer stands and what comes after it
+    /// follows.
+    fn ask_next(&mut self, now: u64, look: ApprovalLook) -> Out {
+        if look.pending.stage == Stage::Return {
+            // The text is typed: only its Return is decided again.
+            let field = match &look.pending.gate {
+                Action::Type {
+                    element: Some(i), ..
+                } => self.current.screen.get(*i).map(|e| e.fingerprint),
+                _ => None,
+            };
+            let typing = (*look.pending).clone();
+            return self.gate_return_after(now, typing, field, Some(look));
+        }
+        let (action, source) = (look.pending.action.clone(), look.pending.source);
+        let mut prepared = match self.prepare(&action, source) {
+            Ok(Prepared::FirstUse {
+                pending,
+                first: _,
+                request,
+                then,
+            }) if answers(look.approved.as_ref(), &request) => Ok(match then {
+                Some(risk) => Prepared::Confirm(pending, risk),
+                None => Prepared::Execute(pending),
+            }),
+            other => other,
+        };
+        // What the step is for is no part of its action: a tap that puts the cursor into a
+        // password's field stays one, and the owner is waited for after it.
+        if let Ok(
+            Prepared::Execute(p) | Prepared::Confirm(p, _) | Prepared::FirstUse { pending: p, .. },
+        ) = &mut prepared
+        {
+            p.secret = p.secret.take().or_else(|| look.pending.secret.clone());
+        }
+        if matches!(prepared, Ok(Prepared::Execute(_))) && !self.as_asked(&look.pending) {
+            return self.look_again(now, look);
+        }
+        self.dispatch(now, &action, source, prepared)
+    }
+
+    /// Whether the current look shows the very screen `pending` was asked about: (A1) the
+    /// exact digest of the raw tree, (A2) the compact content with the target at the same
+    /// position, the app and the Return key, (A3) the target the same raw node. A wait or a
+    /// look targets nothing: what its approval was about is who sees it, which the gate and
+    /// Rule T decide again on this look.
+    fn as_asked(&self, pending: &Pending) -> bool {
+        let gate = &pending.gate;
+        matches!(gate, Action::Wait { .. } | Action::Look)
+            || (self.current.digest == pending.before_digest
+                && approval_context(gate, &pending.bound).holds_on(gate, &self.current.screen)
+                && self.target_source(gate) == pending.before_target_source)
     }
 
     /// A fresh look after an approval: run the approved action when the screen's record
@@ -2502,8 +2586,16 @@ impl Session {
     ///
     /// So at most: look, [activate, look], wait, look. Nothing is acted on unless a look
     /// equals the record.
-    fn act_approved(&mut self, now: u64, mut look: ApprovalLook) -> Out {
-        if let Some(fresh) = self.recheck_approved(&look.pending, look.approved.as_ref()) {
+    ///
+    /// Review pass 41 (e): with another question to come ([`Self::look_then_ask`]) nothing is
+    /// sent yet, so the plan need only still hold ([`Self::plan_holds`]: the same control in
+    /// the same place, whatever else changed): that question is asked on this look.
+    fn act_approved(&mut self, now: u64, look: ApprovalLook) -> Out {
+        if let Some(basis) = &look.asks_next {
+            if self.plan_holds(basis).is_none() {
+                return self.ask_next(now, look);
+            }
+        } else if let Some(fresh) = self.recheck_approved(&look.pending, look.approved.as_ref()) {
             // Twenty-third review (R23): an approved look is taken on the screen it was asked
             // about (the look after the approval found it unchanged).
             if matches!(fresh.action, Action::Look) {
@@ -2511,6 +2603,13 @@ impl Session {
             }
             return self.execute(now, fresh);
         }
+        self.look_again(now, look)
+    }
+
+    /// [`Self::act_approved`] on a look that is not the screen the approval was about: the
+    /// asked app is brought back once, the screen given [`APPROVAL_SETTLE_MS`] once, each
+    /// with another look; then the approval is stale.
+    fn look_again(&mut self, now: u64, mut look: ApprovalLook) -> Out {
         let asked = look.pending.bound.app_bundle_id.trim().to_owned();
         let front = self.current.screen.app_bundle_id.trim().to_owned();
         let same_app = front.eq_ignore_ascii_case(&asked);
@@ -2627,7 +2726,7 @@ impl Session {
             if matches!(self.gate_decision(&gate, &gate, None), Decision::Deny(_))
                 || (matches!(gate, Action::Look) && self.app_declined(&screen.app_bundle_id))
                 || !matches!(
-                    self.flow_for(&gate, None, true, None, pending.source),
+                    self.flow_for(&gate, None, true, None, pending.source, FlowRoom::WIDEST),
                     Ok(None)
                 )
             {
@@ -2649,10 +2748,7 @@ impl Session {
         }
         // A1: the raw digest; A2: the compact content (and the target's position, the app,
         // and the Return key); A3: the target is the same raw node.
-        if self.current.digest != pending.before_digest
-            || !approval_context(&gate, &pending.bound).holds_on(&gate, screen)
-            || self.target_source(&gate) != pending.before_target_source
-        {
+        if !self.as_asked(pending) {
             return None;
         }
         if is_launcher(&screen.app_bundle_id)
@@ -2895,7 +2991,10 @@ impl Session {
     ///
     /// Review pass 40: a plan made on a look taken before an answer to a question
     /// (`answered_since_look`) is treated as old whatever its age: while the question was up
-    /// the screen may have changed, however fast the answer came.
+    /// the screen may have changed, however fast the answer came. Review pass 41 (e): such a
+    /// plan that would ask is asked on a fresh look too (the question would describe the
+    /// screen from before the last answer); without one to be had it is asked on the screen in
+    /// hand (nothing is sent before the look after its approval).
     ///
     /// A step like one that was done on this very screen without any effect that anybody saw
     /// (`crate::evidence`) gets the look also when it would be asked: the app may only have been
@@ -2912,18 +3011,31 @@ impl Session {
         // The pairs an approval allowed for the previous action only are not this one's
         // (`propose` clears them too).
         self.action_allowed.clear();
-        let unasked = match self.prepare(&action, source) {
-            Ok(Prepared::Execute(_)) => true,
-            Ok(Prepared::Confirm(pending, _))
-                if pending.flow.is_none()
-                    && self.stale_looks < MAX_STALE_LOOKS
-                    && self.evidence.may_show_late(&self.tried_step(&pending)) =>
+        // A category the owner declined ends the task (`dispatch`): nothing to look for.
+        let ends = |pending: &Pending, next: &ConfirmRequest| {
+            pending.flow.is_none() && self.declined.contains(&next.category)
+        };
+        let asks = match self.prepare(&action, source) {
+            Ok(Prepared::Execute(_)) => false,
+            Ok(Prepared::Confirm(pending, request))
+                if (self.answered_since_look && !ends(&pending, &request))
+                    || (pending.flow.is_none()
+                        && self.evidence.may_show_late(&self.tried_step(&pending))) =>
             {
-                false
+                true
+            }
+            Ok(Prepared::FirstUse { pending, then, .. })
+                if self.answered_since_look
+                    && !then.as_ref().is_some_and(|next| ends(&pending, next)) =>
+            {
+                true
             }
             _ => return self.propose(now, action, source),
         };
-        if unasked && self.stale_looks >= MAX_STALE_LOOKS {
+        if self.stale_looks >= MAX_STALE_LOOKS {
+            if asks {
+                return self.propose(now, action, source);
+            }
             return self.plan_too_old(now, action, source);
         }
         let basis = PlanBasis {
@@ -2941,8 +3053,8 @@ impl Session {
                 self.stale_looks = self.stale_looks.saturating_add(1);
                 out
             }
-            None if unasked => self.plan_too_old(now, action, source),
-            None => self.propose(now, action, source),
+            None if asks => self.propose(now, action, source),
+            None => self.plan_too_old(now, action, source),
         }
     }
 
@@ -3727,8 +3839,13 @@ impl Session {
         let named;
         let gate = match gate {
             Action::OpenApp { app } => {
+                // Review pass 41 (F4): a name that is not plain could read as Jarvis's words:
+                // the bundle id (an OS fact) stands for it.
                 named = Action::OpenApp {
-                    app: self.app_name_ci(app).unwrap_or_else(|| app.clone()),
+                    app: self
+                        .app_name_ci(app)
+                        .filter(|n| plain_app_name(n))
+                        .unwrap_or_else(|| app.clone()),
                 };
                 &named
             }
@@ -5172,19 +5289,19 @@ impl Session {
         // (into every place it leaves) and every tool call included. A replayed step is
         // exempt only where it runs in the place it was recorded in.
         pending.places = self.flow_targets(&gate, tool, home.as_ref()).0;
-        pending.flow = self.flow_for(
-            &gate,
-            tool,
-            decision == Decision::Allow,
-            home.as_ref(),
-            source,
-        )?;
+        pending.flow = self.asked_flow(&gate, stage, tool, &decision, home.as_ref(), source)?;
         // Twenty-third review (R23): a look that needs no flow question is taken now; one
         // that does is asked first, and nothing is observed before the answer.
         if matches!(gate, Action::Look) && pending.flow.is_none() {
             return Ok(Prepared::Look);
         }
         let risk = match decision {
+            Decision::Confirm(_) if pending.flow.as_ref().is_some_and(|f| f.only) => {
+                pending.flow.as_ref().map(|f| {
+                    let request = self.flow_request(&gate, stage, tool, f);
+                    self.stamped(request, &gate, stage, &pending.exec)
+                })
+            }
             Decision::Confirm(request) => {
                 // Describe the placeholder, never the substituted personal value, from the
                 // profile-masked screen (see `risk_summary`).
@@ -5199,19 +5316,21 @@ impl Session {
             }),
             Decision::Deny(_) => None,
         };
-        // Fifteenth review (R1): the one question about a typing and its Return.
-        if let (Some(r), Action::Type { submit: true, .. }, Stage::Typing) = (&risk, &gate, stage) {
+        // Fifteenth review (R1): the one question about a typing and its Return (review pass
+        // 41: a flow asked alone before it is not that question).
+        let flow_first = pending.flow.as_ref().is_some_and(|f| f.only && f.partial);
+        if let (Some(r), Action::Type { submit: true, .. }, Stage::Typing, false) =
+            (&risk, &gate, stage, flow_first)
+        {
             pending.covers_return = Some((r.category, r.phone_only, r.summary.clone()));
         }
         // 5. First-use approval of the app the action acts in (asked before the risk). A
         //    home-screen tap that may launch an app Jarvis cannot name asks a one-off
         //    approval naming what was tapped, never silently.
         let unknown_launch = match &home {
-            Some(HomeLaunch::Unknown { label, .. }) => {
-                Some((format!("\"{}\"", clean(label, 60)), false))
-            }
+            Some(HomeLaunch::Unknown { label, .. }) => Some((quoted_text(label, 60), false)),
             Some(HomeLaunch::Search { text }) => Some((
-                format!("the top search result for \"{}\"", clean(text, 60)),
+                format!("the top search result for {}", quoted_text(text, 60)),
                 false,
             )),
             // Never sent unasked, whatever the first-use setting.
@@ -5242,18 +5361,7 @@ impl Session {
                     launcher_name(&screen.app_bundle_id)
                 )));
             }
-            let request = ConfirmRequest::one_line(
-                RiskCategory::FirstUse,
-                QuestionRowKind::Action,
-                clean(
-                    &format!(
-                        "Let Jarvis open {what} from {}? It is not one of the known apps.",
-                        launcher_name(&screen.app_bundle_id)
-                    ),
-                    200,
-                ),
-                screen.app_bundle_id.clone(),
-            );
+            let request = launch_request(&what, &screen.app_bundle_id);
             let request = self.stamped(request, &gate, stage, &pending.exec);
             return Ok(Prepared::FirstUse {
                 pending,
@@ -5318,11 +5426,60 @@ impl Session {
         })
     }
 
+    /// Review pass 41: [`Self::flow_for`] as the question about `gate` (which the gate decided
+    /// as `decision`) has room for it. The places a flow question names are what its approval
+    /// allows, so they are never cut and never left out: when the question's other parts
+    /// leave them no room, fewer are named (the next question names the rest), and when they
+    /// do not fit beside the action's own question, the flow is asked alone first and the
+    /// action after it. An input whose flow no question can name is not sent (the model is
+    /// told; the task goes on).
+    fn asked_flow(
+        &self,
+        gate: &Action,
+        stage: Stage,
+        tool: Option<&ToolSpec>,
+        decision: &Decision,
+        home: Option<&HomeLaunch>,
+        source: Source,
+    ) -> Result<Option<FlowAsk>, Reject> {
+        let category = match decision {
+            Decision::Confirm(r) => Some(r.category),
+            _ => None,
+        };
+        for alone in [category.is_none(), true] {
+            let mut tried = String::new();
+            for room in FlowRoom::ALL {
+                let Some(mut flow) = self.flow_for(gate, tool, alone, home, source, room)? else {
+                    return Ok(None);
+                };
+                // Less room does not always make another note.
+                if flow.note.text == tried {
+                    continue;
+                }
+                tried.clone_from(&flow.note.text);
+                // Asked before the action's own question: that one follows its approval.
+                flow.partial |= alone && category.is_some();
+                let rows = self.risk_question(
+                    gate,
+                    stage,
+                    category.unwrap_or(RiskCategory::SendMessage),
+                    Some(&flow),
+                );
+                let note = self.flow_row(gate, &flow.note);
+                if names_the_flow(&rows, &note) && (alone || !leaves_out(&rows)) {
+                    return Ok(Some(flow));
+                }
+            }
+        }
+        Err(Reject::NotDone(prompt::RESULT_FLOW_UNNAMED.to_owned()))
+    }
+
     /// Sixteenth review (Rule T): the flow `gate` would make — the contexts read in this
     /// task (and, for a paste, what the clipboard may hold) that the owner has not allowed
     /// into the one its input goes to (the context in front; a tool's own context) — or
     /// `None`. `only`: nothing else asks about the action. A flow the owner already declined
     /// in this task is refused (`Blocked`): it blocks this flow only, never a category.
+    /// `room`: how much of its question the note may take.
     fn flow_for(
         &self,
         gate: &Action,
@@ -5330,6 +5487,7 @@ impl Session {
         only: bool,
         home: Option<&HomeLaunch>,
         source: Source,
+        room: FlowRoom,
     ) -> Result<Option<FlowAsk>, Reject> {
         if !flow_checked(gate) {
             return Ok(None);
@@ -5462,7 +5620,7 @@ impl Session {
         // (`flow_note_kinds`); with one own destination and none of those, "here" as before.
         let dest_names: Vec<String> = order.iter().map(|d| self.flow_name(&d.place)).collect();
         let watched: Vec<bool> = order.iter().map(|d| d.kind == InputKind::Observe).collect();
-        let (_, _, fit) = flow_note_kinds(&[], &dest_names, &watched);
+        let (_, _, fit) = flow_note_in(&[], &dest_names, &watched, room);
         let named_dests: Vec<&Dest> = order.iter().take(fit.max(1)).copied().collect();
         let rest_unallowed = order
             .iter()
@@ -5476,9 +5634,9 @@ impl Session {
             .any(|d| matches!(d.place, FlowContext::UnreadableScreen(_)));
         let (note, named, _) =
             if order.len() > 1 || watched.first().copied().unwrap_or(false) || unreadable {
-                flow_note_kinds(&self.flow_names_read(&sources), &dest_names, &watched)
+                flow_note_in(&self.flow_names_read(&sources), &dest_names, &watched, room)
             } else {
-                flow_note_into(&self.flow_names_read(&sources), &[])
+                flow_note_in(&self.flow_names_read(&sources), &[], &[], room)
             };
         let partial = named < sources.len() || rest_unallowed;
         sources.truncate(named);
@@ -5631,9 +5789,19 @@ impl Session {
     /// bundle id (an OS fact) instead when the name could read as a list of places or as
     /// Jarvis's own words: it holds `, `, ` and `, `;`, starts with the covering prefix, or
     /// holds the covering suffix's or the screen picture's words.
+    ///
+    /// Review pass 41 (F4): and unless the name is plain (`jarvis_safety::plain_app_name`: a
+    /// few words of letters and digits, none of them a question's own). The bundle id is
+    /// given as the OS reports it (a place keeps it in small letters).
     fn place_app_name(&self, bundle_id: &str) -> Option<String> {
         self.app_name_ci(bundle_id)
-            .filter(|n| !name_reads_as_list(n))
+            .filter(|n| plain_app_name(n) && !name_reads_as_list(n))
+            .or_else(|| {
+                std::iter::once(&self.current.screen.app_bundle_id)
+                    .chain(self.apps.iter().map(|a| &a.bundle_id))
+                    .find(|b| b.eq_ignore_ascii_case(bundle_id))
+                    .cloned()
+            })
     }
 
     /// [`Self::flow_name`] of each of `contexts`.
@@ -6410,19 +6578,19 @@ impl Session {
     /// model is told ("typed, not submitted"). Neither part adds a step or a history line of
     /// its own: the pair is one model step.
     fn gate_return(&mut self, now: u64, typing: Pending, field: Option<u64>) -> Out {
-        self.gate_return_after(now, typing, field, false)
+        self.gate_return_after(now, typing, field, None)
     }
 
-    /// [`Self::gate_return`]; with `approved` (twenty-first review, F2b: decided again
-    /// right after a partial approval of the Return), a Return that needs no further
-    /// question goes through the look after an approval ([`Self::look_then_act`]) instead
-    /// of straight to the runner.
+    /// [`Self::gate_return`]; `after`: the look after an approved question about this Return
+    /// that another may follow (review pass 41, e: [`Self::ask_next`]). The answered question
+    /// is not asked again when it reads the same, and with nothing more to ask Return is
+    /// pressed only on the screen that question was about.
     fn gate_return_after(
         &mut self,
         now: u64,
         typing: Pending,
         field: Option<u64>,
-        approved: bool,
+        after: Option<ApprovalLook>,
     ) -> Out {
         let screen = &self.current.screen;
         let target = field
@@ -6521,16 +6689,21 @@ impl Session {
         // pair is one step of one source).
         pending.flow = None;
         if !matches!(decision, Decision::Deny(_)) {
-            match self.flow_for(
+            match self.asked_flow(
                 &gate,
+                Stage::Return,
                 None,
-                decision == Decision::Allow,
+                &decision,
                 home.as_ref(),
                 pending.source,
             ) {
                 Ok(flow) => pending.flow = flow,
-                Err(_) => {
-                    self.record_failure(&pending, prompt::RESULT_FLOW_DECLINED);
+                Err(refused) => {
+                    let msg = match refused {
+                        Reject::NotDone(_) => prompt::RESULT_RETURN_UNNAMED,
+                        _ => prompt::RESULT_FLOW_DECLINED,
+                    };
+                    self.record_failure(&pending, msg);
                     return self.decide(now);
                 }
             }
@@ -6543,6 +6716,12 @@ impl Session {
                 );
                 self.record_failure(&pending, &msg);
                 return self.decide(now);
+            }
+            Decision::Confirm(_) if pending.flow.as_ref().is_some_and(|f| f.only) => {
+                pending.flow.as_ref().map(|f| {
+                    let request = self.flow_request(&gate, Stage::Return, None, f);
+                    self.stamped(request, &gate, Stage::Return, &pending.exec)
+                })
             }
             Decision::Allow => pending.flow.as_ref().map(|f| {
                 let request = self.flow_request(&gate, Stage::Return, None, f);
@@ -6566,34 +6745,28 @@ impl Session {
                 self.record_failure(&pending, &msg);
                 return self.decide(now);
             }
-            let request = ConfirmRequest::one_line(
-                RiskCategory::FirstUse,
-                QuestionRowKind::Action,
-                clean(
-                    &format!(
-                        "Let Jarvis open the top search result for \"{}\" from {}? It is not one of the known apps.",
-                        clean(&text, 60),
-                        launcher_name(&self.current.screen.app_bundle_id)
-                    ),
-                    200,
-                ),
-                self.current.screen.app_bundle_id.clone(),
+            let request = launch_request(
+                &format!("the top search result for {}", quoted_text(&text, 60)),
+                &self.current.screen.app_bundle_id,
             );
-            let request = self.stamped(request, &gate, Stage::Return, &pending.exec);
-            let action = pending.action.clone();
-            let source = pending.source;
-            let prepared = Ok(Prepared::FirstUse {
-                pending,
-                first: None,
-                request,
-                then: risk,
-            });
-            return self.dispatch(now, &action, source, prepared);
+            let answered = after.as_ref().and_then(|l| l.approved.as_ref());
+            if !answers(answered, &request) {
+                let request = self.stamped(request, &gate, Stage::Return, &pending.exec);
+                let action = pending.action.clone();
+                let source = pending.source;
+                let prepared = Ok(Prepared::FirstUse {
+                    pending,
+                    first: None,
+                    request,
+                    then: risk,
+                });
+                return self.dispatch(now, &action, source, prepared);
+            }
         }
-        match risk {
-            Some(request) => self.ask_confirm(now, pending, request, None, None),
-            None if approved => self.look_then_act(now, pending, None),
-            None => self.execute(now, pending),
+        match (risk, after) {
+            (Some(request), _) => self.ask_confirm(now, pending, request, None, None),
+            (None, Some(look)) if !self.as_asked(&look.pending) => self.look_again(now, look),
+            (None, _) => self.execute(now, pending),
         }
     }
 
@@ -7666,6 +7839,28 @@ fn name_reads_as_list(name: &str) -> bool {
         // Front app: nor as Jarvis's name for an app in front it cannot identify.
         || n.contains(&words(UNIDENTIFIED_APP))
         || n.contains("cannot identify")
+}
+
+/// The one-off approval of a launch Jarvis cannot name an app for: `what` (its outside text
+/// quoted, review pass 41 F4: the whole line was cleaned after it was written, which turned
+/// the quotes into `'`, and a label with one of its own ended them) from the launcher
+/// `bundle_id`.
+fn launch_request(what: &str, bundle_id: &str) -> ConfirmRequest {
+    ConfirmRequest::one_line(
+        RiskCategory::FirstUse,
+        QuestionRowKind::Action,
+        format!(
+            "Let Jarvis open {what} from {}? It is not one of the known apps.",
+            launcher_name(bundle_id)
+        ),
+        bundle_id.to_owned(),
+    )
+}
+
+/// Whether `answered` is the approval of the question `request` asks (the same category and
+/// the same words).
+fn answers(answered: Option<&ConfirmRequest>, request: &ConfirmRequest) -> bool {
+    answered.is_some_and(|a| a.category == request.category && a.summary == request.summary)
 }
 
 /// Top layer: how a launch question names the launcher it is asked on: Spotlight, else the

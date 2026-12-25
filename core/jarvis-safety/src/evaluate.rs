@@ -8,8 +8,14 @@ use jarvis_proto::{
 
 use crate::actuation::{actuation, Actuation};
 use crate::app::{app_level, check_app, is_springboard, mode_level, Verdict};
-use crate::classify::{classify, type_target, Unreadable};
+use crate::classify::{classify, type_target, CannotRead, TextPart, Unreadable};
 use crate::gate::{changes_state, gate_owned, Gate, NEVER_REMOTE_APPROVE};
+use crate::phrases::Categories;
+use crate::quote::{
+    category_title, count, end_of, id_shaped, one_line, plain_app_name, plain_fact, plain_name,
+    plural, reads_as, shorter, shown_host, shown_id, start_of, Quote, Room, MAX_AMOUNT_CHARS,
+    MAX_PLAIN_CHARS, MAX_READ_CHARS,
+};
 use crate::redact::{contains_secret, credential_like_field, redact, redact_screen};
 use crate::sanitize::sanitize_screen_text_with_limit;
 use crate::shape::{
@@ -17,6 +23,7 @@ use crate::shape::{
 };
 use crate::text::{has_money, CURRENCY_WORDS};
 use crate::validate::{looks_like_url, validate_action, validate_url};
+use crate::words::Words;
 
 /// What the agent should do with a proposed action.
 #[derive(Debug, Clone, PartialEq)]
@@ -175,7 +182,7 @@ impl std::fmt::Debug for TypedText {
 const MAX_QUOTE_CHARS: usize = 60;
 /// Longest summary, in characters (seventh review: 480, was 320, so the content a send
 /// sends fits; stays under the remote hub's 500).
-const MAX_SUMMARY_CHARS: usize = 480;
+pub const MAX_SUMMARY_CHARS: usize = 480;
 
 /// Whether the action touches or reads the foreground app (and so is blocked inside a
 /// denied app). Leaving the app (`PressHome`, `OpenApp`...) stays possible.
@@ -426,7 +433,12 @@ pub const ROW_ACTIONS_NOTE: &str =
 /// Review pass 31 (M2): the note of a question about a point or a drag over more than
 /// `MAX_SCANNED_CONTROLS` controls: how many, and the riskiest found (never one arbitrary
 /// control as if it were the only one).
-fn many_controls_note(many: &crate::classify::ManyControls<'_>) -> QuestionRow {
+///
+/// Review pass 41 (F2): the words that gave that control its categories are in its quote.
+fn many_controls_note(
+    many: &crate::classify::ManyControls<'_>,
+    screen: &CompactScreen,
+) -> QuestionRow {
     let place = if many.path {
         format!("This drag crosses {} controls", many.count)
     } else {
@@ -434,13 +446,17 @@ fn many_controls_note(many: &crate::classify::ManyControls<'_>) -> QuestionRow {
     };
     let text = match many.riskiest {
         Some(el) => format!(
-            ". {place}; Jarvis cannot tell which one acts; the riskiest it found is {}",
-            quote_cut(&el.label, 60)
+            ". {place}{MANY_CONTROLS_UNKNOWN}{}",
+            control_named(el, screen, &LeftOut::default(), None, false).render(Room::brief(60))
         ),
         None => format!(". {place}; Jarvis cannot tell which one acts"),
     };
     row(QuestionRowKind::Note, &text)
 }
+
+/// What follows how many controls there are, before the riskiest one's label.
+const MANY_CONTROLS_UNKNOWN: &str =
+    "; Jarvis cannot tell which one acts; the riskiest it found is ";
 
 /// Review pass 28 (H2): raises `category` to `add` and carries `add` (every category a
 /// rule attaches, [`evaluate_sheeted`]'s deny check reads them all).
@@ -483,7 +499,7 @@ pub fn round3_question_notes(
         out.push(row_swipe_note(showing));
     }
     if let Some(many) = crate::classify::many_controls(action, screen) {
-        out.push(many_controls_note(&many));
+        out.push(many_controls_note(&many, screen));
     }
     if emergency_return(action, screen) {
         out.push(emergency_call_note());
@@ -1635,7 +1651,50 @@ pub fn flow_note_kinds(
     dests: &[String],
     observe: &[bool],
 ) -> (QuestionRow, usize, usize) {
-    let (list, named) = fit_names(places);
+    flow_note_in(places, dests, observe, FlowRoom::WIDEST)
+}
+
+/// Review pass 41: the room a flow note has in its question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FlowRoom {
+    /// Characters for the names of each of its two lists; at least one name each.
+    names: usize,
+    /// How many places it asks about next, of both lists, in one short bracket.
+    brief: bool,
+}
+
+impl FlowRoom {
+    /// [`FLOW_NAMES_BUDGET`] for the names, every word of the note.
+    pub const WIDEST: FlowRoom = FlowRoom::new(FLOW_NAMES_BUDGET, false);
+
+    /// From the widest to one name of each list: the first whose note fits beside the
+    /// question's other parts is the one asked. Fewer words are tried before fewer names.
+    pub const ALL: [FlowRoom; 7] = [
+        FlowRoom::WIDEST,
+        FlowRoom::new(FLOW_NAMES_BUDGET, true),
+        FlowRoom::new(150, false),
+        FlowRoom::new(150, true),
+        FlowRoom::new(100, false),
+        FlowRoom::new(100, true),
+        FlowRoom::new(0, true),
+    ];
+
+    const fn new(names: usize, brief: bool) -> FlowRoom {
+        FlowRoom { names, brief }
+    }
+}
+
+/// Review pass 41: [`flow_note_kinds`] written for `room`: a question whose other parts leave
+/// less names fewer places, and says how many it asks about next. A flow note is never
+/// shortened after it is written: what it names is what the approval allows.
+pub fn flow_note_in(
+    places: &[String],
+    dests: &[String],
+    observe: &[bool],
+    room: FlowRoom,
+) -> (QuestionRow, usize, usize) {
+    let budget = room.names;
+    let (list, named) = fit_names(places, budget);
     let mut text = format!(". Jarvis has read {list} in this task; {MARK_FLOW}");
     let watched = |i: usize| observe.get(i).copied().unwrap_or(false);
     let mut named_dests = dests.len().min(1);
@@ -1646,7 +1705,7 @@ pub fn flow_note_kinds(
             && d.ends_with(crate::flow::UNREADABLE_SCREEN_SUFFIX)
     });
     if dests.len() > 1 || (0..dests.len()).any(watched) || unreadable {
-        let (_, n) = fit_names(dests);
+        let (_, n) = fit_names(dests, budget);
         named_dests = n;
         let own: Vec<String> = (0..n)
             .filter(|i| !watched(*i))
@@ -1657,68 +1716,51 @@ pub fn flow_note_kinds(
             .filter_map(|i| dests.get(i).cloned())
             .collect();
         if !own.is_empty() {
-            text.push_str(&format!(", into {}", fit_names(&own).0));
+            text.push_str(&format!(", into {}", fit_names(&own, usize::MAX).0));
         }
         if !seen.is_empty() {
             let and = if own.is_empty() { "" } else { " and" };
-            text.push_str(&format!(",{and} to {}, {MARK_OBSERVE}", fit_names(&seen).0));
+            text.push_str(&format!(
+                ",{and} to {}, {MARK_OBSERVE}",
+                fit_names(&seen, usize::MAX).0
+            ));
         }
     }
     let rest = places.len().saturating_sub(named);
-    if rest > 0 {
-        let what = if rest == 1 { "place" } else { "places" };
+    let more = dests.len().saturating_sub(named_dests);
+    let what = |n: usize| if n == 1 { "place" } else { "places" };
+    if room.brief && rest > 0 && more > 0 {
         text.push_str(&format!(
-            " (it read {rest} more {what} in this task; Jarvis asks about them next)"
+            " (it read {rest} and reaches {more} more {}; Jarvis asks about them next)",
+            what(more)
+        ));
+        return (row(QuestionRowKind::Flow, &text), named, named_dests);
+    }
+    if rest > 0 {
+        text.push_str(&format!(
+            " (it read {rest} more {} in this task; Jarvis asks about them next)",
+            what(rest)
         ));
     }
-    let more = dests.len().saturating_sub(named_dests);
     if more > 0 {
-        let (what, it) = if more == 1 {
-            ("place", "it")
-        } else {
-            ("places", "them")
-        };
+        let it = if more == 1 { "it" } else { "them" };
         text.push_str(&format!(
-            " (it reaches {more} more {what}; Jarvis asks about {it} next if needed)"
+            " (it reaches {more} more {}; Jarvis asks about {it} next if needed)",
+            what(more)
         ));
     }
     (row(QuestionRowKind::Flow, &text), named, named_dests)
 }
 
-/// The names of a flow note: as many of `places` (in order) as fit [`FLOW_NAMES_BUDGET`]
-/// (at least one), joined `A, B and C`, and how many.
-fn fit_names(places: &[String]) -> (String, usize) {
+/// The names of a flow note: as many of `places` (in order) as fit `budget` (at least one),
+/// joined `A, B and C`, and how many.
+fn fit_names(places: &[String], budget: usize) -> (String, usize) {
     let mut names: Vec<String> = Vec::new();
     let mut used = 0usize;
     for p in places {
-        // A long name keeps its start and its end (two long names stay told apart).
-        // Eighteenth review: the screen picture's name and the covering suffix of an
-        // ambiguous embedded class are Jarvis's own words, never shortened (only the place's
-        // own name before the suffix is).
-        // Twenty-third review (F2): so is the Home Screen's name as a place read.
-        let unreadable = p
-            .strip_prefix(crate::flow::UNREADABLE_SCREEN_PREFIX)
-            .and_then(|r| r.strip_suffix(crate::flow::UNREADABLE_SCREEN_SUFFIX));
-        let name = if p == crate::flow::SCREEN_PICTURE || p == crate::flow::HOME_SCREEN_READ {
-            p.clone()
-        } else if let Some(app) = unreadable {
-            // Probe run 134 (fix 3): only the app's name inside the unreadable screen's
-            // name is shortened, never Jarvis's words around it.
-            format!(
-                "{}{}{}",
-                crate::flow::UNREADABLE_SCREEN_PREFIX,
-                clean_label(app, 40),
-                crate::flow::UNREADABLE_SCREEN_SUFFIX
-            )
-        } else if let Some(head) = p.strip_suffix(crate::flow::COVERS_ALL) {
-            let pre = crate::flow::COVERS_ALL_PREFIX;
-            let (pre, head) = head.strip_prefix(pre).map_or(("", head), |h| (pre, h));
-            format!("{pre}{}{}", clean_label(head, 40), crate::flow::COVERS_ALL)
-        } else {
-            clean_label(p, 40)
-        };
+        let name = shown_place(p);
         let add = name.chars().count() + 2;
-        if !names.is_empty() && used + add > FLOW_NAMES_BUDGET {
+        if !names.is_empty() && used + add > budget {
             break;
         }
         used += add;
@@ -1733,13 +1775,86 @@ fn fit_names(places: &[String]) -> (String, usize) {
     (list, named)
 }
 
+/// Longest name of a place quoted in a note.
+const MAX_PLACE_CHARS: usize = 40;
+
+/// A place as a question names it ([`crate::FlowContext::display`]). Jarvis's own words around
+/// and in place of a name are never shortened (eighteenth review: the screen picture, the
+/// covering suffix of an ambiguous embedded class; twenty-third, F2: the Home Screen as a
+/// place read; probe run 134, fix 3: a screen Jarvis cannot read). Review pass 41 (F4): the
+/// outside name among them is plain, a bundle identifier or a host, or it is quoted, and what
+/// a cut leaves out is counted.
+pub fn shown_place(place: &str) -> String {
+    use crate::flow::{
+        PickerKind, COVERS_ALL, COVERS_ALL_PREFIX, OWN_PLACES, UNREADABLE_SCREEN_PREFIX,
+        UNREADABLE_SCREEN_SUFFIX,
+    };
+    /// Jarvis's words before and after a name.
+    const AROUND: [(&str, &str); 6] = [
+        (UNREADABLE_SCREEN_PREFIX, UNREADABLE_SCREEN_SUFFIX),
+        ("pages in ", " with no readable address"),
+        ("nested web content in ", ""),
+        ("web content in ", ""),
+        ("embedded content in ", ""),
+        ("the tool ", ""),
+    ];
+    if OWN_PLACES.contains(&place) {
+        return place.to_owned();
+    }
+    if let Some(head) = place.strip_suffix(COVERS_ALL) {
+        let (pre, head) = head
+            .strip_prefix(COVERS_ALL_PREFIX)
+            .map_or(("", head), |h| (COVERS_ALL_PREFIX, h));
+        return format!("{pre}{}{COVERS_ALL}", shown_place(head));
+    }
+    for (pre, post) in AROUND {
+        if let Some(name) = place
+            .strip_prefix(pre)
+            .and_then(|r| r.strip_suffix(post))
+            .filter(|n| !n.is_empty())
+        {
+            return format!("{pre}{}{post}", shown_name(name));
+        }
+    }
+    for kind in PickerKind::ALL {
+        let post = format!(" (showing {})", kind.name());
+        if let Some(name) = place.strip_suffix(&post) {
+            return format!("{}{post}", shown_name(name));
+        }
+    }
+    // A site in a browser other than Safari: `bank.example in Browser`.
+    if let Some((host, app)) = place
+        .split_once(" in ")
+        .filter(|(host, _)| id_shaped(host) && host.contains('.'))
+    {
+        return format!("{} in {}", shown_id(host), shown_name(app));
+    }
+    shown_name(place)
+}
+
+/// The name of an app or a tool, or a host, inside Jarvis's sentence: as it is when it is
+/// plain ([`plain_app_name`]) or shaped like an identifier, else quoted.
+fn shown_name(name: &str) -> String {
+    // The unidentified app is named by Jarvis's own words, never by a display name.
+    if name == crate::flow::UNIDENTIFIED_APP || plain_app_name(name) {
+        name.to_owned()
+    } else if id_shaped(name) && name.contains(['.', '_']) {
+        shown_id(name)
+    } else {
+        Quote::new(name, 0).render(Room::brief(MAX_PLACE_CHARS))
+    }
+}
+
 /// Seventeenth review: the note of a question about an edit-menu item that may hand the
 /// selection on ([`crate::handoff_control`]): `. This may send the selected content to
 /// another app or service; it was read in Notes`.
 pub fn handoff_note(place: &str) -> QuestionRow {
     row(
         QuestionRowKind::Insert,
-        &format!(". This {MARK_HANDOFF}; it was read in {}", clean(place, 40)),
+        &format!(
+            ". This {MARK_HANDOFF}; it was read in {}",
+            shown_place(place)
+        ),
     )
 }
 
@@ -1749,16 +1864,26 @@ pub fn handoff_note(place: &str) -> QuestionRow {
 pub fn paste_note(place: &str, copied_in: &[String]) -> QuestionRow {
     let mut text = format!(
         ". This enters {MARK_PASTE} (the clipboard or AutoFill) into {}",
-        clean(place, 40)
+        shown_place(place)
     );
     if !copied_in.is_empty() {
-        let names: Vec<String> = copied_in.iter().take(3).map(|p| clean(p, 40)).collect();
+        let names: Vec<String> = copied_in.iter().take(3).map(|p| shown_place(p)).collect();
         text.push_str(&format!(
-            "; Jarvis copied text in {} in this task",
-            names.join(", ")
+            "; Jarvis copied text in {}{} in this task",
+            names.join(", "),
+            and_more(copied_in.len().saturating_sub(names.len()))
         ));
     }
     row(QuestionRowKind::Insert, &text)
+}
+
+/// ` and 3 more`, or nothing for none.
+fn and_more(n: usize) -> String {
+    if n == 0 {
+        String::new()
+    } else {
+        format!(" and {} more", count(n))
+    }
 }
 
 /// The note of a typing that holds profile values the owner marked sensitive (R1, F2):
@@ -1767,19 +1892,14 @@ pub fn sensitive_note(keys: &[&str]) -> QuestionRow {
     let names: Vec<String> = keys
         .iter()
         .take(4)
-        .map(|k| format!("\"{}\"", clean(k, 30)))
+        .map(|k| Quote::new(k, 0).render(Room::brief(30)))
         .collect();
-    let more = keys.len().saturating_sub(names.len());
-    let more = if more > 0 {
-        format!(" and {more} more")
-    } else {
-        String::new()
-    };
     row(
         QuestionRowKind::Note,
         &format!(
-            ". {MARK_NOT_OWNER}: it types your saved {}{more}, which you marked sensitive",
-            names.join(", ")
+            ". {MARK_NOT_OWNER}: it types your saved {}{}, which you marked sensitive",
+            names.join(", "),
+            and_more(keys.len().saturating_sub(names.len()))
         ),
     )
 }
@@ -1950,7 +2070,8 @@ pub fn evaluate_sheeted(
     // Review pass 39 (F6): for every control the classification reads as a tap (a
     // `tap_point`'s, a swipe's), not only a tap's or long press's target.
     let readings = crate::classify::press_readings(action, read);
-    for c in readings.risks.iter().copied() {
+    // Review pass 41: and every category their words give.
+    for c in readings.risks.iter().copied().chain(readings.words.iter()) {
         category = carry(&mut carried, category, c);
     }
     // Review pass 37 (F5): a label read only after the normalisation keeps `Unverified`.
@@ -1972,7 +2093,7 @@ pub fn evaluate_sheeted(
     // as a screen not read completely is: asked on the phone only at every trust level
     // (no relaxed category and no `Trusted` app lets it through), and refused while the
     // owner denies any category (below). It still carries every category its readings give.
-    let unreadable = readings.unreadable;
+    let unreadable = readings.unreadable.is_some();
     if unreadable {
         category = carry(&mut carried, category, RiskCategory::Unverified);
     }
@@ -1988,7 +2109,9 @@ pub fn evaluate_sheeted(
     // the row's swipe action (a long one deleted a real row with no tap), whatever verb the
     // model used: at least `Delete`.
     let row_swipe = crosses_list_row(action, screen, tree);
-    if row_swipe {
+    // Review pass 41: a listed row's drag carries it too where a riskier category of the
+    // row's words hides it (a screen without a raw tree has only its listed rows).
+    if row_swipe || crate::classify::drags_listed_row(action, screen) {
         category = carry(&mut carried, category, RiskCategory::Delete);
     }
     // Probe round 3 (F6): text typed into the field beside a password (Safari's HTTP sign-in
@@ -2217,11 +2340,11 @@ pub fn evaluate_sheeted(
                 Vec::new()
             };
             // Review pass 29 (M1): the riskier categories the owner relaxed, named.
-            let others: Vec<String> = carried
+            let others: Vec<&str> = carried
                 .iter()
                 .filter(|c| **c != RiskCategory::None && **c != category)
                 .filter(|c| crate::phrases::max_risk(category, **c) == **c)
-                .map(|c| format!("{c:?}"))
+                .map(|c| category_title(*c))
                 .collect();
             if !others.is_empty() {
                 notes.push(row(
@@ -2247,7 +2370,7 @@ pub fn evaluate_sheeted(
                     tree,
                     typed,
                     &notes,
-                    readings.why,
+                    readings.unreadable.map(|c| c.why),
                 ),
                 affected_app,
             );
@@ -2262,12 +2385,13 @@ pub fn evaluate_sheeted(
     }
 }
 
-/// The display name of the app in front (its name, else its bundle id).
+/// The app in front as a note names it: its display name when it is plain
+/// ([`plain_app_name`]), else its bundle id (review pass 41, F4).
 fn place_name(screen: &CompactScreen) -> String {
     screen
         .app_name
         .clone()
-        .filter(|n| !n.trim().is_empty())
+        .filter(|n| plain_app_name(n))
         .unwrap_or_else(|| screen.app_bundle_id.clone())
 }
 
@@ -3063,7 +3187,10 @@ fn alert_rows(
     if !a.title.trim().is_empty() {
         rows.push(row(
             QuestionRowKind::ScreenSays,
-            &format!(". {MARK_SCREEN_SAYS}: \"{}\"", clean(&a.title, 80)),
+            &format!(
+                ". {MARK_SCREEN_SAYS}: {}",
+                Quote::new(&a.title, 0).render(Room::brief(80))
+            ),
         ));
     }
     rows
@@ -3143,26 +3270,47 @@ pub fn first_use_app(
 
 /// The `FirstUse` confirmation for acting in `bundle_id`, e.g.
 /// `Let Jarvis act in Shop (com.example.shop)?` (sanitised; the name is left out when
-/// unknown or blank).
+/// unknown or blank). Review pass 41 (F4): a name that is not plain ([`plain_app_name`])
+/// stands in quotes, cut with a count; the bundle id is the fact beside it.
 pub fn first_use_request(bundle_id: &str, app_name: Option<&str>) -> ConfirmRequest {
-    let id = clean(bundle_id, MAX_QUOTE_CHARS);
-    let summary = match app_name.map(str::trim).filter(|n| !n.is_empty()) {
-        Some(name) => format!("Let Jarvis act in {} ({id})?", clean(name, MAX_QUOTE_CHARS)),
-        None => format!("Let Jarvis act in {id}?"),
+    let id = shown_id(bundle_id);
+    let name = app_name.map(str::trim).filter(|n| !n.is_empty());
+    let what = match name {
+        Some(name) if plain_app_name(name) || is_own_name(name, bundle_id) => {
+            format!("{name} ({id})")
+        }
+        Some(name) => Quote::new(name, 0).render_beside(&id, APP_NAME_ROOM),
+        None => id,
     };
     ConfirmRequest::one_line(
         RiskCategory::FirstUse,
         QuestionRowKind::Action,
-        sanitize_screen_text_with_limit(&summary, MAX_SUMMARY_CHARS),
+        format!("Let Jarvis act in {what}?"),
         bundle_id.to_owned(),
     )
 }
 
+/// Whether `name` is Jarvis's own name for `bundle_id`: the app in front the runner cannot
+/// identify, or the OS's search.
+fn is_own_name(name: &str, bundle_id: &str) -> bool {
+    (name == crate::flow::UNIDENTIFIED_APP && crate::app::is_unidentified_app(bundle_id))
+        || (name == crate::flow::SPOTLIGHT && crate::app::is_spotlight(bundle_id))
+}
+
+/// How much of an app's quoted name a question shows.
+const APP_NAME_ROOM: Room = Room {
+    chars: MAX_PLAIN_CHARS,
+    context: 0,
+    brief: true,
+};
+
 /// Redacts, sanitises and caps `s`, turns `"` (and the quotation marks that look like it)
 /// into `'` so it can sit inside quotes, and neutralises the question's own markers
-/// ([`defang`], [`neutralise_markers`]).
+/// ([`defang`], [`neutralise_markers`]). What a question shows of a text goes through
+/// [`Quote`], which says how much it leaves out.
 pub(crate) fn clean(s: &str, max: usize) -> String {
-    let quoted: String = sanitize_screen_text_with_limit(&redact(s), max)
+    // The quotation marks first: the sanitiser shortens runs of what they become.
+    let quoted: String = redact(s)
         .chars()
         .map(|c| match c {
             '"' | '\u{201C}' | '\u{201D}' | '\u{201E}' | '\u{201F}' | '\u{2033}' | '\u{02DD}'
@@ -3170,7 +3318,23 @@ pub(crate) fn clean(s: &str, max: usize) -> String {
             c => c,
         })
         .collect();
-    neutralise_markers(&defang(&quoted))
+    let whole = sanitize_screen_text_with_limit(&quoted, usize::MAX);
+    // Cut here rather than by the sanitiser, which would leave half of its block marker
+    // (`start_of`).
+    let cut = if n_chars(&whole) <= max {
+        whole
+    } else if max == 0 {
+        String::new()
+    } else {
+        let (head, _) = start_of(&whole, max - 1);
+        format!("{}…", head.trim_end())
+    };
+    let mut out = neutralise_markers(&defang(&cut));
+    // A colon dropped between two spaces leaves both.
+    if out.contains("  ") {
+        out = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    }
+    out
 }
 
 /// The headings of the question's facts (eleventh review: one list, the composer writes
@@ -3321,16 +3485,6 @@ pub fn heading_like_name(name: &str) -> bool {
         .any(|(e, g)| words.starts_with(e) || words.ends_with(e) || glued.ends_with(g.as_str()))
 }
 
-/// `name` in double quotes when it is [`heading_like_name`] (its own `"` already turned
-/// into another mark by cleaning), else as it is.
-fn quote_heading_like(name: String) -> String {
-    if heading_like_name(&name) {
-        format!("\"{name}\"")
-    } else {
-        name
-    }
-}
-
 /// The phrase markers page text could otherwise spell out ([`neutralise_markers`]).
 const PHRASE_MARKERS: &[&str] = &[
     MARK_NOT_VERIFIED,
@@ -3396,6 +3550,12 @@ fn neutralise_markers(s: &str) -> String {
             c => crate::text::fold_char(c),
         })
         .collect();
+    // Sixteenth review: a letter outside ASCII stands for any letter of the marker (no
+    // look-alike table decides: Georgian `ყ` for `y` was missed by the fold).
+    let any_letter: Vec<bool> = chars
+        .iter()
+        .map(|c| crate::text::non_ascii_letter(*c))
+        .collect();
     for m in PHRASE_MARKERS {
         let m: Vec<char> = m.to_lowercase().chars().collect();
         let Some(first) = m.first().copied() else {
@@ -3403,14 +3563,9 @@ fn neutralise_markers(s: &str) -> String {
         };
         let mut i = 0usize;
         while i + m.len() <= folded.len() {
-            // Sixteenth review: a letter outside ASCII stands for any letter of the marker
-            // (no look-alike table decides: Georgian `ყ` for `y` was missed by the fold).
             let same = |k: usize, want: char| {
                 folded.get(i + k) == Some(&want)
-                    || (want.is_ascii_alphabetic()
-                        && chars
-                            .get(i + k)
-                            .is_some_and(|c| crate::text::non_ascii_letter(*c)))
+                    || (want.is_ascii_alphabetic() && any_letter.get(i + k) == Some(&true))
             };
             if i + m.len() <= folded.len()
                 && same(0, first)
@@ -3533,11 +3688,6 @@ fn heading_word_end(word: &str) -> bool {
     })
 }
 
-/// Most amounts kept from the middle of a shortened label.
-const MAX_KEPT_AMOUNTS: usize = 3;
-/// Longest amount kept from the middle of a shortened label, in characters.
-const MAX_AMOUNT_CHARS: usize = 24;
-
 /// Char ranges (start, end) of the amounts in `chars`: words that read as money on their
 /// own ("$500", "500€") or with their neighbour ("USD 500", "500 EUR").
 pub(crate) fn amount_ranges(chars: &[char]) -> Vec<(usize, usize)> {
@@ -3649,134 +3799,213 @@ pub(crate) fn amount_value(text: &str) -> Option<f64> {
     number.parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
-/// A label for the owner's summary: redacted and sanitised like [`clean`], and when longer
-/// than `max` characters shortened from the middle, keeping its start and its end
-/// ("Confirm and pay … $500"), so a trailing amount is never cut off. Of the amounts in the
-/// part that is cut, the [`MAX_KEPT_AMOUNTS`] largest (by value; the largest always, equal
-/// ones once) are kept in their order (`head … $499.99 … tail`), and the rest are counted
-/// ("… and 3 more amounts …"), even if that makes the label a little longer than `max`:
-/// decoy amounts cannot hide the real charge.
-fn clean_label(s: &str, max: usize) -> String {
-    let full = clean(s, crate::sanitize::MAX_SCREEN_TEXT_CHARS);
-    let chars: Vec<char> = full.chars().collect();
-    if chars.len() <= max {
-        return full;
-    }
-    let amounts = amount_ranges(&chars);
-    let kept_len: usize = amounts
-        .iter()
-        .take(MAX_KEPT_AMOUNTS)
-        .map(|(a, b)| (b - a).min(MAX_AMOUNT_CHARS) + 3)
-        .sum::<usize>()
-        + if amounts.len() > MAX_KEPT_AMOUNTS {
-            24
-        } else {
-            0
-        };
-    let room = max.saturating_sub(kept_len.saturating_add(3)).max(24);
-    let mut head_len = room / 2;
-    let mut tail_start = chars.len().saturating_sub(room - head_len);
-    // Cut at word boundaries when one is near.
-    if let Some(sp) = (head_len / 2..head_len)
-        .rev()
-        .find(|&i| chars.get(i).is_some_and(|c| c.is_whitespace()))
-    {
-        head_len = sp;
-    }
-    if let Some(sp) = (tail_start..tail_start.saturating_add(10).min(chars.len()))
-        .find(|&i| chars.get(i).is_some_and(|c| c.is_whitespace()))
-    {
-        tail_start = sp;
-    }
-    // Never split an amount: one that straddles a cut is kept whole.
-    for &(a, b) in &amounts {
-        if a < head_len && b > head_len {
-            head_len = a;
-        }
-        if a < tail_start && b > tail_start {
-            tail_start = a;
-        }
-    }
-    let piece = |a: usize, b: usize| -> String {
-        chars
-            .get(a..b)
-            .unwrap_or_default()
-            .iter()
-            .collect::<String>()
-            .trim()
-            .to_owned()
-    };
-    // The amounts in the cut part, largest first (ties: the earlier one).
-    let mut middle: Vec<(usize, usize, f64)> = amounts
-        .iter()
-        .filter(|(a, b)| *a >= head_len && *b <= tail_start)
-        .map(|&(a, b)| (a, b, amount_value(&piece(a, b)).unwrap_or(-1.0)))
-        .collect();
-    let total = middle.len();
-    middle.sort_by(|x, y| y.2.total_cmp(&x.2).then(x.0.cmp(&y.0)));
-    let mut kept: Vec<(usize, String)> = Vec::new();
-    for &(a, b, _) in &middle {
-        if kept.len() >= MAX_KEPT_AMOUNTS {
-            break;
-        }
-        let text = piece(a, b.min(a.saturating_add(MAX_AMOUNT_CHARS)));
-        if !kept.iter().any(|(_, t)| *t == text) {
-            kept.push((a, text));
-        }
-    }
-    let shown = kept.len();
-    // Equal amounts shown once still count as shown.
-    let hidden = total.saturating_sub(
-        middle
-            .iter()
-            .filter(|&&(a, b, _)| {
-                let text = piece(a, b.min(a.saturating_add(MAX_AMOUNT_CHARS)));
-                kept.iter().any(|(_, t)| *t == text)
-            })
-            .count()
-            .max(shown),
-    );
-    kept.sort_by_key(|(a, _)| *a);
-    let mut parts = vec![piece(0, head_len)];
-    parts.extend(kept.into_iter().map(|(_, t)| t));
-    if hidden > 0 {
-        parts.push(format!(
-            "and {hidden} more amount{}",
-            if hidden == 1 { "" } else { "s" }
-        ));
-    }
-    parts.push(piece(tail_start, chars.len()));
-    parts.retain(|p| !p.is_empty());
-    parts.join(" … ")
-}
+/// Review pass 41 (F2): how many characters of an element's texts the question's own copy of
+/// the screen no longer holds (it reads long texts in part, see [`fact_screen`] and
+/// [`read_capped`]): a quote counts them as not shown.
+#[derive(Default)]
+struct LeftOut(std::collections::HashMap<u32, [usize; 3]>);
 
-/// `"label"` (at most `max` characters), or the role and index when it has no text.
-fn describe_with(el: &Element, max: usize) -> String {
-    let text = [Some(el.label.as_str()), el.placeholder.as_deref()]
-        .into_iter()
-        .flatten()
-        .find(|t| !t.trim().is_empty());
-    match text {
-        Some(t) => format!("\"{}\"", clean_label(t, max)),
-        // An `Other` role's name is the tree's text (tenth review: cleaned like a label).
-        None => {
-            let role = clean(el.role.as_str(), 24);
-            // Twelfth review (F3): a role named like a heading is quoted.
-            if heading_like_name(&role) {
-                format!("'{role}' #{}", el.index)
-            } else {
-                format!("{role} #{}", el.index)
+impl LeftOut {
+    const LABEL: usize = 0;
+    const VALUE: usize = 1;
+    const PLACEHOLDER: usize = 2;
+
+    fn add(&mut self, element: u32, part: usize, chars: usize) {
+        if chars > 0 {
+            if let Some(n) = self.0.entry(element).or_default().get_mut(part) {
+                *n = n.saturating_add(chars);
             }
         }
     }
+
+    fn of(&self, element: u32, part: usize) -> usize {
+        self.0
+            .get(&element)
+            .and_then(|n| n.get(part))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Of the text the facts quote of `el` ([`fact_text`]).
+    fn text(&self, el: &Element) -> usize {
+        self.of(el.index, Self::LABEL)
+            .saturating_add(self.of(el.index, Self::VALUE))
+    }
 }
 
-/// The element description (at most `max` characters), or `element N` when it is not on
-/// the screen.
-fn describe_index_with(screen: &CompactScreen, index: u32, max: usize) -> String {
-    screen
-        .get(index)
-        .map_or_else(|| format!("element {index}"), |e| describe_with(e, max))
+/// Review pass 41 (F2, a): what the action line shows of an element: its label, or its
+/// placeholder when it has none; beside a label also its value (a field's placeholder) when
+/// the words that gave the action a category stand there, or when that is the text the gate
+/// cannot read. Without any text, its role and number.
+struct Named {
+    first: Option<Quote>,
+    /// Jarvis's words before the second quote, and the quote.
+    second: Option<(&'static str, Quote)>,
+    otherwise: String,
+}
+
+impl Named {
+    /// `"Continue" with value "Delete everything"`.
+    fn render(&self, room: Room) -> String {
+        match (&self.first, &self.second) {
+            (Some(a), Some((with, b))) => {
+                format!("{}{with}{}", a.render(room), b.render(room))
+            }
+            (Some(a), None) => a.render(room),
+            (None, Some((with, b))) => format!("{}{with}{}", self.otherwise, b.render(room)),
+            (None, None) => self.otherwise.clone(),
+        }
+    }
+
+    /// The texts are there, how long they are, and nothing of them.
+    fn lengths(&self) -> String {
+        match (&self.first, &self.second) {
+            (Some(a), Some((with, b))) => format!("{}{with}{}", a.length_only(), b.length_only()),
+            (Some(a), None) => a.length_only(),
+            (None, Some((with, b))) => format!("{}{with}{}", self.otherwise, b.length_only()),
+            (None, None) => self.otherwise.clone(),
+        }
+    }
+}
+
+const WITH_VALUE: &str = " with value ";
+const WITH_PLACEHOLDER: &str = " with placeholder ";
+
+/// The role and number of an element without a text of its own.
+fn role_and_number(el: &Element) -> String {
+    // An `Other` role's name is the tree's text (tenth review: cleaned; review pass 41, F4:
+    // quoted unless it is plain).
+    let role = match &el.role {
+        Role::Other(name) => shown_role(name),
+        other => clean(other.as_str(), 24),
+    };
+    format!("{role} #{}", el.index)
+}
+
+/// The name of a role the core does not know: as it is when it is plain, else quoted.
+fn shown_role(name: &str) -> String {
+    let name = clean(name, 24);
+    if plain_name(&name) {
+        name
+    } else {
+        format!("'{name}'")
+    }
+}
+
+/// `el` (on the question's copy of the screen) without looking for any words in it.
+fn named(el: &Element, left: &LeftOut) -> Named {
+    let label = Quote::new(&el.label, left.of(el.index, LeftOut::LABEL));
+    let first = if label.is_empty() {
+        el.placeholder
+            .as_deref()
+            .map(|p| Quote::new(p, left.of(el.index, LeftOut::PLACEHOLDER)))
+            .filter(|q| !q.is_empty())
+    } else {
+        Some(label)
+    };
+    Named {
+        first,
+        second: None,
+        otherwise: role_and_number(el),
+    }
+}
+
+/// [`Named`] for a control `el` that `raw` (the screen the gate decided on) is pressed or
+/// dragged on: with the words that give it its categories, and `unread`, the text of it the
+/// gate cannot read. `sends`: the question asks about a send, a post, a purchase or a payment.
+fn control_named(
+    el: &Element,
+    raw: &CompactScreen,
+    left: &LeftOut,
+    unread: Option<TextPart>,
+    sends: bool,
+) -> Named {
+    let own = raw.get(el.index).unwrap_or(el);
+    let words = Words::Control {
+        app: &raw.app_bundle_id,
+    };
+    // `None` for a text the gate did not read: every risky word in it is shown. So for a row
+    // whose words are content and give it no category of their own, in a question about a
+    // send: the rules on sends and money do read them ([`crate::lang::or_own`]).
+    let wanted = (!crate::classify::is_unread(own))
+        .then(|| crate::classify::word_categories(own, raw))
+        .filter(|own| !(sends && own.is_empty()));
+    let value = match &el.value {
+        Some(v) if !el.role.is_text_input() => v.as_str(),
+        _ => "",
+    };
+    let show_value = matches!(unread, Some(TextPart::Value | TextPart::LabelAndValue));
+    if wanted.is_some_and(Categories::is_empty) && !show_value {
+        return named(el, left);
+    }
+    let (label, value) = Quote::pair_keeping(
+        (&el.label, left.of(el.index, LeftOut::LABEL)),
+        (value, left.of(el.index, LeftOut::VALUE)),
+        wanted,
+        words,
+    );
+    let mut out = if label.is_empty() {
+        named(el, left)
+    } else {
+        Named {
+            first: Some(label),
+            second: None,
+            otherwise: role_and_number(el),
+        }
+    };
+    if !value.is_empty() && (show_value || value.has_words()) {
+        out.second = Some((WITH_VALUE, value));
+    }
+    out
+}
+
+/// [`Named`] for the field `el` that is typed into, with the words of its label and
+/// placeholder that give the typing (with `submit`, the Return after it) its categories.
+fn field_named(
+    el: &Element,
+    raw: &CompactScreen,
+    left: &LeftOut,
+    submit: bool,
+    unread: Option<TextPart>,
+) -> Named {
+    let words = Words::Field {
+        app: &raw.app_bundle_id,
+        submit,
+    };
+    let own = raw.get(el.index).unwrap_or(el);
+    let text = format!(
+        "{} {}",
+        read_cap(&own.label),
+        read_cap(own.placeholder.as_deref().unwrap_or_default())
+    );
+    // `None` for a text the gate did not read: every risky word in it is shown.
+    let wanted = (!crate::classify::text_is_unread(&text)).then(|| words.given(&text));
+    let show_placeholder = unread == Some(TextPart::Placeholder);
+    if wanted.is_some_and(Categories::is_empty) && !show_placeholder {
+        return named(el, left);
+    }
+    let (label, placeholder) = Quote::pair_keeping(
+        (&el.label, left.of(el.index, LeftOut::LABEL)),
+        (
+            el.placeholder.as_deref().unwrap_or_default(),
+            left.of(el.index, LeftOut::PLACEHOLDER),
+        ),
+        wanted,
+        words,
+    );
+    let shown = |q: Quote| Some(q).filter(|q| !q.is_empty());
+    let (first, second) = if label.is_empty() {
+        (shown(placeholder), None)
+    } else if show_placeholder || placeholder.has_words() {
+        (Some(label), shown(placeholder))
+    } else {
+        (Some(label), None)
+    };
+    Named {
+        first,
+        second: second.map(|q| (WITH_PLACEHOLDER, q)),
+        otherwise: role_and_number(el),
+    }
 }
 
 /// A role in plain words for messages ("button", "text", "text field"; another role's
@@ -3788,15 +4017,15 @@ pub(crate) fn role_words(role: &Role) -> String {
         Role::SecureTextField => "password field".to_owned(),
         Role::SearchField => "search field".to_owned(),
         Role::Cell => "row".to_owned(),
-        Role::Other(name) => clean(name, 24).to_lowercase(),
+        Role::Other(name) => shown_role(name).to_lowercase(),
         other => other.as_str().replace('_', " "),
     }
 }
 
-/// Screen text for a quote in a message: cleaned like a summary label (redacted,
-/// sanitised, `"` → `'`, shortened from the middle keeping amounts).
-pub(crate) fn clean_quote(s: &str, max: usize) -> String {
-    clean_label(s, max)
+/// Screen text for a message, in quotes: cleaned like a question's (redacted, sanitised,
+/// `"` → `'`), at most about `max` characters of it, what a cut leaves out counted.
+pub(crate) fn quoted(s: &str, max: usize) -> String {
+    Quote::new(s, 0).render(Room::brief(max))
 }
 
 /// Longest row text quoted after "next to", in characters.
@@ -3913,15 +4142,17 @@ fn row_sized(e: &Element, screen: &CompactScreen) -> bool {
 
 /// The static texts in `el`'s row band (see [`same_row`]), in screen order, that say more
 /// than `el`'s own label: what tells one "Buy" from another ("Socks", "$5.00").
-fn row_texts<'a>(el: &Element, screen: &'a CompactScreen) -> Vec<&'a str> {
+fn row_texts<'a>(el: &Element, screen: &'a CompactScreen) -> Vec<&'a Element> {
     let own = el.label.to_lowercase();
     screen
         .elements
         .iter()
         .filter(|e| e.index != el.index && e.role == Role::StaticText)
         .filter(|e| row_sized(e, screen) && same_row(&e.frame, &el.frame))
-        .map(|e| e.label.trim())
-        .filter(|l| !l.is_empty() && !own.contains(&l.to_lowercase()))
+        .filter(|e| {
+            let l = e.label.trim();
+            !l.is_empty() && !own.contains(&l.to_lowercase())
+        })
         .collect()
 }
 
@@ -3938,7 +4169,7 @@ fn item_texts<'a>(
     el: &Element,
     screen: &'a CompactScreen,
     tree: Option<&ScreenTree<'_>>,
-) -> Vec<&'a str> {
+) -> Vec<&'a Element> {
     let Some(pos) = screen.elements.iter().position(|e| e.index == el.index) else {
         return Vec::new();
     };
@@ -3972,7 +4203,7 @@ fn item_texts<'a>(
         }
     }
     found.truncate(MAX_ITEM_TEXTS);
-    found.into_iter().map(|e| e.label.trim()).collect()
+    found
 }
 
 /// One amount on the screen, for the summary: the text it is shown with (its element's
@@ -3980,6 +4211,10 @@ fn item_texts<'a>(
 /// row), its value, and whether it reads as the charge.
 struct AmountFact {
     text: String,
+    /// Characters of that text the question's copy of the screen left out ([`LeftOut`]).
+    beyond: usize,
+    /// The amount is the value of a field: its name and that value.
+    field: Option<(FieldName, String)>,
     value: f64,
     charge: bool,
     /// The screen's own total: total wording in a text the app shows (not a field's value).
@@ -4218,24 +4453,31 @@ fn max_amount(chars: &[char], ranges: &[(usize, usize)]) -> f64 {
 /// largest first after that (ties: screen order). The slot shows the first
 /// [`MAX_LISTED_AMOUNTS`], always with the first, the nearest total and the largest amount
 /// on the screen (see `amounts_slot`).
-fn amount_facts(screen: &CompactScreen, anchor: &Anchor<'_, '_>) -> Vec<AmountFact> {
+fn amount_facts(
+    screen: &CompactScreen,
+    anchor: &Anchor<'_, '_>,
+    left: &LeftOut,
+) -> Vec<AmountFact> {
     let target = anchor.target;
     let mut out: Vec<AmountFact> = Vec::new();
     // Each text once (tenth review: a set, not a scan of what is already listed).
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut push = |out: &mut Vec<AmountFact>,
                     e: &Element,
+                    beyond: usize,
                     text: String,
                     value: f64,
                     charge: bool,
-                    field: bool| {
+                    field: Option<(FieldName, String)>| {
         if seen.insert(text.clone()) {
-            let exact = !field && exact_total(&text);
+            let exact = field.is_none() && exact_total(&text);
             out.push(AmountFact {
-                total: !field && (exact || has_total_words(&text)),
+                total: field.is_none() && (exact || has_total_words(&text)),
                 exact,
                 near: anchor.closeness(e),
+                beyond: left.text(e).saturating_add(beyond),
                 text,
+                field,
                 value: if value.is_finite() { value } else { -1.0 },
                 charge,
             });
@@ -4272,12 +4514,15 @@ fn amount_facts(screen: &CompactScreen, anchor: &Anchor<'_, '_>) -> Vec<AmountFa
                     max_amount(&chars, &ranges)
                 };
                 let name = field_name(e);
-                let text = if name.is_empty() {
-                    v.to_owned()
+                let (text, field) = if name.is_empty() {
+                    (v.to_owned(), None)
                 } else {
-                    format!("{name}: {v}")
+                    (
+                        format!("{name}: {v}"),
+                        Some((FieldName::new(&name), v.to_owned())),
+                    )
                 };
-                push(&mut out, e, text, value, true, true);
+                push(&mut out, e, 0, text, value, true, field);
             }
             continue;
         }
@@ -4335,6 +4580,7 @@ fn amount_facts(screen: &CompactScreen, anchor: &Anchor<'_, '_>) -> Vec<AmountFa
         }
         rest.extend(chars.get(at..).unwrap_or_default());
         let names_something = rest.chars().any(char::is_alphabetic);
+        let mut row_left = 0usize;
         let text = if names_something || !row_sized(e, screen) {
             own.trim().to_owned()
         } else {
@@ -4344,8 +4590,14 @@ fn amount_facts(screen: &CompactScreen, anchor: &Anchor<'_, '_>) -> Vec<AmountFa
                     o.index != e.index && o.role == Role::StaticText && !joined.contains(&o.index)
                 })
                 .filter(|o| row_sized(o, screen) && same_row(&o.frame, &e.frame))
-                .map(|o| o.label.trim())
-                .filter(|l| !l.is_empty() && !has_money(l) && !lone_currency(l) && !is_number(l))
+                .filter(|o| {
+                    let l = o.label.trim();
+                    !l.is_empty() && !has_money(l) && !lone_currency(l) && !is_number(l)
+                })
+                .map(|o| {
+                    row_left = row_left.saturating_add(left.of(o.index, LeftOut::LABEL));
+                    o.label.trim()
+                })
                 .collect();
             if row.is_empty() {
                 if let Some(a) = above.filter(|a| {
@@ -4356,6 +4608,7 @@ fn amount_facts(screen: &CompactScreen, anchor: &Anchor<'_, '_>) -> Vec<AmountFa
                         && a.frame.max_y() <= e.frame.y + 1.0
                         && e.frame.y - a.frame.max_y() <= STACKED_LABEL_GAP
                 }) {
+                    row_left = left.of(a.index, LeftOut::LABEL);
                     row.push(a.label.trim());
                 }
             }
@@ -4363,7 +4616,7 @@ fn amount_facts(screen: &CompactScreen, anchor: &Anchor<'_, '_>) -> Vec<AmountFa
             row.join(" ")
         };
         let charge = has_charge_words(&text);
-        push(&mut out, e, text, value, charge, false);
+        push(&mut out, e, row_left, text, value, charge, None);
     }
     // Stable: equal keys keep screen order. The screen's own total first (ninth review: a
     // text with total wording, never a field's value), then the other charges, then the
@@ -4419,7 +4672,8 @@ fn selected_facts(
     screen: &CompactScreen,
     target: Option<&Element>,
     tree: Option<&ScreenTree<'_>>,
-) -> Vec<String> {
+    left: &LeftOut,
+) -> Vec<Fact> {
     let in_tab_bar = |e: &Element| {
         tree.is_some_and(|t| {
             t.bars
@@ -4437,7 +4691,7 @@ fn selected_facts(
         })
         .map(|e| e.frame)
         .collect();
-    let mut ranked: Vec<(u8, u8, String)> = Vec::new();
+    let mut ranked: Vec<(u8, u8, Fact)> = Vec::new();
     for e in screen.elements.iter().filter(|e| {
         e.selected
             && !e.secure
@@ -4446,11 +4700,9 @@ fn selected_facts(
             && !in_tab_bar(e)
     }) {
         let t = fact_text(e).trim().to_owned();
-        if t.is_empty() || ranked.iter().any(|(_, _, x)| *x == t) {
+        if t.is_empty() || ranked.iter().any(|(_, _, x)| x.text == t) {
             continue;
         }
-        // Twelfth review (F3): an option named like a heading is quoted.
-        let t = quote_heading_like(t);
         let chars: Vec<char> = t.chars().collect();
         let near_amount = !amount_ranges(&chars).is_empty()
             || (!e.frame.is_empty()
@@ -4458,7 +4710,11 @@ fn selected_facts(
                 && (amount_rows.iter().any(|r| same_row(r, &e.frame))
                     || target.is_some_and(|tg| same_row(&tg.frame, &e.frame))));
         let switch = is_switch_like(&e.role);
-        ranked.push((u8::from(!near_amount), u8::from(switch), t));
+        let fact = Fact {
+            text: t,
+            beyond: left.text(e),
+        };
+        ranked.push((u8::from(!near_amount), u8::from(switch), fact));
     }
     // Stable: equal ranks keep screen order.
     ranked.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -4550,25 +4806,62 @@ fn typed_here(el: &Element, typed: &[TypedText]) -> bool {
         .any(|t| t.field == el.fingerprint && t.text.trim() == v)
 }
 
+/// One other field of the screen, as `Fields:` lists it.
+struct FieldFact {
+    name: FieldName,
+    state: FieldState,
+}
+
+/// What `Fields:` says of a field.
+enum FieldState {
+    /// It holds something; a credential or a bank or card detail.
+    Hidden,
+    /// It holds something Jarvis did not type.
+    Filled,
+    Empty,
+    /// It holds exactly what Jarvis typed there.
+    Holds(Quote),
+}
+
+impl FieldFact {
+    fn render(&self, entry: usize) -> String {
+        let name = if entry >= SHORT_FACT_CHARS {
+            &self.name.full
+        } else {
+            &self.name.short
+        };
+        match &self.state {
+            FieldState::Hidden => format!("{name} (hidden)"),
+            FieldState::Filled => format!("{name} (filled)"),
+            FieldState::Empty => format!("{name} (empty)"),
+            FieldState::Holds(v) => format!("{name}: {}", v.render(Room::brief(entry))),
+        }
+    }
+}
+
+/// A list entry of less than this many characters shows a field by its short name.
+const SHORT_FACT_CHARS: usize = 30;
+
 /// The value fields on `screen` (text inputs, sliders, steppers, pickers; a secure one only
-/// when it holds something; never the target) other than amount-like fields holding an amount (listed with the
-/// amounts), by name: `Name: value` only when the value is exactly what the session typed
-/// there (`typed`, compared on `raw`, the profile-masked screen before redaction; the value
-/// shown is the redacted one), else `Name (filled)` or `Name (empty)`. A field named as a
-/// credential or a bank or card detail ([`credential_like_field`]) that holds a value, and a
-/// secure field that is filled in, is `Name (hidden)`. A field without a name is "A field".
+/// when it holds something; never the target) other than amount-like fields holding an amount
+/// (listed with the amounts), by name: `Name: "value"` only when the value is exactly what the
+/// session typed there (`typed`, compared on `raw`, the profile-masked screen before redaction;
+/// the value shown is the redacted one), else `Name (filled)` or `Name (empty)`. A field named
+/// as a credential or a bank or card detail ([`credential_like_field`]) that holds a value, and
+/// a secure field that is filled in, is `Name (hidden)`. A field without a name is "A field".
+/// Review pass 41 (F4): names as `Sends:` shows them ([`display_name`]), values quoted.
 fn field_facts(
     screen: &CompactScreen,
     raw: &CompactScreen,
     target: Option<&Element>,
     typed: &[TypedText],
-    sent: &[&Element],
-) -> (Vec<String>, usize) {
+    sent: &[u32],
+) -> (Vec<FieldFact>, usize) {
     // Eleventh review (F9): sets, not scans (was quadratic in listed inputs), and at most
     // `MAX_LISTED_INPUTS` fields read; the rest are counted.
-    let sent: std::collections::HashSet<u32> = sent.iter().map(|s| s.index).collect();
+    let sent: std::collections::HashSet<u32> = sent.iter().copied().collect();
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let mut out: Vec<String> = Vec::new();
+    let mut out: Vec<FieldFact> = Vec::new();
     let mut more = 0usize;
     let filled = |e: &Element| e.secure && screen.cues.is_filled(e.index);
     for e in screen.elements.iter().filter(|e| {
@@ -4580,26 +4873,26 @@ fn field_facts(
             more += 1;
             continue;
         }
-        let name = field_name(e);
-        // Twelfth review (F3): a heading-like name is quoted (cleaning makes it `'…'`).
-        let name = if name.is_empty() {
-            "A field".to_owned()
-        } else {
-            quote_heading_like(name)
-        };
-        let value = field_value(e);
-        let t = match value {
-            None if filled(e) => format!("{name} (hidden)"),
-            Some(_) if credential_like_field(e) => format!("{name} (hidden)"),
+        let state = match field_value(e) {
+            None if filled(e) => FieldState::Hidden,
+            Some(_) if credential_like_field(e) => FieldState::Hidden,
             Some(v) if amount_like_field(e) && amount_shown(v) => continue,
-            Some(v) if raw.get(e.index).is_some_and(|r| typed_here(r, typed)) => {
-                format!("{name}: {v}")
-            }
-            Some(_) => format!("{name} (filled)"),
-            None => format!("{name} (empty)"),
+            Some(v) => match raw.get(e.index).filter(|r| typed_here(r, typed)) {
+                Some(r) => {
+                    let whole = r.value.as_deref().map_or(0, n_chars);
+                    let beyond = whole.saturating_sub(MAX_READ_VALUE_CHARS);
+                    FieldState::Holds(Quote::new(v, beyond))
+                }
+                None => FieldState::Filled,
+            },
+            None => FieldState::Empty,
         };
-        if seen.insert(t.clone()) {
-            out.push(t);
+        let fact = FieldFact {
+            name: FieldName::new(&field_name(e)),
+            state,
+        };
+        if seen.insert(fact.render(MAX_NEIGHBOUR_CHARS)) {
+            out.push(fact);
         }
     }
     (out, more)
@@ -4866,12 +5159,12 @@ fn quoted_header(text: &str) -> bool {
 /// "to" or "account" next to an address, a phone number or an `@handle` (a chat bubble,
 /// a quoted mail line) is not, and a quoted header ([`quoted_header`]) never is; the
 /// fields of the target's form named like a recipient are listed before these (see
-/// `summarize_with`). Money texts are left to the amounts. All are returned: the list
+/// `Question::read`). Money texts are left to the amounts. All are returned: the list
 /// shows [`MAX_LISTED_RECIPIENTS`] and counts the rest.
-fn recipient_facts(screen: &CompactScreen, anchor: &Anchor<'_, '_>) -> Vec<String> {
+fn recipient_facts(screen: &CompactScreen, anchor: &Anchor<'_, '_>, left: &LeftOut) -> Vec<Fact> {
     let target = anchor.target;
     let scrollers = Scrollers::new(anchor);
-    let mut ranked: Vec<(Closeness, usize, String)> = Vec::new();
+    let mut ranked: Vec<(Closeness, usize, Fact)> = Vec::new();
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let els = &screen.elements;
     let mut joined: std::collections::HashSet<u32> = std::collections::HashSet::new();
@@ -4885,6 +5178,7 @@ fn recipient_facts(screen: &CompactScreen, anchor: &Anchor<'_, '_>) -> Vec<Strin
             continue;
         }
         let mut t = fact_text(e).trim().to_owned();
+        let mut beyond = left.text(e);
         // A heading alone ("Pay to") with the payee's name next to or right under it
         // (ninth review): one fact, "Pay to: Mallory's Merch LLC".
         if e.role == Role::StaticText && recipient_heading_alone(&t) {
@@ -4897,6 +5191,7 @@ fn recipient_facts(screen: &CompactScreen, anchor: &Anchor<'_, '_>) -> Vec<Strin
                             && n.frame.y - e.frame.max_y() <= STACKED_LABEL_GAP))
             }) {
                 t = format!("{}: {}", t.trim_end_matches(':').trim(), n.label.trim());
+                beyond = left.of(n.index, LeftOut::LABEL);
                 joined.insert(n.index);
             }
         }
@@ -4912,7 +5207,7 @@ fn recipient_facts(screen: &CompactScreen, anchor: &Anchor<'_, '_>) -> Vec<Strin
         if !seen.insert(t.clone()) {
             continue;
         }
-        ranked.push((anchor.closeness(e), k, t));
+        ranked.push((anchor.closeness(e), k, Fact { text: t, beyond }));
     }
     ranked.sort_by(|a, b| a.0.distance.total_cmp(&b.0.distance).then(a.1.cmp(&b.1)));
     ranked.into_iter().map(|(_, _, t)| t).collect()
@@ -4996,18 +5291,32 @@ fn recipient_key(name: &str) -> String {
         .collect()
 }
 
-/// One fact entry for the summary: cleaned like a label (amounts kept when shortened), with
-/// the separators of the summary's own structure (`;`) neutralised.
-fn fact_entry(text: &str, max: usize) -> String {
-    clean_label(text, max).replace(';', ",")
+/// A text of the screen the question lists as a fact.
+struct Fact {
+    text: String,
+    /// Characters of it the question's copy of the screen left out ([`LeftOut`]).
+    beyond: usize,
+}
+
+/// One entry of a list of facts, about `max` characters of it. Review pass 41 (F4): as it
+/// is only when the whole of it is plain ([`plain_fact`]: `Total: $129.00`, `Annual plan`);
+/// anything else is quoted, and what a cut leaves out is counted.
+fn fact_entry(text: &str, beyond: usize, max: usize) -> String {
+    let quote = Quote::new(text, beyond);
+    let whole = quote.text();
+    if beyond == 0 && n_chars(&whole) <= max && one_line(text) && plain_fact(&whole) {
+        whole
+    } else {
+        quote.render(Room::brief(max))
+    }
 }
 
 /// The facts of an in-app summary, gathered once.
 struct Facts {
     amounts: Vec<AmountFact>,
-    recipients: Vec<String>,
-    selected: Vec<String>,
-    fields: Vec<String>,
+    recipients: Vec<Fact>,
+    selected: Vec<Fact>,
+    fields: Vec<FieldFact>,
     /// Fields beyond the ones read (eleventh review: at most [`MAX_LISTED_INPUTS`]).
     fields_more: usize,
     /// Tenth review: the facts were read from part of a large screen only
@@ -5015,33 +5324,28 @@ struct Facts {
     note: String,
 }
 
-/// `Heading: a; b; c and N more` with at most `max` entries, each `entry`-formatted; with
-/// `entry` 0 (no room) `Heading: N not shown`. Never silent about what it leaves out.
+/// `Heading: a; b; c and N more` with at most `max` of `n` entries (`extra` more are only
+/// counted), the `k`-th written by `item(k)`; without room for any (`max` 0) `Heading: N not
+/// shown`. Never silent about what it leaves out.
 fn fact_list(
     heading: &str,
-    items: &[String],
+    n: usize,
     extra: usize,
     max: usize,
-    entry: usize,
+    item: impl Fn(usize) -> String,
 ) -> Option<String> {
-    if items.is_empty() && extra == 0 {
+    if n == 0 && extra == 0 {
         return None;
     }
-    if entry == 0 || items.is_empty() {
-        return Some(format!("{heading}: {} not shown", items.len() + extra));
+    if max == 0 || n == 0 {
+        return Some(format!("{heading}: {} not shown", count(n + extra)));
     }
-    let shown: Vec<String> = items
-        .iter()
-        .take(max)
-        .map(|t| fact_entry(t, entry))
-        .collect();
-    let more = items.len().saturating_sub(max) + extra;
-    let tail = if more > 0 {
-        format!(" and {more} more")
-    } else {
-        String::new()
-    };
-    Some(format!("{heading}: {}{tail}", shown.join("; ")))
+    let shown: Vec<String> = (0..n.min(max)).map(item).collect();
+    Some(format!(
+        "{heading}: {}{}",
+        shown.join("; "),
+        and_more(n.saturating_sub(max) + extra)
+    ))
 }
 
 /// Characters in `s`.
@@ -5064,7 +5368,7 @@ fn hard_cut(s: &str, n: usize) -> String {
     out
 }
 
-/// A slot's text within its allotment (see `summarize_with`).
+/// A slot's text within its allotment (see `Question::read`).
 fn fit_slot(text: String, allot: usize) -> String {
     debug_assert!(
         n_chars(&text) <= allot,
@@ -5074,10 +5378,43 @@ fn fit_slot(text: String, allot: usize) -> String {
     hard_cut(&text, allot)
 }
 
-/// An amount entry shown as its amount alone: the largest amount in it (`$5,000.00`),
-/// cleaned and bounded.
+/// An entry of the amounts, about `max` characters of it: a text of the screen
+/// ([`fact_entry`]), or a field's name as the question shows it and the amount it holds
+/// (`'How much?': 900`).
+fn amount_entry(f: &AmountFact, max: usize) -> String {
+    match &f.field {
+        Some((name, value)) => {
+            let name = if max >= SHORT_FACT_CHARS {
+                &name.full
+            } else {
+                &name.short
+            };
+            format!("{name}: {}", fact_entry(value, 0, max))
+        }
+        None => fact_entry(&f.text, f.beyond, max),
+    }
+}
+
+/// An amount entry where texts have no room to be cut and counted: a short one whole (`Order
+/// total $42.10`), the amount alone of any other (review pass 41: the total keeps its words).
+fn amount_brief(f: &AmountFact) -> String {
+    let entry = amount_entry(f, MAX_AMOUNT_CHARS);
+    if n_chars(&entry) <= MAX_AMOUNT_CHARS {
+        entry
+    } else {
+        amount_alone(f)
+    }
+}
+
+/// An amount entry shown as its amount alone: the largest amount in it (`$5,000.00`).
+///
+/// Review pass 39 (F8): an amount inside one long run of text (`xxx…x£1`) is a range of
+/// that whole run; shown alone it is its digits with what touches them (a currency sign or
+/// code, a sign), within [`MAX_AMOUNT_CHARS`]. Review pass 41: in quotes, with the count of
+/// what is left out.
 fn amount_alone(f: &AmountFact) -> String {
-    let chars: Vec<char> = f.text.chars().collect();
+    let whole = f.field.as_ref().map_or(f.text.as_str(), |(_, v)| v);
+    let chars: Vec<char> = whole.chars().collect();
     let best = amount_ranges(&chars)
         .into_iter()
         .map(|(a, b)| {
@@ -5092,34 +5429,33 @@ fn amount_alone(f: &AmountFact) -> String {
                 .unwrap_or(-1.0)
                 .total_cmp(&amount_value(y).unwrap_or(-1.0))
         });
-    let entry = fact_entry(best.as_deref().unwrap_or(&f.text), MAX_AMOUNT_CHARS);
-    if n_chars(&entry) <= MAX_AMOUNT_CHARS {
-        return entry;
+    let text = clean(best.as_deref().unwrap_or(whole), usize::MAX);
+    // The end of a sentence is no part of the amount (`… costs $5.00.`).
+    let text = text.trim_end_matches(['.', ',', ';', ':']);
+    if n_chars(text) <= MAX_AMOUNT_CHARS {
+        return if plain_fact(text) {
+            text.to_owned()
+        } else {
+            format!("\"{text}\"")
+        };
     }
-    // Review pass 39 (F8): an amount inside one long run of text (`xxx…x£1`) is a range of
-    // that whole run; shown alone it is its digits with what touches them (a currency sign
-    // or code, a sign), within `MAX_AMOUNT_CHARS` by construction.
-    amount_core(&entry, MAX_AMOUNT_CHARS)
-}
-
-/// Review pass 39 (F8): the part of `entry` from four characters before its first digit to
-/// four after its last, cut to `max` characters (`…` marking a cut) when still longer.
-fn amount_core(entry: &str, max: usize) -> String {
-    let chars: Vec<char> = entry.chars().collect();
+    let chars: Vec<char> = text.chars().collect();
     let first = chars.iter().position(char::is_ascii_digit);
     let last = chars.iter().rposition(char::is_ascii_digit);
-    let core: String = match (first, last) {
-        (Some(a), Some(b)) => {
-            let lo = a.saturating_sub(4);
-            let hi = b.saturating_add(5).min(chars.len());
-            let head = if lo > 0 { "…" } else { "" };
-            let tail = if hi < chars.len() { "…" } else { "" };
-            let mid: String = chars.get(lo..hi).unwrap_or_default().iter().collect();
-            format!("{head}{}{tail}", mid.trim())
-        }
-        _ => entry.to_owned(),
+    // From four characters before the first digit to four after the last.
+    let (from, to) = match (first, last) {
+        (Some(a), Some(b)) => (a.saturating_sub(4), b.saturating_add(5).min(chars.len())),
+        _ => (0, chars.len()),
     };
-    hard_cut(&core, max)
+    let core: String = chars
+        .get(from..to)
+        .unwrap_or_default()
+        .iter()
+        .take(MAX_AMOUNT_CHARS)
+        .collect();
+    let core = core.trim();
+    let hidden = chars.len().saturating_sub(n_chars(core));
+    format!("\"{core}\" ({} not shown)", count(hidden))
 }
 
 /// Slot 2 (ninth review): `. Amounts on screen: Total $5,000.00; …; and N more`, within
@@ -5130,10 +5466,12 @@ fn amount_core(entry: &str, max: usize) -> String {
 /// shows more than one distinct total-worded amount the heading says how many
 /// (`. Amounts on screen (3 totals): …`, tenth review), so the owner is told the page names
 /// several totals rather than one being picked silently. Shrinking: each entry to 40, 30,
-/// 24 characters, then to its amount alone, then fewer entries — never one of the three.
+/// 24 characters, then to its amount alone (the totals last), then fewer entries — never one
+/// of the three.
 /// What is left out is counted (`and N more`). Its minimum (three amounts alone, the
 /// heading and the count) fits [`SLOT_AMOUNTS`]'s minimum for amounts of up to 13
-/// characters.
+/// characters. Review pass 41 (F4): an entry that is more than a plain name and its amount is
+/// quoted ([`fact_entry`]).
 fn amounts_slot(amounts: &[AmountFact], budget: usize) -> String {
     if amounts.is_empty() {
         return String::new();
@@ -5202,29 +5540,32 @@ fn amounts_slot(amounts: &[AmountFact], budget: usize) -> String {
     } else {
         plain.to_owned()
     };
-    let render_with = |idx: &[usize], entry: usize, heading: &str| -> String {
+    let render = |idx: &[usize], entry: &dyn Fn(&AmountFact) -> String, heading: &str| -> String {
         let shown: Vec<String> = idx
             .iter()
             .filter_map(|&k| amounts.get(k))
-            .map(|f| {
-                if entry == 0 {
-                    amount_alone(f)
-                } else {
-                    fact_entry(&f.text, entry)
-                }
-            })
+            .map(entry)
             .collect();
-        let more = amounts.len().saturating_sub(idx.len());
-        let tail = if more > 0 {
-            format!(" and {more} more")
-        } else {
-            String::new()
-        };
-        format!("{heading}{}{tail}", shown.join("; "))
+        let more = and_more(amounts.len().saturating_sub(idx.len()));
+        format!("{heading}{}{more}", shown.join("; "))
     };
-    let render = |idx: &[usize], entry: usize| render_with(idx, entry, &heading);
-    for entry in [40, 30, 24, 0] {
-        let t = render(&picked, entry);
+    let levels: [&dyn Fn(&AmountFact) -> String; 6] = [
+        &|f| amount_entry(f, 40),
+        &|f| amount_entry(f, 30),
+        &|f| amount_entry(f, 24),
+        // Which amount is the total stays readable longest.
+        &|f| {
+            if f.total {
+                amount_entry(f, 24)
+            } else {
+                amount_brief(f)
+            }
+        },
+        &amount_brief,
+        &amount_alone,
+    ];
+    for entry in levels {
+        let t = render(&picked, entry, &heading);
         if n_chars(&t) <= budget {
             return t;
         }
@@ -5239,12 +5580,12 @@ fn amounts_slot(amounts: &[AmountFact], budget: usize) -> String {
             .collect();
         idx.extend(&keep);
         idx.sort_unstable();
-        let t = render(&idx, 0);
+        let t = render(&idx, &amount_alone, &heading);
         if n_chars(&t) <= budget {
             return t;
         }
     }
-    let t = render(&keep, 0);
+    let t = render(&keep, &amount_alone, &heading);
     if n_chars(&t) <= budget {
         return t;
     }
@@ -5252,7 +5593,7 @@ fn amounts_slot(amounts: &[AmountFact], budget: usize) -> String {
     // kept entries from the end (the first, an exact total, stays).
     let mut idx = keep.clone();
     loop {
-        let t = render_with(&idx, 0, plain);
+        let t = render(&idx, &amount_alone, plain);
         if n_chars(&t) <= budget || idx.len() <= 1 {
             return t;
         }
@@ -5282,7 +5623,7 @@ fn compact_amounts(
     let lead: Option<String> = amounts
         .get(largest)
         .filter(|f| !f.total)
-        .map(|f| fact_entry(&f.text, MAX_AMOUNT_CHARS));
+        .map(|f| amount_entry(f, MAX_AMOUNT_CHARS));
     // One fact per distinct total value, largest first (ties: rank order).
     let mut distinct: Vec<usize> = Vec::new();
     let mut order: Vec<usize> = (0..amounts.len())
@@ -5337,13 +5678,8 @@ fn compact_amounts(
                 })
             }))
             .collect();
-        let more = amounts.len().saturating_sub(shown.len());
-        let tail = if more > 0 {
-            format!(" and {more} more")
-        } else {
-            String::new()
-        };
-        format!("{heading}{}{tail}", shown.join("; "))
+        let more = and_more(amounts.len().saturating_sub(shown.len()));
+        format!("{heading}{}{more}", shown.join("; "))
     };
     // Each entry takes at least 4 characters ("$1; "): no more can fit than that allows.
     let most = distinct.len().min(budget / 4 + 1);
@@ -5353,7 +5689,8 @@ fn compact_amounts(
             return t;
         }
     }
-    hard_cut(&render(1), budget)
+    // The slot's floor (see `Question::read`): it is given at least this.
+    render(1)
 }
 
 /// Characters kept from the end of a recipient entry that must be cut (tenth review): an
@@ -5362,27 +5699,33 @@ const RECIPIENT_TAIL_CHARS: usize = 12;
 
 /// `s` within `n` characters keeping its start and its last [`RECIPIENT_TAIL_CHARS`]
 /// characters (`Acme Payments Ltd … ending 4471`; tenth review: a payee is no longer cut
-/// from its end only, so the suffix that tells two accounts apart survives).
-fn ends_cut(s: &str, n: usize) -> String {
+/// from its end only, so the suffix that tells two accounts apart survives), and how many
+/// characters are left out.
+fn ends_cut(s: &str, n: usize) -> (String, usize) {
     let len = n_chars(s);
     if len <= n {
-        return s.to_owned();
+        return (s.to_owned(), 0);
     }
     let tail = RECIPIENT_TAIL_CHARS.min(n / 2);
-    let head = n.saturating_sub(tail + 3);
-    let h: String = s.chars().take(head).collect();
-    let t: String = s.chars().skip(len - tail).collect();
-    format!("{} … {}", h.trim_end(), t.trim_start())
+    let (h, first) = start_of(s, n.saturating_sub(tail + 3));
+    let (t, last) = end_of(s, tail);
+    (
+        format!("{} … {}", h.trim_end(), t.trim_start()),
+        len.saturating_sub(first + last),
+    )
 }
 
 /// One recipient entry (eleventh review): what comes before its value (`To: "` for a
-/// field, `Pay to: ` for a heading pair the screen shows), the value, what closes it (`"`
-/// for a field), whether it mixes look-alike letters, and for a field its position among
-/// the sent fields. All already cleaned.
+/// field, with its name whole and, for the slot's least, short; `"Pay to: ` for a heading
+/// pair the screen shows — review pass 41, F4: the pair is the page's text, so all of it is in
+/// the quote), the value, whether it mixes look-alike letters, and for a field its position
+/// among the sent fields. All already cleaned.
 struct Recipient {
     head: String,
+    short_head: String,
     value: String,
-    close: String,
+    /// Characters of the value that were left out before it was cleaned.
+    beyond: usize,
     lookalike: bool,
     field: Option<usize>,
 }
@@ -5447,10 +5790,7 @@ fn recipient_cut(value: &str, cap: usize) -> (String, usize) {
         };
         return (shown, local_len - keep + host_len - host_kept);
     }
-    let shown = ends_cut(value, cap);
-    let tail = RECIPIENT_TAIL_CHARS.min(cap / 2);
-    let head = cap.saturating_sub(tail + 3).min(len);
-    (shown, len.saturating_sub(head + tail))
+    ends_cut(value, cap)
 }
 
 /// The shortest an entry's value is shown: an email at its minimum cut, else 24
@@ -5473,16 +5813,16 @@ fn recipient_text(r: &Recipient, cap: usize, short_name: bool) -> String {
     } else {
         cap
     };
-    let (value, hidden) = recipient_cut(&r.value, cap);
-    let head = if short_name && r.field.is_some() {
-        short_field_head(&r.head)
-    } else {
-        r.head.clone()
+    let head = if short_name { &r.short_head } else { &r.head };
+    let write = |(value, hidden): (String, usize)| match hidden.saturating_add(r.beyond) {
+        0 => format!("{head}{value}\""),
+        n => format!("{head}{value}\" ({} not shown)", count(n)),
     };
-    let mut out = format!("{head}{value}{}", r.close);
-    if hidden > 0 {
-        out.push_str(&format!(" ({hidden} not shown)"));
-    }
+    // (A cut with its count is made only when it is shorter than the whole.)
+    let mut out = shorter(
+        write((r.value.clone(), 0)),
+        write(recipient_cut(&r.value, cap)),
+    );
     if r.lookalike {
         out.push(' ');
         out.push_str(MARK_LOOKALIKE);
@@ -5490,30 +5830,13 @@ fn recipient_text(r: &Recipient, cap: usize, short_name: bool) -> String {
     out
 }
 
-/// A field entry's head (`Name: "`) with the name cut to [`MIN_RECIPIENT_NAME_CHARS`]
-/// (a quoted name stays quoted).
-fn short_field_head(head: &str) -> String {
-    let name = head.strip_suffix(": \"").unwrap_or(head);
-    if n_chars(name) <= MIN_RECIPIENT_NAME_CHARS {
-        return head.to_owned();
-    }
-    let short = match name.strip_prefix('\'').and_then(|n| n.strip_suffix('\'')) {
-        Some(inner) => format!("'{}'", hard_cut(inner, MIN_RECIPIENT_NAME_CHARS - 2)),
-        None => match name.strip_prefix('"').and_then(|n| n.strip_suffix('"')) {
-            Some(inner) => format!("\"{}\"", hard_cut(inner, MIN_RECIPIENT_NAME_CHARS - 2)),
-            None => hard_cut(name, MIN_RECIPIENT_NAME_CHARS),
-        },
-    };
-    format!("{short}: \"")
-}
-
 /// Slot 3 (ninth review; eleventh review: evidence with its provenance). Two markers in
 /// one slot, within `budget` characters:
 ///
 /// - `. To/Account: To: "@mallory"` — only the target's form fields named like a recipient,
 ///   with their values (what the action sends: the one recipient the gate can assert);
-/// - `. Screen says: Pay to: Mallory's Merch LLC` — recipient heading pairs read from the
-///   screen's text, labelled as what the screen says;
+/// - `. Screen says: "Pay to: Mallory's Merch LLC"` — recipient heading pairs read from the
+///   screen's text, labelled as what the screen says (review pass 41, F4: in quotes);
 /// - `. Recipient not verified` in place of `To/Account:` when `unverified` (a sending,
 ///   posting, paying or purchasing action whose form names no recipient).
 ///
@@ -5536,7 +5859,7 @@ fn recipients_slot(
     }
     let head = |mark: &str, n: usize| {
         if n > 1 {
-            format!(". {mark} ({n} different): ")
+            format!(". {mark} ({} different): ", count(n))
         } else {
             format!(". {mark}: ")
         }
@@ -5547,20 +5870,15 @@ fn recipients_slot(
         }
         if k == 0 {
             // Twelfth review: what the uncounted lines are.
-            return format!(". {mark}: {} {MARK_MORE_SAYS}", items.len());
+            return format!(". {mark}: {} {MARK_MORE_SAYS}", count(items.len()));
         }
         let shown: Vec<String> = items
             .iter()
             .take(k)
             .map(|r| recipient_text(r, cap, short))
             .collect();
-        let more = items.len().saturating_sub(k);
-        let tail = if more > 0 {
-            format!(" and {more} more")
-        } else {
-            String::new()
-        };
-        format!("{}{}{tail}", head(mark, n), shown.join("; "))
+        let more = and_more(items.len().saturating_sub(k));
+        format!("{}{}{more}", head(mark, n), shown.join("; "))
     };
     // (fields shown, field cap, short names, says shown, says cap): the form's recipient
     // fields, `Recipient not verified`, then what the screen says.
@@ -5613,90 +5931,118 @@ fn recipients_slot(
     let minimal = n_chars(&render(last));
     let l = chosen.unwrap_or(last);
     let shown: Vec<usize> = fields.iter().take(l.0).filter_map(|r| r.field).collect();
-    // The slot's minimum is the last level's length (`minimal`, see `summarize_with`), so
-    // it fits but where the minimums had to be scaled down (behind the runner-text
-    // warning, every slot at its minimum): there it is cut, marked `…`.
+    // The last level's length (`minimal`) is the slot's floor (see `Question::read`), so it
+    // always fits.
     let (listed, not_verified, says_part) = parts(l);
-    let rows = vec![
+    let rows = non_empty(vec![
         row(QuestionRowKind::Recipient, &listed),
         row(QuestionRowKind::NotVerified, &not_verified),
         row(QuestionRowKind::ScreenSays, &says_part),
-    ];
-    let joined = render_rows(&rows);
-    let cut = hard_cut(&joined, budget);
-    let rows = if cut == joined {
-        non_empty(rows)
-    } else {
-        split_cut(&rows, &cut)
-    };
+    ]);
     (rows, shown, minimal)
 }
 
 /// Slot 5 (ninth review): the other facts — the row text after "next to", the item text
 /// after "under" (both drawn inside the action line), `Selected:` and `Fields:` — within
 /// `budget` characters: each part to 40, then 24, then 16 characters, then the lists as
-/// counts (`Selected: 3 options`, `Fields: 2 not shown`). Returns (inline, rest): the rest
-/// as its rows (the cap note, `Selected:`, `Fields:`).
+/// counts (`Selected: 3 options`, `Fields: 2 not shown`), then one count of them all (`5 more
+/// facts not shown`; its length is the slot's floor, review pass 41). Returns (inline, rest):
+/// the rest as its rows (the cap note, `Selected:`, `Fields:`).
 fn other_slot(
-    next_to: &str,
-    under: &str,
+    next_to: Option<&Quote>,
+    under: Option<&Quote>,
     facts: &Facts,
     budget: usize,
 ) -> (String, Vec<QuestionRow>) {
-    const LEVELS: [(usize, usize, usize, usize); 5] = [
-        (MAX_NEIGHBOUR_CHARS, MAX_NEIGHBOUR_CHARS, 40, 40),
-        (24, 30, 24, 24),
-        (16, 24, 16, 0),
-        (12, 12, 0, 0),
-        (0, 0, 0, 0),
-    ];
-    let render = |(n, u, sel, fld): (usize, usize, usize, usize)| -> (String, Vec<QuestionRow>) {
-        let mut inline = String::new();
-        if !next_to.is_empty() && n > 0 {
-            inline.push_str(&format!(" next to \"{}\"", clean_label(next_to, n)));
-        }
-        if !under.is_empty() && u > 0 {
-            inline.push_str(&format!(" under \"{}\"", clean_label(under, u)));
-        }
-        // The cap note first: it is the last to be cut.
-        let mut rest = vec![row(QuestionRowKind::Note, &facts.note)];
-        if !facts.selected.is_empty() {
-            let part = if sel == 0 {
-                Some(format!("Selected: {} options", facts.selected.len()))
-            } else {
-                fact_list(MARK_SELECTED, &facts.selected, 0, MAX_LISTED_SELECTED, sel)
-            };
-            if let Some(p) = part {
-                rest.push(row(QuestionRowKind::Selected, &format!(". {p}")));
-            }
-        }
-        if let Some(p) = fact_list(
-            MARK_FIELDS,
-            &facts.fields,
-            facts.fields_more,
-            MAX_LISTED_FIELDS,
-            fld,
-        ) {
-            rest.push(row(QuestionRowKind::Fields, &format!(". {p}")));
-        }
-        (inline, non_empty(rest))
-    };
-    let mut last = (String::new(), Vec::new());
-    for l in LEVELS {
-        let (i, r) = render(l);
+    for l in OTHER_LEVELS {
+        let (i, r) = other_at(next_to, under, facts, l);
         if n_chars(&i) + n_chars(&render_rows(&r)) <= budget {
             return (i, r);
         }
-        last = (i, r);
     }
-    // Only the counts are left (the inline texts are gone at the last level): cut them.
-    let (i, r) = last;
-    let joined = render_rows(&r);
-    let cut = hard_cut(&joined, budget);
-    if cut == joined {
-        (i, r)
+    (String::new(), other_least(facts))
+}
+
+/// How many characters of the text after `next to`, of the one after `under`, of a selected
+/// option and of a field's value slot 5 shows, from the most to the least.
+const OTHER_LEVELS: [(usize, usize, usize, usize); 5] = [
+    (MAX_NEIGHBOUR_CHARS, MAX_NEIGHBOUR_CHARS, 40, 40),
+    (24, 30, 24, 24),
+    (16, 24, 16, 0),
+    OTHER_BRIEF,
+    (0, 0, 0, 0),
+];
+/// The least of [`OTHER_LEVELS`] that says what the target stands next to or under.
+const OTHER_BRIEF: (usize, usize, usize, usize) = (12, 12, 0, 0);
+
+/// Slot 5 at one of [`OTHER_LEVELS`].
+fn other_at(
+    next_to: Option<&Quote>,
+    under: Option<&Quote>,
+    facts: &Facts,
+    (n, u, sel, fld): (usize, usize, usize, usize),
+) -> (String, Vec<QuestionRow>) {
+    let mut inline = String::new();
+    if let Some(q) = next_to.filter(|_| n > 0) {
+        inline.push_str(&format!(" next to {}", q.render(Room::brief(n))));
+    }
+    if let Some(q) = under.filter(|_| u > 0) {
+        inline.push_str(&format!(" under {}", q.render(Room::brief(u))));
+    }
+    // The cap note first: it is the last to be cut.
+    let mut rest = vec![row(QuestionRowKind::Note, &facts.note)];
+    if !facts.selected.is_empty() {
+        let n = facts.selected.len();
+        let part = if sel == 0 {
+            Some(format!("{MARK_SELECTED}: {} options", count(n)))
+        } else {
+            fact_list(MARK_SELECTED, n, 0, MAX_LISTED_SELECTED, |k| {
+                facts
+                    .selected
+                    .get(k)
+                    .map_or_else(String::new, |f| fact_entry(&f.text, f.beyond, sel))
+            })
+        };
+        if let Some(p) = part {
+            rest.push(row(QuestionRowKind::Selected, &format!(". {p}")));
+        }
+    }
+    if let Some(p) = fact_list(
+        MARK_FIELDS,
+        facts.fields.len(),
+        facts.fields_more,
+        if fld == 0 { 0 } else { MAX_LISTED_FIELDS },
+        |k| {
+            facts
+                .fields
+                .get(k)
+                .map_or_else(String::new, |f| f.render(fld))
+        },
+    ) {
+        rest.push(row(QuestionRowKind::Fields, &format!(". {p}")));
+    }
+    (inline, non_empty(rest))
+}
+
+/// Slot 5 at its least: how the facts were read, and how many are not shown.
+fn other_least(facts: &Facts) -> Vec<QuestionRow> {
+    let n = facts
+        .selected
+        .len()
+        .saturating_add(facts.fields.len())
+        .saturating_add(facts.fields_more);
+    non_empty(vec![
+        row(QuestionRowKind::Note, &facts.note),
+        row(QuestionRowKind::Note, &more_facts(n)),
+    ])
+}
+
+/// `. 5 more facts not shown`, or nothing for none.
+fn more_facts(n: usize) -> String {
+    if n == 0 {
+        String::new()
     } else {
-        (i, split_cut(&r, &cut))
+        format!(". {} more fact{} not shown", count(n), plural(n))
     }
 }
 
@@ -5705,30 +6051,20 @@ fn press_context(
     el: &Element,
     screen: &CompactScreen,
     tree: Option<&ScreenTree<'_>>,
-) -> (String, String) {
+    left: &LeftOut,
+) -> (Option<Quote>, Option<Quote>) {
     if switch_is_on(el).is_some() {
-        return (String::new(), String::new());
+        return (None, None);
     }
+    let quote = |found: Vec<&Element>, between: &str| {
+        let texts: Vec<&str> = found.iter().map(|e| e.label.trim()).collect();
+        let beyond = found.iter().map(|e| left.of(e.index, LeftOut::LABEL)).sum();
+        Some(Quote::new(&texts.join(between), beyond)).filter(|q| !q.is_empty())
+    };
     (
-        row_texts(el, screen).join(" "),
-        item_texts(el, screen, tree).join(", "),
+        quote(row_texts(el, screen), " "),
+        quote(item_texts(el, screen, tree), ", "),
     )
-}
-
-/// The summary of pressing `el` (`verb` "Tap" or "Long-press"), as (head, tail): a tap on
-/// an on/off switch says what it will do (`Turn on "Wi-Fi"`, ` in Settings`); otherwise
-/// `Tap "Buy"` and ` in Shop`. The row and item texts (`next to "Socks $5.00"`, `under
-/// "Order #1001, Placed Nov 20"`) go between them (slot 5); the screen's facts follow (see
-/// `summarize_with`), never one amount picked by distance.
-fn press_summary(verb: &str, el: &Element, in_app: &str, label: usize) -> (String, String) {
-    let what = describe_with(el, label);
-    if verb == "Tap" {
-        if let Some(on) = switch_is_on(el) {
-            let turn = if on { "Turn off" } else { "Turn on" };
-            return (format!("{turn} {what}"), in_app.to_owned());
-        }
-    }
-    (format!("{verb} {what}"), in_app.to_owned())
 }
 
 /// A one-line, human-readable, sanitised description of `action` for a confirmation
@@ -5786,7 +6122,7 @@ pub fn summary_for(
 /// says `which submits the form. Sends: …`.
 ///
 /// **Ninth review: reserved slots.** The summary is composed in one pass from five slots
-/// in priority order, each with a guaranteed minimum and a maximum (`summarize_with`): (1)
+/// in priority order, each with a guaranteed minimum and a maximum (`Question::read`): (1)
 /// the action line; (2) the amounts (the screen's total first, the largest always); (3) the
 /// recipients (read from the whole screen, a merchant after "Pay to:" included, then the
 /// sent fields *named* like a recipient, with their values); (4) what is sent (`Sends:` for
@@ -5856,46 +6192,47 @@ pub fn question_noted_unreadable(
     notes: &[QuestionRow],
     unreadable: Option<Unreadable>,
 ) -> Vec<QuestionRow> {
-    let mut notes = notes.to_vec();
-    notes.extend(alert_rows(action, screen, tree));
-    let warned = unreadable.map(|why| Warned {
-        why,
+    let mut all: Vec<QuestionRow> = also_touched(action, screen).into_iter().collect();
+    all.extend_from_slice(notes);
+    all.extend(alert_rows(action, screen, tree));
+    let read = Read {
         action,
         screen,
-    });
-    amount_noted(screen, tree, category, notes, |notes| {
-        with_source(source, warned.as_ref(), |max| {
-            noted(max, notes, |room| {
-                summarize_with(
-                    action, screen, category, source, tree, typed, false, false, room,
-                )
-            })
-        })
-    })
+        category,
+        source,
+        tree,
+        typed,
+        return_only: false,
+    };
+    asked(&read, unreadable, all)
 }
 
-/// Sixteenth review (F8): the question `build(notes)` composes, with [`MARK_AMOUNT_UNREAD`]
-/// after the action line when it is asked in a money context — a payment, or a send on a
-/// screen that shows money ([`screen_shows_money`]), or a payment on a screen with digits in
-/// a label — and found no amount to show: the owner
-/// is told the gate could not read the amount rather than shown a question that looks
-/// complete without one.
-fn amount_noted(
-    screen: &CompactScreen,
-    tree: Option<&ScreenTree<'_>>,
-    category: RiskCategory,
+/// The question of `read` with `notes` after its action line, in [`MAX_SUMMARY_CHARS`]
+/// whatever they hold ([`Question::ask`]).
+///
+/// Sixteenth review (F8): with [`MARK_AMOUNT_UNREAD`] after the action line when it is asked
+/// in a money context — a payment, or a send on a screen that shows money
+/// ([`screen_shows_money`]), or a payment on a screen with digits in a label — and found no
+/// amount to show: the owner is told the gate could not read the amount rather than shown a
+/// question that looks complete without one.
+fn asked(
+    read: &Read<'_>,
+    unreadable: Option<Unreadable>,
     mut notes: Vec<QuestionRow>,
-    build: impl Fn(&[QuestionRow]) -> Vec<QuestionRow>,
 ) -> Vec<QuestionRow> {
-    let mut rows = build(&notes);
-    // An amount the question shows anywhere (its rows, or the action line: "Pay $5") is read.
-    if rows
-        .iter()
-        .any(|r| r.kind == QuestionRowKind::Amount || has_money(&r.text))
-    {
+    let warned = unreadable.map(|why| {
+        let found = crate::classify::cannot_read_as(why, read.action, read.screen);
+        Warned::new(found, read.action, read.screen)
+    });
+    let question = Question::read(read, warned.as_ref());
+    let rows = question.ask(read.source, warned.as_ref(), &notes);
+    // An amount the question shows anywhere (its rows, or the action line: "Pay $5") is read;
+    // so is one it only counts for want of room.
+    if !question.facts.amounts.is_empty() || rows.iter().any(|r| has_money(&r.text)) {
         return rows;
     }
-    let money_context = match category {
+    let (screen, tree) = (read.screen, read.tree);
+    let money_context = match read.category {
         // The cheap digit test first: the whole-screen money scan only when no label has one.
         RiskCategory::Payment => {
             screen
@@ -5912,35 +6249,75 @@ fn amount_noted(
     if !money_context {
         return rows;
     }
-    let note = row(QuestionRowKind::Warning, &format!(". {MARK_AMOUNT_UNREAD}"));
-    // Within the bound the note goes in without composing the question again (a large page
-    // costs one composition); a question at the bound is composed again with room for it.
-    if render_rows(&rows).chars().count() + n_chars(&note.text) <= MAX_SUMMARY_CHARS {
-        insert_notes(&mut rows, std::slice::from_ref(&note));
-        return rows;
-    }
-    notes.push(note);
-    build(&notes)
+    notes.insert(
+        0,
+        row(QuestionRowKind::Warning, &format!(". {MARK_AMOUNT_UNREAD}")),
+    );
+    question.ask(read.source, warned.as_ref(), &notes)
 }
 
 /// The warning of a question in a money context that found no amount to show (F8).
 pub const MARK_AMOUNT_UNREAD: &str = "Amount not read";
 
-/// The rows `build(room)` composes within `max` less the notes, with the notes after the
-/// action line.
-fn noted(
-    max: usize,
-    notes: &[QuestionRow],
-    build: impl Fn(usize) -> Vec<QuestionRow>,
-) -> Vec<QuestionRow> {
-    if notes.is_empty() {
-        return build(max);
+/// Review pass 41 (F2): what [`also_touched`] says of a point and of a drag.
+const MARK_ALSO_UNDER: &str = "Also under this point";
+const MARK_ALSO_CROSSED: &str = "Also on this drag's path";
+
+/// Review pass 41 (F2): the note that names what else `action` touches when its words give
+/// the action a category the control the action line names does not: `. Also under this
+/// point: "Pay $5"`. Every category such words give is in one of the quotes; with more than
+/// [`MAX_ALSO_TOUCHED`] of them the rest are named by their category.
+fn also_touched(action: &Action, screen: &CompactScreen) -> Option<QuestionRow> {
+    let mark = match action {
+        Action::TapPoint { .. } => MARK_ALSO_UNDER,
+        Action::Swipe { .. } | Action::Scroll { .. } => MARK_ALSO_CROSSED,
+        _ => return None,
+    };
+    let _look = crate::classify::look_scope(screen);
+    let line = crate::classify::named_index(action, screen);
+    let mut covered = line
+        .and_then(|i| screen.get(i))
+        .map(|e| crate::classify::word_categories(e, screen))
+        .unwrap_or_default();
+    // Riskiest first.
+    let mut others: Vec<(&Element, Categories)> = crate::classify::read_targets(action, screen)
+        .into_iter()
+        .filter(|(e, tap)| *tap && Some(e.index) != line)
+        .map(|(e, _)| (e, crate::classify::word_categories(e, screen)))
+        .filter(|(_, c)| !c.is_empty())
+        .collect();
+    others.sort_by_key(|(_, c)| {
+        std::cmp::Reverse(c.iter().next().map_or(0, crate::phrases::severity))
+    });
+    let mut quotes: Vec<String> = Vec::new();
+    let mut unnamed = Categories::default();
+    for (e, categories) in others {
+        let new: Vec<RiskCategory> = categories.iter().filter(|c| !covered.has(*c)).collect();
+        if new.is_empty() {
+            continue;
+        }
+        if quotes.len() < MAX_ALSO_TOUCHED {
+            quotes.push(
+                control_named(e, screen, &LeftOut::default(), None, false)
+                    .render(Room::brief(MAX_NEIGHBOUR_CHARS)),
+            );
+        } else {
+            new.iter().for_each(|c| unnamed.insert(*c));
+        }
+        covered = covered.with(categories);
     }
-    let need: usize = notes.iter().map(|r| n_chars(&r.text)).sum();
-    let mut rows = build(max.saturating_sub(need).max(120));
-    insert_notes(&mut rows, notes);
-    rows
+    if quotes.is_empty() {
+        return None;
+    }
+    let mut text = format!(". {mark}: {}", quotes.join("; "));
+    if let Some(rest) = reads_as(unnamed) {
+        text.push_str(&format!(" and what {rest}"));
+    }
+    Some(row(QuestionRowKind::Note, &text))
 }
+
+/// Most controls [`also_touched`] quotes.
+const MAX_ALSO_TOUCHED: usize = 3;
 
 /// `notes` into `rows` after the action line and what continues its sentence (`, which
 /// sends …`).
@@ -6032,68 +6409,153 @@ pub fn return_question_noted_unreadable(
         text: text.to_owned(),
         submit: true,
     };
-    let warned = unreadable.map(|why| Warned {
-        why,
+    let read = Read {
         action: &action,
         screen,
-    });
-    amount_noted(screen, tree, category, notes.to_vec(), |notes| {
-        with_source(source, warned.as_ref(), |max| {
-            noted(max, notes, |room| {
-                summarize_with(
-                    &action, screen, category, source, tree, typed, true, false, room,
-                )
-            })
-        })
-    })
+        category,
+        source,
+        tree,
+        typed,
+        return_only: true,
+    };
+    asked(&read, unreadable, notes.to_vec())
 }
 
-/// A question of at most [`MAX_SUMMARY_CHARS`] from `build(max)`, behind the warning (its
-/// own row) on a runner-text screen.
-///
-/// Review pass 40 (F2): `unreadable`, the warning of a control the gate cannot read
-/// ([`unreadable_warning`]), goes first, in its own row, before the screen's.
-fn with_source(
+/// How much a question's own words are shortened when its facts leave them no room (review
+/// pass 41: the first of these that fits is used, so no question passes
+/// [`MAX_SUMMARY_CHARS`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wording {
+    /// Every warning and note whole.
+    Full,
+    /// The warning of a control that cannot be read by its reason alone.
+    Short,
+    /// The screen's warning and the notes in a few words too.
+    Brief,
+}
+
+/// The screen's own warning for `source`.
+fn screen_warning(source: ScreenSource, wording: Wording) -> Option<&'static str> {
+    match (source, wording) {
+        (ScreenSource::Typed, _) => None,
+        (ScreenSource::RunnerText, Wording::Brief) => {
+            Some("Warning: this screen was read through an unverified text format. ")
+        }
+        (ScreenSource::RunnerText, _) => Some(UNVERIFIED_SCREEN_WARNING),
+        (ScreenSource::Incomplete, Wording::Brief) => {
+            Some("Warning: this screen could not be read completely. ")
+        }
+        (ScreenSource::Incomplete, _) => Some(INCOMPLETE_SCREEN_WARNING),
+    }
+}
+
+/// The rows a question starts with. Review pass 40 (F2): the warning of a control the gate
+/// cannot read ([`unreadable_warning`]) first, in its own row, then the screen's.
+fn warnings(
     source: ScreenSource,
-    unreadable: Option<&Warned<'_>>,
-    build: impl Fn(usize) -> Vec<QuestionRow>,
+    unreadable: Option<&Warned>,
+    wording: Wording,
 ) -> Vec<QuestionRow> {
-    let screen_warning = match source {
-        ScreenSource::Typed => None,
-        ScreenSource::RunnerText => Some(UNVERIFIED_SCREEN_WARNING),
-        ScreenSource::Incomplete => Some(INCOMPLETE_SCREEN_WARNING),
-    };
-    if unreadable.is_none() && screen_warning.is_none() {
-        return build(MAX_SUMMARY_CHARS);
-    }
-    let compose = |short: bool| {
-        let unreadable = unreadable.map(|w| unreadable_warning(w.why, w.action, w.screen, short));
-        let mut rows: Vec<QuestionRow> = unreadable
-            .as_deref()
-            .into_iter()
-            .chain(screen_warning)
-            .map(|w| row(QuestionRowKind::Warning, w))
-            .collect();
-        let used: usize = rows.iter().map(|r| n_chars(&r.text)).sum();
-        let room = MAX_SUMMARY_CHARS.saturating_sub(used);
-        rows.extend(build(room.max(120)));
-        rows
-    };
-    let short = screen_warning.is_some();
-    let rows = compose(short);
-    // The question's notes keep a floor of room: when they and the full warning do not fit
-    // in the bound, the warning gives way to its first sentence.
-    if !short && unreadable.is_some() && render_rows(&rows).chars().count() > MAX_SUMMARY_CHARS {
-        return compose(true);
-    }
-    rows
+    let screen = screen_warning(source, wording);
+    let short = screen.is_some() || wording != Wording::Full;
+    unreadable
+        .map(|w| {
+            if short {
+                w.short.as_str()
+            } else {
+                w.long.as_str()
+            }
+        })
+        .into_iter()
+        .chain(screen)
+        .map(|w| row(QuestionRowKind::Warning, w))
+        .collect()
 }
 
-/// Review pass 40 (F2): what [`unreadable_warning`] is built from.
-struct Warned<'a> {
-    why: Unreadable,
-    action: &'a Action,
-    screen: &'a CompactScreen,
+/// One warning in place of all of them, for a question at its least ([`Question::least`]).
+fn least_warning(source: ScreenSource, unreadable: Option<&Warned>) -> Vec<QuestionRow> {
+    let text = match (unreadable, screen_warning(source, Wording::Brief)) {
+        (Some(_), Some(_)) => "Warning: not everything here could be read. ",
+        (Some(w), None) if w.found.element == w.named || w.found.element.is_none() => {
+            "Warning: Jarvis cannot read this control. "
+        }
+        (Some(_), None) => "Warning: Jarvis cannot read another control here. ",
+        (None, Some(screen)) => screen,
+        (None, None) => return Vec::new(),
+    };
+    vec![row(QuestionRowKind::Warning, text)]
+}
+
+/// A note in as few of Jarvis's words as say it. A note that names the places an approval
+/// covers (`Flow`) has no shorter form: what it names is what is allowed.
+fn brief_note(note: &QuestionRow) -> QuestionRow {
+    let text = note.text.as_str();
+    let short = |from: &str, to: String| text.starts_with(from).then_some(to);
+    let shorter = match note.kind {
+        QuestionRowKind::Insert => short(
+            &format!(". This enters {MARK_PASTE}"),
+            format!(". This enters {MARK_PASTE}"),
+        )
+        .or_else(|| {
+            short(
+                &format!(". This {MARK_HANDOFF}"),
+                format!(". This {MARK_HANDOFF}"),
+            )
+        }),
+        QuestionRowKind::Note => short(
+            &format!(". {MARK_NOT_OWNER}: it types your saved"),
+            format!(". {MARK_NOT_OWNER}: it types saved values you marked sensitive"),
+        )
+        .or_else(|| {
+            short(
+                ". The drag crosses a list row",
+                ". The drag may trigger a list row's swipe action".to_owned(),
+            )
+        })
+        .or_else(|| {
+            short(
+                &format!(". {EMERGENCY_CALL_NOTE}"),
+                ". Return may place an emergency call".to_owned(),
+            )
+        })
+        .or_else(|| {
+            text.split_once(MANY_CONTROLS_UNKNOWN)
+                .map(|(place, riskiest)| format!("{place}, the riskiest {riskiest}"))
+        }),
+        _ => None,
+    };
+    match shorter {
+        Some(t) => row(note.kind, &t),
+        None => note.clone(),
+    }
+}
+
+/// Review pass 40 (F2): the warnings of a question for `action` on `screen` whose control the
+/// gate cannot read (review pass 41: `found`, what it cannot read).
+struct Warned {
+    found: CannotRead,
+    /// The element the action line names.
+    named: Option<u32>,
+    long: String,
+    short: String,
+}
+
+impl Warned {
+    fn new(found: CannotRead, action: &Action, screen: &CompactScreen) -> Warned {
+        let named = crate::classify::named_index(action, screen);
+        Warned {
+            found,
+            named,
+            long: unread_words(&found, named, action, screen, false),
+            short: unread_words(&found, named, action, screen, true),
+        }
+    }
+
+    /// The text the gate cannot read when it is one of the element the action line names.
+    fn part(&self) -> Option<TextPart> {
+        (self.found.element.is_some() && self.found.element == self.named)
+            .then_some(self.found.part)
+    }
 }
 
 /// Review pass 40 (F2): the fixed start of the warning a question for a control the gate
@@ -6104,20 +6566,80 @@ pub const UNREADABLE_CONTROL_WARNING: &str =
 /// Review pass 40 (F2): the warning of a question for `action` on `screen` when the gate
 /// cannot read the control it presses or types into (`why`, the flag the gate computed:
 /// `crate::unreadable_cause`): why, in plain words, and how the control is identified —
-/// its label cleaned, with its length (an over-long label is cut, and the owner is told how
-/// long it is), its role and where it is on the screen (the approval sheet outlines it).
-/// Built from fixed words and numbers only (no screen text), at most
-/// [`MAX_UNREADABLE_WARNING_CHARS`] characters. `short` (beside a screen's own warning,
-/// within the question's bound): the reason alone.
+/// which of its texts cannot be read (its label when nothing else is said; review pass 41,
+/// a: its value, its placeholder) with its length, its role and where it is on the screen
+/// (the approval sheet outlines it).
+///
+/// Review pass 41 (F3): it speaks of the control the action line names. When that one can be
+/// read and another control under the point (or on the drag's path) cannot, it says so and
+/// names the other by its role, its text and its place.
+///
+/// At most [`MAX_UNREADABLE_WARNING_CHARS`] characters, whatever the count in `why`. `short`
+/// (beside a screen's own warning, or without room): the reason alone.
 pub fn unreadable_warning(
     why: Unreadable,
     action: &Action,
     screen: &CompactScreen,
     short: bool,
 ) -> String {
-    let cause = match why {
+    let found = crate::classify::cannot_read_as(why, action, screen);
+    let named = crate::classify::named_index(action, screen);
+    unread_words(&found, named, action, screen, short)
+}
+
+/// [`unreadable_warning`] for what the gate cannot read (`found`) and the element the action
+/// line names (`line`).
+fn unread_words(
+    found: &CannotRead,
+    line: Option<u32>,
+    action: &Action,
+    screen: &CompactScreen,
+    short: bool,
+) -> String {
+    let el = found.element.and_then(|i| screen.get(i));
+    let other = found.element.is_some() && found.element != line;
+    let part = match found.part {
+        TextPart::Label => "label",
+        TextPart::Value => "value",
+        TextPart::LabelAndValue => "label and value",
+        TextPart::Placeholder => "placeholder",
+        TextPart::ReturnKey => "label of the keyboard's Return key",
+    };
+    let subject = if other {
+        match action {
+            Action::TapPoint { .. } => {
+                "Warning: Jarvis cannot read another control under this point".to_owned()
+            }
+            _ if line.is_some() => {
+                "Warning: Jarvis cannot read another control on this drag's path".to_owned()
+            }
+            _ => "Warning: Jarvis cannot read a control on this drag's path".to_owned(),
+        }
+    } else if found.part == TextPart::Label {
+        UNREADABLE_CONTROL_WARNING.to_owned()
+    } else {
+        format!("{UNREADABLE_CONTROL_WARNING} (its {part})")
+    };
+    if short {
+        let brief = match found.why {
+            Unreadable::UnknownCharacter => "unknown character".to_owned(),
+            Unreadable::TooLong { chars } => format!("too long: {} characters", count(chars)),
+            Unreadable::TooBrokenUp => "too broken up".to_owned(),
+            Unreadable::MixedScripts => "mixed scripts".to_owned(),
+            Unreadable::DirectionChange => "hidden direction change".to_owned(),
+        };
+        let which = el
+            .filter(|_| other)
+            .map(|e| {
+                let text = named(e, &LeftOut::default()).render(Room::brief(12));
+                format!(", the {} {text}", role_words(&e.role))
+            })
+            .unwrap_or_default();
+        return format!("{subject}{which} ({brief}). ");
+    }
+    let cause = match found.why {
         Unreadable::UnknownCharacter => "a character Jarvis does not know inside a word".to_owned(),
-        Unreadable::TooLong { chars } => format!("too long ({chars} characters)"),
+        Unreadable::TooLong { chars } => format!("too long ({} characters)", count(chars)),
         Unreadable::TooBrokenUp => "broken up into too many pieces".to_owned(),
         Unreadable::MixedScripts => "letters of different scripts mixed in one word".to_owned(),
         Unreadable::DirectionChange => {
@@ -6125,44 +6647,57 @@ pub fn unreadable_warning(
                 .to_owned()
         }
     };
-    if short {
-        let brief = match why {
-            Unreadable::UnknownCharacter => "unknown character".to_owned(),
-            Unreadable::TooLong { chars } => format!("too long: {chars} characters"),
-            Unreadable::TooBrokenUp => "too broken up".to_owned(),
-            Unreadable::MixedScripts => "mixed scripts".to_owned(),
-            Unreadable::DirectionChange => "hidden direction change".to_owned(),
-        };
-        return format!("{UNREADABLE_CONTROL_WARNING} ({brief}). ");
-    }
-    let mut out = format!("{UNREADABLE_CONTROL_WARNING}: {cause}.");
-    {
-        if let Some(el) = crate::classify::unreadable_element(action, screen) {
-            let text = [Some(el.label.as_str()), el.placeholder.as_deref()]
-                .into_iter()
-                .flatten()
-                .find(|t| !t.trim().is_empty());
-            if let Some(t) = text {
-                let n = t.chars().count();
-                let unit = if n == 1 { "character" } else { "characters" };
+    let mut out = format!("{subject}: {cause}.");
+    let size = |chars: usize| format!("{} character{}", count(chars), plural(chars));
+    if let Some(el) = el.filter(|_| found.part != TextPart::ReturnKey) {
+        let role = role_words(&el.role);
+        if other {
+            // Which one: its role, its text and its place.
+            let text = match (&el.value, found.part) {
+                (Some(v), TextPart::Value | TextPart::LabelAndValue) => Named {
+                    second: Some((WITH_VALUE, Quote::new(v, 0))),
+                    ..named(el, &LeftOut::default())
+                },
+                _ => named(el, &LeftOut::default()),
+            };
+            out.push_str(&format!(
+                " The {role} {} {}; its {part}: {}.",
+                text.render(Room::brief(16)),
+                where_on(el, screen),
+                size(found.chars)
+            ));
+        } else {
+            if found.chars > 0 {
+                let mut name = part.to_owned();
+                if let Some(first) = name.get_mut(..1) {
+                    first.make_ascii_uppercase();
+                }
                 out.push_str(&format!(
-                    " Label: {n} {unit}, shown cleaned (a long one cut)."
+                    " {name}: {}, shown cleaned (a long one cut).",
+                    size(found.chars)
                 ));
             }
-            let role = clean(&role_words(&el.role), 24);
             out.push_str(&format!(
                 " The {role} {} (marked on the screen).",
                 where_on(el, screen)
             ));
         }
     }
+    let more = found.unread.saturating_sub(1);
+    if more > 0 {
+        out.push_str(&format!(
+            " {} more control{} there cannot be read.",
+            count(more),
+            plural(more)
+        ));
+    }
     out.push(' ');
     out
 }
 
-/// Review pass 40: the longest [`unreadable_warning`] (its fixed words, a role of 24
-/// characters and numbers of up to 20 digits); `short`, at most 100.
-pub const MAX_UNREADABLE_WARNING_CHARS: usize = 300;
+/// The longest [`unreadable_warning`]: its fixed words, a role of 24 characters, two texts of
+/// 16 with their counts, and numbers of at most 13 characters. `short`, at most 200.
+pub const MAX_UNREADABLE_WARNING_CHARS: usize = 420;
 
 /// Review pass 40: where `el` is on `screen`, in words: near the top, in the middle or near
 /// the bottom (by its centre), and on the left or right when it is narrow and off centre.
@@ -6243,7 +6778,7 @@ fn fit_rows(rows: Vec<QuestionRow>, allot: usize) -> Vec<QuestionRow> {
 /// (`None`: hidden; empty: nothing in it), and whether it is named like a recipient or an
 /// amount, or was typed by Jarvis (its place in `Sends:` and `To/Account:`, ninth review).
 struct SentField {
-    name: String,
+    name: FieldName,
     note: &'static str,
     value: Option<String>,
     /// Characters of the value beyond what is kept of it at all (the first
@@ -6451,7 +6986,7 @@ fn raw_input_element(r: &RawInput) -> (Element, ValueLen) {
 /// Longest part of a value or label read at all (ninth review): a longer one is cut to it
 /// *before* redaction and classification (then redacted, then cut to the display cap), so
 /// a 2 MB value costs bounded work; what is cut is counted as not shown.
-pub(crate) const MAX_READ_VALUE_CHARS: usize = 2_000;
+pub(crate) const MAX_READ_VALUE_CHARS: usize = MAX_READ_CHARS;
 
 /// `s` cut to [`MAX_READ_VALUE_CHARS`] characters.
 fn read_cap(s: &str) -> String {
@@ -6471,14 +7006,33 @@ fn recipient_named(el: &Element) -> bool {
 /// Longest field name shown in `Sends:` (ninth review).
 const MAX_FIELD_NAME_CHARS: usize = 40;
 
-/// A field's name as `Sends:` and `To/Account:` show it (ninth review): cleaned like screen
-/// text, `:` and `;` turned into spaces, quotes into `’`, at most
-/// [`MAX_FIELD_NAME_CHARS`] characters, and put in single quotes when it holds anything
-/// but letters, digits and spaces — so a name cannot imitate an entry or Jarvis's wording;
-/// twelfth review: in double quotes when it reads like a heading ([`heading_like_name`]).
-fn display_name(raw: &str) -> String {
-    let c = clean(raw, MAX_FIELD_NAME_CHARS);
-    let neutral: String = c
+/// A field's name as the question shows it: whole ([`MAX_FIELD_NAME_CHARS`]), and short for a
+/// slot at its least ([`MIN_RECIPIENT_NAME_CHARS`]).
+#[derive(Clone)]
+struct FieldName {
+    full: String,
+    short: String,
+}
+
+impl FieldName {
+    fn new(raw: &str) -> FieldName {
+        FieldName {
+            full: display_name(raw, MAX_FIELD_NAME_CHARS),
+            short: display_name(raw, MIN_RECIPIENT_NAME_CHARS),
+        }
+    }
+}
+
+/// A field's name as `Sends:`, `To/Account:` and `Fields:` show it (ninth review): cleaned
+/// like screen text, `:` and `;` turned into spaces, quotes into `’`, at most `max`
+/// characters, and put in single quotes when it holds anything but letters, digits and
+/// spaces — so a name cannot imitate an entry or Jarvis's wording; twelfth review: in double
+/// quotes when it reads like a heading ([`heading_like_name`]). Review pass 41 (F4): in
+/// single quotes too when it is more than a few words or holds one of Jarvis's own
+/// ([`plain_name`]), and a cut says how many characters it left out.
+fn display_name(raw: &str, max: usize) -> String {
+    let read = read_cap(raw);
+    let neutral: String = clean(&read, usize::MAX)
         .chars()
         .map(|ch| match ch {
             ':' | ';' => ' ',
@@ -6494,13 +7048,25 @@ fn display_name(raw: &str) -> String {
     // Twelfth review (F3): a name that reads like a heading, a marker or the composer's
     // own wording is always in double quotes ("Screen says": "…"), never followed by a
     // bare `:` of ours.
-    if heading_like_name(&name) {
-        return format!("\"{name}\"");
-    }
-    if name.chars().all(|c| c.is_alphanumeric() || c == ' ') {
-        name
+    let mark = if heading_like_name(&name) { '"' } else { '\'' };
+    let whole = if one_line(raw) && plain_name(&name) {
+        name.clone()
     } else {
-        format!("'{name}'")
+        format!("{mark}{name}{mark}")
+    };
+    let unread = n_chars(raw).saturating_sub(n_chars(&read));
+    let n = n_chars(&name);
+    if n <= max && unread == 0 {
+        return whole;
+    }
+    let (head, _) = start_of(&name, max);
+    let head = head.trim_end();
+    let hidden = (n - n_chars(head)).saturating_add(unread);
+    let cut = format!("{mark}{head}…{mark} ({} not shown)", count(hidden));
+    if unread > 0 {
+        cut
+    } else {
+        shorter(whole, cut)
     }
 }
 
@@ -6532,11 +7098,7 @@ fn sent_field(el: &Element, note: &'static str, len: ValueLen, typed: bool) -> S
     let value = if hidden {
         None
     } else {
-        Some(
-            field_value(el)
-                .map(|v| clean(v, cap).replace(';', ","))
-                .unwrap_or_default(),
-        )
+        Some(field_value(el).map(|v| clean(v, cap)).unwrap_or_default())
     };
     let shown = value.as_deref().map_or(0, n_chars);
     let quoted = !hidden && shown > 0;
@@ -6546,7 +7108,7 @@ fn sent_field(el: &Element, note: &'static str, len: ValueLen, typed: bool) -> S
         0
     };
     SentField {
-        name: display_name(&field_name(el)),
+        name: FieldName::new(&field_name(el)),
         note,
         value,
         beyond,
@@ -6570,15 +7132,15 @@ enum SendMode {
 }
 
 /// What an action sends (see [`what_is_sent`]).
-struct Sent<'a> {
+struct Sent {
     /// In the order `Sends:` lists them: Return's own field, the fields Jarvis typed, the
     /// recipient- and amount-named ones, the rest.
     fields: Vec<SentField>,
     /// How many fields the form holds, the unlisted ones beyond
     /// [`MAX_UNLISTED_INPUTS`] included.
     total: usize,
-    /// The listed elements among them (not repeated under `Fields:`).
-    listed: Vec<&'a Element>,
+    /// The listed elements among them, by index (not repeated under `Fields:`).
+    listed: Vec<u32>,
     mode: SendMode,
     /// `Sends:` (a sending action) or `The form holds:` (any other asked action).
     sends: bool,
@@ -6619,16 +7181,16 @@ fn raw_typed(r: &RawInput, typed: &[TypedText]) -> bool {
 /// typed during the task (listed or not, ninth review), the recipient- and amount-named
 /// ones, the rest.
 #[allow(clippy::too_many_arguments)]
-fn what_is_sent<'a>(
+fn what_is_sent(
     action: &Action,
-    target: Option<&'a Element>,
-    screen: &'a CompactScreen,
+    target: Option<&Element>,
+    screen: &CompactScreen,
     raw: &CompactScreen,
     category: RiskCategory,
     tree: Option<&ScreenTree<'_>>,
     typed: &[TypedText],
     return_only: bool,
-) -> Sent<'a> {
+) -> Sent {
     let none = || Sent {
         fields: Vec::new(),
         total: 0,
@@ -6677,7 +7239,7 @@ fn what_is_sent<'a>(
                 return Sent {
                     fields: vec![sent_field(t, "", raw_len(t), typed_in(t))],
                     total: 1,
-                    listed: vec![t],
+                    listed: vec![t.index],
                     mode: SendMode::ReturnAlone,
                     sends: true,
                 };
@@ -6712,15 +7274,15 @@ fn what_is_sent<'a>(
 
 /// What a form sends (see [`what_is_sent`]): `first` (Return's own field) first, then the
 /// form's fields, the ones nearest `center` read first.
-fn sent_of<'a>(
-    form: Form<'a, '_>,
+fn sent_of(
+    form: Form<'_, '_>,
     mode: SendMode,
-    first: Option<&'a Element>,
+    first: Option<&Element>,
     center: jarvis_proto::Point,
     sends: bool,
     raw: &CompactScreen,
     typed: &[TypedText],
-) -> Sent<'a> {
+) -> Sent {
     let raw_len = |e: &Element| ValueLen::of(raw.get(e.index).and_then(|r| r.value.as_deref()));
     let typed_in = |e: &Element| {
         raw.get(e.index).is_some_and(|r| {
@@ -6741,7 +7303,7 @@ fn sent_of<'a>(
         }
     };
     let mut ranked: Vec<(u8, usize, SentField)> = Vec::new();
-    let mut listed: Vec<&Element> = form.listed.clone();
+    let mut listed: Vec<u32> = form.listed.iter().map(|e| e.index).collect();
     // Eleventh review (F9): at most `MAX_LISTED_INPUTS` listed fields are read, the ones
     // nearest the target (in screen order); the rest are counted in `N fields`.
     let mut read: Vec<usize> = (0..form.listed.len()).collect();
@@ -6786,7 +7348,7 @@ fn sent_of<'a>(
     let mut fields: Vec<SentField> = Vec::new();
     if let Some(field) = first {
         fields.push(sent_field(field, "", raw_len(field), typed_in(field)));
-        listed.push(field);
+        listed.push(field.index);
     }
     fields.extend(ranked.into_iter().map(|(_, _, f)| f));
     let total = fields
@@ -6806,7 +7368,7 @@ fn sent_of<'a>(
 /// quoted, only how long it is), or `Name (shown above)` when its value is under
 /// `To/Account:` (`above`).
 fn sent_item(f: &SentField, cap: usize, above: bool) -> String {
-    let name = &f.name;
+    let name = &f.name.full;
     if above {
         return format!("{name} (shown above){}", f.note);
     }
@@ -6821,15 +7383,17 @@ fn sent_item(f: &SentField, cap: usize, above: bool) -> String {
             } else if cap == 0 {
                 let left = n.saturating_add(f.beyond);
                 format!(
-                    " (filled, {least}{left} character{} not shown)",
+                    " (filled, {least}{} character{} not shown)",
+                    count(left),
                     plural(left)
                 )
             } else {
-                let head: String = v.chars().take(cap).collect();
-                let left = n.saturating_sub(cap.min(n)).saturating_add(f.beyond);
+                let (head, shown) = start_of(v, cap);
+                let left = n.saturating_sub(shown).saturating_add(f.beyond);
                 format!(
-                    ": \"{}…\" ({least}{left} more character{} not shown)",
+                    ": \"{}…\" ({least}{} more character{} not shown)",
                     head.trim_end(),
+                    count(left),
                     plural(left)
                 )
             }
@@ -6844,15 +7408,6 @@ fn at_least(open: bool) -> &'static str {
         "at least "
     } else {
         ""
-    }
-}
-
-/// `"s"` unless `n` is 1.
-fn plural(n: usize) -> &'static str {
-    if n == 1 {
-        ""
-    } else {
-        "s"
     }
 }
 
@@ -6877,8 +7432,8 @@ fn largest_fitting(lo: usize, hi: usize, mut fits: impl FnMut(usize) -> bool) ->
 /// The Return-alone form of slot 4 when no character of the value fits: that the field's
 /// whole content is sent and how many characters of it are not shown. Twenty-sixth review
 /// (P1): this statement is never cut — its length is the sends slot's floor (see
-/// `summarize_with`), which no scaling of the slots' minimums goes below.
-fn return_alone_fallback(sent: &Sent<'_>) -> String {
+/// `Question::read`), which no scaling of the slots' minimums goes below.
+fn return_alone_fallback(sent: &Sent) -> String {
     let left = sent.fields.first().map_or(0, |f| {
         f.value
             .as_deref()
@@ -6887,7 +7442,8 @@ fn return_alone_fallback(sent: &Sent<'_>) -> String {
     });
     let least = at_least(sent.fields.first().is_some_and(|f| f.open));
     format!(
-        ", which sends the field's whole content ({least}{left} character{} not shown)",
+        ", which sends the field's whole content ({least}{} character{} not shown)",
+        count(left),
         plural(left)
     )
 }
@@ -6899,7 +7455,7 @@ fn return_alone_fallback(sent: &Sent<'_>) -> String {
 /// (`Sends: N fields (k shown): …`), then the values are left out (`(filled, N characters
 /// not shown)`), then only the count stays. `above[i]`: field `i` is shown under
 /// `To/Account:`. Every cut is stated.
-fn sends_slot(sent: &Sent<'_>, above: &[bool], budget: usize) -> String {
+fn sends_slot(sent: &Sent, above: &[bool], budget: usize) -> String {
     let fields = &sent.fields;
     if fields.is_empty() && sent.total == 0 {
         return String::new();
@@ -6910,7 +7466,7 @@ fn sends_slot(sent: &Sent<'_>, above: &[bool], budget: usize) -> String {
             match fields.first() {
                 Some(f) => {
                     let item = sent_item(f, cap, false);
-                    let rest = item.get(f.name.len()..).unwrap_or_default();
+                    let rest = item.get(f.name.full.len()..).unwrap_or_default();
                     format!(", which sends the field's whole content{rest}")
                 }
                 None => ", which sends the field's whole content".to_owned(),
@@ -6922,7 +7478,7 @@ fn sends_slot(sent: &Sent<'_>, above: &[bool], budget: usize) -> String {
             return render(cap);
         }
         // No room for any of the value: how long it is. Twenty-sixth review (P1): its
-        // length is the slot's floor (see `summarize_with`), so this always fits.
+        // length is the slot's floor (see `Question::read`), so this always fits.
         return return_alone_fallback(sent);
     }
     let prefix = if sent.mode == SendMode::ReturnForm {
@@ -6945,9 +7501,9 @@ fn sends_slot(sent: &Sent<'_>, above: &[bool], budget: usize) -> String {
         let head = if k >= sent.total {
             format!("{prefix}{word}: ")
         } else if k == 0 {
-            format!("{prefix}{word}: {} fields (0 shown)", sent.total)
+            format!("{prefix}{word}: {} fields (0 shown)", count(sent.total))
         } else {
-            format!("{prefix}{word}: {} fields ({k} shown): ", sent.total)
+            format!("{prefix}{word}: {} fields ({k} shown): ", count(sent.total))
         };
         format!("{head}{}", items.join("; "))
     };
@@ -7400,44 +7956,52 @@ fn not_submit_label(label: &str) -> bool {
 /// maximum) characters of a [`MAX_SUMMARY_CHARS`] summary: (1) the action line — verb,
 /// target, app, and Return's `Typed:`; (2) the amounts; (3) the recipients; (4) what is
 /// sent; (5) the other facts (`next to`, `under`, `Selected:`, `Fields:`). See
-/// `summarize_with`.
+/// `Question::read`.
 const SLOT_ACTION: (usize, usize) = (92, 220);
 /// Slot 2, the amounts: the total and the largest amount alone always fit the minimum.
 const SLOT_AMOUNTS: (usize, usize) = (90, 200);
-/// Slot 3, the recipients. Eleventh review: the minimum is what the slot's last level
-/// needs for the screen at hand (`recipients_slot`), at least 72 and at most
-/// [`MAX_RECIPIENTS_MIN`]: one entry at its minimal cut — for an email `. To/Account (NN
-/// different): ` (29), its field name cut to 12, `: "` (3), 6 characters of its local
-/// part, `…@` (2), a host of 40, `"` (1), ` (2000 not shown)` (17), ` (look-alike
-/// letters)` (21) and ` and NN more` (12), 143 at most — and `. Screen says: NN more lines
-/// naming a recipient` (47, twelfth review): 190.
+/// The most the amounts take of what no other slot needs (review pass 41): five texts of about
+/// 30 characters with their quotes and what is left out of each.
+const WIDE_AMOUNTS: usize = 280;
+/// Slot 3, the recipients. Eleventh review: at least what the slot's last level needs for the
+/// screen at hand (`recipients_slot`, its floor): one entry at its minimal cut — for an email
+/// `. To/Account (NN different): ` (29), its field name cut to 12, quoted, with the count of
+/// what is left out (31), `: "` (3), 6 characters of its local part, `…@` (2), a host of 40,
+/// `"` (1), ` (2000 not shown)` (17), ` (look-alike letters)` (21) and ` and NN more` (12) —
+/// `. Recipient not verified` (24) and `. Screen says: NN more lines naming a recipient` (47,
+/// twelfth review): 233 at most.
 const SLOT_RECIPIENTS: (usize, usize) = (72, 240);
-/// The largest minimum the recipients slot reserves (see [`SLOT_RECIPIENTS`]).
-const MAX_RECIPIENTS_MIN: usize = 190;
 /// Slot 4, what is sent: the count always fits the minimum; no maximum of its own.
 const SLOT_SENDS: (usize, usize) = (76, usize::MAX);
 /// Slot 5, the other facts: their counts fit the minimum.
 const SLOT_OTHER: (usize, usize) = (48, 160);
-/// The least the action line keeps when the slots' minimums are scaled down (see
-/// `Slots::new`; twenty-sixth review: also a floor of the scaling).
-const ACTION_FLOOR: usize = 60;
-
 /// `raw` with every label, value and placeholder cut to [`MAX_READ_VALUE_CHARS`] (before
-/// redaction; ninth review).
-fn read_capped(raw: &CompactScreen) -> CompactScreen {
+/// redaction; ninth review); how many characters that leaves out goes into `left`.
+fn read_capped(raw: CompactScreen, left: &mut LeftOut) -> CompactScreen {
     let long = |s: &str| s.len() > MAX_READ_VALUE_CHARS;
     if !raw.elements.iter().any(|e| {
         long(&e.label)
             || e.value.as_deref().is_some_and(long)
             || e.placeholder.as_deref().is_some_and(long)
     }) {
-        return raw.clone();
+        return raw;
     }
-    let mut out = raw.clone();
+    let mut out = raw;
     for e in &mut out.elements {
-        e.label = read_cap(&e.label);
-        e.value = e.value.as_deref().map(read_cap);
-        e.placeholder = e.placeholder.as_deref().map(read_cap);
+        let i = e.index;
+        let mut cap = |text: &str, part: usize| {
+            let read = read_cap(text);
+            if read.len() < text.len() {
+                left.add(i, part, n_chars(text).saturating_sub(MAX_READ_VALUE_CHARS));
+            }
+            read
+        };
+        e.label = cap(&e.label, LeftOut::LABEL);
+        e.value = e.value.as_deref().map(|v| cap(v, LeftOut::VALUE));
+        e.placeholder = e
+            .placeholder
+            .as_deref()
+            .map(|p| cap(p, LeftOut::PLACEHOLDER));
     }
     out
 }
@@ -7514,6 +8078,8 @@ struct FactScreen {
     form_dropped: usize,
     /// Other listed, non-secure text inputs left out.
     other_dropped: usize,
+    /// Characters of the texts it holds only in part.
+    left: LeftOut,
 }
 
 /// The distance between the centres of `a` (when known) and `e` (`f64::MAX` when either
@@ -7628,6 +8194,7 @@ fn fact_screen(
             capped: false,
             form_dropped: 0,
             other_dropped: 0,
+            left: LeftOut::default(),
         };
     }
     // Eleventh review (F7): recipient headings and exact totals are looked for among *all*
@@ -7672,6 +8239,7 @@ fn fact_screen(
         .chain(candidates)
         .map(|(_, k)| k)
         .collect();
+    let mut left = LeftOut::default();
     let elements = raw
         .elements
         .iter()
@@ -7688,9 +8256,27 @@ fn fact_screen(
                 return None;
             }
             let mut e = e.clone();
-            e.label = fact_cap(&e.label);
-            e.value = e.value.as_deref().map(fact_cap);
-            e.placeholder = e.placeholder.as_deref().map(fact_cap);
+            let mut cap = |text: &str, part: usize| {
+                let read = fact_cap(text);
+                if read.len() < text.len() {
+                    left.add(
+                        e.index,
+                        part,
+                        n_chars(text).saturating_sub(MAX_FACT_TEXT_CHARS),
+                    );
+                }
+                read
+            };
+            let (label, value, placeholder) = (
+                cap(&e.label, LeftOut::LABEL),
+                e.value.as_deref().map(|v| cap(v, LeftOut::VALUE)),
+                e.placeholder
+                    .as_deref()
+                    .map(|p| cap(p, LeftOut::PLACEHOLDER)),
+            );
+            e.label = label;
+            e.value = value;
+            e.placeholder = placeholder;
             Some(e)
         })
         .collect();
@@ -7707,6 +8293,7 @@ fn fact_screen(
         capped,
         form_dropped,
         other_dropped,
+        left,
     }
 }
 
@@ -7728,9 +8315,13 @@ fn split_pair(entry: &str) -> (String, String) {
 
 /// The title of the screen (eleventh review, F3c): on a typed tree, the static text inside
 /// the topmost navigation bar (the bars `jarvis_observe` reports have no web-view, scroll,
-/// table or collection ancestor), else the bar's own label; cleaned and cut to
-/// [`MAX_TITLE_CHARS`] (the cut marked `…`). `None` without the raw tree or a bar.
-fn screen_title(screen: &CompactScreen, tree: Option<&ScreenTree<'_>>) -> Option<String> {
+/// table or collection ancestor), else the bar's own label. `None` without the raw tree or a
+/// bar.
+fn screen_title(
+    screen: &CompactScreen,
+    tree: Option<&ScreenTree<'_>>,
+    left: &LeftOut,
+) -> Option<Quote> {
     let tree = tree?;
     let bar = tree
         .bars
@@ -7743,470 +8334,672 @@ fn screen_title(screen: &CompactScreen, tree: Option<&ScreenTree<'_>>) -> Option
         .find(|e| {
             e.role == Role::StaticText && !e.label.trim().is_empty() && tree.inside(e, bar.node)
         })
-        .map(|e| e.label.clone())
+        .map(|e| Quote::new(&e.label, left.of(e.index, LeftOut::LABEL)))
         .or_else(|| {
             tree.nodes
                 .iter()
                 .find(|n| n.node == bar.node)
-                .and_then(|n| n.label.clone())
+                .and_then(|n| n.label.as_deref())
+                .map(|l| Quote::new(l, 0))
         })?;
-    let t = clean(&text, crate::sanitize::MAX_SCREEN_TEXT_CHARS);
-    let t = t.trim();
-    if t.is_empty() {
-        return None;
-    }
-    Some(hard_cut(t, MAX_TITLE_CHARS))
+    Some(text).filter(|q| !q.is_empty())
 }
 
 /// Longest screen title in the action line (eleventh review).
 const MAX_TITLE_CHARS: usize = 40;
 
-/// How a summary is composed (ninth review: reserved slots, one pass). Walking the slots in
-/// priority order — (1) the action, (2) the amounts, (3) the recipients, (4) what is sent,
-/// (5) the other facts — each slot gets up to its maximum but never the summed minimums of
-/// the present slots after it; what a slot leaves unused flows to the later ones. Each slot
-/// renders within its allotment, saying what it leaves out (`and N more`, `N fields (k
-/// shown)`, `(N more characters not shown)`), so no slot is ever dropped silently and the
-/// whole is within the bound by construction (asserted in debug builds; a release build
-/// cuts a slot that would not fit to its allotment, never another slot). The text keeps
-/// the reading order: the action line (with `next to`/`under`), what is sent, `Typed:`, the
-/// amounts, the recipients, `Selected:`, `Fields:`.
-#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
-fn summarize_with(
-    action: &Action,
-    raw: &CompactScreen,
+/// What a question is about, as [`Question::read`] reads it.
+#[derive(Clone, Copy)]
+struct Read<'a> {
+    action: &'a Action,
+    /// The screen the question is asked on (the owner's profile values masked).
+    screen: &'a CompactScreen,
     category: RiskCategory,
     source: ScreenSource,
-    tree: Option<&ScreenTree<'_>>,
-    typed: &[TypedText],
+    tree: Option<&'a ScreenTree<'a>>,
+    typed: &'a [TypedText],
+    /// The Return part of a `type … submit` alone (the text is typed already).
     return_only: bool,
-    type_return: bool,
-    max: usize,
-) -> Vec<QuestionRow> {
-    // Fifteenth review (R1): a `type … submit` is asked as one question — the typing and
-    // the Return it presses — with Return's facts read on the screen as it will be after the
-    // typing (the field holding what it holds now and the typed text after it).
-    if !return_only && !type_return {
-        if let Action::Type {
-            element,
-            text,
-            submit: true,
-        } = action
+}
+
+/// A question's parts, read once from the screen (review pass 41) and rendered within any
+/// room ([`Question::rows`]): what it says is the same, how much of each outside text it
+/// shows is not.
+struct Question {
+    line: ActionLine,
+    facts: Facts,
+    field_entries: Vec<Recipient>,
+    says: Vec<Recipient>,
+    /// How many different recipients the form's fields and the screen's texts name.
+    distinct: (usize, usize),
+    /// `Recipient not verified`.
+    unverified: bool,
+    sent: Sent,
+    next_to: Option<Quote>,
+    under: Option<Quote>,
+    present: [bool; 5],
+    /// The least each slot needs: no question is composed in less room than their sum, so
+    /// nothing Jarvis says is ever cut.
+    floors: [usize; 5],
+}
+
+impl Question {
+    /// How a question is composed (ninth review: reserved slots, one pass). Walking the slots
+    /// in priority order — (1) the action, (2) the amounts, (3) the recipients, (4) what is
+    /// sent, (5) the other facts — each slot gets up to its maximum but never the summed
+    /// minimums of the present slots after it; what a slot leaves unused flows to the later
+    /// ones, and what is left at the end back to the amounts ([`Question::rows`]). Each slot
+    /// renders within its allotment, saying what it leaves out (`and N more`, `N fields (k
+    /// shown)`, `(N more characters not shown)`), so no slot is ever dropped silently and the
+    /// whole is within the bound by construction (asserted in debug builds). The text keeps
+    /// the reading order: the action line (with `next to`/`under`), what is sent, `Typed:`,
+    /// the amounts, the recipients, `Selected:`, `Fields:`.
+    #[allow(clippy::too_many_lines)]
+    fn read(ask: &Read<'_>, warned: Option<&Warned>) -> Question {
+        let raw = ask.screen;
+        // Fifteenth review (R1): a `type … submit` is asked as one question — the typing and
+        // the Return it presses — with Return's facts read on the screen as it will be after
+        // the typing (the field holding what it holds now and the typed text after it).
+        let typing_and_return = if let (
+            false,
+            Action::Type {
+                element,
+                text,
+                submit: true,
+            },
+        ) = (ask.return_only, ask.action)
         {
-            if let Some(t) = type_target(*element, raw)
+            type_target(*element, raw)
                 .filter(|t| !text.is_empty() && !is_secure_input(t) && !t.secure)
-            {
-                let value = after_text(Some(t), text);
-                let mut after = raw.clone();
-                if let Some(e) = after.elements.iter_mut().find(|e| e.index == t.index) {
-                    e.value = Some(value.clone());
+                .map(|t| {
+                    let value = after_text(Some(t), text);
+                    let mut after = raw.clone();
+                    if let Some(e) = after.elements.iter_mut().find(|e| e.index == t.index) {
+                        e.value = Some(value.clone());
+                    }
+                    let mut typed_after = ask.typed.to_vec();
+                    typed_after.push(TypedText {
+                        field: t.fingerprint,
+                        text: value,
+                    });
+                    (after, typed_after)
+                })
+        } else {
+            None
+        };
+        match &typing_and_return {
+            Some((after, typed)) => Question::read_part(
+                &Read {
+                    screen: after,
+                    typed,
+                    ..*ask
+                },
+                true,
+                warned,
+            ),
+            None => Question::read_part(ask, false, warned),
+        }
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn read_part(ask: &Read<'_>, type_return: bool, warned: Option<&Warned>) -> Question {
+        let Read {
+            action,
+            screen: raw,
+            category,
+            source,
+            tree,
+            typed,
+            return_only,
+        } = *ask;
+        // Twelfth review: a bare Return (`type` with no text, `submit`) is worded and sent
+        // like Return ("Press Return in …, which sends …"), never `Type "" into …`.
+        let return_only = return_only
+            || type_return
+            || matches!(action, Action::Type { text, submit: true, .. } if text.is_empty());
+        // Actions in the foreground app state the screen's facts after the action itself.
+        let target_index = match action {
+            Action::Tap { element }
+            | Action::LongPress { element, .. }
+            | Action::Clear { element } => Some(*element),
+            Action::Type { element, .. } => type_target(*element, raw).map(|e| e.index),
+            Action::Scroll { element, .. } | Action::Swipe { element, .. } => *element,
+            Action::TapPoint { x, y } => crate::classify::tap_point(*x, *y, raw).1.map(|e| e.index),
+            _ => None,
+        };
+        // Facts and quoted labels come from the prompt's label-aware redaction, of values cut
+        // to a bounded length first (ninth review), on a bounded part of the screen (tenth
+        // review: the text inputs, the target and the elements nearest it, see
+        // `fact_screen`).
+        let FactScreen {
+            screen: reduced,
+            capped,
+            form_dropped,
+            other_dropped,
+            mut left,
+        } = fact_screen(raw, target_index, tree);
+        let redacted = redact_screen(&read_capped(reduced, &mut left));
+        let screen = &redacted;
+        // Review pass 36 (F8): the question's own screen is classified once too. A point's
+        // target there is the one the decision found on the raw screen (its risk decided
+        // there; the question's copy has its labels cut and redacted).
+        let _look = crate::classify::look_scope(screen);
+        if let Action::TapPoint { x, y } = action {
+            crate::classify::look_seed_point(
+                screen,
+                *x,
+                *y,
+                crate::classify::tap_point(*x, *y, raw).0,
+                target_index,
+            );
+        }
+        let target = target_index.and_then(|i| screen.get(i));
+        let anchor = Anchor::new(target, tree);
+        // Thirteenth review: a drag sends the form of the control it actuates (its element, or
+        // the control on its path or under the finger); the facts keep the action's target.
+        let dragged = match action {
+            Action::Scroll { .. } | Action::Swipe { .. } => match actuation(action, raw) {
+                Actuation::Drag(e) => Some(screen.get(e.index).unwrap_or(e)),
+                _ => None,
+            },
+            _ => None,
+        };
+        let mut sent = what_is_sent(
+            action,
+            dragged.or(target),
+            screen,
+            raw,
+            category,
+            tree,
+            typed,
+            return_only,
+        );
+        // (F9) The form's listed inputs the question did not read are counted.
+        if !sent.fields.is_empty() || sent.total > 0 {
+            sent.total = sent.total.saturating_add(form_dropped);
+        }
+        // A tap presumed to submit what Jarvis typed sends, whatever its category says.
+        let presumed = presumed_submit(action, raw, tree, typed);
+        sent.sends |= presumed;
+        let with_facts = uses_foreground_app(action) && !matches!(action, Action::Look);
+        // Eleventh review: posting counts as sending here too.
+        let pays = SENDING_CATEGORIES.contains(&category);
+        let (fields, fields_more) = if with_facts {
+            let (f, more) = field_facts(screen, raw, target, typed, &sent.listed);
+            // The form's unread inputs are not "other" fields when the action sends the form.
+            let unread = if sent.fields.is_empty() {
+                other_dropped + form_dropped
+            } else {
+                other_dropped
+            };
+            (f, more + unread)
+        } else {
+            (Vec::new(), 0)
+        };
+        let mut facts = if with_facts {
+            Facts {
+                amounts: amount_facts(screen, &anchor, &left),
+                recipients: if pays {
+                    recipient_facts(screen, &anchor, &left)
+                } else {
+                    Vec::new()
+                },
+                selected: selected_facts(screen, target, tree, &left),
+                fields,
+                fields_more,
+                note: match (capped, target) {
+                    (false, _) => String::new(),
+                    (true, Some(_)) => {
+                        format!(". Facts from the {MAX_FACT_ELEMENTS} nearest elements")
+                    }
+                    (true, None) => format!(". Facts from the first {MAX_FACT_ELEMENTS} elements"),
+                },
+            }
+        } else {
+            Facts {
+                amounts: Vec::new(),
+                recipients: Vec::new(),
+                selected: Vec::new(),
+                fields: Vec::new(),
+                fields_more: 0,
+                note: String::new(),
+            }
+        };
+        // Thirteenth review (M1): a presumed submit the gate made `Payment` by what its form
+        // holds (not a payment or purchase by its own label or the screen, which lists its
+        // amounts already) and whose screen shows no amount lists the numbers it sends under
+        // `Amounts on screen:` with their field names ("'How much?': 900"). The cost (a
+        // classification without the presumption) is paid only there.
+        if with_facts
+            && presumed
+            && category == RiskCategory::Payment
+            && facts.amounts.is_empty()
+            && !matches!(
+                classify_from(action, raw, None, source),
+                RiskCategory::Payment | RiskCategory::Purchase
+            )
+        {
+            for f in &sent.fields {
+                let Some(v) = f
+                    .value
+                    .as_deref()
+                    .filter(|v| !f.recipient && amount_shown(v))
+                else {
+                    continue;
+                };
+                if facts.amounts.iter().any(|a| a.text.ends_with(v)) {
+                    continue;
                 }
-                let mut typed_after = typed.to_vec();
-                typed_after.push(TypedText {
-                    field: t.fingerprint,
-                    text: value,
+                facts.amounts.push(AmountFact {
+                    text: format!("{}: {v}", f.name.full),
+                    beyond: 0,
+                    field: Some((f.name.clone(), v.to_owned())),
+                    value: amount_value(v).unwrap_or(-1.0),
+                    charge: true,
+                    total: false,
+                    exact: false,
+                    near: Closeness {
+                        off_row: true,
+                        container: usize::MAX,
+                        distance: f64::MAX,
+                    },
                 });
-                return summarize_with(
-                    action,
-                    &after,
-                    category,
-                    source,
-                    tree,
-                    &typed_after,
-                    false,
-                    true,
-                    max,
-                );
             }
         }
-    }
-    // Twelfth review: a bare Return (`type` with no text, `submit`) is worded and sent like
-    // Return ("Press Return in …, which sends …"), never `Type "" into …`.
-    let return_only = return_only
-        || type_return
-        || matches!(action, Action::Type { text, submit: true, .. } if text.is_empty());
-    // Actions in the foreground app state the screen's facts after the action itself.
-    let target_index = match action {
-        Action::Tap { element } | Action::LongPress { element, .. } | Action::Clear { element } => {
-            Some(*element)
+        // Recipients (eleventh review: evidence with its provenance). `To/Account:` holds only
+        // the form's fields named like a recipient that name someone, with their values (what
+        // the action sends); `Screen says:` the recipient heading pairs read from the screen's
+        // text (tenth review's tiers otherwise unchanged); an empty recipient field is shown
+        // under `Sends:` only.
+        let mut field_entries: Vec<Recipient> = Vec::new();
+        // Thirteenth review: whether an entry is under a strong head (a field that can only
+        // name the other side); weak-head entries ("Account", "IBAN") are shown, but do not
+        // stand for a verified recipient.
+        let mut strong_entry = false;
+        let mut says: Vec<Recipient> = Vec::new();
+        let mut field_names: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        let mut says_names: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        if pays {
+            for (i, f) in sent.fields.iter().enumerate().filter(|(_, f)| f.recipient) {
+                // Fourteenth review (Rule G): a value that names no one (a date, a bare number)
+                // is no recipient entry; it stays under `Sends:`.
+                let Some(v) = f.value.as_deref().filter(|v| names_someone(v)) else {
+                    continue;
+                };
+                let key = recipient_key(v);
+                if key.is_empty() {
+                    continue;
+                }
+                field_names.insert(key);
+                strong_entry |= f.strong;
+                field_entries.push(Recipient {
+                    head: format!("{}: \"", f.name.full),
+                    short_head: format!("{}: \"", f.name.short),
+                    value: v.to_owned(),
+                    beyond: f.beyond,
+                    lookalike: crate::text::mixed_script(v),
+                    field: Some(i),
+                });
+            }
         }
-        Action::Type { element, .. } => type_target(*element, raw).map(|e| e.index),
-        Action::Scroll { element, .. } | Action::Swipe { element, .. } => *element,
-        Action::TapPoint { x, y } => crate::classify::tap_point(*x, *y, raw).1.map(|e| e.index),
-        _ => None,
-    };
-    // Facts and quoted labels come from the prompt's label-aware redaction, of values cut
-    // to a bounded length first (ninth review), on a bounded part of the screen (tenth
-    // review: the text inputs, the target and the elements nearest it, see `fact_screen`).
-    let FactScreen {
-        screen: reduced,
-        capped,
-        form_dropped,
-        other_dropped,
-    } = fact_screen(raw, target_index, tree);
-    let redacted = redact_screen(&read_capped(&reduced));
-    let screen = &redacted;
-    // Review pass 36 (F8): the question's own screen is classified once too (the action
-    // line is tried at several lengths, each resolving a point's target). A point's target
-    // there is the one the decision found on the raw screen (its risk decided there; the
-    // question's copy has its labels cut and redacted).
-    let _look = crate::classify::look_scope(screen);
-    if let Action::TapPoint { x, y } = action {
-        crate::classify::look_seed_point(
-            screen,
-            *x,
-            *y,
-            crate::classify::tap_point(*x, *y, raw).0,
-            target_index,
-        );
-    }
-    let target = target_index.and_then(|i| screen.get(i));
-    let anchor = Anchor::new(target, tree);
-    // Thirteenth review: a drag sends the form of the control it actuates (its element, or
-    // the control on its path or under the finger); the facts keep the action's target.
-    let dragged = match action {
-        Action::Scroll { .. } | Action::Swipe { .. } => match actuation(action, raw) {
-            Actuation::Drag(e) => Some(screen.get(e.index).unwrap_or(e)),
-            _ => None,
-        },
-        _ => None,
-    };
-    let mut sent = what_is_sent(
-        action,
-        dragged.or(target),
-        screen,
-        raw,
-        category,
-        tree,
-        typed,
-        return_only,
-    );
-    // (F9) The form's listed inputs the question did not read are counted.
-    if !sent.fields.is_empty() || sent.total > 0 {
-        sent.total = sent.total.saturating_add(form_dropped);
-    }
-    // A tap presumed to submit what Jarvis typed sends, whatever its category says.
-    let presumed = presumed_submit(action, raw, tree, typed);
-    sent.sends |= presumed;
-    let with_facts = uses_foreground_app(action) && !matches!(action, Action::Look);
-    // Eleventh review: posting counts as sending here too.
-    let pays = SENDING_CATEGORIES.contains(&category);
-    let (fields, fields_more) = if with_facts {
-        let (f, more) = field_facts(screen, raw, target, typed, &sent.listed);
-        // The form's unread inputs are not "other" fields when the action sends the form.
-        let unread = if sent.fields.is_empty() {
-            other_dropped + form_dropped
-        } else {
-            other_dropped
-        };
-        (f, more + unread)
-    } else {
-        (Vec::new(), 0)
-    };
-    let mut facts = if with_facts {
-        Facts {
-            amounts: amount_facts(screen, &anchor),
-            recipients: if pays {
-                recipient_facts(screen, &anchor)
+        for f in &facts.recipients {
+            let entry = clean(&f.text, crate::sanitize::MAX_SCREEN_TEXT_CHARS);
+            let (head, value) = split_pair(&entry);
+            let head = format!("\"{head}");
+            if value.is_empty() || says.iter().any(|r| r.head == head && r.value == value) {
+                continue;
+            }
+            let key = recipient_key(&value);
+            if !key.is_empty() {
+                says_names.insert(key);
+            }
+            says.push(Recipient {
+                lookalike: crate::text::mixed_script(&value),
+                short_head: head.clone(),
+                head,
+                value,
+                beyond: f.beyond,
+                field: None,
+            });
+        }
+        // A sending, posting, paying or purchasing action whose form names no recipient says
+        // so (eleventh review, F3d). Twelfth review: only when the action is such by its own
+        // label or role; a merely presumed submit ("Continue", "Done", Return after typing),
+        // which the gate raises to `SendMessage` (`evaluate_with`), already says what it sends.
+        // So a `SendMessage` question on a presumed submit is classified again without the
+        // presumption (the cost is paid only there).
+        let unverified = with_facts && pays && !strong_entry && {
+            let own = if !presumed || category != RiskCategory::SendMessage {
+                category
             } else {
-                Vec::new()
+                match browser_forward(action, raw, tree) {
+                    Some(index) => {
+                        let mut nav = raw.clone();
+                        if let Some(e) = nav.elements.iter_mut().find(|e| e.index == index) {
+                            e.label = "Back".to_owned();
+                        }
+                        classify_from(action, &nav, None, source)
+                    }
+                    None => classify_from(action, raw, None, source),
+                }
+            };
+            SENDING_CATEGORIES.contains(&own)
+        };
+        let (next_to, under) = match (action, target) {
+            (Action::Tap { .. } | Action::LongPress { .. }, Some(t)) => {
+                press_context(t, screen, tree, &left)
+            }
+            _ => (None, None),
+        };
+        // The screen's title (eleventh review, F3c): on a typed tree only.
+        let title = if source == ScreenSource::Typed && with_facts {
+            screen_title(screen, tree, &left)
+        } else {
+            None
+        };
+        let line = ActionLine::read(&LineRead {
+            action,
+            screen,
+            raw,
+            left: &left,
+            category,
+            return_only,
+            type_return,
+            unread: warned.and_then(Warned::part),
+            title,
+        });
+        let other = next_to.is_some()
+            || under.is_some()
+            || !facts.selected.is_empty()
+            || !facts.fields.is_empty()
+            || facts.fields_more > 0
+            || !facts.note.is_empty();
+        let present = [
+            true,
+            !facts.amounts.is_empty(),
+            !field_entries.is_empty() || !says.is_empty() || unverified,
+            !sent.fields.is_empty(),
+            other,
+        ];
+        let mut question = Question {
+            line,
+            facts,
+            field_entries,
+            says,
+            distinct: (field_names.len(), says_names.len()),
+            unverified,
+            sent,
+            next_to,
+            under,
+            present,
+            floors: [0; 5],
+        };
+        // Twenty-sixth review (P1): what the amounts and what is sent need at their last level
+        // (the largest amount alone; the count of fields, or for Return alone that the field's
+        // whole content is sent and how many characters are not shown), what the recipients
+        // need at theirs, and (review pass 41, F6) the action line with the least of each
+        // outside text are floors: these statements are never cut.
+        question.floors = [
+            question.line.least_len(),
+            n_chars(&amounts_slot(&question.facts.amounts, 0)),
+            question.recipients(usize::MAX).2,
+            if present[3] {
+                n_chars(&question.sends(&[], 0))
+            } else {
+                0
             },
-            selected: selected_facts(screen, target, tree),
-            fields,
-            fields_more,
-            note: match (capped, target) {
-                (false, _) => String::new(),
-                (true, Some(_)) => format!(". Facts from the {MAX_FACT_ELEMENTS} nearest elements"),
-                (true, None) => format!(". Facts from the first {MAX_FACT_ELEMENTS} elements"),
-            },
-        }
-    } else {
-        Facts {
-            amounts: Vec::new(),
-            recipients: Vec::new(),
-            selected: Vec::new(),
-            fields: Vec::new(),
-            fields_more: 0,
-            note: String::new(),
-        }
-    };
-    // Thirteenth review (M1): a presumed submit the gate made `Payment` by what its form
-    // holds (not a payment or purchase by its own label or the screen, which lists its
-    // amounts already) and whose screen shows no amount lists the numbers it sends under
-    // `Amounts on screen:` with their field names ("'How much?': 900"). The cost (a
-    // classification without the presumption) is paid only there.
-    if with_facts
-        && presumed
-        && category == RiskCategory::Payment
-        && facts.amounts.is_empty()
-        && !matches!(
-            classify_from(action, raw, None, source),
-            RiskCategory::Payment | RiskCategory::Purchase
+            n_chars(&render_rows(&other_least(&question.facts))),
+        ];
+        question
+    }
+
+    /// Slot 3 within `budget` ([`recipients_slot`]).
+    fn recipients(&self, budget: usize) -> (Vec<QuestionRow>, Vec<usize>, usize) {
+        recipients_slot(
+            &self.field_entries,
+            &self.says,
+            self.distinct,
+            self.unverified,
+            budget,
         )
-    {
-        for f in &sent.fields {
-            let Some(v) = f
-                .value
-                .as_deref()
-                .filter(|v| !f.recipient && amount_shown(v))
+    }
+
+    /// Slot 4 within `budget`; `shown`: the fields whose values are under `To/Account:`.
+    fn sends(&self, shown: &[usize], budget: usize) -> String {
+        // A value shown under `To/Account:` (whole or cut) is not repeated under `Sends:`
+        // (eleventh review, F4).
+        let mut above = vec![false; self.sent.fields.len()];
+        for i in shown {
+            if let Some(a) = above.get_mut(*i) {
+                *a = true;
+            }
+        }
+        sends_slot(&self.sent, &above, budget)
+    }
+
+    /// The least room [`Question::rows`] composes in.
+    fn floor(&self) -> usize {
+        self.floors.iter().sum()
+    }
+
+    /// The question's rows within `max` characters (at least [`Question::floor`]).
+    fn rows(&self, max: usize) -> Vec<QuestionRow> {
+        let title = self.line.title_len();
+        let bounds = [
+            (
+                (SLOT_ACTION.0 + title).max(self.floors[0]),
+                (SLOT_ACTION.1 + title).max(self.floors[0]),
+            ),
+            (SLOT_AMOUNTS.0.max(self.floors[1]), SLOT_AMOUNTS.1),
+            (
+                SLOT_RECIPIENTS.0.max(self.floors[2]),
+                SLOT_RECIPIENTS.1.max(self.floors[2]),
+            ),
+            (SLOT_SENDS.0.max(self.floors[3]), SLOT_SENDS.1),
+            (SLOT_OTHER.0.max(self.floors[4]), SLOT_OTHER.1),
+        ];
+        let slots = Slots::new(self.present, bounds, self.floors, max);
+        let mut room = max;
+        // (1) The action.
+        let a1 = slots.allot(0, room);
+        let mut line = self.line.within(a1);
+        room = room.saturating_sub(line.len());
+        // (2) The amounts.
+        let a2 = slots.allot(1, room);
+        let amounts = fit_slot(amounts_slot(&self.facts.amounts, a2), a2);
+        room = room.saturating_sub(n_chars(&amounts));
+        // (3) The recipients.
+        let a3 = slots.allot(2, room);
+        let (recipients, shown, _) = self.recipients(a3);
+        let recipients = fit_rows(recipients, a3);
+        room = room.saturating_sub(n_chars(&render_rows(&recipients)));
+        // (4) What is sent.
+        let a4 = slots.allot(3, room);
+        let sends = fit_slot(self.sends(&shown, a4), a4);
+        room = room.saturating_sub(n_chars(&sends));
+        // (5) The other facts.
+        let a5 = slots.allot(4, room);
+        let (next_to, under) = (self.next_to.as_ref(), self.under.as_ref());
+        let (mut inline, rest) = other_slot(next_to, under, &self.facts, a5);
+        let rest = fit_rows(rest, a5.saturating_sub(n_chars(&inline)));
+        room = room.saturating_sub(n_chars(&inline) + n_chars(&render_rows(&rest)));
+        // What the target stands next to or under tells it from others of its name: the texts
+        // of the action line give way to it while each keeps a few words.
+        let (beside, _) = other_at(next_to, under, &self.facts, OTHER_BRIEF);
+        if inline.is_empty() && !beside.is_empty() {
+            let left = (line.len() + room).saturating_sub(n_chars(&beside));
+            if let Some(shorter) = self.line.fitting(left) {
+                room = left - shorter.len();
+                (line, inline) = (shorter, beside);
+            }
+        }
+        // What is left at the end goes back to the amounts, which show their words with it.
+        let wide = (n_chars(&amounts) + room).min(WIDE_AMOUNTS);
+        let amounts = if wide > n_chars(&amounts) {
+            fit_slot(amounts_slot(&self.facts.amounts, wide), wide)
+        } else {
+            amounts
+        };
+        // The reading order: the action line (with `next to`/`under`), what is sent, `Typed:`,
+        // the amounts, the recipients, the other facts.
+        let mut rows = line.rows(&inline);
+        rows.extend([
+            row(QuestionRowKind::Sends, &sends),
+            row(QuestionRowKind::Typed, &line.typed),
+            row(QuestionRowKind::Amount, &amounts),
+        ]);
+        rows.extend(recipients);
+        rows.extend(rest);
+        non_empty(rows)
+    }
+
+    /// The whole question, in [`MAX_SUMMARY_CHARS`] whatever it holds: its warnings, its rows
+    /// with `notes` after the action line. Review pass 41 (d): when there is not even room for
+    /// the least of each part, Jarvis's own words are shortened ([`Wording`]) before anything
+    /// is left out ([`Question::least`]).
+    fn ask(
+        &self,
+        source: ScreenSource,
+        warned: Option<&Warned>,
+        notes: &[QuestionRow],
+    ) -> Vec<QuestionRow> {
+        for wording in [Wording::Full, Wording::Short, Wording::Brief] {
+            let mut rows = warnings(source, warned, wording);
+            let brief: Vec<QuestionRow>;
+            let notes = if wording == Wording::Brief {
+                brief = notes.iter().map(brief_note).collect();
+                &brief
+            } else {
+                notes
+            };
+            let used = n_chars(&render_rows(&rows)) + n_chars(&render_rows(notes));
+            let Some(room) = MAX_SUMMARY_CHARS
+                .checked_sub(used)
+                .filter(|room| *room >= self.floor())
             else {
                 continue;
             };
-            if facts.amounts.iter().any(|a| a.text.ends_with(v)) {
-                continue;
-            }
-            facts.amounts.push(AmountFact {
-                text: format!("{}: {v}", f.name),
-                value: amount_value(v).unwrap_or(-1.0),
-                charge: true,
-                total: false,
-                exact: false,
-                near: Closeness {
-                    off_row: true,
-                    container: usize::MAX,
-                    distance: f64::MAX,
-                },
-            });
+            let mut question = self.rows(room);
+            insert_notes(&mut question, notes);
+            rows.extend(question);
+            return finish_question(rows);
         }
+        self.least(source, warned, notes)
     }
-    // Recipients (eleventh review: evidence with its provenance). `To/Account:` holds only
-    // the form's fields named like a recipient that name someone, with their values (what
-    // the action sends); `Screen says:` the recipient heading pairs read from the screen's
-    // text (tenth review's tiers otherwise unchanged); an empty recipient field is shown
-    // under `Sends:` only.
-    let cap = crate::sanitize::MAX_SCREEN_TEXT_CHARS;
-    let mut field_entries: Vec<Recipient> = Vec::new();
-    // Thirteenth review: whether an entry is under a strong head (a field that can only name
-    // the other side); weak-head entries ("Account", "IBAN") are shown, but do not stand
-    // for a verified recipient.
-    let mut strong_entry = false;
-    let mut says: Vec<Recipient> = Vec::new();
-    let mut field_names: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-    let mut says_names: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-    if pays {
-        for (i, f) in sent.fields.iter().enumerate().filter(|(_, f)| f.recipient) {
-            // Fourteenth review (Rule G): a value that names no one (a date, a bare number) is
-            // no recipient entry; it stays under `Sends:`.
-            let Some(v) = f.value.as_deref().filter(|v| names_someone(v)) else {
-                continue;
-            };
-            let key = recipient_key(v);
-            if key.is_empty() {
-                continue;
-            }
-            field_names.insert(key);
-            strong_entry |= f.strong;
-            field_entries.push(Recipient {
-                head: format!("{}: \"", f.name),
-                value: v.to_owned(),
-                close: "\"".to_owned(),
-                lookalike: crate::text::mixed_script(v),
-                field: Some(i),
-            });
-        }
-    }
-    for t in &facts.recipients {
-        let entry = clean(t, cap).replace(';', ",");
-        let (head, value) = split_pair(&entry);
-        if value.is_empty() || says.iter().any(|r| r.head == head && r.value == value) {
-            continue;
-        }
-        let key = recipient_key(&value);
-        if !key.is_empty() {
-            says_names.insert(key);
-        }
-        says.push(Recipient {
-            lookalike: crate::text::mixed_script(&value),
-            head,
-            value,
-            close: String::new(),
-            field: None,
-        });
-    }
-    // A sending, posting, paying or purchasing action whose form names no recipient says
-    // so (eleventh review, F3d). Twelfth review: only when the action is such by its own
-    // label or role; a merely presumed submit ("Continue", "Done", Return after typing),
-    // which the gate raises to `SendMessage` (`evaluate_with`), already says what it sends.
-    // So a `SendMessage` question on a presumed submit is classified again without the
-    // presumption (the cost is paid only there).
-    let unverified = with_facts && pays && !strong_entry && {
-        let own = if !presumed || category != RiskCategory::SendMessage {
-            category
+
+    /// The question when the least of each part does not fit beside the others: one warning,
+    /// what the action does, the places an approval covers (whole, or the question does not
+    /// name them: [`names_the_flow`]), then the amounts, the notes, the recipients, what is
+    /// sent and the other facts at their least, each where it fits; how many are left out is
+    /// said last.
+    fn least(
+        &self,
+        source: ScreenSource,
+        warned: Option<&Warned>,
+        notes: &[QuestionRow],
+    ) -> Vec<QuestionRow> {
+        let mut rows = least_warning(source, warned);
+        let mut room = MAX_SUMMARY_CHARS
+            .saturating_sub(n_chars(&render_rows(&rows)))
+            .saturating_sub(MAX_LEFT_OUT_CHARS);
+        let flows: usize = notes
+            .iter()
+            .filter(|n| n.kind == QuestionRowKind::Flow)
+            .map(|n| n_chars(&n.text))
+            .sum();
+        let least = self.line.at(&Level::LEAST);
+        let bare = self.line.at(&Level::LENGTHS);
+        let line = if least.len() + flows <= room {
+            least
+        } else if bare.len() + flows <= room {
+            bare
+        } else if least.len() <= room {
+            least
         } else {
-            match browser_forward(action, raw, tree) {
-                Some(index) => {
-                    let mut nav = raw.clone();
-                    if let Some(e) = nav.elements.iter_mut().find(|e| e.index == index) {
-                        e.label = "Back".to_owned();
-                    }
-                    classify_from(action, &nav, None, source)
-                }
-                None => classify_from(action, raw, None, source),
+            bare
+        };
+        room = room.saturating_sub(line.len());
+        // `rows` when they fit in what is left; else `facts` more are left out.
+        let mut left_out = 0usize;
+        let mut take = |rows: Vec<QuestionRow>, facts: usize| -> Vec<QuestionRow> {
+            let rows = non_empty(rows);
+            let n = n_chars(&render_rows(&rows));
+            if n <= room {
+                room -= n;
+                rows
+            } else {
+                left_out = left_out.saturating_add(facts);
+                Vec::new()
             }
         };
-        SENDING_CATEGORIES.contains(&own)
-    };
-    let (next_to, under) = match (action, target) {
-        (Action::Tap { .. } | Action::LongPress { .. }, Some(t)) => press_context(t, screen, tree),
-        _ => (String::new(), String::new()),
-    };
-    let other = !(next_to.is_empty()
-        && under.is_empty()
-        && facts.selected.is_empty()
-        && facts.fields.is_empty()
-        && facts.fields_more == 0
-        && facts.note.is_empty());
-    let present = [
-        true,
-        !facts.amounts.is_empty(),
-        !field_entries.is_empty() || !says.is_empty() || unverified,
-        !sent.fields.is_empty(),
-        other,
-    ];
-    // The screen's title (eleventh review, F3c): on a typed tree only, room reserved for it
-    // in the action slot.
-    let title = if source == ScreenSource::Typed && with_facts {
-        screen_title(screen, tree)
-    } else {
-        None
-    };
-    let title_part = title
-        .as_deref()
-        .map(|t| format!(", {MARK_TITLE}{t}\""))
-        .unwrap_or_default();
-    // The recipients' minimum (eleventh review): what their last level needs — one entry
-    // at its minimal cut (an email keeps `@` and its host), the count of the rest and of
-    // `Screen says:` — at least `SLOT_RECIPIENTS.0`, at most `MAX_RECIPIENTS_MIN`.
-    let recipients_min = if present[2] {
-        let (_, _, minimal) = recipients_slot(
-            &field_entries,
-            &says,
-            (field_names.len(), says_names.len()),
-            unverified,
-            usize::MAX,
+        // The places first, then the amounts, then the notes in their order.
+        let mut placed: Vec<(usize, QuestionRow)> = Vec::new();
+        let is_flow = |n: &QuestionRow| n.kind == QuestionRowKind::Flow;
+        for (k, n) in notes.iter().enumerate().filter(|(_, n)| is_flow(n)) {
+            placed.extend(take(vec![n.clone()], 1).into_iter().map(|r| (k, r)));
+        }
+        let amounts = take(
+            vec![row(
+                QuestionRowKind::Amount,
+                &amounts_slot(&self.facts.amounts, 0),
+            )],
+            self.facts.amounts.len(),
         );
-        minimal.clamp(SLOT_RECIPIENTS.0, MAX_RECIPIENTS_MIN)
-    } else {
-        0
-    };
-    // Twenty-sixth review (P1): what the amounts and what is sent need at their last level
-    // (the largest amount alone; the count of fields, or for Return alone that the field's
-    // whole content is sent and how many characters are not shown) and the recipients'
-    // minimum are floors no scaling of the minimums goes below, so these statements are
-    // never cut in any build. When notes leave less room than the floors and the action
-    // line's 60 need, the summary takes that much (as `noted` already gives it at least
-    // 120): it says less only by the slots' own stated cuts.
-    let floors = [
-        if present.iter().skip(1).any(|p| *p) {
-            ACTION_FLOOR
-        } else {
-            0
-        },
-        if present[1] {
-            n_chars(&amounts_slot(&facts.amounts, 0))
-        } else {
-            0
-        },
-        recipients_min,
-        if present[3] {
-            n_chars(&sends_slot(&sent, &vec![false; sent.fields.len()], 0))
-        } else {
-            0
-        },
-        0,
-    ];
-    let max = max.max(floors.iter().sum());
-    let bounds = [
-        (
-            SLOT_ACTION.0 + n_chars(&title_part),
-            SLOT_ACTION.1 + n_chars(&title_part),
-        ),
-        SLOT_AMOUNTS,
-        (recipients_min, SLOT_RECIPIENTS.1),
-        (SLOT_SENDS.0.max(floors[3]), SLOT_SENDS.1),
-        SLOT_OTHER,
-    ];
-    let slots = Slots::new(present, bounds, floors, max);
-    let mut room = max;
-    // (1) The action.
-    let a1 = slots.allot(0, room);
-    let (head, tail, typed_part) = action_slot(
-        action,
-        screen,
-        category,
-        return_only,
-        type_return,
-        &title_part,
-        a1,
-    );
-    room = room.saturating_sub(n_chars(&head) + n_chars(&tail) + n_chars(&typed_part));
-    // (2) The amounts.
-    let a2 = slots.allot(1, room);
-    let amounts = fit_slot(amounts_slot(&facts.amounts, a2), a2);
-    room = room.saturating_sub(n_chars(&amounts));
-    // (3) The recipients.
-    let a3 = slots.allot(2, room);
-    let (recipients, shown, _) = recipients_slot(
-        &field_entries,
-        &says,
-        (field_names.len(), says_names.len()),
-        unverified,
-        a3,
-    );
-    let recipients = fit_rows(recipients, a3);
-    room = room.saturating_sub(n_chars(&render_rows(&recipients)));
-    // A value shown under `To/Account:` (whole or cut) is not repeated under `Sends:`
-    // (eleventh review, F4).
-    let mut above = vec![false; sent.fields.len()];
-    for i in shown {
-        if let Some(a) = above.get_mut(i) {
-            *a = true;
+        for (k, n) in notes.iter().enumerate().filter(|(_, n)| !is_flow(n)) {
+            placed.extend(take(vec![brief_note(n)], 1).into_iter().map(|r| (k, r)));
         }
+        placed.sort_by_key(|(k, _)| *k);
+        let kept_notes: Vec<QuestionRow> = placed.into_iter().map(|(_, r)| r).collect();
+        let (recipients, shown, _) = self.recipients(self.floors[2]);
+        let recipients = take(recipients, self.field_entries.len() + self.says.len() + 1);
+        let shown = if recipients.is_empty() {
+            Vec::new()
+        } else {
+            shown
+        };
+        let sends = take(
+            vec![row(QuestionRowKind::Sends, &self.sends(&shown, 0))],
+            self.sent.total,
+        );
+        // How the facts were read; the selected options and other fields are only counted.
+        let others = take(vec![row(QuestionRowKind::Note, &self.facts.note)], 0);
+        left_out = left_out
+            .saturating_add(self.facts.selected.len())
+            .saturating_add(self.facts.fields.len())
+            .saturating_add(self.facts.fields_more);
+        let mut question = line.rows("");
+        question.extend(sends);
+        question.push(row(QuestionRowKind::Typed, &line.typed));
+        question.extend(amounts);
+        question.extend(recipients);
+        question.extend(others);
+        question.push(row(QuestionRowKind::Warning, &more_facts(left_out)));
+        let mut question = non_empty(question);
+        insert_notes(&mut question, &kept_notes);
+        rows.extend(question);
+        finish_question(rows)
     }
-    // (4) What is sent.
-    let a4 = slots.allot(3, room);
-    let sends = fit_slot(sends_slot(&sent, &above, a4), a4);
-    room = room.saturating_sub(n_chars(&sends));
-    // (5) The other facts.
-    let a5 = slots.allot(4, room);
-    let (inline, rest) = other_slot(&next_to, &under, &facts, a5);
-    let (inline, rest) = if n_chars(&inline) + n_chars(&render_rows(&rest)) <= a5 {
-        (inline, rest)
-    } else {
-        (String::new(), fit_rows(rest, a5))
-    };
-    // The reading order: the action line (with `next to`/`under`), what is sent, `Typed:`,
-    // the amounts, the recipients, the other facts.
-    let mut rows = action_rows(action, &format!("{head}{inline}{tail}"));
-    rows.extend([
-        row(QuestionRowKind::Sends, &sends),
-        row(QuestionRowKind::Typed, &typed_part),
-        row(QuestionRowKind::Amount, &amounts),
-    ]);
-    rows.extend(recipients);
-    rows.extend(rest);
-    finish_question(non_empty(rows), max)
 }
 
-/// The action line as its rows: one `Action` row, except that the line of an `open_url` to
-/// an `sms:`/`mailto:` link the owner did not give ([`open_url_line`]) ends in what the link
-/// sends (`. Sends: Body: "…"`), its own `Sends` row. The link's parts are quoted through
-/// [`clean`], which neutralises the question's markers, so the first `. Sends: ` is the
-/// line's own.
-fn action_rows(action: &Action, line: &str) -> Vec<QuestionRow> {
-    if let Action::OpenUrl { .. } = action {
-        if let Some(k) = line.find(&format!(". {MARK_SENDS}: ")) {
-            let (what, sends) = line.split_at(k);
-            return vec![
-                row(QuestionRowKind::Action, what),
-                row(QuestionRowKind::Sends, sends),
-            ];
-        }
-    }
-    vec![row(QuestionRowKind::Action, line)]
+/// The longest [`more_facts`].
+const MAX_LEFT_OUT_CHARS: usize = 36;
+
+/// Review pass 41: whether the question `rows` holds the note `flow` whole: the places an
+/// approval of it covers are named. A question that has no room for it (its other parts at
+/// their least already) must not be asked for them.
+pub fn names_the_flow(rows: &[QuestionRow], flow: &QuestionRow) -> bool {
+    rows.contains(flow)
 }
 
-/// The reserved slots of one summary (see `summarize_with`).
+/// Review pass 41: whether the question `rows` had to leave parts out altogether (its last
+/// row warns how many): with a flow in it, the session asks for the flow alone first, and for
+/// the action itself on a fresh look.
+pub fn leaves_out(rows: &[QuestionRow]) -> bool {
+    rows.last()
+        .is_some_and(|r| r.kind == QuestionRowKind::Warning && r.text.ends_with(" not shown"))
+}
+
+/// The reserved slots of one summary (see `Question::read`).
 struct Slots {
     present: [bool; 5],
     mins: [usize; 5],
@@ -8217,11 +9010,10 @@ impl Slots {
     /// Slots for a summary of `max` characters: an empty slot reserves nothing; when the
     /// minimums of the present slots exceed `max` (never for the 480 bound; behind the
     /// runner-text warning, 379, since the eleventh review: 92 + 90 + 122 + 76 + 48 = 428)
-    /// the other facts' reserve goes first, then the action line's down to 60, then all
-    /// are scaled down in proportion — twenty-sixth review (P1): never below a slot's
-    /// `floors` entry (the part of a minimum that must stay whole; only what is above the
-    /// floors is scaled, while the floors fit the bound); the action alone may use the
-    /// whole bound.
+    /// the other facts' reserve goes first, then the action line's, then all are scaled down
+    /// in proportion — twenty-sixth review (P1): never below a slot's `floors` entry (the part
+    /// of a minimum that must stay whole, which `max` always holds: [`Question::floor`]; only
+    /// what is above the floors is scaled); the action alone may use the whole bound.
     fn new(
         present: [bool; 5],
         bounds: [(usize, usize); 5],
@@ -8237,13 +9029,13 @@ impl Slots {
             }
         }
         // Eleventh review: when the minimums exceed the bound (behind the runner-text
-        // warning, 379), the other facts give up their reserve first, then the action line
-        // (whose last resort is a cut head); only then are all scaled down in proportion.
+        // warning, 379), the other facts give up their reserve first, then the action line;
+        // only then are all scaled down in proportion.
         let mut sum: usize = mins.iter().sum();
         for i in [4usize, 0] {
             if sum > max {
                 if let Some(m) = mins.get_mut(i) {
-                    let floor = if i == 0 { ACTION_FLOOR } else { 0 };
+                    let floor = floors.get(i).copied().unwrap_or(0);
                     let give = (sum - max).min(m.saturating_sub(floor));
                     *m -= give;
                     sum -= give;
@@ -8293,46 +9085,35 @@ impl Slots {
     }
 }
 
-/// The final sanitising pass over a composed summary. The composition always fits the
-/// bound, so this cut never removes a fact (checked in debug builds and by tests).
-fn finish_summary(line: &str, max: usize) -> String {
-    debug_assert!(
-        line.chars().count() <= max,
-        "a composed summary exceeds its bound ({} > {max})",
-        line.chars().count()
-    );
-    sanitize_screen_text_with_limit(line, max)
-}
-
-/// The final pass ([`finish_summary`]) over the composed rows, keeping them the question's
-/// exact parts: the summary is the joined rows sanitised; when that changes nothing (the
-/// parts are cleaned when written, so it normally does not) the rows stand, else each row
-/// sanitised on its own when they still join to the summary, else the summary as one row.
-fn finish_question(rows: Vec<QuestionRow>, max: usize) -> Vec<QuestionRow> {
-    let line = render_rows(&rows);
-    let summary = finish_summary(&line, max);
-    if summary == line {
+/// The composed rows as the question. Review pass 41 (F5): nothing is sanitised here any
+/// more. Every outside text is cleaned as the piece it is, before Jarvis's words are written
+/// around it; a pass over the whole line read `Amounts on screen: Data plan $5.00` as the
+/// prompt's block marker and rewrote Jarvis's own heading. Debug builds (every test) check
+/// that the pieces were cleaned (the pass would change nothing), that the rows hold their
+/// lines, and the bound.
+fn finish_question(rows: Vec<QuestionRow>) -> Vec<QuestionRow> {
+    if cfg!(debug_assertions) {
+        let line = render_rows(&rows);
+        let n = n_chars(&line);
+        debug_assert!(
+            n <= MAX_SUMMARY_CHARS,
+            "a composed question exceeds its bound ({n} > {MAX_SUMMARY_CHARS}): {line}"
+        );
+        debug_assert_eq!(
+            sanitize_screen_text_with_limit(&line, usize::MAX),
+            line.trim_end(),
+            "a piece of the question was not cleaned"
+        );
         debug_rows_hold_their_lines(&rows);
-        return rows;
     }
-    let each = non_empty(rows.iter().map(|r| QuestionRow {
-        kind: r.kind,
-        text: sanitize_screen_text_with_limit(&r.text, max),
-    }));
-    if render_rows(&each) == summary {
-        debug_rows_hold_their_lines(&each);
-        return each;
-    }
-    vec![row(QuestionRowKind::Action, &summary)]
+    rows
 }
 
 /// Debug builds (every test): a row that starts with a line's marker is of that line's
-/// family, and a row of a fact family starts with one of its family's markers. (A marker
-/// inside a row is not checked: a quoted screen value may hold marker-like text.)
+/// family, and a row of a fact family starts with one of its family's markers, whole (review
+/// pass 41: no row is ever cut). (A marker inside a row is not checked: a quoted screen value
+/// may hold marker-like text.)
 fn debug_rows_hold_their_lines(rows: &[QuestionRow]) {
-    if !cfg!(debug_assertions) {
-        return;
-    }
     const MARKERS: [(&str, QuestionRowKind); 15] = [
         (
             ". This text is not from your request",
@@ -8357,22 +9138,22 @@ fn debug_rows_hold_their_lines(rows: &[QuestionRow]) {
         (". Facts from", QuestionRowKind::Note),
     ];
     for r in rows {
-        // A row cut at the slot's bound may end inside its own marker (`. Scr…`).
-        let cut = r.text.strip_suffix('…').unwrap_or(&r.text);
         let starts: Vec<QuestionRowKind> = MARKERS
             .iter()
             .filter(|(m, _)| r.text.starts_with(m))
             .map(|(_, k)| *k)
             .collect();
-        let cut_of_own = MARKERS
-            .iter()
-            .any(|(m, k)| *k == r.kind && m.starts_with(cut));
         let fact = !matches!(
             r.kind,
-            QuestionRowKind::Action | QuestionRowKind::Warning | QuestionRowKind::Other
+            QuestionRowKind::Action
+                | QuestionRowKind::Warning
+                | QuestionRowKind::Note
+                | QuestionRowKind::Insert
+                | QuestionRowKind::Flow
+                | QuestionRowKind::Other
         );
         debug_assert!(
-            starts.iter().all(|k| *k == r.kind) && (!fact || !starts.is_empty() || cut_of_own),
+            starts.iter().all(|k| *k == r.kind) && (!fact || !starts.is_empty()),
             "a {:?} row reads {:?}: {rows:?}",
             r.kind,
             r.text
@@ -8380,97 +9161,572 @@ fn debug_rows_hold_their_lines(rows: &[QuestionRow]) {
     }
 }
 
-/// What was typed, as a summary says it: quoted (at most `cap` characters), or "a secret
-/// (N characters)".
-fn typed_words(text: &str, category: RiskCategory, target: Option<&Element>, cap: usize) -> String {
-    let secret = category == RiskCategory::Credential
-        || contains_secret(text)
-        || target.is_some_and(|t| t.secure);
-    if secret {
-        format!("a secret ({} characters)", text.chars().count())
-    } else {
-        format!("\"{}\"", clean(text, cap))
+/// How much of each outside text the action line shows.
+#[derive(Debug, Clone, Copy)]
+struct Level {
+    /// The text of a control, a field or a key, a tool's argument, a link's path.
+    label: Room,
+    typed: Room,
+    /// The name of an app that is not plain; 0: its bundle id alone.
+    app: usize,
+    title: usize,
+    /// A tool's arguments listed at most.
+    arguments: usize,
+    /// Of every text only how long it is.
+    lengths: bool,
+}
+
+impl Level {
+    const fn new(label: Room, app: usize, title: usize, arguments: usize) -> Level {
+        Level {
+            label,
+            typed: label,
+            app,
+            title,
+            arguments,
+            lengths: false,
+        }
+    }
+
+    /// From the most to the least of a composed question but for [`Level::LEAST`]. The name of
+    /// an app that is not plain goes before the texts of the page get shorter: its bundle id
+    /// stays.
+    const ALL: [Level; 6] = [
+        Level::new(
+            Room {
+                chars: MAX_QUOTE_CHARS,
+                context: 12,
+                brief: false,
+            },
+            MAX_PLAIN_CHARS,
+            MAX_TITLE_CHARS,
+            usize::MAX,
+        ),
+        Level::new(
+            Room {
+                chars: 40,
+                context: 12,
+                brief: false,
+            },
+            MAX_PLAIN_CHARS,
+            MAX_TITLE_CHARS,
+            usize::MAX,
+        ),
+        Level::new(Room::brief(40), 0, MAX_TITLE_CHARS, usize::MAX),
+        Level::new(Room::brief(30), 0, 30, 12),
+        Level::new(Room::brief(24), 0, 24, 8),
+        Level::new(Room::brief(16), 0, 20, 4),
+    ];
+
+    /// The start of each text and the words that gave a category: what an action line always
+    /// has room for (its slot's floor).
+    const LEAST: Level = Level::new(Room::LEAST, 0, 12, 2);
+
+    /// Not even that ([`Question::least`]).
+    const LENGTHS: Level = Level {
+        lengths: true,
+        ..Level::LEAST
+    };
+}
+
+/// Review pass 41 (F6): the action line in parts. What the action does — the verb, `and press
+/// Return`, the app — is Jarvis's words and never cut; the outside texts between them are
+/// quoted at the length the room allows ([`Level`]).
+struct ActionLine {
+    parts: Vec<Part>,
+    /// The app in front, for an action inside it (`next to` and `under` go before it).
+    app: Option<AppName>,
+    title: Option<Quote>,
+    /// Return's `Typed:`.
+    typed: Option<Part>,
+}
+
+/// A part of the action line.
+enum Part {
+    /// Jarvis's words.
+    Own(String),
+    /// A control or a field.
+    Named(Named),
+    /// The label of the keyboard's Return key.
+    Key(Quote),
+    Typed(Quote),
+    /// The name of a tool or a Shortcut.
+    Name(Quote),
+    /// The link a Return opens ([`submitted_link_text`]).
+    Link(String),
+    /// The link of an `open_url` the owner did not give ([`open_url_line`]).
+    Url(String),
+    /// A tool's arguments.
+    Arguments(Vec<(String, Argument)>),
+}
+
+/// The value of a tool's argument.
+enum Argument {
+    /// A number, `true`, `false` or nothing.
+    Bare(String),
+    Text(Quote),
+}
+
+/// An app's name (review pass 41, F4).
+enum AppName {
+    /// Plain ([`plain_app_name`]), or Jarvis's own word for an app it cannot identify.
+    Plain(String),
+    /// Anything else, quoted, with the bundle id as the fact beside it.
+    Quoted { name: Quote, id: String },
+    /// No name known: the bundle id.
+    Id(String),
+}
+
+impl AppName {
+    fn new(name: Option<&str>, bundle_id: &str) -> AppName {
+        let id = shown_id(bundle_id);
+        match name.map(str::trim) {
+            None | Some("") => AppName::Id(id),
+            Some(name) if name == bundle_id => AppName::Id(id),
+            Some(name) if plain_app_name(name) || is_own_name(name, bundle_id) => {
+                AppName::Plain(name.to_owned())
+            }
+            Some(name) => AppName::Quoted {
+                name: Quote::new(name, 0),
+                id,
+            },
+        }
+    }
+
+    fn render(&self, level: &Level) -> String {
+        match self {
+            AppName::Plain(name) => name.clone(),
+            AppName::Quoted { name, id } if level.app > 0 => name.render_beside(
+                id,
+                Room {
+                    chars: level.app,
+                    ..APP_NAME_ROOM
+                },
+            ),
+            AppName::Quoted { id, .. } | AppName::Id(id) => id.clone(),
+        }
     }
 }
 
-/// Slot 1: the action line as (head, tail, typed) within `budget` characters, the target's
-/// label, the app's name and Return's typed text quoted at 60, then 40/30/40, 30/24/30,
-/// 24/20/24 and 16/12/16 characters. `next to`/`under` (slot 5) go between head and tail.
-fn action_slot(
-    action: &Action,
-    screen: &CompactScreen,
+/// Review pass 41 (F4): how a question names the app `bundle_id` that calls itself `name`
+/// inside a line of Jarvis's own: `Shop`, or quoted, cut and with the bundle id beside it
+/// (`"Shop. Warning … earlier" (com.example.shop; 26 not shown)`). For whoever else writes a
+/// line around an app's name (the approval sheet's title).
+pub fn shown_app_name(name: &str, bundle_id: &str) -> String {
+    AppName::new(Some(name), bundle_id).render(&Level::ALL[0])
+}
+
+/// The action line written at one [`Level`].
+struct Line {
+    head: String,
+    /// ` in Shop, screen "Cart"`, or nothing.
+    tail: String,
+    /// What a message link sends, a row of its own.
+    sends: String,
+    typed: String,
+}
+
+impl Line {
+    fn len(&self) -> usize {
+        n_chars(&self.head) + n_chars(&self.tail) + n_chars(&self.sends) + n_chars(&self.typed)
+    }
+
+    /// The action's rows (`Typed:` follows what is sent), `inline` between what is pressed and
+    /// the app.
+    fn rows(&self, inline: &str) -> Vec<QuestionRow> {
+        vec![
+            row(
+                QuestionRowKind::Action,
+                &format!("{}{inline}{}", self.head, self.tail),
+            ),
+            row(QuestionRowKind::Sends, &self.sends),
+        ]
+    }
+}
+
+/// What [`ActionLine::read`] reads.
+struct LineRead<'a> {
+    action: &'a Action,
+    /// The question's copy of the screen (redacted, long texts in part).
+    screen: &'a CompactScreen,
+    /// The screen it was made of.
+    raw: &'a CompactScreen,
+    left: &'a LeftOut,
     category: RiskCategory,
     return_only: bool,
     type_return: bool,
-    title: &str,
-    budget: usize,
-) -> (String, String, String) {
-    const LEVELS: [(usize, usize, usize); 5] = [
-        (MAX_QUOTE_CHARS, MAX_QUOTE_CHARS, MAX_QUOTE_CHARS),
-        (40, 30, 40),
-        (30, 24, 30),
-        (24, 20, 24),
-        (16, 12, 16),
-    ];
-    let typed_part = |cap: usize| match action {
-        Action::Type { element, text, .. } if return_only && !type_return && !text.is_empty() => {
-            format!(
-                ". Typed: {}",
-                typed_words(text, category, type_target(*element, screen), cap)
-            )
+    /// The text of the named control the gate cannot read.
+    unread: Option<TextPart>,
+    title: Option<Quote>,
+}
+
+impl ActionLine {
+    /// What `action` does, without the screen's facts.
+    #[allow(clippy::too_many_lines)]
+    fn read(ask: &LineRead<'_>) -> ActionLine {
+        let own = |s: &str| Part::Own(s.to_owned());
+        let app = |parts: Vec<Part>| ActionLine {
+            parts,
+            app: Some(AppName::new(
+                ask.screen.app_name.as_deref(),
+                &ask.screen.app_bundle_id,
+            )),
+            title: ask.title.clone(),
+            typed: None,
+        };
+        let whole = |parts: Vec<Part>| ActionLine {
+            parts,
+            app: None,
+            title: None,
+            typed: None,
+        };
+        // An element by its label, or by its number when the screen does not hold it.
+        let control = |i: u32| match ask.screen.get(i) {
+            Some(el) => Part::Named(control_named(
+                el,
+                ask.raw,
+                ask.left,
+                ask.unread,
+                SENDING_CATEGORIES.contains(&ask.category),
+            )),
+            None => Part::Own(format!("element {i}")),
+        };
+        match ask.action {
+            // A tap on an on/off switch says what it will do.
+            Action::Tap { element } => {
+                let verb = match ask.screen.get(*element).and_then(switch_is_on) {
+                    Some(true) => "Turn off ",
+                    Some(false) => "Turn on ",
+                    None => "Tap ",
+                };
+                app(vec![own(verb), control(*element)])
+            }
+            Action::LongPress { element, .. } => app(vec![own("Long-press "), control(*element)]),
+            Action::Type { element, text, .. } => {
+                let mut line = app(Vec::new());
+                let target = type_target(*element, ask.screen);
+                let submit = matches!(ask.action, Action::Type { submit: true, .. });
+                let into = match target {
+                    Some(t) => Part::Named(field_named(t, ask.raw, ask.left, submit, ask.unread)),
+                    None => own("the focused field"),
+                };
+                let what = typed_part(text, ask, target, submit);
+                // Fourteenth review (Rule A): Return that submits a link opens it; the
+                // question shows the link as the `open_url` question does.
+                let opens = submit && ask.category != RiskCategory::Credential;
+                let link = opens
+                    .then(|| submitted_link(target, text))
+                    .flatten()
+                    .map(|l| vec![own(", which opens the link "), Part::Link(l)])
+                    .unwrap_or_default();
+                if ask.return_only {
+                    // The key's own label (in the owner's language); its type without one.
+                    let cues = &ask.screen.cues;
+                    let key = cues
+                        .return_key
+                        .as_deref()
+                        .or(cues.return_key_type.as_deref())
+                        .map(|k| Quote::new(k, 0))
+                        .filter(|k| !k.is_empty())
+                        .map(|k| vec![own(" ("), Part::Key(k), own(")")])
+                        .unwrap_or_default();
+                    if ask.type_return {
+                        // Fifteenth review (R1): the typing and its Return, one question.
+                        line.parts = vec![own("Type "), what, own(" into "), into];
+                        line.parts.push(own(" and press Return"));
+                        line.parts.extend(key);
+                    } else {
+                        // What it sends (the field's whole content) and what was typed follow.
+                        line.parts = vec![own("Press Return")];
+                        line.parts.extend(key);
+                        line.parts.extend([own(" in "), into]);
+                        line.typed = (!text.is_empty()).then_some(what);
+                    }
+                } else {
+                    line.parts = vec![own("Type "), what, own(" into "), into];
+                    if submit {
+                        line.parts.push(own(" and press Return"));
+                    }
+                }
+                line.parts.extend(link);
+                line
+            }
+            Action::Clear { element } => app(vec![own("Clear "), control(*element)]),
+            Action::Scroll { direction, element } => {
+                let mut parts = vec![Part::Own(format!("Scroll {direction:?}"))];
+                if let Some(i) = element {
+                    parts.extend([own(" in "), control(*i)]);
+                }
+                app(parts)
+            }
+            Action::Swipe { direction, element } => {
+                let mut parts = vec![Part::Own(format!("Swipe {direction:?}"))];
+                if let Some(i) = element {
+                    parts.extend([own(" on "), control(*i)]);
+                }
+                app(parts)
+            }
+            Action::TapPoint { x, y } => {
+                let at = format!("Tap at ({:.0}%, {:.0}%)", x * 100.0, y * 100.0);
+                let mut parts = vec![Part::Own(at)];
+                // The element that decided the risk: the riskiest pressable one under the
+                // point, never a decorative text inside it.
+                if let Some(e) = crate::classify::tap_point(*x, *y, ask.screen).1 {
+                    parts.extend([own(" on "), control(e.index)]);
+                }
+                app(parts)
+            }
+            Action::PressHome => whole(vec![own("Go to the Home Screen")]),
+            Action::OpenApp { app } => whole(vec![Part::Own(format!("Open {}", shown_name(app)))]),
+            Action::OpenUrl { url } if ask.category == RiskCategory::SendMessage => {
+                whole(vec![Part::Url(url.clone())])
+            }
+            Action::OpenUrl { url } => whole(vec![Part::Own(format!("Open {}", shown_url(url)))]),
+            // Twenty-third review (R23): a wait and a look are seen by the app in front, so
+            // their question names it.
+            Action::Wait { ms } => app(vec![Part::Own(format!("Wait {ms} ms"))]),
+            Action::CallTool { name, args } => {
+                // A Shortcut by the name its maker gave it, another tool by its identifier.
+                let mut parts = match name.strip_prefix(SHORTCUT_TOOL_PREFIX) {
+                    Some(shortcut) => vec![own("Run the Shortcut "), tool_name(shortcut)],
+                    None if bare_tool_name(name) => vec![Part::Own(format!("Run {name}"))],
+                    None => vec![own("Run "), tool_name(name)],
+                };
+                let args = tool_arguments(args);
+                if !args.is_empty() {
+                    parts.push(Part::Arguments(args));
+                }
+                whole(parts)
+            }
+            Action::AskUser { question } => {
+                whole(vec![Part::Own(format!("Ask: {}", clean(question, 120)))])
+            }
+            Action::Look => app(vec![own("Look at the screen")]),
+            Action::Done { summary } => {
+                whole(vec![Part::Own(format!("Finish: {}", clean(summary, 120)))])
+            }
+            Action::Fail { reason } => {
+                whole(vec![Part::Own(format!("Give up: {}", clean(reason, 120)))])
+            }
         }
-        _ => String::new(),
-    };
-    let mut last = (String::new(), String::new(), String::new());
-    for (label, app, typed) in LEVELS {
-        let (h, mut t) = action_line(
-            action,
-            screen,
-            category,
-            label,
-            app,
-            return_only,
-            type_return,
-        );
-        // The screen's title follows the app's name (eleventh review): `in Messages,
-        // screen "Mallory"`.
-        if !t.is_empty() {
-            t.push_str(title);
-        }
-        let ty = typed_part(typed);
-        if n_chars(&h) + n_chars(&t) + n_chars(&ty) <= budget {
-            return (h, t, ty);
-        }
-        last = (h, t, ty);
     }
-    let (h, t, ty) = last;
-    let room = budget.saturating_sub(n_chars(&t) + n_chars(&ty));
-    if room >= 16 {
-        (hard_cut(&h, room), t, ty)
-    } else {
-        (
-            hard_cut(&format!("{h}{t}{ty}"), budget),
-            String::new(),
-            String::new(),
-        )
+
+    /// The line written at `level`.
+    fn at(&self, level: &Level) -> Line {
+        let mut sends = String::new();
+        let head: String = self
+            .parts
+            .iter()
+            .map(|p| p.render(level, &mut sends))
+            .collect();
+        let mut tail = String::new();
+        if let Some(app) = &self.app {
+            tail.push_str(&format!(" in {}", app.render(level)));
+            // The screen's title follows the app's name (eleventh review): `in Messages,
+            // screen "Mallory"`.
+            if let Some(title) = &self.title {
+                let shown = if level.lengths {
+                    title.length_only()
+                } else {
+                    title.render(Room::brief(level.title))
+                };
+                let screen = MARK_TITLE.trim_end_matches('"');
+                tail.push_str(&format!(", {screen}{shown}"));
+            }
+        }
+        let typed = self.typed.as_ref().map_or_else(String::new, |t| {
+            format!(". {MARK_TYPED}: {}", t.render(level, &mut sends))
+        });
+        Line {
+            head,
+            tail,
+            sends,
+            typed,
+        }
+    }
+
+    /// The line at the widest level that takes at most `budget` characters.
+    fn within(&self, budget: usize) -> Line {
+        // Its slot is given the least the line needs (`Question::floors`).
+        self.fitting(budget)
+            .unwrap_or_else(|| self.at(&Level::LEAST))
+    }
+
+    /// [`ActionLine::within`], unless only the least level does.
+    fn fitting(&self, budget: usize) -> Option<Line> {
+        Level::ALL
+            .iter()
+            .map(|level| self.at(level))
+            .find(|line| line.len() <= budget)
+    }
+
+    fn least_len(&self) -> usize {
+        self.at(&Level::LEAST).len()
+    }
+
+    /// How much the screen's title takes at the widest level.
+    fn title_len(&self) -> usize {
+        match (&self.app, &self.title) {
+            (Some(_), Some(t)) => {
+                n_chars(&t.render(Room::brief(MAX_TITLE_CHARS))) + n_chars(MARK_TITLE) + 1
+            }
+            _ => 0,
+        }
     }
 }
 
-/// Thirteenth review (M3): the action line of `open_url`. A link the gate asks about because
-/// the owner did not give it (`SendMessage`) says so and shows where it goes: for a web or
-/// app link its scheme, its full host (an over-long host as its first 12 and last 24
-/// characters, `(look-alike letters)` when it holds a non-ASCII letter or a punycode
-/// label) and its path and query quoted, at most `cap` characters, the cut stated; for an
-/// `sms:`/`mailto:` link its recipient and what it sends. Any other `open_url` (a call
-/// link, a link the owner gave) reads `Open <link>` as before.
-fn open_url_line(url: &str, category: RiskCategory, cap: usize) -> String {
-    if category != RiskCategory::SendMessage {
-        return format!("Open {}", clean(url, 120));
+impl Part {
+    /// The part at `level`; what a message link sends goes to `sends`.
+    fn render(&self, level: &Level, sends: &mut String) -> String {
+        match self {
+            Part::Own(words) => words.clone(),
+            Part::Named(n) if level.lengths => n.lengths(),
+            Part::Named(n) => n.render(level.label),
+            Part::Key(q) | Part::Typed(q) | Part::Name(q) if level.lengths => q.length_only(),
+            Part::Key(q) => q.render(Room::brief(level.label.chars.min(24))),
+            Part::Typed(q) => q.render(level.typed),
+            Part::Name(q) => q.render(level.label),
+            Part::Link(l) if level.lengths => Quote::new(l, 0).length_only(),
+            Part::Link(l) => submitted_link_text(l, level.label.chars),
+            Part::Url(u) if level.lengths => format!(
+                "Open a link that was not in your request {}",
+                Quote::new(u, 0).length_only()
+            ),
+            Part::Url(u) => {
+                let (what, sent) = open_url_line(u, level.label.chars);
+                *sends = sent;
+                what
+            }
+            Part::Arguments(args) => arguments(args, level),
+        }
     }
+}
+
+/// `text` as it is typed: quoted, with the words that give a Return after it (`submit`) a
+/// category, or `a secret (N characters)`.
+fn typed_part(text: &str, ask: &LineRead<'_>, target: Option<&Element>, submit: bool) -> Part {
+    let secret = ask.category == RiskCategory::Credential
+        || contains_secret(text)
+        || target.is_some_and(|t| t.secure);
+    if secret {
+        let n = n_chars(text);
+        return Part::Own(format!("a secret ({} character{})", count(n), plural(n)));
+    }
+    let quote = Quote::new(text, 0);
+    if !submit {
+        return Part::Typed(quote);
+    }
+    let words = Words::Typed {
+        app: &ask.raw.app_bundle_id,
+    };
+    let read = read_cap(text);
+    Part::Typed(quote.keeping(&read, words))
+}
+
+/// The arguments of a tool call: their names as fields are named, their values quoted (a
+/// number, `true` or `false` as it is) with the words that give the call a category.
+fn tool_arguments(args: &serde_json::Value) -> Vec<(String, Argument)> {
+    let Some(map) = args.as_object() else {
+        return Vec::new();
+    };
+    map.iter()
+        .map(|(k, v)| {
+            let value = match v {
+                serde_json::Value::Null
+                | serde_json::Value::Bool(_)
+                | serde_json::Value::Number(_) => Argument::Bare(v.to_string()),
+                serde_json::Value::String(s) => Argument::Text(argument_quote(s)),
+                other => Argument::Text(argument_quote(&other.to_string())),
+            };
+            (display_name(k, 30), value)
+        })
+        .collect()
+}
+
+/// A tool's argument or name, with the words that give the call a category.
+fn argument_quote(value: &str) -> Quote {
+    let read = read_cap(value);
+    Quote::new(value, 0).keeping(&read, Words::Argument)
+}
+
+fn tool_name(name: &str) -> Part {
+    Part::Name(argument_quote(name))
+}
+
+/// Whether a tool's name stands without quotes: one plain word or an identifier
+/// (`calendar_add`), short enough to be shown whole.
+pub(crate) fn bare_tool_name(name: &str) -> bool {
+    n_chars(name) <= MAX_PLAIN_CHARS
+        && (plain_app_name(name) || (id_shaped(name) && name.contains(['.', '_'])))
+}
+
+/// ` (to: "Alice", note: "hi")` at `level`; when not all are listed, the ones whose words give
+/// a category first.
+fn arguments(args: &[(String, Argument)], level: &Level) -> String {
+    let n = args.len();
+    if level.lengths {
+        return format!(" ({} argument{} not shown)", count(n), plural(n));
+    }
+    // What the tool gets is said as fully as what a field sends: the owner cannot see it
+    // anywhere else.
+    let room = Room {
+        chars: if level.label == Room::LEAST {
+            level.label.chars
+        } else {
+            (level.label.chars * 2).min(MAX_SENT_VALUE_CHARS)
+        },
+        ..level.label
+    };
+    let mut order: Vec<&(String, Argument)> = args.iter().collect();
+    if n > level.arguments {
+        order.sort_by_key(|(_, v)| !matches!(v, Argument::Text(q) if q.has_words()));
+    }
+    let shown: Vec<String> = order
+        .iter()
+        .take(level.arguments)
+        .map(|(name, value)| match value {
+            Argument::Bare(v) => format!("{name}: {v}"),
+            Argument::Text(q) => format!("{name}: {}", q.render(room)),
+        })
+        .collect();
+    format!(
+        " ({}{})",
+        shown.join(", "),
+        and_more(n.saturating_sub(shown.len()))
+    )
+}
+
+/// A link of an action the owner gave (or a call link): as it is when it is made of a link's
+/// characters and short, else quoted with the count of what is left out.
+fn shown_url(url: &str) -> String {
+    let url = url.trim();
+    let plain = !url.is_empty()
+        && url
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-._~:/?#[]@!$&*+,;=%".contains(c));
+    let cleaned = clean(url, usize::MAX);
+    if plain && cleaned == url && n_chars(url) <= MAX_URL_CHARS {
+        cleaned
+    } else {
+        quote_cut(url, MAX_URL_CHARS)
+    }
+}
+
+/// Longest link shown whole.
+const MAX_URL_CHARS: usize = 120;
+
+/// Thirteenth review (M3): the action line of an `open_url` the gate asks about because the
+/// owner did not give its link (`SendMessage`), and what the link sends (`. Sends: Body: "…"`,
+/// a row of its own): it says so and shows where it goes: for a web or app link its scheme,
+/// its full host (an over-long host as its first 12 and last 24 characters, `(look-alike
+/// letters)` when it holds a non-ASCII letter or a punycode label) and its path and query
+/// quoted, at most `cap` characters, the cut stated; for an `sms:`/`mailto:` link its
+/// recipient and what it sends. Any other `open_url` (a call link, a link the owner gave)
+/// reads `Open <link>` ([`shown_url`]).
+fn open_url_line(url: &str, cap: usize) -> (String, String) {
     let url = url.trim();
     let (scheme, rest) = url.split_once(':').unwrap_or(("", url));
     let scheme = scheme.to_ascii_lowercase();
-    let quoted = quote_cut;
     if matches!(
         scheme.as_str(),
         "sms" | "smsto" | "mms" | "mailto" | "imessage"
@@ -8489,51 +9745,82 @@ fn open_url_line(url: &str, category: RiskCategory, cap: usize) -> String {
             let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
             match k.to_ascii_lowercase().as_str() {
                 "to" | "cc" | "bcc" => to_all.push(v),
-                _ if !v.is_empty() => {
-                    sends.push(format!("{}: {}", display_name(k), quoted(v, cap)))
-                }
+                _ if !v.is_empty() => sends.push(format!(
+                    "{}: {}",
+                    display_name(k, MAX_FIELD_NAME_CHARS),
+                    quote_cut(v, cap)
+                )),
                 _ => {}
             }
         }
-        let to: Vec<String> = to_all
-            .into_iter()
-            .filter(|t| !t.is_empty())
-            .map(|t| quoted(t, cap.min(MAX_HOST_CHARS)))
-            .collect();
-        let to = if to.is_empty() {
+        let to_all: Vec<&str> = to_all.into_iter().filter(|t| !t.is_empty()).collect();
+        let to = if to_all.is_empty() {
             "no recipient".to_owned()
         } else {
-            to.join(", ")
+            listed(&to_all, ", ", |t| quote_cut(t, cap.min(MAX_HOST_CHARS)))
         };
         let sends = if sends.is_empty() {
             String::new()
         } else {
-            format!(". {MARK_SENDS}: {}", sends.join("; "))
+            format!(". {MARK_SENDS}: {}", listed(&sends, "; ", Clone::clone))
         };
-        return format!(
-            "Open a {} link that was not in your request, to {to}{sends}",
-            clean(&scheme, 12)
+        return (
+            format!("Open a {scheme} link that was not in your request, to {to}"),
+            sends,
         );
     }
     let after = rest.strip_prefix("//").unwrap_or(rest);
-    format!(
-        "Open a link that was not in your request: {}://{}",
-        clean(&scheme, 24),
-        link_place(after, cap)
+    (
+        format!(
+            "Open a link that was not in your request: {}{}",
+            shown_scheme(&scheme),
+            link_place(after, cap)
+        ),
+        String::new(),
     )
 }
 
-/// `text` quoted, at most `cap` characters of it, the cut stated.
+/// The first [`MAX_LINK_PARTS`] of `items` joined, the rest counted.
+fn listed<T>(items: &[T], between: &str, show: impl Fn(&T) -> String) -> String {
+    let shown: Vec<String> = items.iter().take(MAX_LINK_PARTS).map(show).collect();
+    format!(
+        "{}{}",
+        shown.join(between),
+        and_more(items.len().saturating_sub(shown.len()))
+    )
+}
+
+/// Most recipients, and most parts sent, listed of a message link.
+const MAX_LINK_PARTS: usize = 4;
+
+/// A link's scheme and `://`: letters, digits, `+`, `-` and `.`, at most 24 of them, else
+/// quoted; nothing for a link without one.
+fn shown_scheme(scheme: &str) -> String {
+    if scheme.is_empty() {
+        return String::new();
+    }
+    let plain = scheme.len() <= 24
+        && scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
+    if plain {
+        format!("{scheme}://")
+    } else {
+        format!("{}://", quote_cut(scheme, 12))
+    }
+}
+
+/// `text` quoted, at most `cap` characters of it from its start, the cut stated.
 fn quote_cut(text: &str, cap: usize) -> String {
     let n = n_chars(text);
     if n <= cap {
-        format!("\"{}\"", clean(text, cap))
+        format!("\"{}\"", clean(text, usize::MAX))
     } else {
         let head: String = text.chars().take(cap).collect();
         format!(
             "\"{}…\" ({} more character{} not shown)",
-            clean(&head, cap),
-            n - cap,
+            clean(&head, usize::MAX),
+            count(n - cap),
             plural(n - cap)
         )
     }
@@ -8545,7 +9832,7 @@ fn quote_cut(text: &str, cap: usize) -> String {
 /// review (Rule I), its port — with a `user@` part left out but stated
 /// ([`MARK_USER_INFO`]: `user@host` is a spoofing device), then the path and query quoted
 /// to `cap` characters, the cut stated.
-fn link_place(after: &str, cap: usize) -> String {
+pub(crate) fn link_place(after: &str, cap: usize) -> String {
     let split = after.find(['/', '?', '#']).unwrap_or(after.len());
     let (authority, path) = after.split_at(split);
     // The host is what follows any `user@` and precedes any port.
@@ -8565,25 +9852,16 @@ fn link_place(after: &str, cap: usize) -> String {
         || host
             .split('.')
             .any(|label| label.to_ascii_lowercase().starts_with("xn--"));
-    let host_shown = if n_chars(host) > MAX_HOST_CHARS {
-        let head: String = host.chars().take(HOST_HEAD_CHARS).collect();
-        let tail: String = {
-            let n = n_chars(host);
-            host.chars().skip(n - HOST_TAIL_CHARS).collect()
-        };
-        format!(
-            "{}…{}",
-            clean(&head, HOST_HEAD_CHARS),
-            clean(&tail, HOST_TAIL_CHARS)
-        )
-    } else if host.is_empty() {
-        "no host".to_owned()
-    } else {
-        clean(host, MAX_HOST_CHARS)
-    };
+    // Review pass 41 (F4): a host shaped like one stands as it is (a long one by its start and
+    // its end, with the count of the rest), anything else in quotes.
     let port = port
-        .map(|p| format!(":{}", clean(p, 8)))
+        .map(|p| format!(":{}", p.chars().take(8).collect::<String>()))
         .unwrap_or_default();
+    let host_shown = if host.is_empty() {
+        format!("no host{port}")
+    } else {
+        shown_host(host, &port)
+    };
     let mut mark = String::new();
     if lookalike {
         mark.push_str(&format!(" {MARK_LOOKALIKE}"));
@@ -8596,7 +9874,7 @@ fn link_place(after: &str, cap: usize) -> String {
     } else {
         format!(", path and query {}", quote_cut(path, cap))
     };
-    format!("{host_shown}{port}{mark}{path}")
+    format!("{host_shown}{mark}{path}")
 }
 
 /// Fourteenth review (Rule A): how the question shows a link that Return submits in a
@@ -8607,7 +9885,7 @@ fn submitted_link_text(link: &str, cap: usize) -> String {
     let scheme = crate::validate::url_scheme(link);
     match link.split_once("://") {
         Some((s, after)) if scheme.is_some() => {
-            format!("{}://{}", clean(s, 24), link_place(after, cap))
+            format!("{}{}", shown_scheme(s), link_place(after, cap))
         }
         _ if scheme.is_some_and(|s| crate::shape::BARE_LINK_SCHEMES.contains(&s.as_str())) => {
             quote_cut(link, cap)
@@ -8615,163 +9893,6 @@ fn submitted_link_text(link: &str, cap: usize) -> String {
         _ => link_place(link, cap),
     }
 }
-/// What `action` does, without the screen's facts, as (head, tail): the tail is ` in App`
-/// for actions in the foreground app (`next to`/`under` go between them), empty otherwise.
-/// The target's label is quoted at most `label` characters, the app's name `app`.
-fn action_line(
-    action: &Action,
-    screen: &CompactScreen,
-    category: RiskCategory,
-    label: usize,
-    app: usize,
-    return_only: bool,
-    type_return: bool,
-) -> (String, String) {
-    let app_name = screen
-        .app_name
-        .as_deref()
-        .filter(|n| !n.trim().is_empty())
-        .unwrap_or(&screen.app_bundle_id);
-    let in_app = format!(" in {}", clean(app_name, app));
-    let whole = |s: String| (s, String::new());
-    match action {
-        Action::Tap { element } => match screen.get(*element) {
-            Some(el) => press_summary("Tap", el, &in_app, label),
-            None => (format!("Tap element {element}"), in_app),
-        },
-        Action::LongPress { element, .. } => match screen.get(*element) {
-            Some(el) => press_summary("Long-press", el, &in_app, label),
-            None => (format!("Long-press element {element}"), in_app),
-        },
-        Action::Type {
-            element,
-            text,
-            submit,
-        } => {
-            let target = type_target(*element, screen);
-            let what = typed_words(text, category, target, label);
-            // Fourteenth review (Rule A): Return that submits a link opens it; the question
-            // shows the link as the `open_url` question does.
-            let link = if *submit && category != RiskCategory::Credential {
-                submitted_link(target, text)
-                    .map(|l| format!(", which opens the link {}", submitted_link_text(&l, label)))
-                    .unwrap_or_default()
-            } else {
-                String::new()
-            };
-            let into = target.map_or_else(
-                || "the focused field".to_owned(),
-                |t| describe_with(t, label),
-            );
-            if return_only {
-                // The key's own label (in the owner's language); its type without one.
-                let key = screen
-                    .cues
-                    .return_key
-                    .as_deref()
-                    .or(screen.cues.return_key_type.as_deref())
-                    .map(|k| clean(k, 24))
-                    .filter(|k| !k.is_empty())
-                    .map(|k| format!(" (\"{k}\")"))
-                    .unwrap_or_default();
-                if type_return {
-                    // Fifteenth review (R1): the typing and its Return, one question.
-                    return (
-                        format!("Type {what} into {into} and press Return{key}{link}"),
-                        in_app,
-                    );
-                }
-                // What it sends (the field's whole content) and what was typed follow.
-                return (format!("Press Return{key} in {into}{link}"), in_app);
-            }
-            let ret = if *submit { " and press Return" } else { "" };
-            (format!("Type {what} into {into}{ret}{link}"), in_app)
-        }
-        Action::Clear { element } => (
-            format!("Clear {}", describe_index_with(screen, *element, label)),
-            in_app,
-        ),
-        Action::Scroll { direction, element } => match element {
-            Some(i) => (
-                format!(
-                    "Scroll {direction:?} in {}",
-                    describe_index_with(screen, *i, label)
-                ),
-                in_app,
-            ),
-            None => (format!("Scroll {direction:?}"), in_app),
-        },
-        Action::Swipe { direction, element } => match element {
-            Some(i) => (
-                format!(
-                    "Swipe {direction:?} on {}",
-                    describe_index_with(screen, *i, label)
-                ),
-                in_app,
-            ),
-            None => (format!("Swipe {direction:?}"), in_app),
-        },
-        Action::TapPoint { x, y } => {
-            // The element that decided the risk: the riskiest pressable one under the
-            // point, never a decorative text inside it.
-            let on = crate::classify::tap_point(*x, *y, screen)
-                .1
-                .map(|e| format!(" on {}", describe_with(e, label)))
-                .unwrap_or_default();
-            (
-                format!("Tap at ({:.0}%, {:.0}%){on}", x * 100.0, y * 100.0),
-                in_app,
-            )
-        }
-        Action::PressHome => whole("Go to the Home Screen".to_owned()),
-        Action::OpenApp { app } => whole(format!("Open {}", clean(app, MAX_QUOTE_CHARS))),
-        Action::OpenUrl { url } => whole(open_url_line(url, category, label)),
-        // Twenty-third review (R23): a wait and a look are seen by the app in front, so
-        // their question names it.
-        Action::Wait { ms } => (format!("Wait {ms} ms"), in_app),
-        Action::CallTool { name, args } => {
-            let mut parts = Vec::new();
-            if let Some(map) = args.as_object() {
-                for (k, v) in map {
-                    let v = match v {
-                        serde_json::Value::String(s) => s.clone(),
-                        other => other.to_string(),
-                    };
-                    // The colon is ours: a key named like a heading ("Sends") must not
-                    // make one (tenth review).
-                    // Twelfth review: a heading-like key is quoted as well.
-                    let key = quote_heading_like(clean(k, 30));
-                    // What the tool gets is said as fully as what a field sends
-                    // (`MAX_SENT_VALUE_CHARS` before anything is shortened), and a cut is
-                    // stated: the owner cannot see it anywhere else.
-                    let cap = (label * 2).min(MAX_SENT_VALUE_CHARS);
-                    let shown = if n_chars(&v) > cap {
-                        quote_cut(&v, cap)
-                    } else {
-                        clean(&v, cap)
-                    };
-                    parts.push(defang(&format!("{key}: {shown}")));
-                }
-            }
-            let what = match name.strip_prefix(SHORTCUT_TOOL_PREFIX) {
-                Some(shortcut) => {
-                    format!("the Shortcut \"{}\"", clean(shortcut, MAX_QUOTE_CHARS))
-                }
-                None => clean(name, MAX_QUOTE_CHARS),
-            };
-            if parts.is_empty() {
-                whole(format!("Run {what}"))
-            } else {
-                whole(format!("Run {what} ({})", parts.join(", ")))
-            }
-        }
-        Action::AskUser { question } => whole(format!("Ask: {}", clean(question, 120))),
-        Action::Look => ("Look at the screen".to_owned(), in_app),
-        Action::Done { summary } => whole(format!("Finish: {}", clean(summary, 120))),
-        Action::Fail { reason } => whole(format!("Give up: {}", clean(reason, 120))),
-    }
-}
-
 #[cfg(test)]
 mod question_rows;
 #[cfg(test)]

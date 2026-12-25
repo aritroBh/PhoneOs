@@ -30,8 +30,10 @@ const SCROLL: &str = r#"{"action":"scroll","direction":"down"}"#;
 const ACME: &str = "com.example.acme";
 const SHOP: &str = "com.example.shop";
 const SAFARI: &str = "com.apple.mobilesafari";
-const LONG_APP: &str = "com.example.longname";
-/// 40 characters, no ", " / " and " (shown as is).
+/// Review pass 41 (F4): the app's display name below is not plain (sums and signs), so a flow
+/// question names the app by its bundle id: this one is long now (was 20 characters, and the
+/// name stood in the question, cut to 40).
+const LONG_APP: &str = "com.example.shop-a-long-name-1";
 const LONG_NAME: &str = "Shop $1000.00 $2000.00 $3000.00 $4000.00";
 
 fn cfg() -> SessionConfig {
@@ -496,24 +498,35 @@ fn a_destination_left_out_with_nothing_unallowed_is_not_partial() {
     assert!(looked_before_every_act(&effects, &[true; 20]));
 }
 
-/// F2a, the changed screen: the page changes while the (not partial) scroll question is up;
-/// the look after the approval finds it changed and the drag is not sent (the model is told
-/// and decides again).
+/// F2a, the changed screen: the page changes while the last (not partial) scroll question is
+/// up; the look after the approval finds it changed and the drag is not sent (the model is
+/// told and decides again).
+///
+/// Review pass 41 (e): the page changed at every scroll question here, and all of them were
+/// written on the look from before the first. The questions after a partial one are written
+/// on a fresh look now (`pass41_breakit.rs`), so only a change under the last one is found by
+/// the look after it: which one that is comes from a run where nothing changes.
 #[test]
 fn a_changed_screen_after_the_last_approval_is_not_acted_on() {
     let s0 = three_places(vec![]);
     let learn = index_of(&s0, "Learn more");
-    let (effects, _, outcome) = drive(
-        cfg(),
-        "Look through the offers",
-        Phone::still(s0),
-        Script::model(&[&tap(learn), SCROLL, DONE]).decisions(&[true; 20]),
-        |_, q, s| {
-            if q.verb == ConfirmVerb::Scroll {
-                *s = changed();
-            }
-        },
-    );
+    let run = |last: usize| {
+        drive(
+            cfg(),
+            "Look through the offers",
+            Phone::still(s0.clone()),
+            Script::model(&[&tap(learn), SCROLL, DONE]).decisions(&[true; 20]),
+            |k, _, s| {
+                if k == last {
+                    *s = changed();
+                }
+            },
+        )
+    };
+    let (_, asked, _) = run(usize::MAX);
+    let last = asked.len() - 1;
+    assert_eq!(asked[last].verb, ConfirmVerb::Scroll, "{asked:#?}");
+    let (effects, _, outcome) = run(last);
     assert!(
         outcome
             .summary
@@ -550,21 +563,26 @@ fn a_true_partial_asks_again_and_the_drag_follows_a_look() {
     assert!(looked_before_every_act(&effects, &[true; 20]));
 }
 
-/// F2 true partial, changed screen: the page changes while the second (last) question is
-/// up; the look after it refuses the drag.
+/// F2 true partial, changed screen: the page changes while the last question is up; the look
+/// after it refuses the drag. (Review pass 41: that is the fourth question now, was the second:
+/// they were up to 624 characters long and are held to 480, so each names fewer places.)
 #[test]
 fn a_true_partial_on_a_changed_screen_is_not_acted_on() {
-    let (effects, confirms, outcome) = drive(
-        cfg(),
-        "Look through the offers",
-        Phone::still(three_places(vec![])),
-        Script::model(&[SCROLL, DONE]).decisions(&[true; 20]),
-        |k, _, s| {
-            if k == 1 {
-                *s = changed();
-            }
-        },
-    );
+    let run = |last: usize| {
+        drive(
+            cfg(),
+            "Look through the offers",
+            Phone::still(three_places(vec![])),
+            Script::model(&[SCROLL, DONE]).decisions(&[true; 20]),
+            |k, _, s| {
+                if k == last {
+                    *s = changed();
+                }
+            },
+        )
+    };
+    let last = run(usize::MAX).1.len() - 1;
+    let (effects, confirms, outcome) = run(last);
     assert!(
         outcome
             .summary
