@@ -628,7 +628,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
             // its sheet is read or pictured.
             reportedBanners = []
             return emptyObservation(bundleId: bundleId, screen: board?.frame, notes: notes,
-                                    locked: false, includeScreenshot: false)
+                                    lock: verdict.state, includeScreenshot: false)
         }
 
         // 4. The top layer's tree: SpringBoard's own snapshot reused when it is the top layer.
@@ -1306,6 +1306,29 @@ final class XCUITestPhoneRunner: PhoneRunner {
         }
     }
 
+    /// Activating an app that is not installed records a test failure, which would end a
+    /// test or be lost in the runner's log; that one failure is taken here as the answer, and
+    /// any other is recorded as before.
+    private func notInstalledFailure(activating target: XCUIApplication) -> String? {
+        final class Box: @unchecked Sendable { var text: String? }
+        let box = Box()
+        let options = XCTExpectedFailure.Options()
+        options.isStrict = false
+        options.issueMatcher = { issue in
+            guard Self.saysNotInstalled(issue.compactDescription) else { return false }
+            box.text = issue.compactDescription
+            return true
+        }
+        XCTExpectFailure("the app may not be installed", options: options) { target.activate() }
+        return box.text
+    }
+
+    /// Whether XCTest's message says the app is not there, not merely that it did not start.
+    nonisolated static func saysNotInstalled(_ message: String) -> Bool {
+        let text = message.lowercased()
+        return ["not installed", "returned nil", "unknown to frontboard", "not found"].contains(where: text.contains)
+    }
+
     /// Opens an app and waits until it, or what iOS puts before it, can be looked at.
     private func open(_ id: String) -> RunnerResult {
         let clock = ContinuousClock()
@@ -1313,7 +1336,11 @@ final class XCUITestPhoneRunner: PhoneRunner {
         var opening = AppOpening(limit: .seconds(configuration.launchWait))
         let target = application(id)
         let wasClosed = target.state == .notRunning
-        let sent = send { target.activate() }
+        var missing: String?
+        let sent = send { missing = notInstalledFailure(activating: target) }
+        if let missing, target.state != .runningForeground {
+            return .notInstalled("\(id) is not installed: \(missing)")
+        }
         // A problem that XCTest reports is no end yet: there is another way.
         guard sent.ok || sent.failure == .unanswered else { return sent }
         lastActivated = id

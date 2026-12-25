@@ -136,14 +136,17 @@ public enum ModelTransferProblem: Sendable, Equatable {
 public protocol ModelTransferring: Sendable {
     /// Every piece's events, in order (one stream for the port's lifetime).
     func events() -> AsyncStream<ModelTransferEvent>
-    /// The pieces the system is fetching now (some may go on from before a restart).
-    func running() async -> Set<ModelPieceID>
+    /// The pieces the system is fetching now, each with the bytes that have arrived of it (some
+    /// may go on from before a restart).
+    func running() async -> [ModelPieceID: Int64]
     /// Fetches `pieces`, each from its first byte. One that is being fetched already, or has
     /// arrived since the library looked, is left alone.
     func start(_ pieces: [ModelPieceRequest]) async
     /// Stops every piece of one download. What an unfinished piece had is lost; the finished
     /// ones are the library's.
     func stop(model: String, run: String) async
+    /// Stops these pieces, in the same way.
+    func stop(_ pieces: Set<ModelPieceID>) async
 }
 
 /// How much room the phone has.
@@ -173,10 +176,86 @@ public struct VolumeStorage: ModelStorage {
 public enum ModelNetwork: Sendable, Equatable {
     /// Wi-Fi (or a cable) without a limit.
     case open
-    /// Mobile data, somebody's hotspot, or Low Data Mode: the owner is asked before it is
-    /// used for a model.
-    case limited
+    /// The owner is asked before it is used for a model.
+    case limited(Limit)
     case offline
+
+    /// Why the owner is asked.
+    public enum Limit: Sendable, Equatable, CaseIterable {
+        case mobileData
+        /// Wi-Fi from somebody's phone: it uses the mobile data of that one.
+        case hotspot
+        /// The owner told iOS to use little data on this Wi-Fi.
+        case lowDataMode
+    }
+
+    /// From what iOS says about the network it uses (`NWPath`).
+    ///
+    /// That it is not "expensive" does not mean that it is Wi-Fi: with "Allow More Data on 5G",
+    /// which some contracts have switched on from the start, iOS says that of 5G too. A download
+    /// the owner has not allowed mobile data for would then stand still without a word: every
+    /// one of its requests forbids the mobile network, whatever that costs.
+    public init(isSatisfied: Bool, isExpensive: Bool, isConstrained: Bool, usesCellular: Bool, usesWiFiOrCable: Bool) {
+        self = if !isSatisfied {
+            .offline
+        } else if !usesWiFiOrCable, usesCellular || isExpensive {
+            .limited(.mobileData)
+        } else if isExpensive {
+            .limited(.hotspot)
+        } else if isConstrained {
+            .limited(.lowDataMode)
+        } else {
+            .open
+        }
+    }
+}
+
+/// What the model screen says about a limited network.
+extension ModelNetwork.Limit {
+    /// The question whether to use it.
+    public var question: String {
+        switch self {
+        case .mobileData: "Use mobile data?"
+        case .hotspot: "Use the hotspot?"
+        case .lowDataMode: "Download in Low Data Mode?"
+        }
+    }
+
+    /// What the phone has now, a sentence of the question.
+    public var fact: String {
+        switch self {
+        case .mobileData: "This iPhone is on mobile data."
+        case .hotspot: "This iPhone is on a hotspot, which uses the mobile data of another phone."
+        case .lowDataMode: "Low Data Mode is on for this Wi-Fi."
+        }
+    }
+
+    /// The answer that waits.
+    public var wait: String {
+        switch self {
+        case .mobileData: "Wait for Wi-Fi"
+        case .hotspot: "Wait for other Wi-Fi"
+        case .lowDataMode: "Wait until it is off"
+        }
+    }
+
+    /// What the row says of a download that waits.
+    public var waiting: String {
+        switch self {
+        case .mobileData: "Waiting for Wi-Fi"
+        case .hotspot: "Waiting for Wi-Fi that is not a hotspot"
+        case .lowDataMode: "Waiting until Low Data Mode is off"
+        }
+    }
+
+    /// The button of a download that waits.
+    public var useIt: String {
+        switch self {
+        case .mobileData: "Use mobile data"
+        case .hotspot: "Use the hotspot"
+        case .lowDataMode: "Download anyway"
+        }
+    }
 }
 
 public protocol ModelNetworkReading: Sendable {

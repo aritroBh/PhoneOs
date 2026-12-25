@@ -9,6 +9,7 @@ struct AppsView: View {
     @State private var expanded: String?
     @State private var newBundleId = ""
     @State private var newName = ""
+    @State private var search = ""
     @State private var showEndpoints = false
 
     var body: some View {
@@ -148,6 +149,19 @@ struct AppsView: View {
     private var addApp: some View {
         VStack(alignment: .leading, spacing: Theme.gap) {
             Text("Add an app").font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+            LabeledField(label: "Search by name", text: $search, identifier: "apps.search")
+            let found = KnownApps.search(search)
+            ForEach(found) { app in
+                FoundApp(app: app) { search = "" }
+            }
+            if found.isEmpty, !search.trimmingCharacters(in: .whitespaces).isEmpty {
+                Text("Jarvis knows no app of this name. You can add it by its ID.")
+                    .font(Theme.meta)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("apps.searchNothing")
+            }
+            Text("Or by app ID").font(Theme.meta).foregroundStyle(Theme.textSecondary)
             LabeledField(label: "App ID, for example com.apple.Maps", text: $newBundleId, identifier: "apps.newBundleId")
             Text("When Jarvis asks about an app, the app's ID stands under the question.")
                 .font(Theme.meta)
@@ -165,6 +179,40 @@ struct AppsView: View {
         }
         .padding(Theme.gutter)
         .card()
+    }
+}
+
+/// One catalog app the search found: its name, id and the level it is added at.
+private struct FoundApp: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dynamicTypeSize) private var textSize
+    var app: KnownApp
+    /// It was added.
+    var done: () -> Void
+
+    var body: some View {
+        let added = model.appAccess.contains { $0.bundleId == app.bundleId }
+        let level = app.suggestedTrust ?? .guarded
+        TextAndTrailing {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(app.name).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                // Whole, also when it takes two lines: the end tells one app of a maker from another.
+                Text(app.bundleId).font(Theme.monoSmall).foregroundStyle(Theme.textTertiary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
+        } trailing: {
+            Button(added ? "Added" : "Add as \(level.title)") {
+                model.addApp(app)
+                done()
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            // Under the name, at the accessibility sizes, it may be as wide as the card.
+            .fixedSize(horizontal: !textSize.isAccessibilitySize, vertical: false)
+            .disabled(added)
+            .accessibilityLabel(added ? "\(app.name) added" : "Add \(app.name) as \(level.title)")
+            .accessibilityIdentifier("apps.searchResult.\(app.bundleId)")
+        }
     }
 }
 

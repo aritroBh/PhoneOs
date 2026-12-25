@@ -4,13 +4,13 @@ One reviewer attacked what landed on 24 December in this area, across the border
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| LLM-1 | medium | A model download that is paused at 2.2 of 2.7 GB, or goes on with mobile data, begins again from nearly nothing | reported |
-| LLM-2 | low | A model that has just been installed is downloaded a second time (2.7 GB) if Jarvis ends at the wrong moment, while the screen says "Installed" | reported |
-| LLM-3 | low | When the server refuses one piece while Jarvis is suspended, the download stands still until the owner opens Jarvis | reported |
-| LLM-4 | low | A connection that breaks in the middle of every piece is tried for ever: the same megabytes again and again, nothing is kept, and the owner is never told | reported |
-| LLM-5 | low | The button "Wait for Wi-Fi" does not wait for Wi-Fi: it forgets the download | reported |
-| LLM-6 | low | The screen says the download servers learn nothing about the owner, but the requests also carry the phone's language | reported (plausible, not shown) |
-| LLM-7 | medium | On 5G with "Allow More Data on 5G" a model download never begins, and Jarvis neither says why nor offers mobile data | reported |
+| LLM-1 | medium | A model download that is paused at 2.2 of 2.7 GB, or goes on with mobile data, begins again from nearly nothing | fixed in `0a8a0b53`: three pieces at a time in front, all of them to iOS when Jarvis leaves; without start dates one after the other (not tried on a phone). A pause that still costs more asks first |
+| LLM-2 | low | A model that has just been installed is downloaded a second time (2.7 GB) if Jarvis ends at the wrong moment, while the screen says "Installed" | fixed in `0a8a0b53` |
+| LLM-3 | low | When the server refuses one piece while Jarvis is suspended, the download stands still until the owner opens Jarvis | fixed in `0a8a0b53` |
+| LLM-4 | low | A connection that breaks in the middle of every piece is tried for ever: the same megabytes again and again, nothing is kept, and the owner is never told | fixed in `0a8a0b53` |
+| LLM-5 | low | The button "Wait for Wi-Fi" does not wait for Wi-Fi: it forgets the download | fixed in `0a8a0b53`, with words of their own for a hotspot and Low Data Mode |
+| LLM-6 | low | The screen says the download servers learn nothing about the owner, but the requests also carry the phone's language | fixed in `0a8a0b53`; what a background session of iOS really sends was not seen |
+| LLM-7 | medium | On 5G with "Allow More Data on 5G" a model download never begins, and Jarvis neither says why nor offers mobile data | fixed in `0a8a0b53` |
 
 ## LLM-1. A model download that is paused at 2.2 of 2.7 GB, or goes on with mobile data, begins again from nearly nothing
 

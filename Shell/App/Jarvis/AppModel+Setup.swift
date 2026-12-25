@@ -96,6 +96,8 @@ extension AppModel {
             NotificationsCheck(read: { await NotificationPermission.current() },
                                ask: { [weak self] in await self?.askForNotifications() }),
             BackgroundCheck(read: { PhoneReadings.background() }),
+            makeCallsCheck(),
+            BackupCheck(last: { [weak self] in await self?.setup.progress.lastBackup.map { Date(timeIntervalSince1970: TimeInterval($0)) } }),
             VoiceCheck(read: { VoiceAdapters.readiness() }, ask: { _ = await VoiceAdapters.authorize() }),
             ConnectionsCheck(read: { [weak self] in await self?.connectionPermissions() ?? [:] }),
             LocalNetworkCheck(read: { [weak self] in await self?.localNetwork() ?? .notUsed }),
@@ -104,10 +106,23 @@ extension AppModel {
     }
 
     /// The fixture's, all of them; with `-jarvis-model-needed` the scripted models of the model
-    /// screen decide about the model, so that getting one can be tried out.
+    /// screen decide about the model, so that getting one can be tried out. The button on the page
+    /// about calls works as in the app itself.
     private func makePlaygroundChecks() -> [any ReadinessCheck] {
-        let fixture = SetupFixture.checks(launch.setupFixture)
-        return launch.modelNeeded ? fixture.map { $0.id == .model ? makeModelCheck() : $0 } : fixture
+        SetupFixture.checks(launch.setupFixture, column: setupColumn).map { check -> any ReadinessCheck in
+            switch check.id {
+            case .model where launch.modelNeeded: return makeModelCheck()
+            case .calls: return makeCallsCheck { await check.look().isReady }
+            default: return check
+            }
+        }
+    }
+
+    private func makeCallsCheck(otherwise: @escaping @Sendable () async -> Bool = { false }) -> CallsCheck {
+        CallsCheck(areBanners: { [weak self] in
+            if await self?.setup.progress.callsAreBanners == true { return true }
+            return await otherwise()
+        })
     }
 
     private func makeModelCheck() -> ModelCheck {

@@ -104,6 +104,8 @@ public struct SetAsideNotices: Sendable {
         switch original(of: name) {
         case paths.history.lastPathComponent:
             (what, then) = ("The list of past tasks", "A new list was started.")
+        case paths.runLog.lastPathComponent:
+            (what, then) = ("The list of what Jarvis did in the last tasks", "The tasks and their answers are still in Activity.")
         case paths.memory.lastPathComponent, paths.demoMemory.lastPathComponent:
             (what, then) = ("What Jarvis had learned (tasks, and the apps you allowed)",
                             "Jarvis learns again, and asks again before it acts in an app.")
@@ -117,7 +119,7 @@ public struct SetAsideNotices: Sendable {
             (what, then) = ("Remote control's log", "A new log was started.")
         case paths.alarms.lastPathComponent:
             (what, then) = ("The list of the alarms and timers that Jarvis has set",
-                            "Those that are set still ring, but Jarvis no longer knows what they are called.")
+                            "Those that are set still ring, but Jarvis no longer knows what they are called. You can cancel them in Connections.")
         default:
             return nil
         }

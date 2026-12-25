@@ -51,7 +51,11 @@ struct ConnectionTests {
     ])
     func problems(_ name: String, _ problem: ListedShortcut.Problem) {
         var settings = ConnectionSettings(shortcuts: [ListedShortcut(name: "Log water")])
-        #expect(throws: problem) { try settings.save(ListedShortcut(name: name)) }
+        let entry = ListedShortcut(name: name)
+        #expect(throws: problem) { try settings.save(entry) }
+        // What the form says while the owner puts it right, without saving anything.
+        #expect(settings.problem(with: entry) == problem)
+        #expect(settings.problem(with: ListedShortcut(name: "Log tea")) == nil)
         #expect(settings.shortcuts.map(\.name) == ["Log water"])
     }
 

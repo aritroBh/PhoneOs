@@ -1,4 +1,5 @@
 import Foundation
+import JarvisCore
 
 /// What the app holds after a few weeks of use, for the pictures of every screen
 /// (`-jarvis-seed-examples`, playground mode only): skills of every kind, workflows with every
@@ -52,6 +53,21 @@ public enum ExampleData {
         ])
     }()
 
+    /// The longest question among those the core's tests keep (`thirteenth_questions.txt`): a
+    /// payment to somebody who is named in a field of the form only.
+    public static let longQuestion: ConfirmRequest = {
+        let action = "Tap \"Send money\" in Example"
+        let sends = "Account (shown above); Amount: \"$900.00\"; 'Who are you paying?': \"mallory@evil.example\""
+        let amount = "Amount: $900.00", recipient = "Account: \"Everyday Checking 4521\"", unverified = "Recipient not verified"
+        func row(_ kind: QuestionRowKind, _ text: String) -> QuestionRow { QuestionRow(kind: kind, text: text, display: text) }
+        return ConfirmRequest(
+            category: .payment, summary: "\(action). Sends: \(sends). Amounts on screen: \(amount). To/Account: \(recipient). \(unverified)",
+            app: "com.example.bank", phoneOnly: true,
+            rows: [row(.action, action), row(.sends, sends), row(.amount, amount), row(.recipient, recipient), row(.notVerified, unverified)],
+            stage: .whole, verb: .tap, target: nil
+        )
+    }()
+
     /// Past tasks, newest first: every result, a workflow with its session, a task from a
     /// paired device, one started by voice, one replayed.
     public static func history(now: Date) -> [TaskRecord] {
@@ -81,6 +97,29 @@ public enum ExampleData {
         ]
     }
 
+    /// What Jarvis did in two of them: one of its tools for an answer, and a longer way through a
+    /// web page with a question, typed words and a step that did not work. Of the others nothing is
+    /// kept, as after more than `RunLogStore.capacity` tasks.
+    public static let logs: [String: [RunLog.Line]] = [
+        "example-7": [
+            RunLog.Line(kind: .question, text: "Let Jarvis act in Calendar?", note: "Approved by you"),
+            RunLog.Line(kind: .step, text: "Look at your calendar"),
+        ],
+        "example-3": [
+            RunLog.Line(kind: .question, text: "Let Jarvis act in Safari?", note: "Approved by you"),
+            RunLog.Line(kind: .step, text: "Open Safari"),
+            RunLog.Line(kind: .step, text: "Tap “Address”"),
+            RunLog.Line(kind: .step, text: "Type 13 characters into “Address” and submit"),
+            RunLog.Line(kind: .question, text: "From which station do you leave?", note: "You answered, 12 characters"),
+            RunLog.Line(kind: .step, text: "Type 12 characters into “From”"),
+            RunLog.Line(kind: .step, text: "Type 4 characters into “To”"),
+            RunLog.Line(kind: .step, text: "Tap “Friday, 1 January”"),
+            RunLog.Line(kind: .step, text: "Tap “Search”"),
+            RunLog.Line(kind: .step, text: "Scroll down"),
+            RunLog.Line(kind: .step, text: "Tap “Evening”", note: "Did not work", failed: true),
+        ],
+    ]
+
     /// Writes the workflow with the longest texts.
     public static func writeLongTexts(to paths: JarvisPaths) throws {
         try FileManager.default.createDirectory(at: paths.directory, withIntermediateDirectories: true)
@@ -96,6 +135,9 @@ public enum ExampleData {
         for draft in workflows { try library.save(draft) }
         let store = TaskHistoryStore(fileURL: paths.history)
         // The store keeps the newest first and puts each record it is given in front.
-        for record in history(now: now).reversed() { _ = try store.append(record) }
+        let past = history(now: now)
+        for record in past.reversed() { _ = try store.append(record) }
+        let log = RunLogStore(paths: paths)
+        for (id, lines) in logs { try log.save(lines, for: id, history: Set(past.map(\.id))) }
     }
 }

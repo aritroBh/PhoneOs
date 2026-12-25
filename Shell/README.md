@@ -228,6 +228,10 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   inside its window; a remote start is answered as a failed task).
 - **`TaskHistoryStore`**: `read()`; `append` throws while unreadable; a damaged file is set
   aside and the list starts again.
+- **`RunLogStore`** (`run-log.json`): what Jarvis did in the last 50 tasks (`RunLog`: the steps by
+  the names of their controls, what it asked, and how the owner answered; typed words and answers
+  in words as a length only, no pictures), for a task's page in Activity. An entry goes with its
+  task: whoever deletes a past task calls `remove`. Not part of a backup.
 - **`RemoteAuditLog`**: while unreadable new entries stay in memory and the file is not
   touched (`clear()` empties only memory); once readable both are merged, newest first,
   bounded. `loadIssue` says what happened.
@@ -565,8 +569,9 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   approval preview above the question), Away mode (explanation, then a black
   full-screen cover; leave by a 2 s touch and hold; `UIKitAwayDisplay` is the thin adapter).
   The two run views and the Away screen are one cover (`RunCovers`, `runCover`): iOS brings up no
-  second one while the first leaves. It drops one that is asked for while a sheet, a question or
-  a picker is up; `runCover` asks for it again once nothing is. Also the
+  second one while the first leaves. For one that is asked for while a sheet or a question is up iOS
+  closes that, with what was typed there, or drops the cover; `LastingCover`, which the first run
+  uses too, asks for it once nothing else is up. Also the
   App Intent `AskJarvisIntent` + `JarvisShortcuts`. Tokens in
   `App/Jarvis/Design/Theme.swift`, icons in `JarvisIcon`. Launch arguments:
   `-jarvis-playground` (Playground fixture tab + demo backend: `DemoPhone` and a scripted

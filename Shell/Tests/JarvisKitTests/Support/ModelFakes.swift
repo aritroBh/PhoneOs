@@ -48,11 +48,18 @@ final class FakeTransfer: ModelTransferring {
         var running: [ModelPieceID: ModelPieceRequest] = [:]
         /// Every piece asked for, in order (a piece that was running already is not in it).
         var started: [ModelPieceRequest] = []
+        /// What has arrived of each running piece.
+        var bytes: [ModelPieceID: Int64] = [:]
         /// The runs that were told to stop, in order.
         var stops: [String] = []
+        /// The pieces that were stopped alone, in order.
+        var takenBack: [ModelPieceID] = []
     }
 
     let state = Mutex(State())
+    /// Runs before `running` answers. The system's own list takes a moment, and meanwhile other
+    /// reports arrive.
+    let beforeListing = Mutex<(@Sendable () async -> Void)?>(nil)
     private let files: ModelFiles
     private let stream: AsyncStream<ModelTransferEvent>
     private let sink: AsyncStream<ModelTransferEvent>.Continuation
@@ -66,7 +73,10 @@ final class FakeTransfer: ModelTransferring {
     }
 
     func events() -> AsyncStream<ModelTransferEvent> { stream }
-    func running() async -> Set<ModelPieceID> { state.withLock { Set($0.running.keys) } }
+    func running() async -> [ModelPieceID: Int64] {
+        await beforeListing.withLock { $0 }?()
+        return state.withLock { s in s.running.keys.reduce(into: [:]) { $0[$1] = s.bytes[$1] ?? 0 } }
+    }
 
     func start(_ pieces: [ModelPieceRequest]) async {
         let new = state.withLock { s -> [ModelPieceRequest] in
@@ -82,7 +92,18 @@ final class FakeTransfer: ModelTransferring {
     func stop(model: String, run: String) async {
         state.withLock { s in
             s.running = s.running.filter { $0.key.model != model || $0.key.run != run }
+            s.bytes = s.bytes.filter { $0.key.model != model || $0.key.run != run }
             s.stops.append(run)
+        }
+    }
+
+    func stop(_ pieces: Set<ModelPieceID>) async {
+        state.withLock { s in
+            for piece in pieces.sorted(by: { $0.index < $1.index }) where s.running[piece] != nil {
+                s.running[piece] = nil
+                s.bytes[piece] = nil
+                s.takenBack.append(piece)
+            }
         }
     }
 
@@ -91,6 +112,7 @@ final class FakeTransfer: ModelTransferring {
     var started: [ModelPieceRequest] { state.withLock { $0.started } }
     var runningIndexes: [Int] { state.withLock { $0.running.keys.map(\.index).sorted() } }
     var stops: [String] { state.withLock { $0.stops } }
+    var takenBack: [Int] { state.withLock { $0.takenBack.map(\.index) } }
 
     /// The request that is running for piece `index`.
     func request(_ index: Int) -> ModelPieceRequest? {
@@ -103,7 +125,12 @@ final class FakeTransfer: ModelTransferring {
         let part = answer ?? content.subdata(in: Int(request.range.lowerBound)..<Int(request.range.upperBound))
         let location = FileManager.default.temporaryDirectory.appendingPathComponent("transfer-\(UUID().uuidString)")
         // As in the system: the file is in its place before the task is off the list.
-        defer { state.withLock { $0.running[id] = nil } }
+        defer {
+            state.withLock { s in
+                s.running[id] = nil
+                s.bytes[id] = nil
+            }
+        }
         do {
             try part.write(to: location)
             try files.takeIn(location, as: id)
@@ -114,12 +141,21 @@ final class FakeTransfer: ModelTransferring {
         sink.yield(.finished(id, status: status ?? request.expectedStatus))
     }
 
-    func progress(_ id: ModelPieceID, bytes: Int64) { sink.yield(.received(id, bytes: bytes)) }
+    func progress(_ id: ModelPieceID, bytes: Int64) {
+        state.withLock { s in if s.running[id] != nil { s.bytes[id] = bytes } }
+        sink.yield(.received(id, bytes: bytes))
+    }
+
+    /// The same for the running piece `index`.
+    func progress(_ index: Int, bytes: Int64) throws {
+        guard let request = request(index) else { throw WaitTimeout() }
+        progress(request.id, bytes: bytes)
+    }
 
     /// Every running piece ends early.
     func dropAll(_ why: ModelTransferProblem = .connectionLost) {
         let ids = state.withLock { s in
-            defer { s.running = [:] }
+            defer { (s.running, s.bytes) = ([:], [:]) }
             return s.running.keys.sorted { $0.index < $1.index }
         }
         for id in ids { sink.yield(.stopped(id, why)) }
@@ -215,7 +251,8 @@ final class LibraryHarness {
     static let pieceBytes: Int64 = 1_000
 
     init(_ name: String, content: Data = modelBytes(3_500), catalog: [LocalModelEntry]? = nil, serving: Bool = false,
-         free: Int64? = 1 << 50, network: ModelNetwork = .open, memoryLimit: Int64? = nil, directory: URL? = nil) {
+         free: Int64? = 1 << 50, network: ModelNetwork = .open, memoryLimit: Int64? = nil, list: any FileLayer = DiskFiles(),
+         directory: URL? = nil) {
         self.directory = directory ?? scratchDirectory(name)
         files = ModelFiles(directory: self.directory.appendingPathComponent("Models", isDirectory: true))
         self.content = content
@@ -225,7 +262,7 @@ final class LibraryHarness {
         self.network = FakeNetwork(network)
         memory = FakeMemory(limit: memoryLimit)
         library = ModelLibrary(files: files, catalog: catalog ?? [entry], transfer: transfer, storage: storage, network: self.network,
-                               memory: memory, pieceBytes: Self.pieceBytes,
+                               memory: memory, pieceBytes: Self.pieceBytes, list: list,
                                sleep: { [sleep] in try await sleep.sleep($0) })
         library.onInstalled = { [weak self] in self?.installedCalls.append($0) }
     }

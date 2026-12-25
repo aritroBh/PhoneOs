@@ -120,6 +120,18 @@ public final class SetupService {
         change { $0.leavesNotificationsOff = true }
     }
 
+    /// The button under the page about incoming calls.
+    public func callsAreBanners() async {
+        change { $0.callsAreBanners = true }
+        await list.look(at: [.calls])
+    }
+
+    /// The owner made a backup.
+    public func backupMade(at date: Date = Date()) async {
+        change { $0.lastBackup = Int64(date.timeIntervalSince1970) }
+        await list.look(at: [.backup])
+    }
+
     // MARK: - Looking
 
     /// How often states are read while a screen shows them: soon after the owner has started the
@@ -182,8 +194,10 @@ public final class SetupService {
         if let previous = progress.step.previous { move(.open, previous) }
     }
 
-    /// Closed before its end: it stays where it is.
+    /// Closed before its end: it stays where it is. Only what is open can be left: that its cover
+    /// is gone is also reported after "Start using Jarvis" took it away.
     public func leave() {
+        guard isFirstRunOpen else { return }
         move(.left, progress.step)
     }
 

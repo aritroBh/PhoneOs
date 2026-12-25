@@ -5,8 +5,7 @@ name: mutants
 # read and judge the result: docs/TEST-STRENGTH.md.
 #
 # Started by hand only (Actions > mutants > Run workflow), on free Linux machines and at most
-# 8 at a time, so the checks of the pushes keep theirs. A pull request that changes this file
-# or core/.cargo/mutants.toml runs the first job alone: it lists the mutants and tests none.
+# 8 at a time, so the checks of the pushes keep theirs.
 on:
   workflow_dispatch:
     inputs:
@@ -41,13 +40,9 @@ on:
         description: Parts (each at most 5 h 30; 8 run at a time)
         type: string
         default: "8"
-  pull_request:
-    paths:
-      - .github/workflows/mutants.yml
-      - core/.cargo/mutants.toml
 
 concurrency:
-  group: mutants-${{ github.event_name }}-${{ inputs.package || github.ref }}
+  group: mutants-${{ inputs.package }}
   cancel-in-progress: false
 
 permissions:
@@ -84,11 +79,10 @@ jobs:
           PACKAGE: ${{ inputs.package }}
           FILES: ${{ inputs.files }}
           TESTS: ${{ inputs.tests }}
-          SHARDS: ${{ inputs.shards || '1' }}
+          SHARDS: ${{ inputs.shards }}
         run: |
           set -f # the globs are for cargo-mutants, not for the shell
-          args=()
-          if [ -n "$PACKAGE" ]; then args+=(--package "$PACKAGE"); else args+=(--workspace); fi
+          args=(--package "$PACKAGE")
           for f in $FILES; do args+=(--file "$f"); done
           cargo mutants --list "${args[@]}" > list.txt
           count=$(wc -l < list.txt)
@@ -104,7 +98,6 @@ jobs:
 
   test:
     needs: list
-    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 345
     strategy:

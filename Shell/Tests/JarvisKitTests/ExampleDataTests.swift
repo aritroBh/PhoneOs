@@ -54,6 +54,13 @@ struct ExampleDataTests {
         let history = TaskHistoryStore(fileURL: paths.history).load()
         #expect(history.map(\.id) == ExampleData.history(now: now).map(\.id), "newest first, as written")
         #expect(Set(history.map(\.status)) == [.success, .failed, .cancelled, .blocked, .interrupted])
+        // The steps told of a task are as many as its row says.
+        let log = RunLogStore(paths: paths)
+        for (id, lines) in ExampleData.logs {
+            #expect(log.lines(for: id) == lines)
+            let record = try #require(history.first { $0.id == id })
+            #expect(record.stepsText == OwnerText.steps(lines.count { $0.kind == .step }), "\(id)")
+        }
         let run = try #require(history.first { $0.isWorkflow == true })
         #expect(run.sessionIds?.allSatisfy { id in history.contains { $0.id == id && $0.isWorkflowSession } } == true)
     }
@@ -118,5 +125,18 @@ struct ExampleDataTests {
         #expect(result.outcome.status == .success, "\(result.outcome.summary)")
         #expect(frames.count > 0, "the Live view has pictures of the run")
         #expect(drawn.withLock { $0.allSatisfy { $0 == DemoPhone.screenSize } })
+    }
+
+    /// The gallery pictures the approval sheet with it.
+    @Test("the long question is the longest one the core's tests know, word for word")
+    func longQuestion() throws {
+        let core = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("core/jarvis-safety/tests/fixtures/thirteenth_questions.txt")
+        // Name, category, phone only, and the question as Rust prints a text.
+        let questions = try String(contentsOf: core, encoding: .utf8).split(separator: "\n").compactMap { $0.split(separator: "\t").last }
+            .map { $0.dropFirst().dropLast().replacingOccurrences(of: "\\\"", with: "\"") }
+        let longest = try #require(questions.max { $0.count < $1.count })
+        #expect(ExampleData.longQuestion.summary == longest)
+        for row in ExampleData.longQuestion.rows { #expect(longest.contains(row.text), "\(row.text)") }
     }
 }

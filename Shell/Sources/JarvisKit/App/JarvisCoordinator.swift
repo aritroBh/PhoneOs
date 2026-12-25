@@ -15,6 +15,8 @@ public struct JarvisPaths: Sendable, Equatable {
 
     public var settings: URL { directory.appendingPathComponent("settings.json") }
     public var history: URL { directory.appendingPathComponent("history.json") }
+    /// What Jarvis did in the last tasks (`RunLogStore`).
+    public var runLog: URL { directory.appendingPathComponent("run-log.json") }
     /// The core's memory for real runs.
     public var memory: URL { directory.appendingPathComponent("memory.json") }
     /// A separate memory for demo runs, so demo flows never mix with real ones.
@@ -107,62 +109,6 @@ public enum ModelBackendFactory {
             throw FactoryError.invalidBaseURL(text)
         }
         return url
-    }
-}
-
-/// Apps the agent can open by name.
-public enum KnownApps {
-    public static let common: [AppInfo] = [
-        AppInfo(bundleId: "com.apple.Preferences", name: "Settings"),
-        AppInfo(bundleId: "com.apple.mobilesafari", name: "Safari"),
-        AppInfo(bundleId: "com.apple.MobileSMS", name: "Messages"),
-        AppInfo(bundleId: "com.apple.mobilenotes", name: "Notes"),
-        AppInfo(bundleId: "com.apple.mobilecal", name: "Calendar"),
-        AppInfo(bundleId: "com.apple.reminders", name: "Reminders"),
-        AppInfo(bundleId: "com.apple.mobileslideshow", name: "Photos"),
-        AppInfo(bundleId: "com.apple.mobilemail", name: "Mail"),
-        AppInfo(bundleId: "com.apple.Maps", name: "Maps"),
-        AppInfo(bundleId: "com.apple.mobiletimer", name: "Clock"),
-        AppInfo(bundleId: "com.apple.DocumentsApp", name: "Files"),
-        AppInfo(bundleId: "com.apple.MobileAddressBook", name: "Contacts"),
-        AppInfo(bundleId: "com.apple.mobilephone", name: "Phone"),
-        AppInfo(bundleId: "com.apple.Passbook", name: "Wallet"),
-        AppInfo(bundleId: "com.apple.Passwords", name: "Passwords"),
-    ]
-
-    /// Apps only a native tool reaches: they have a name on the sheet and in Apps, and are not
-    /// among those the agent opens by name.
-    static let ofTools: [AppInfo] = [
-        AppInfo(bundleId: NativeToolSpecs.musicApp, name: "Music"),
-        AppInfo(bundleId: NativeToolSpecs.shortcutsApp, name: "Shortcuts"),
-    ]
-
-    /// Other places of iOS a task can come through: only for their names, where a past task, a
-    /// skill or a question would otherwise show an id. Jarvis does not open them by name.
-    static let elsewhere: [AppInfo] = [
-        AppInfo(bundleId: "com.apple.springboard", name: "Home Screen"),
-        AppInfo(bundleId: "com.apple.AppStore", name: "App Store"),
-        AppInfo(bundleId: "com.apple.calculator", name: "Calculator"),
-        AppInfo(bundleId: "com.apple.camera", name: "Camera"),
-        AppInfo(bundleId: "com.apple.compass", name: "Compass"),
-        AppInfo(bundleId: "com.apple.facetime", name: "FaceTime"),
-        AppInfo(bundleId: "com.apple.findmy", name: "Find My"),
-        AppInfo(bundleId: "com.apple.Health", name: "Health"),
-        AppInfo(bundleId: "com.apple.Home", name: "Home"),
-        AppInfo(bundleId: "com.apple.iBooks", name: "Books"),
-        AppInfo(bundleId: "com.apple.news", name: "News"),
-        AppInfo(bundleId: "com.apple.podcasts", name: "Podcasts"),
-        AppInfo(bundleId: "com.apple.stocks", name: "Stocks"),
-        AppInfo(bundleId: "com.apple.tips", name: "Tips"),
-        AppInfo(bundleId: "com.apple.Translate", name: "Translate"),
-        AppInfo(bundleId: "com.apple.tv", name: "TV"),
-        AppInfo(bundleId: "com.apple.VoiceMemos", name: "Voice Memos"),
-        AppInfo(bundleId: "com.apple.weather", name: "Weather"),
-    ]
-
-    /// The display name of an app Jarvis knows.
-    public static func name(of bundleId: String) -> String? {
-        (common + ofTools + elsewhere).first { $0.bundleId == bundleId }?.name
     }
 }
 
@@ -366,6 +312,16 @@ public final class JarvisCoordinator: Sendable {
         return parsed
     }
 
+    /// Keeps what Jarvis did in the run of `task` (`TaskRecord.id`) for its page in Activity. When
+    /// that cannot be written the page has no steps; the entry and its answer are the ledger's.
+    public func keepLog(_ lines: [RunLog.Line], of task: String) {
+        let history = Set(ledger.records().map(\.id)).union([task])
+        try? RunLogStore(paths: paths, files: files).save(lines, for: task, history: history)
+    }
+
+    /// What Jarvis did in the run of `task`; `nil` when it is not kept (any more).
+    public func log(of task: String) -> [RunLog.Line]? { RunLogStore(paths: paths, files: files).lines(for: task) }
+
     /// What is wrong with saving now, in the owner's words: finished tasks that are not in the
     /// history file, what the last task learned, and a restored backup that is not in place
     /// yet. Empty when everything is saved.
@@ -505,6 +461,8 @@ public final class JarvisCoordinator: Sendable {
                 capabilities: model.capabilities,
                 tools: await tools.toolSpecs(),
                 knownApps: knownApps,
+                // [app catalog] apps `open_app` can name; never listed in a prompt.
+                catalog: selection == .demo ? [] : KnownApps.catalogApps,
                 agentBundleIds: agentBundleIds,
                 skill: skill,
                 adjustPolicy: { [maxLockedWaitOverrideMs] policy in
