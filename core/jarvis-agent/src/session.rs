@@ -134,7 +134,8 @@ use std::sync::Arc;
 
 use jarvis_memory::{Around, LogEntry, LogStep, MemoryStore, RecordedStep, Recorder, Replayer};
 use jarvis_observe::{
-    compact_view, diff, estimate_tokens, marks, screen_digest, screen_hash, InputText, ScreenDigest,
+    compact_view, diff, estimate_tokens, marks, screen_digest, screen_hash, InputText,
+    ScreenDigest, TypingKey,
 };
 use std::collections::VecDeque;
 
@@ -165,8 +166,9 @@ use jarvis_safety::{
 use crate::act::{Out, TypedState};
 use crate::changes::{describe_change, describe_return, place};
 use crate::commands::{
-    home_launch, is_widget, launcher_launch, launches, plan, resolve_app, should_change,
-    spotlight_launch, type_commands, AppTarget, HomeLaunch, PlanError, MAX_CLEAR_DELETES,
+    by_keys, home_launch, is_widget, launcher_launch, launches, plan, resolve_app, should_change,
+    spotlight_launch, type_commands, AppTarget, HomeLaunch, PlanError, MAX_BY_KEYS,
+    MAX_CLEAR_DELETES,
 };
 use crate::conversation::Conversation;
 use crate::evidence::{changed_beside, weight, Before, Doubt, Evidence, Silence, Tried, Weight};
@@ -326,6 +328,8 @@ pub(crate) struct Current {
     texts: Vec<InputText>,
     /// Where the content of what scrolls stands (`jarvis_observe::CompactView::position`).
     position: u64,
+    /// The keys on screen that a text can be typed with (`jarvis_observe::CompactView::keys`).
+    keys: Vec<TypingKey>,
     /// Where the tree came from: a typed tree, or runner text (unverified, see
     /// `jarvis_safety::ScreenSource`).
     source: ScreenSource,
@@ -413,6 +417,7 @@ impl Default for Current {
             around: routine::nothing_around(),
             texts: Vec::new(),
             position: 0,
+            keys: Vec::new(),
             source: ScreenSource::Typed,
             hash: 0,
             digest: ScreenDigest::default(),
@@ -648,6 +653,9 @@ pub struct Session {
     evidence: Evidence,
     /// What Jarvis typed last, as long as nothing else was typed.
     in_field: Option<InField>,
+    /// On this phone a text that is sent as a whole loses characters, also when it is sent
+    /// again: what is missing is typed key by key (`next_repair_by_keys`).
+    loses_text: bool,
     /// The one "reply was cut off" retry of this decision was used.
     truncation_retried: bool,
     /// The current wait for an unlock so far (forward time only).
@@ -971,6 +979,7 @@ impl Session {
             asked_times,
             evidence: Evidence::default(),
             in_field: None,
+            loses_text: false,
             truncation_retried: false,
             lock_wait_ms: 0,
             lock_last_ms: 0,
@@ -3808,6 +3817,7 @@ impl Session {
             around,
             texts: view.texts,
             position: view.position,
+            keys: view.keys,
             source,
             screen: Arc::new(screen),
             screenshot: obs.screenshot.filter(|_| !at_home),
@@ -6253,12 +6263,25 @@ impl Session {
         let told = after.is_some() || check.keeps.is_some();
         // Nor is anything mended where the field's end cannot be read: Delete works there.
         let end_known = !may_go_on(&reading);
-        if stable && told && end_known && focused_here && check.repairs < MAX_REPAIRS {
-            if let Some((queue, came, keeps)) =
-                next_repair(&check, &reading, placeholder.as_deref())
-            {
+        if stable && told && end_known && focused_here {
+            // Sent as a whole it came up short again: on this phone that loses characters.
+            self.loses_text |= check.retyped > 0;
+            let keys: &[TypingKey] = if self.loses_text {
+                &self.current.keys
+            } else {
+                &[]
+            };
+            let fix = next_repair_by_keys(&mut check, &reading, placeholder.as_deref(), keys)
+                .or_else(|| {
+                    let may = !check.by_keys && check.repairs < MAX_REPAIRS;
+                    let fix = may
+                        .then(|| next_repair(&check, &reading, placeholder.as_deref()))
+                        .flatten()?;
+                    check.retyped = check.retyped.saturating_add(u32::from(fix.2.is_none()));
+                    Some(fix)
+                });
+            if let Some((queue, came, keeps)) = fix {
                 check.repairs = check.repairs.saturating_add(1);
-                check.retyped = check.retyped.saturating_add(u32::from(keeps.is_none()));
                 check.came = Some(came);
                 check.keeps = keeps;
                 // The verification after the repair starts its readings afresh.
@@ -6448,6 +6471,8 @@ impl Session {
                     on: screen.clone(),
                     repairs: 0,
                     retyped: 0,
+                    by_keys: false,
+                    turned: 0,
                     came: None,
                     keeps: None,
                     last: None,
@@ -7738,6 +7763,64 @@ fn deletes(n: usize) -> VecDeque<RunnerCommand> {
         expect: None,
     };
     std::iter::repeat_n(press, n).collect()
+}
+
+/// [`next_repair`] with the `keys` on screen instead of a text sent as a whole: a wrong end is
+/// deleted as usual, what is missing is typed key by key. `None` when the keys cannot do it, the
+/// last ones brought nothing, or more is missing than is typed this way.
+///
+/// The first key goes alone, to see that it does what it should before dozens follow.
+fn next_repair_by_keys(
+    check: &mut TypeCheck,
+    reading: &str,
+    placeholder: Option<&str>,
+    keys: &[TypingKey],
+) -> Option<(VecDeque<RunnerCommand>, Came, Option<String>)> {
+    if keys.is_empty() {
+        return None;
+    }
+    let max = MAX_CLEAR_DELETES;
+    let Repair::TypeRest(rest) = repair(
+        &check.typed,
+        check.prior.as_deref(),
+        reading,
+        placeholder,
+        max,
+    )?
+    else {
+        // (Deleting works as it is; only then the rest is typed.)
+        return next_repair(check, reading, placeholder).filter(|fix| fix.2.is_some());
+    };
+    let missing = rest.chars().count();
+    let came = (
+        check.typed.chars().count().saturating_sub(missing),
+        Reverse(0),
+    );
+    let first = !check.by_keys;
+    let further = first || check.turned > 0 || check.came.is_none_or(|last| came > last);
+    if !further || (first && missing > MAX_BY_KEYS) {
+        return None;
+    }
+    let next: String = rest.chars().take(if first { 1 } else { missing }).collect();
+    let (taps, typed) = by_keys(&next, keys, check.turned)?;
+    if first && check.turned == 0 {
+        check.retyped = check.retyped.saturating_add(1);
+    }
+    if typed == 0 {
+        // Other keys are brought up: the text stands where it stood.
+        check.turned = check.turned.saturating_add(1);
+        return Some((taps, came, Some(reading.to_owned())));
+    }
+    check.turned = 0;
+    check.by_keys = true;
+    let shows = next
+        .chars()
+        .take(typed)
+        .fold(reading.to_owned(), |mut s, c| {
+            s.push(c);
+            s
+        });
+    Some((taps, came, Some(shows)))
 }
 
 /// The next repair of a typing whose field shows `reading`: its commands, how far the text had
