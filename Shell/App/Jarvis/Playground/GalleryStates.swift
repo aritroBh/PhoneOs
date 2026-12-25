@@ -41,6 +41,9 @@ struct GalleryStates {
     /// `-jarvis-remote-starts` (with `-jarvis-seed-remote-device`): every sheet has a button that
     /// lets the paired "Test Mac" start a task, as a device can at any time.
     var remoteStarts = false
+    /// `-jarvis-starts-soon`: every run's page counts down as before a run that nobody touched the
+    /// phone for, as long as a picture takes (5 s otherwise, `BackgroundRunning.startsAt`).
+    var startsSoon = false
     /// `-jarvis-ask-long-question`: Jarvis asks a question as long as the core's questions get, with
     /// no run behind it.
     var asksLongQuestion = false
@@ -65,6 +68,7 @@ struct GalleryStates {
         demoOwnerStep = arguments.contains("-jarvis-demo-owner-step")
         demoPictures = arguments.contains("-jarvis-demo-pictures")
         remoteStarts = arguments.contains("-jarvis-remote-starts")
+        startsSoon = arguments.contains("-jarvis-starts-soon")
         asksLongQuestion = arguments.contains("-jarvis-ask-long-question")
         longTapGuard = arguments.contains("-jarvis-long-tap-guard")
         ownerRefuses = arguments.contains("-jarvis-owner-refuses")
