@@ -88,6 +88,10 @@ public struct LiveRun: Sendable, Equatable {
     public var lockedWaitMs: UInt64 = 0
     /// Lock waits in this run so far.
     public var lockWaits: Int = 0
+    /// While the session waits for something only the owner can do: the core's sentence ("Face
+    /// ID or your passcode is needed in Acme."), and for how long so far.
+    public var ownerReason: String?
+    public var ownerWaitMs: UInt64 = 0
 
     /// The actions that act on an element of the list.
     private static let verbsWithElement: Set<String> = ["tap", "long_press", "type", "clear", "scroll", "swipe"]
@@ -216,7 +220,7 @@ public struct LiveRun: Sendable, Equatable {
                 status = source == .replay ? .replaying : .driving
             case .confirm, .askUser:
                 status = .needsYou
-            case .observe, .infer, .finished, .awaitUnlock:
+            case .observe, .infer, .finished, .awaitUnlock, .awaitOwner:
                 break
             }
         case .progress(let p):
@@ -238,6 +242,14 @@ public struct LiveRun: Sendable, Equatable {
             if status == .locked { status = .driving }
             lockReason = nil
             lockedWaitMs = 0
+        case .awaitingOwner(_, let reason, let waited):
+            status = .needsYou
+            ownerReason = reason
+            ownerWaitMs = waited
+        case .ownerWaitEnded:
+            if status == .needsYou { status = .driving }
+            ownerReason = nil
+            ownerWaitMs = 0
         case .ioFailed(let kind, let message, _):
             notes.append("\(kind.rawValue): \(message)")
         case .note(let note):

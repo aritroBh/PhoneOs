@@ -989,6 +989,7 @@ fn case(seed: u64) -> Case {
                 banner: false,
                 grid_cell: false,
                 yields_to: None,
+                page_end: None,
                 symbol: None,
                 in_cell: false,
                 whole: None,
@@ -1022,6 +1023,8 @@ fn case(seed: u64) -> Case {
             secure: e.secure,
             on_screen: true,
             fingerprint: Some(e.fingerprint),
+            filled: None,
+            frame: e.frame,
         });
     }
     let mut unlisted_open = 0;
@@ -1050,6 +1053,8 @@ fn case(seed: u64) -> Case {
             secure: f.secure,
             on_screen: r.chance(30),
             fingerprint: Some(fp),
+            filled: None,
+            frame: Default::default(),
         });
     }
     let mut category = *r.pick(CATEGORIES);

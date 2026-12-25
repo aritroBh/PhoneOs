@@ -40,6 +40,7 @@ fn look() -> Current {
         symbol: None,
         in_cell: false,
         yields_to: None,
+        page_end: None,
         whole: None,
     };
     let mut screen = CompactScreen {
@@ -418,6 +419,8 @@ fn typing(before: CompactScreen, into: Option<u32>, text: &str) -> Pending {
         settle_looked: false,
         asked: None,
         unanswered: false,
+        secret: None,
+        sheet: None,
     }
 }
 

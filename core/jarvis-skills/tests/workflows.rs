@@ -44,12 +44,14 @@ fn leaving_work() -> Workflow {
             Step::RunSkill {
                 skill_id: "text-someone".into(),
                 args: args(&[("contact", "Mom"), ("message", "on my way")]),
+                on_screen: false,
             },
             Step::StopUnless {
                 condition: Condition::LastSucceeded,
             },
             Step::RunTask {
                 text: "Turn on Bluetooth".into(),
+                on_screen: false,
             },
             Step::Wait { ms: 60_000 },
             Step::Notify {
@@ -127,7 +129,7 @@ fn a_full_run_emits_each_effect_in_order() {
         }
     );
     let e = ok(&mut run, 2_000, yes());
-    let WorkflowEffect::StartSession { task, skill } = &e else {
+    let WorkflowEffect::StartSession { task, skill, .. } = &e else {
         panic!("{e:?}");
     };
     assert_eq!(task, "text Mom on my way");
@@ -144,7 +146,8 @@ fn a_full_run_emits_each_effect_in_order() {
         ok(&mut run, 3_000, session_done(true, "Sent")),
         WorkflowEffect::StartSession {
             task: "Turn on Bluetooth".into(),
-            skill: None
+            skill: None,
+            on_screen: false,
         }
     );
     assert_eq!(
@@ -202,6 +205,7 @@ fn summary_condition_is_case_insensitive() {
         steps: vec![
             Step::RunTask {
                 text: "Check the weather".into(),
+                on_screen: false,
             },
             Step::StopUnless {
                 condition: Condition::LastSummaryContains {
@@ -236,9 +240,11 @@ fn a_failed_session_stops_or_continues_per_on_failure() {
         steps: vec![
             Step::RunTask {
                 text: "Order coffee".into(),
+                on_screen: false,
             },
             Step::RunTask {
                 text: "Turn on Do Not Disturb".into(),
+                on_screen: false,
             },
         ],
         ..Workflow::default()
@@ -291,6 +297,7 @@ fn missing_disabled_or_underfilled_skills_fail_their_step_with_a_reason() {
             steps: vec![Step::RunSkill {
                 skill_id: skill_id.into(),
                 args: a,
+                on_screen: false,
             }],
             ..Workflow::default()
         };
@@ -405,6 +412,7 @@ fn a_task_that_ends_late_counts_as_what_it_was() {
         steps: vec![
             Step::RunTask {
                 text: "Order the shopping".into(),
+                on_screen: false,
             };
             n
         ],
@@ -469,12 +477,16 @@ fn workflow_validation_enforces_limits() {
             ..base.clone()
         },
         Workflow {
-            steps: vec![Step::RunTask { text: " ".into() }],
+            steps: vec![Step::RunTask {
+                text: " ".into(),
+                on_screen: false,
+            }],
             ..base.clone()
         },
         Workflow {
             steps: vec![Step::RunTask {
                 text: "t".repeat(501),
+                on_screen: false,
             }],
             ..base.clone()
         },
@@ -482,6 +494,7 @@ fn workflow_validation_enforces_limits() {
             steps: vec![Step::RunSkill {
                 skill_id: "Nope!".into(),
                 args: args(&[]),
+                on_screen: false,
             }],
             ..base.clone()
         },
@@ -489,6 +502,7 @@ fn workflow_validation_enforces_limits() {
             steps: vec![Step::RunSkill {
                 skill_id: "ok".into(),
                 args: args(&[("Bad", "x")]),
+                on_screen: false,
             }],
             ..base.clone()
         },
@@ -555,6 +569,7 @@ fn weekday_morning() -> Workflow {
         steps: vec![Step::RunSkill {
             skill_id: "wifi-off".into(),
             args: args(&[]),
+            on_screen: false,
         }],
         ..Workflow::default()
     }
@@ -574,6 +589,7 @@ fn store_crud_json_and_lookups() {
         },
         steps: vec![Step::RunTask {
             text: "Turn on Do Not Disturb".into(),
+            on_screen: false,
         }],
         ..Workflow::default()
     })
@@ -597,6 +613,7 @@ fn store_crud_json_and_lookups() {
     wf.steps[2] = Step::RunSkill {
         skill_id: "text-someone".into(),
         args: args(&[("contact", "Mom"), ("colour", "red")]),
+        on_screen: false,
     };
     let w = WorkflowStore::warnings(&wf, &with_text);
     assert_eq!(
@@ -606,6 +623,7 @@ fn store_crud_json_and_lookups() {
     wf.steps[2] = Step::RunSkill {
         skill_id: "text-someone".into(),
         args: args(&[("contact", "Mom")]),
+        on_screen: false,
     };
     let w = WorkflowStore::warnings(&wf, &with_text);
     assert_eq!(
@@ -861,7 +879,10 @@ fn a_session_whose_summary_is_read_is_told_so() {
     let reads = |text: &str| Step::StopUnless {
         condition: Condition::LastSummaryContains { text: text.into() },
     };
-    let task = |text: &str| Step::RunTask { text: text.into() };
+    let task = |text: &str| Step::RunTask {
+        text: text.into(),
+        on_screen: false,
+    };
     let skills = store_with(vec![]);
     let mut run = WorkflowRun::new(
         Workflow {
@@ -969,6 +990,7 @@ fn a_question_without_an_answer_stops_the_run() {
     };
     let task = Step::RunTask {
         text: "Lock the front door".into(),
+        on_screen: false,
     };
     let after = |steps: Vec<Step>, answer: WorkflowEvent| {
         let w = Workflow {
@@ -1041,6 +1063,7 @@ fn a_yes_does_not_outlive_a_later_question() {
             },
             Step::RunTask {
                 text: "Lock the front door".into(),
+                on_screen: false,
             },
         ],
         ..Workflow::default()
@@ -1066,10 +1089,12 @@ fn conditions_that_can_never_hold_are_warned_about() {
     };
     let task = Step::RunTask {
         text: "Turn on Bluetooth".into(),
+        on_screen: false,
     };
     let skill = Step::RunSkill {
         skill_id: "wifi-off".into(),
         args: BTreeMap::new(),
+        on_screen: false,
     };
     let note = Step::Notify { text: "hi".into() };
     let warned = |steps: Vec<Step>| {
@@ -1129,10 +1154,14 @@ fn a_question_whose_answer_nothing_looks_at_is_warned_about() {
     let ask = || Step::AskOwner {
         question: "Text Sam that I walk?".into(),
     };
-    let task = |text: &str| Step::RunTask { text: text.into() };
+    let task = |text: &str| Step::RunTask {
+        text: text.into(),
+        on_screen: false,
+    };
     let skill = Step::RunSkill {
         skill_id: "wifi-off".into(),
         args: BTreeMap::new(),
+        on_screen: false,
     };
     let note = || Step::Notify { text: "hi".into() };
     let flow = |steps: Vec<Step>| {
@@ -1254,6 +1283,7 @@ fn waits_that_leave_no_time_for_the_tasks_are_warned_about() {
     };
     let task = || Step::RunTask {
         text: "Check the oven".into(),
+        on_screen: false,
     };
     let flow = |steps: Vec<Step>| {
         let w = Workflow {
@@ -1307,4 +1337,96 @@ fn waits_that_leave_no_time_for_the_tasks_are_warned_about() {
             "{steps:?}"
         );
     }
+}
+
+/// WF-21 for workflows: the match is exact by construction, so nothing is ever asked.
+#[test]
+fn a_workflow_phrase_is_not_matched_with_another_sign() {
+    let mut store = WorkflowStore::default();
+    for (id, text) in [
+        ("up", "volume +"),
+        ("freezer", "freezer -20"),
+        ("night", "good night \u{1f319}"),
+    ] {
+        store
+            .add(Workflow {
+                id: id.into(),
+                name: id.into(),
+                trigger: Trigger::Phrase { text: text.into() },
+                steps: vec![Step::Notify { text: "hi".into() }],
+                ..Workflow::default()
+            })
+            .unwrap();
+    }
+    let found = |text: &str| -> Vec<String> {
+        store
+            .match_phrase(text)
+            .iter()
+            .map(|w| w.id.clone())
+            .collect()
+    };
+    for text in [
+        "volume -",
+        "volume",
+        "freezer 20",
+        "freezer +20",
+        "good night \u{1f389}",
+    ] {
+        assert_eq!(found(text), Vec::<String>::new(), "{text}");
+    }
+    for (text, id) in [
+        ("Volume +", "up"),
+        ("volume plus please", "up"),
+        ("freezer \u{2212}20!", "freezer"),
+        ("freezer minus 20", "freezer"),
+        ("Good night", "night"),
+    ] {
+        assert_eq!(found(text), [id], "{text}");
+    }
+}
+
+/// GAP-2: a step says whether it means what is on the screen; the shell hears it with the
+/// session. Old files have no such field and keep their bytes.
+#[test]
+fn a_step_that_means_the_screen_says_so() {
+    let skills = store_with(vec![wifi_skill()]);
+    for on_screen in [false, true] {
+        for step in [
+            Step::RunTask {
+                text: "Save this page".into(),
+                on_screen,
+            },
+            Step::RunSkill {
+                skill_id: "wifi-off".into(),
+                args: BTreeMap::new(),
+                on_screen,
+            },
+        ] {
+            let json = serde_json::to_string(&step).unwrap();
+            assert_eq!(json.contains("on_screen"), on_screen, "{json}");
+            assert_eq!(serde_json::from_str::<Step>(&json).unwrap(), step);
+            let w = Workflow {
+                id: "w".into(),
+                name: "W".into(),
+                steps: vec![step],
+                ..Workflow::default()
+            };
+            let mut run = R::new(w, &skills, RunLimits::default());
+            let WorkflowEffect::StartSession {
+                on_screen: said, ..
+            } = ok(&mut run, 0, WorkflowEvent::Start)
+            else {
+                panic!("no session")
+            };
+            assert_eq!(said, on_screen);
+        }
+    }
+    let old = r#"{"type":"run_task","text":"Check the weather"}"#;
+    assert_eq!(
+        serde_json::from_str::<Step>(old).unwrap(),
+        Step::RunTask {
+            text: "Check the weather".into(),
+            on_screen: false
+        }
+    );
 }

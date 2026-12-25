@@ -311,6 +311,8 @@ struct LocalModelMemoryTests {
         defer { h.cleanUp() }
         let other = try RuntimeHarness.file("other", in: h.directory)
         (try await h.runtime.lend(h.model)).finish()
+        // Its five minutes have begun; otherwise they could be counted further down.
+        try await waitUntil { h.sleep.waiting == 1 }
         h.runtime.chosen("small")
         #expect(h.runtime.loadedID == "small", "the same choice gave the model back")
         h.runtime.chosen("other")

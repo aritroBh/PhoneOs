@@ -216,6 +216,7 @@ public final class JarvisCoordinator: Sendable {
     private let configuration: DriverConfiguration
     private let demoDelay: Duration
     private let demoLockedPolls: Int
+    private let demoOwnerLooks: Int
     /// Draws the demo phone's screens as pictures (`nil`: it has none).
     private let demoPicture: DemoPhone.Picture?
     private let maxLockedWaitOverrideMs: UInt64?
@@ -263,6 +264,7 @@ public final class JarvisCoordinator: Sendable {
         configuration: DriverConfiguration = DriverConfiguration(),
         demoDelay: Duration = .milliseconds(350),
         demoLockedPolls: Int = 0,
+        demoOwnerLooks: Int = 0,
         demoPicture: DemoPhone.Picture? = nil,
         maxLockedWaitOverrideMs: UInt64? = nil,
         viewerFrames: ViewerFrameStore = ViewerFrameStore(),
@@ -272,7 +274,7 @@ public final class JarvisCoordinator: Sendable {
     ) {
         self.init(
             paths: paths, selection: selection, agentBundleIds: agentBundleIds, tools: tools, native: native, configuration: configuration,
-            demoDelay: demoDelay, demoLockedPolls: demoLockedPolls, demoPicture: demoPicture,
+            demoDelay: demoDelay, demoLockedPolls: demoLockedPolls, demoOwnerLooks: demoOwnerLooks, demoPicture: demoPicture,
             maxLockedWaitOverrideMs: maxLockedWaitOverrideMs,
             viewerFrames: viewerFrames, approvalFrames: approvalFrames, demoRunner: nil, jarvisRunner: jarvisRunner,
             phoneModel: phoneModel
@@ -290,6 +292,7 @@ public final class JarvisCoordinator: Sendable {
         configuration: DriverConfiguration,
         demoDelay: Duration,
         demoLockedPolls: Int,
+        demoOwnerLooks: Int = 0,
         demoPicture: DemoPhone.Picture? = nil,
         maxLockedWaitOverrideMs: UInt64?,
         viewerFrames: ViewerFrameStore,
@@ -314,6 +317,7 @@ public final class JarvisCoordinator: Sendable {
         self.configuration = configuration
         self.demoDelay = demoDelay
         self.demoLockedPolls = demoLockedPolls
+        self.demoOwnerLooks = demoOwnerLooks
         self.demoPicture = demoPicture
         self.maxLockedWaitOverrideMs = maxLockedWaitOverrideMs
         self.native = native
@@ -370,6 +374,14 @@ public final class JarvisCoordinator: Sendable {
         return [ledger.problem, unsavedMemory.withLock { $0 }, restore].compactMap { $0 }
     }
 
+    /// Jarvis's own app, as a place to begin a run: the first of its ids (the others are its
+    /// runner's and its tests' apps). Not when the owner keeps Jarvis away from it by a rule of
+    /// theirs: the run would end there before it began.
+    private func ownPage(_ settings: JarvisSettings) -> String? {
+        guard let own = agentBundleIds.first, settings.trust(for: own) != .denied else { return nil }
+        return own
+    }
+
     private func noteMemory(_ status: MemorySaveStatus) {
         unsavedMemory.withLock { problem in
             switch status {
@@ -400,7 +412,8 @@ public final class JarvisCoordinator: Sendable {
     /// `SkillLibrary.context(…)`; the core puts its guidance in the prompt and, when
     /// confined, refuses actions outside its apps). `origin` only tags the history record.
     /// `beforeLeaving` is waited for before the first thing that can bring another app to the
-    /// front. `onEvent` is called from the driver's context.
+    /// front. `entrance`: how the run takes the phone (Jarvis's own id is filled in here).
+    /// `onEvent` is called from the driver's context.
     ///
     /// Apps call this through `TaskCenter.start`, the one entry every request takes (Ask,
     /// Siri, Run now, a workflow step, a paired device), so all of them get the same policy,
@@ -413,6 +426,7 @@ public final class JarvisCoordinator: Sendable {
         human: any HumanGate,
         attention: any OwnerAttention = NoOwnerAttention(),
         beforeLeaving: (@Sendable () async -> Void)? = nil,
+        entrance: Entrance = Entrance(),
         onEvent: @escaping @Sendable (RunEvent) -> Void
     ) async -> TaskRunOutcome {
         // Fifteenth review (R2): a task a paired device asked for is not the owner's words for
@@ -430,7 +444,7 @@ public final class JarvisCoordinator: Sendable {
         switch selection {
         case .demo:
             runner = demoRunner?(demoDelay, demoLockedPolls)
-                ?? DemoPhone(delay: demoDelay, lockedPolls: demoLockedPolls, picture: demoPicture,
+                ?? DemoPhone(delay: demoDelay, lockedPolls: demoLockedPolls, ownerLooks: demoOwnerLooks, picture: demoPicture,
                              page: text == TryIt.task ? .general : .home)
             baseModel = demoModel?(text) ?? ScriptedModel(steps: Self.demoScript(for: text))
             knownApps = self.knownApps
@@ -527,10 +541,12 @@ public final class JarvisCoordinator: Sendable {
         // The approval sheet's frame: none carried over; none at all with the option off.
         approvalFrames.removeAll()
         approvalFrames.isEnabled = settings.approvalScreenshots
+        var entrance = entrance
+        entrance.ownBundleId = runner.opensAppsAsTheyAre ? ownPage(settings) : nil
         let deps = DriverDependencies(
             runner: runner, model: model, tools: tools, human: human, memory: memory, screenshots: screenshots,
             attention: attention, viewerFrames: viewerFrames, approvalFrames: approvalFrames,
-            onUpdate: { line.yield(.update($0)) }, beforeLeaving: beforeLeaving
+            onUpdate: { line.yield(.update($0)) }, beforeLeaving: beforeLeaving, entrance: entrance
         )
         var configuration = self.configuration
         configuration.viewerScreenshots = settings.liveViewScreenshots

@@ -4550,13 +4550,13 @@ fn typed_here(el: &Element, typed: &[TypedText]) -> bool {
         .any(|t| t.field == el.fingerprint && t.text.trim() == v)
 }
 
-/// The value fields on `screen` (text inputs, sliders, steppers, pickers; never secure
-/// ones, nor the target) other than amount-like fields holding an amount (listed with the
+/// The value fields on `screen` (text inputs, sliders, steppers, pickers; a secure one only
+/// when it holds something; never the target) other than amount-like fields holding an amount (listed with the
 /// amounts), by name: `Name: value` only when the value is exactly what the session typed
 /// there (`typed`, compared on `raw`, the profile-masked screen before redaction; the value
 /// shown is the redacted one), else `Name (filled)` or `Name (empty)`. A field named as a
-/// credential or a bank or card detail ([`credential_like_field`]) that holds a value is
-/// `Name (hidden)`. A field without a name is "A field".
+/// credential or a bank or card detail ([`credential_like_field`]) that holds a value, and a
+/// secure field that is filled in, is `Name (hidden)`. A field without a name is "A field".
 fn field_facts(
     screen: &CompactScreen,
     raw: &CompactScreen,
@@ -4570,8 +4570,11 @@ fn field_facts(
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut out: Vec<String> = Vec::new();
     let mut more = 0usize;
+    let filled = |e: &Element| e.secure && screen.cues.is_filled(e.index);
     for e in screen.elements.iter().filter(|e| {
-        is_value_field(e) && !target.is_some_and(|t| t.index == e.index) && !sent.contains(&e.index)
+        (is_value_field(e) || filled(e))
+            && !target.is_some_and(|t| t.index == e.index)
+            && !sent.contains(&e.index)
     }) {
         if out.len() >= MAX_LISTED_INPUTS {
             more += 1;
@@ -4586,6 +4589,7 @@ fn field_facts(
         };
         let value = field_value(e);
         let t = match value {
+            None if filled(e) => format!("{name} (hidden)"),
             Some(_) if credential_like_field(e) => format!("{name} (hidden)"),
             Some(v) if amount_like_field(e) && amount_shown(v) => continue,
             Some(v) if raw.get(e.index).is_some_and(|r| typed_here(r, typed)) => {

@@ -203,6 +203,7 @@ const SCREEN_OPS: &[ScreenOp] = &[
         black_box(jarvis_viewer::reducer::wireframe(
             &s.root,
             size,
+            &jarvis_observe::offered(s),
             &mut labels,
         ));
         black_box(jarvis_viewer::reducer::focused_input_secure(&s.root));
@@ -293,7 +294,10 @@ const TEXT_OPS: &[TextOp] = &[
         black_box(jarvis_agent::check_typed(t, Some(""), Some(t), None));
         let half: String = t.chars().skip(t.chars().count() / 2).collect();
         black_box(jarvis_agent::check_typed(t, Some(t), Some(&half), None));
-        black_box(jarvis_agent::correction_deletes(Some(""), t, None, 200));
+        black_box(jarvis_agent::repair(t, Some(""), &half, None, 200));
+        black_box(jarvis_agent::repair(&half, Some(t), t, None, 200));
+        black_box(jarvis_agent::arrived_inside(&half, Some(t), Some(t), None));
+        black_box(jarvis_agent::same_when_formatted(t, t));
     }),
     ("runner text", |t| {
         drop(black_box(jarvis_observe::parse_runner_text(t)))

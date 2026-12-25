@@ -83,7 +83,7 @@ struct RootView: View {
         .modifier(BackgroundScene(tab: $tab))
         .modifier(PhoneTestScene())
         .setupScreens(tab: $tab)
-        .modifier(OpenedBackupScene(active: !model.showingRun && !model.showingWorkflowRun && model.awayPhase == .off
+        .modifier(OpenedBackupScene(above: 0, active: !model.showingRun && !model.showingWorkflowRun && model.awayPhase == .off
             && !model.setup.isFirstRunOpen))
         .task {
             await model.refresh()
@@ -103,16 +103,18 @@ struct RunCover: ViewModifier {
     var active: Bool
     /// How many covers there are below it.
     var above = 0
-    /// Not asked for, for a moment, so that it can be asked for anew.
-    @State private var paused = false
+    /// iOS is asked for it. Only while nothing else is up: for the cover of an outer view iOS takes
+    /// an open sheet away, with everything that was typed into it, and its own questions
+    /// ("Delete?") as well (iOS 26.5, run 51686808243).
+    @State private var asked = false
 
     private var wanted: Bool { active && model.covers.shown != nil }
 
     func body(content: Content) -> some View {
         content
             .fullScreenCover(isPresented: Binding(
-                get: { wanted && !paused },
-                set: { presented in if !presented, wanted, !paused { model.dismissCover() } }
+                get: { wanted && asked },
+                set: { presented in if !presented, wanted, asked { model.dismissCover() } }
             )) {
                 Group {
                     switch model.covers.last {
@@ -124,17 +126,17 @@ struct RunCover: ViewModifier {
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
             }
-            // iOS drops a cover that is asked for while something else is up (a sheet, "Delete?",
-            // the file picker) and does not come back to it: the run would go on with no view, no
-            // question and no Stop, and so would every later one. So it is asked for again once
-            // nothing is up.
+            .onChange(of: wanted, initial: true) { _, wanted in asked = wanted && Presented.count == above }
+            // What was up goes, or iOS dropped the cover (it does when it is asked for while
+            // something is on its way out, and does not come back to it: the run would go on with
+            // no view, no question and no Stop). Then it is asked for, or asked for anew.
             .task(id: wanted && model.appIsActive) {
                 while wanted, model.appIsActive, !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(1))
+                    try? await Task.sleep(for: .milliseconds(asked ? 1000 : 250))
                     guard !Task.isCancelled, wanted, Presented.count == above else { continue }
-                    paused = true
+                    asked = false
                     try? await Task.sleep(for: .milliseconds(50))
-                    paused = false
+                    asked = wanted
                 }
             }
     }

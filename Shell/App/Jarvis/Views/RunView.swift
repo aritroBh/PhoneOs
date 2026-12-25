@@ -23,7 +23,12 @@ struct RunView: View {
                 VStack(spacing: Theme.gutter) {
                     heading
                     if live.status == .locked {
-                        UnlockCard(reason: live.lockReason, waitedMs: live.lockedWaitMs)
+                        WaitCard(id: "run.lock", icon: .lock, title: "Unlock to continue",
+                                 reason: live.lockReason
+                                     ?? "The phone is locked. Jarvis never enters a passcode; unlock it and the task goes on.",
+                                 waitedMs: live.lockedWaitMs)
+                    } else if let reason = live.ownerReason {
+                        WaitCard(id: "run.owner", icon: .guardrail, title: "Needs you", reason: reason, waitedMs: live.ownerWaitMs)
                     }
                     if let result = live.result {
                         ResultCard(result: result, canChangeWords: live.canChangeWords)
@@ -198,9 +203,14 @@ private struct SightSwitch: View {
     }
 }
 
-/// "Unlock to continue": the needs-you treatment, the lock symbol, the time waited.
-private struct UnlockCard: View {
-    var reason: String?
+/// What the run waits for that only the owner can do ("Unlock to continue", Face ID in an app):
+/// the needs-you treatment, a symbol, the time waited.
+private struct WaitCard: View {
+    /// Prefix of the accessibility identifiers.
+    var id: String
+    var icon: JarvisIcon
+    var title: String
+    var reason: String
     var waitedMs: UInt64
 
     private var waited: String {
@@ -211,24 +221,24 @@ private struct UnlockCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gapSmall) {
             HStack(spacing: Theme.gapSmall) {
-                Image.decorative(.lock, size: Theme.iconProminent)
+                Image.decorative(icon, size: Theme.iconProminent)
                     .foregroundStyle(Theme.warning)
-                Text("Unlock to continue")
+                Text(title)
                     .font(Theme.rowTitle)
                     .foregroundStyle(Theme.textPrimary)
-                    .accessibilityIdentifier("run.lock.title")
+                    .accessibilityIdentifier("\(id).title")
                 Spacer()
                 StatusDot(color: Theme.warning, pulsing: true)
             }
-            Text(reason ?? "The phone is locked. Jarvis never enters a passcode; unlock it and the task goes on.")
+            Text(reason)
                 .font(Theme.body)
                 .foregroundStyle(Theme.textSoft)
                 .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("run.lock.reason")
+                .accessibilityIdentifier("\(id).reason")
             Text(waited)
                 .font(Theme.mono)
                 .foregroundStyle(Theme.textTertiary)
-                .accessibilityIdentifier("run.lock.waited")
+                .accessibilityIdentifier("\(id).waited")
         }
         .padding(Theme.gutter)
         .frame(maxWidth: .infinity, alignment: .leading)

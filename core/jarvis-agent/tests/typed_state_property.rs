@@ -196,6 +196,8 @@ fn drive(
                 Event::phone_decision(decisions.pop_front().unwrap_or(false))
             }
             Effect::AwaitUnlock { .. } => Event::DeviceUnlocked,
+            // The owner's part of a sign-in: the shell's timer, nothing done.
+            Effect::AwaitOwner { .. } => Event::Tick,
             Effect::Finished(_) => return out,
             other => panic!("unexpected effect {other:?}"),
         };
