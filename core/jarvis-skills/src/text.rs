@@ -1,161 +1,55 @@
-//! Tokenising owner text the way `jarvis_memory::intent_key` does, keeping byte spans so
-//! slot values can be cut from the original text.
+//! Texts of the owner: words, lengths, hidden characters.
 //!
-//! The pipeline mirrors `intent_key` step by step: words are runs of alphanumerics (an
-//! apostrophe stays inside a word but vanishes from its normal form), normal forms are
-//! lowercased alphanumerics, filler phrases from [`jarvis_memory::FILLER_PHRASES`] are
-//! flagged (longest first), and spelling variants merge through
-//! [`jarvis_memory::EQUIVALENT_PHRASES`] (longest first; filler words inside a phrase do not
-//! keep it apart). Joining the normal forms of the non-filler words gives exactly
-//! `intent_key(text)` (tested).
+//! The words are those of `jarvis_memory::words`, the ones an intent key is made of, with
+//! their places in the text, but without the signs written onto them: a key says how a routine
+//! was asked for, a phrase is what the owner may write or say in several ways ("volume+",
+//! "volume +", "volume plus"). What the signs say is read from the text between the words
+//! ([`said`]). For a text without signs, joining the normal forms of the words that are no
+//! fillers gives exactly `intent_key(text)` (tested).
 //!
 //! Every step is linear in the text length (the tables are small and fixed).
 
-use jarvis_memory::{EQUIVALENT_PHRASES, FILLER_PHRASES};
+pub(crate) use jarvis_memory::words::Word;
 
-/// One word of a text.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Word {
-    /// Normal form (lowercase alphanumerics, spelling variants unified).
-    pub norm: String,
-    /// Byte offset of the first character in the original text.
-    pub start: usize,
-    /// Byte offset just past the last character.
-    pub end: usize,
-    /// Part of a filler phrase ("please", "can you", "the").
-    pub filler: bool,
-}
-
-fn is_word_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '\'' || c == '\u{2019}'
-}
-
-fn raw_words(text: &str) -> Vec<Word> {
-    let mut out = Vec::new();
-    let mut current: Option<(usize, usize)> = None;
-    for (i, c) in text.char_indices() {
-        if is_word_char(c) {
-            let end = i + c.len_utf8();
-            current = Some(match current {
-                Some((s, _)) => (s, end),
-                None => (i, end),
-            });
-        } else if let Some((s, e)) = current.take() {
-            push_word(&mut out, text, s, e);
-        }
-    }
-    if let Some((s, e)) = current {
-        push_word(&mut out, text, s, e);
-    }
-    out
-}
-
-fn push_word(out: &mut Vec<Word>, text: &str, start: usize, end: usize) {
-    let Some(raw) = text.get(start..end) else {
-        return;
-    };
-    let norm: String = raw
-        .chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect();
-    if !norm.is_empty() {
-        out.push(Word {
-            norm,
-            start,
-            end,
-            filler: false,
-        });
-    }
-}
-
-/// Whether the phrase matches the words starting at `i`.
-fn phrase_at(words: &[Word], i: usize, phrase: &[&str]) -> bool {
-    words
-        .get(i..i + phrase.len())
-        .is_some_and(|w| w.iter().zip(phrase.iter()).all(|(a, b)| a.norm == *b))
-}
-
-/// The end of `phrase` when it starts at word `i`, filler words between its words skipped:
-/// the place of its last word.
-fn phrase_over_fillers(words: &[Word], i: usize, phrase: &[&str]) -> Option<usize> {
-    let mut last = None;
-    let mut rest = words.iter().enumerate().skip(i).filter(|(_, w)| !w.filler);
-    for part in phrase {
-        let (at, w) = rest.next()?;
-        if w.norm != *part {
-            return None;
-        }
-        last = Some(at);
-    }
-    last
-}
-
-/// Merges the spelling variants. `words` carry their filler flags already.
-fn merge_equivalents(words: Vec<Word>) -> Vec<Word> {
-    let mut out: Vec<Word> = Vec::with_capacity(words.len());
-    let mut i = 0usize;
-    while let Some(w) = words.get(i) {
-        let best = EQUIVALENT_PHRASES
-            .iter()
-            .filter(|_| !w.filler)
-            .filter_map(|(phrase, canon)| {
-                Some((
-                    phrase.len(),
-                    phrase_over_fillers(&words, i, phrase)?,
-                    *canon,
-                ))
-            })
-            .max_by_key(|(len, _, _)| *len);
-        match best {
-            Some((_, last, canon)) => {
-                out.push(Word {
-                    norm: canon.to_owned(),
-                    start: w.start,
-                    end: words.get(last).map_or(w.end, |l| l.end),
-                    filler: false,
-                });
-                i = last + 1;
-            }
-            None => {
-                out.push(w.clone());
-                i += 1;
-            }
-        }
-    }
-    out
-}
-
-fn mark_fillers(words: &mut [Word]) {
-    let mut i = 0usize;
-    while i < words.len() {
-        let matched = FILLER_PHRASES
-            .iter()
-            .filter(|phrase| !phrase.is_empty() && phrase_at(words, i, phrase))
-            .map(|phrase| phrase.len())
-            .max()
-            .unwrap_or(0);
-        if matched == 0 {
-            i += 1;
-        } else {
-            for w in words.iter_mut().skip(i).take(matched) {
-                w.filler = true;
-            }
-            i += matched;
-        }
-    }
-}
-
-/// The words of `text` with spans, normal forms and filler flags.
+/// The words of `text`, with their places in it. A sign or a picture on a word is no part of
+/// it: `C++` is the word "c", `-20` is "20".
 pub(crate) fn words(text: &str) -> Vec<Word> {
-    let mut ws = raw_words(text);
-    mark_fillers(&mut ws);
-    merge_equivalents(ws)
+    let mut bare = String::with_capacity(text.len());
+    let mut before = None;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if in_word(c, before, chars.peek().copied()) {
+            bare.push(c);
+        } else {
+            // As many spaces as it has bytes: every place stays the place in `text`.
+            bare.extend(std::iter::repeat_n(' ', c.len_utf8()));
+        }
+        before = Some(c);
+    }
+    jarvis_memory::words::words(&bare)
+}
+
+/// Whether `c` between `before` and `after` is left to `jarvis_memory::words`, which knows what
+/// joins a word and what ends it. Signs, pictures and the punctuation of other scripts are not.
+fn in_word(c: char, before: Option<char>, after: Option<char>) -> bool {
+    let letter = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    let digit = |c: Option<char>| c.is_some_and(char::is_numeric);
+    match c {
+        c if c.is_alphanumeric() || is_invisible(c) => true,
+        // Apostrophes, or the quotes that look like them.
+        '\u{2018}' | '\u{2019}' => true,
+        // Inside a value (`555-0100`, `0.5`, `1,200`); at its start they are signs (`-.5`).
+        '.' | ',' => letter(before) && letter(after),
+        // `3/4`; between words it only separates (`AC/DC`).
+        '/' => digit(before) && digit(after),
+        c if is_dash(c) => letter(before) && letter(after),
+        c if is_sign(c) || is_picture(c) => false,
+        c => c.is_ascii() || !is_separator(plain(c)),
+    }
 }
 
 /// What a phrase says: its words without filler, and the signs that make another phrase of it
-/// (`volume +`, `-20`, `C++`, `5%`). `intent_key` has the words only, so "volume +" and
-/// "volume -" have one key.
+/// (`volume +`, `-20`, `C++`, `5%`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct Said {
     /// Words in normal form and signs, in the order of the text.
@@ -221,9 +115,16 @@ pub(crate) fn said_within(text: &str, after_word: bool, next: Option<char>) -> S
         let gap = text.get(from..w.start).unwrap_or("");
         push_signs(&mut out, gap, after_word || i > 0, first);
         if real(&w) {
-            let sign = SAID_SIGNS.iter().find(|(word, _)| *word == w.norm);
-            out.tokens
-                .push(sign.map_or_else(|| w.norm.clone(), |(_, sign)| (*sign).to_owned()));
+            match SAID_SIGNS.iter().find(|(word, _)| *word == w.norm) {
+                Some((_, sign)) => out.tokens.push((*sign).to_owned()),
+                // `7:30`, `7.30` and `7 30` are one time.
+                None => out.tokens.extend(
+                    w.norm
+                        .split(['.', ',', ':', '/', '-'])
+                        .filter(|part| !part.is_empty())
+                        .map(str::to_owned),
+                ),
+            }
         }
         from = w.end;
     }
@@ -248,15 +149,20 @@ fn push_signs(out: &mut Said, gap: &str, after_word: bool, next: Option<char>) {
         } else if is_sign(c) || matches!(c, '.' | ',') && before_number && leads && !follows {
             // (A point is a sign only in ".5".)
             out.tokens.push(c.to_string());
-        } else if !is_separator(c) {
+        } else if is_picture(c) {
             out.pictures.push(c);
         }
     }
 }
 
-/// The full-width signs of Japanese and Chinese keyboards, as the ones they stand for.
+/// The full-width signs of Japanese and Chinese keyboards and the signs among the emoji, as the
+/// ones they stand for.
 fn plain(c: char) -> char {
     match c {
+        '\u{2795}' => '+',
+        '\u{2796}' => '-',
+        '\u{2716}' => '\u{d7}',
+        '\u{2797}' => '\u{f7}',
         '\u{ff01}'..='\u{ff5e}' => char::from_u32(u32::from(c) - 0xfee0).unwrap_or(c),
         '\u{ffe0}' => '\u{a2}',
         '\u{ffe1}' => '\u{a3}',
@@ -283,6 +189,11 @@ pub(crate) fn is_sign(c: char) -> bool {
         | '\u{2030}' | '\u{2031}' | '\u{20a0}'..='\u{20cf}' | '\u{2190}'..='\u{21ff}'
         | '\u{2200}'..='\u{2211}' | '\u{2213}'..='\u{22ff}'
     )
+}
+
+/// Emoji and other pictures.
+fn is_picture(c: char) -> bool {
+    matches!(c, '\u{2300}'..='\u{27bf}' | '\u{2900}'..='\u{2bff}' | '\u{1f000}'..='\u{1faff}')
 }
 
 /// What only stands between words: spaces, punctuation, quotes, brackets, and characters that
@@ -506,20 +417,21 @@ mod tests {
             ("freezer: -20", "freezer - 20"),
             ("freezer \u{2212}20", "freezer - 20"),
             ("5-3", "5 3"),
+            ("covid-19 test, 3/4 of AC/DC", "covid 19 test 3 4 of ac dc"),
+            ("volume \u{2795} or \u{2796}", "volume + or -"),
             ("good \u{2013} night", "good night"),
             ("search for C++ and C#", "search for c + + & c #"),
             ("50 % or 50% or 50 percent", "50 % or 50 % or 50 %"),
             // The first is a plus sign of a Japanese keyboard, the second a full stop.
             ("\u{ff0b} \u{3002} \u{201e}hi\u{201c}", "+ hi"),
-            ("from .5 to 0.5, then 7", "from . 5 to 0 5 then 7"),
+            ("from .5 to 0.5, then 7:30", "from . 5 to 0 5 then 7 30"),
             ("", ""),
         ] {
             assert_eq!(tokens(text), expected, "{text:?}");
         }
         let pieces = [
             "Volume", "wi", "fi", "the", "please", "can", "you", "turn", "off", "7", "20", "it's",
-            " ", " ", " ", ", ", ". ", "/", "(", ")", "\u{201c}", "\u{3002}", "\u{200b}",
-            "\u{fe0f}",
+            " ", " ", " ", ", ", ". ", "(", ")", "\u{201c}", "\u{200b}", "\u{fe0f}",
         ];
         let mut seed = 7u32;
         for _ in 0..2_000 {

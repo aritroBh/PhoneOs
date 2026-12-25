@@ -165,7 +165,7 @@ struct BackupItemTests {
         let workflow = try #require(preview.workflowItems(trigger: { _ in "Run by hand" }, step: step).first)
         #expect(workflow.name == "Evening" && workflow.lines == ["Run by hand", "1. Garden", "2. Done"])
         #expect(preview.routineItems(appName: app).map(\.name) == ["\u{201C}open page 1 0\u{201D}"])
-        #expect(preview.routineItems(appName: app).first?.lines == ["In Settings", "1. Tap \u{201C}Wi-Fi\u{201D} (in com.apple.Preferences)"])
+        #expect(preview.routineItems(appName: app).first?.lines == ["In Settings", "1. Tap \u{201C}Page\u{201D} (in com.apple.Preferences)"])
         #expect(preview.skillName("garden") { _ in "The phone's" } == "The phone's")
     }
 

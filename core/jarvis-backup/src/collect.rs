@@ -1,6 +1,6 @@
 //! What goes into a backup from the phone's own stores, and what of them stays out.
 
-use jarvis_memory::MemoryStore;
+use jarvis_memory::{describe, MemoryStore};
 use jarvis_safety::contains_secret;
 use jarvis_skills::{Condition, Skill, SkillStore, Step, Trigger, Workflow, WorkflowStore};
 
@@ -128,13 +128,13 @@ pub fn collect(phone: &Phone) -> Result<Collected, BackupError> {
     let mut memory = MemoryStore::new();
     for flow in phone.memory.flows.flows().iter().filter(|f| !f.retired) {
         if routine::holds_secret(flow) {
-            left_out.push(secret(PartKind::Routines, &routine::words(flow)));
+            left_out.push(secret(PartKind::Routines, &describe::words_of(flow)));
         } else if !routine::is_sound(flow) {
             // Jarvis records none like it (a damaged store may hold one), and a restore would
             // refuse it: it must not count as one that is in the file.
             left_out.push(LeftOut {
                 kind: PartKind::Routines,
-                name: routine::words(flow),
+                name: describe::words_of(flow),
                 why: Why::Unreadable,
             });
         } else {

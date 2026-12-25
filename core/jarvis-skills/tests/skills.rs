@@ -497,52 +497,50 @@ fn task_text_fills_the_first_fillable_trigger() {
 }
 
 fn flow(key: &str, app: &str) -> Flow {
-    Flow {
-        id: String::new(),
-        app_bundle_id: app.into(),
-        intent_key: key.into(),
-        steps: vec![FlowStep {
+    Flow::new(
+        key.into(),
+        app.into(),
+        vec![FlowStep {
             fingerprint: Some(1),
             role: Some(Role::Switch),
-            label: "Wi-Fi".into(),
-            app_bundle_id: app.into(),
-            action: FlowAction::Tap,
-            screen_hash_before: 0,
-            place: None,
+            ..FlowStep::new(app, FlowAction::Tap)
         }],
-        successes: 2,
-        failures: 0,
-        last_used_ms: 5,
-        retired: false,
-    }
+    )
 }
 
-/// A routine's key has no signs, and neither has the trigger made from it. The routine is
-/// replayed for the words it was learned from, signs or not, and so is its skill.
+/// A routine's key says which signs were asked for, and so does the trigger made from it. The
+/// skill is taken for the words the routine was learned from, and not for another sign.
 #[test]
 fn a_skill_made_from_a_routine_matches_the_words_it_was_learned_from() {
-    for (task, key) in [
-        ("Set the brightness to 50%", "set brightness to 50"),
-        ("Open Disney+", "open disney"),
+    for (task, key, other) in [
+        (
+            "Set the brightness to 50%",
+            jarvis_memory::intent_key("Set the brightness to 50%"),
+            "Set the brightness to 50",
+        ),
+        (
+            "Open Disney+",
+            jarvis_memory::intent_key("Open Disney+"),
+            "Open Disney",
+        ),
         (
             "Search for C++ in the notes of Sam",
-            "search for c in notes of {1}",
+            "search for c++ in notes of {1}".to_owned(),
+            "Search for C# in the notes of Sam",
+        ),
+        (
+            "Set the freezer to -20",
+            jarvis_memory::intent_key("Set the freezer to -20"),
+            "Set the freezer to 20",
         ),
     ] {
         let mut s = SkillStore::new();
-        s.promote_flow(&flow(key, SETTINGS), "Learned", 1).unwrap();
+        s.promote_flow(&flow(&key, SETTINGS), "Learned", 1).unwrap();
         let m = s.match_task(task);
         assert!(m.len() == 1 && m[0].exact, "{task:?}: {m:?}");
+        let m = s.match_task(other);
+        assert!(m.iter().all(|m| !m.exact), "{other:?}: {m:?}");
     }
-    // The owner's own phrase for the same skill has its signs.
-    let mut s = SkillStore::new();
-    let id = s
-        .promote_flow(&flow("open disney", SETTINGS), "Learned", 1)
-        .unwrap();
-    let mut skill = s.get(&id).unwrap().clone();
-    skill.triggers = vec!["volume +".into()];
-    s.update(skill, 2).unwrap();
-    assert!(s.match_task("volume -").is_empty());
 }
 
 #[test]

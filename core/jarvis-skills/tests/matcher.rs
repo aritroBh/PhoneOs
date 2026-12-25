@@ -98,6 +98,37 @@ fn slots_capture_from_the_original_text() {
     assert!(s.match_task("mom text hi").is_empty());
 }
 
+/// WF-7: a value is what the owner wrote: with its sign, its currency and its symbols.
+#[test]
+fn a_slot_value_keeps_its_sign_and_its_symbols() {
+    for (trigger, task, value) in [
+        ("call {it}", "call +49 170 1234567", "+49 170 1234567"),
+        (
+            "set the thermostat to {it}",
+            "Set the thermostat to -5",
+            "-5",
+        ),
+        (
+            "set the thermostat to {it} degrees",
+            "set the thermostat to -.5 degrees",
+            "-.5",
+        ),
+        ("pay bob {it}", "pay Bob $20.", "$20"),
+        ("search for {it}", "search for C++", "C++"),
+        ("tip {it} percent", "tip 12.5 percent", "12.5"),
+    ] {
+        let s = store_with(vec![Skill {
+            id: "s".into(),
+            name: "S".into(),
+            triggers: vec![trigger.into()],
+            params: vec![param("it", true)],
+            ..Skill::default()
+        }]);
+        let m = s.match_task(task);
+        assert_eq!(best(&m).args["it"], value, "{task}");
+    }
+}
+
 #[test]
 fn slot_followed_by_literal_takes_the_shortest_capture() {
     let s = store_with(vec![Skill {

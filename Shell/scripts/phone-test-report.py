@@ -591,6 +591,8 @@ def chip(r):
         todo.append("The engine on the iPhone was built without %s, which makes it several times slower: build-xcframework.sh" % " and ".join(without))
     elif front.get("engine_accelerate"):
         said += " The engine uses them, and Accelerate."
+    if front.get("engine_gpu"):
+        todo.append("The engine found a graphics chip, which iOS refuses behind another app: build it without Metal (build-xcframework.sh)")
     if has["sme2"]:
         said += " Its matrix unit is %s bits wide; Accelerate uses it by itself." % step.get("sme_bits")
     if step.get("gpu_behind"):
@@ -602,11 +604,14 @@ def chip(r):
 def activity(r):
     step = r.step("home")
     state = step.need("activity")
+    place = ""
+    if len(step.numbers("activity_frame")) == 4:
+        place = " On the Home Screen it is a %s at %d, %d, %d by %d points." % (str(step.get("activity_role")).replace("_", " "), *step.numbers("activity_frame"))
     if state == "seen" and step.number("updates_seen") == step.number("updates"):
-        return change("All %d updates arrived, after %s." % (step.number("updates"), ms(step.number("seen_after_ms") or 0)),
+        return change("All %d updates arrived, after %s.%s" % (step.number("updates"), ms(step.number("seen_after_ms") or 0), place),
                       "RunActivityController: the step count can be relied on; docs/ARCHITECTURE.md says that nothing depends on it")
     if state == "seen":
-        return keep("%d of %d updates arrived." % (step.number("updates_seen"), step.number("updates")), "Nothing may depend on it")
+        return keep("%d of %d updates arrived.%s" % (step.number("updates_seen"), step.number("updates"), place), "Nothing may depend on it")
     if state == "not_seen":
         return keep("No update was seen: iOS drops them, or the runner cannot read the Dynamic Island.", "Look at the lock screen once by hand")
     raise Unanswered("the Live Activity could not start (%s)" % str(state).replace("_", " "))
@@ -743,6 +748,8 @@ def runner_limit(r):
     said = []
     if percent and seconds:
         said.append("it may use %d %% over %d s, says iOS" % (percent, seconds))
+    if link.number("runner_free_mb") is not None:
+        said.append("it could still have %s of memory" % mb(link.number("runner_free_mb")))
     # 30 s in any 60, as for the engine: iOS ends a process at 48.
     reads = 30000 / max(costs) if costs and max(costs) else None
     step = r.step("work").number("runner_step_ms")

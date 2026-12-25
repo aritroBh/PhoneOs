@@ -112,14 +112,16 @@ fn sound_a_voice_replay_of_the_owners_flow_asks_before_typing() {
     assert!(!r.confirms.is_empty(), "nothing was asked: {:?}", r.acts);
 }
 
-/// The owner's flow is slotted ("search {1}"): a voice task "Search knives and forks" fills
-/// the slot from heard words, and that typing is asked for too.
+/// The owner's flow is slotted ("search {1}"): a voice task "Search kitchen knives" fills
+/// the slot from heard words, and that typing is asked for too. (Before: "Search knives and
+/// forks"; a value that goes on with "and" is no plain value any more and goes to the model,
+/// so it would not show what a replay does.)
 #[test]
 fn sound_a_voice_replay_with_a_heard_slot_value_asks_before_typing() {
     let memory = owner_taught();
     let r = run_spec(
         config(),
-        TaskSpec::new("v1", "Search knives and forks").from_origin(TaskOrigin::Voice),
+        TaskSpec::new("v1", "Search kitchen knives").from_origin(TaskOrigin::Voice),
         memory,
         search_phone(),
         Script::model(&[r#"{"action":"done","summary":"ok"}"#]).decisions(&[]),

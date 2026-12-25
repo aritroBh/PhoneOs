@@ -71,7 +71,8 @@ public struct ConnectionSettings: Codable, Sendable, Equatable {
         shortcut.name = shortcut.name.trimmingCharacters(in: .whitespacesAndNewlines)
         shortcut.purpose = shortcut.purpose.trimmingCharacters(in: .whitespacesAndNewlines)
         if let problem = shortcut.problem { throw problem }
-        guard !shortcuts.contains(where: { $0.id != shortcut.id && $0.name == shortcut.name }) else { throw .listedAlready }
+        // Two names that read the same to the model could not be told apart in a call either.
+        guard !shortcuts.contains(where: { $0.id != shortcut.id && PlainText.key($0.name) == PlainText.key(shortcut.name) }) else { throw .listedAlready }
         if let at = shortcuts.firstIndex(where: { $0.id == shortcut.id }) {
             shortcuts[at] = shortcut
         } else {
@@ -177,19 +178,19 @@ public struct ListedShortcut: Codable, Sendable, Equatable, Identifiable {
         }
     }
 
-    /// The core shows a tool's name up to this length in its questions; longer names could not
-    /// be told apart there.
+    /// The core shows a tool's name up to this length (in scalars) in its questions; longer
+    /// names could not be told apart there.
     public static let maxName = 60
     /// One line of a prompt.
     public static let maxPurpose = 140
 
     public var problem: Problem? {
         if name.isEmpty { return .noName }
-        if name.count > Self.maxName { return .nameTooLong }
+        if name.unicodeScalars.count > Self.maxName { return .nameTooLong }
         // What the question shows must be what runs: a name with characters that are not drawn
         // is not listed.
         if name.unicodeScalars.contains(where: Self.isNotDrawn) { return .nameUnusable }
-        if purpose.count > Self.maxPurpose { return .purposeTooLong }
+        if purpose.unicodeScalars.count > Self.maxPurpose { return .purposeTooLong }
         return nil
     }
 

@@ -152,14 +152,10 @@ struct Around {
     beside: Vec<(String, String)>,
     /// What a trigger without slots says.
     said: Said,
-    /// The trigger was made from a learned routine's key, which has no signs. The routine is
-    /// replayed whatever signs the request has, so the skill made from it ignores them too.
-    from_routine: bool,
 }
 
 impl Around {
-    /// `flow_keys`: the keys of the routines the skill was made from.
-    fn new(trigger: &str, flow_keys: &[String]) -> Self {
+    fn new(trigger: &str) -> Self {
         let mut texts = Vec::new();
         let mut rest = trigger;
         while let Some((before, slot)) = rest.split_once('{') {
@@ -184,8 +180,6 @@ impl Around {
             texts,
             beside,
             said: said(trigger),
-            // `SkillStore::promote_flow` names the slots of a key.
-            from_routine: flow_keys.iter().any(|k| k.replace('{', "{slot") == trigger),
         }
     }
 
@@ -193,20 +187,19 @@ impl Around {
     /// places of the slots' values in the trigger's order.
     fn same_signs(&self, text: &str, values: &[Range<usize>]) -> bool {
         let mut from = 0usize;
-        self.from_routine
-            || self.texts.iter().enumerate().all(|(i, own)| {
-                let value = values.get(i);
-                let to = value.map_or(text.len(), |v| v.start);
-                let mut said = value
-                    .and_then(|v| text.get(v.clone()))
-                    .unwrap_or("")
-                    .chars();
-                let next = said.find(|c| c.is_alphanumeric());
-                let asked = text.get(from..to).unwrap_or("");
-                from = value.map_or(to, |v| v.end);
-                // Read before the same value: a dash is a minus only before a number.
-                said_within(own, i > 0, next).same_signs(&said_within(asked, i > 0, next))
-            })
+        self.texts.iter().enumerate().all(|(i, own)| {
+            let value = values.get(i);
+            let to = value.map_or(text.len(), |v| v.start);
+            let mut said = value
+                .and_then(|v| text.get(v.clone()))
+                .unwrap_or("")
+                .chars();
+            let next = said.find(|c| c.is_alphanumeric());
+            let asked = text.get(from..to).unwrap_or("");
+            from = value.map_or(to, |v| v.end);
+            // Read before the same value: a dash is a minus only before a number.
+            said_within(own, i > 0, next).same_signs(&said_within(asked, i > 0, next))
+        })
     }
 }
 
@@ -305,8 +298,7 @@ pub(crate) fn compile(skill: &Skill) -> CompiledSkill {
         .enumerate()
         .filter_map(|(index, t)| {
             let parts = parse_trigger(t).ok()?;
-            let trigger =
-                CompiledTrigger::new(index, parts, None, Around::new(t, &skill.flow_keys));
+            let trigger = CompiledTrigger::new(index, parts, None, Around::new(t));
             let mut all = trigger.said_as_phrases();
             all.insert(0, trigger);
             Some(all)
@@ -439,11 +431,7 @@ pub(crate) fn match_compiled(
 /// `(score, exact)` of a literal trigger.
 fn match_literal(t: &CompiledTrigger, req: &Request<'_>) -> Option<(u32, bool)> {
     let own = &t.around.said;
-    let words = || {
-        let lits = t.lits.iter().map(String::as_str);
-        lits.eq(req.tokens.iter().copied())
-    };
-    if own.same(&req.said) || t.around.from_routine && words() {
+    if own.same(&req.said) {
         return Some((SCORE_EXACT, true));
     }
     let lit_set: BTreeSet<&str> = own.tokens.iter().map(String::as_str).collect();

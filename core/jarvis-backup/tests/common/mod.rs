@@ -230,54 +230,56 @@ pub fn workflow(rng: &mut Rng) -> Workflow {
     }
 }
 
-fn step(app: &str, label: &str, action: FlowAction) -> FlowStep {
+fn step(app: &str, called: &str, action: FlowAction) -> FlowStep {
     FlowStep {
         fingerprint: Some(42),
         role: Some(Role::Button),
-        label: label.to_owned(),
-        app_bundle_id: app.to_owned(),
-        action,
+        called: called.to_owned(),
         screen_hash_before: 99,
         place: Some(format!("app:{app}")),
+        ..FlowStep::new(app, action)
     }
 }
 
+/// A routine that opens `app` and types the first of `words` there (a memory keeps no typed
+/// text that is not in the request).
 pub fn flow(words: &str, app: &str) -> Flow {
+    let typed = words.split(' ').next().unwrap();
     Flow {
-        id: jarvis_memory::flow_id(words, app),
-        app_bundle_id: app.to_owned(),
-        intent_key: words.to_owned(),
-        steps: vec![
-            step(
-                "com.apple.springboard",
-                "",
-                FlowAction::OpenApp {
-                    app: app.to_owned(),
-                },
-            ),
-            step(app, "Wi-Fi", FlowAction::Tap),
-            step(
-                app,
-                "Search",
-                FlowAction::Type {
-                    text: FlowText::Literal {
-                        text: "garden".to_owned(),
-                    },
-                    submit: true,
-                },
-            ),
-            step(
-                app,
-                "",
-                FlowAction::Scroll {
-                    direction: Direction::Down,
-                },
-            ),
-        ],
         successes: 5,
         failures: 1,
         last_used_ms: 1_000,
-        retired: false,
+        ..Flow::new(
+            words.to_owned(),
+            app.to_owned(),
+            vec![
+                step(
+                    "com.apple.springboard",
+                    "",
+                    FlowAction::OpenApp {
+                        app: app.to_owned(),
+                    },
+                ),
+                step(app, "Wi-Fi", FlowAction::Tap),
+                step(
+                    app,
+                    "Search",
+                    FlowAction::Type {
+                        text: FlowText::Literal {
+                            text: typed.to_owned(),
+                        },
+                        submit: true,
+                    },
+                ),
+                step(
+                    app,
+                    "",
+                    FlowAction::Scroll {
+                        direction: Direction::Down,
+                    },
+                ),
+            ],
+        )
     }
 }
 

@@ -19,15 +19,19 @@ struct ContactTools {
         let same = found.filter { PlainText.key($0.name) == given }
         let word = found.filter { PlainText.key($0.name).split(separator: " ").contains { $0 == given } }
         let ordered = same.isEmpty ? word + found.filter { !word.contains($0) } : same
+        // Whoever is called only "Sam" is not the only Sam: the others are named as well.
+        let others = same.isEmpty ? [] : word.filter { !same.contains($0) }
+        let more = others.isEmpty ? "" : " \(others.count) more \(others.count == 1 ? "has" : "have") “\(PlainText.line(name, max: 60))” in the name: "
+            + ResultList.fitting(others.prefix(Self.maxPeople).map { PlainText.line($0.name, max: 60) }).text + (others.count > Self.maxPeople ? "; and others." : ".")
         guard !ordered.isEmpty else {
             let limit = await onlyChosen() ? " Jarvis sees only the contacts chosen for it in iOS." : ""
             throw ToolError.failed("Nobody in the contacts is called “\(PlainText.line(name, max: 60))”.\(limit)")
         }
         let shown = ordered.prefix(Self.maxPeople).map(entry)
         let (text, listed) = ResultList.fitting(Array(shown))
-        guard ordered.count > 1 else { return "\(text)." }
+        guard ordered.count > 1 else { return "\(text).\(more)" }
         let cut = listed < ordered.count ? ", the first \(listed)" : ""
-        return "\(ordered.count) people\(cut): \(text)."
+        return "\(ordered.count) people\(cut): \(text).\(more)"
     }
 
     /// `Alex Rivera (Acme): mobile +1 555 0142, mail alex@example.com`
