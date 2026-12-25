@@ -175,6 +175,7 @@ enum GalleryScreens {
         .start("restore-preview", with: [handedOver], pages: true, .type(passphrase + "\n", into: "restore.passphrase"), .wait("restore.made")),
         .then("restore-list", .tap("restore.list.workflows"), .show("restore.workflows.0")),
         .then("restore-done", pages: true, .tap("restore.restore"), .wait("restore.done")),
+        .then("restore-switch-on", .tapSwitch("restore.on.leaving-work"), .wait("fileWords.title")),
         .start("restore-damaged", with: ["-jarvis-open-damaged-backup"], .wait("restore.ended")),
     ]
 

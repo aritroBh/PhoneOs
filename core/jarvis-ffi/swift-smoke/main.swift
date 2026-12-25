@@ -752,7 +752,7 @@ do {
 
     let run = try JarvisWorkflowRun(workflow: morning, limits: try defaultRunLimits())
     var effect = try run.step(nowMs: 100, event: .start, skills: skills)
-    if case let .startSession(task, skill, _) = effect {
+    if case let .startSession(task, skill, _, _) = effect {
         check("a skill step starts a session with its SkillContext",
               task == "turn off wi-fi" && skill?.id == "wifi-off" && skill?.confineToApps == true,
               "\(effect)")

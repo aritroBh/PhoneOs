@@ -103,6 +103,89 @@ const AGAIN_INSIDE: &[&str] = &[
     "กลับ",
 ];
 
+/// What Mail and Messages call the field for who gets it, by language, without the colon.
+/// (English, and what a payment calls it: `jarvis_safety::strong_recipient_field_name`.)
+const RECIPIENT: &[&str] = &[
+    "an",
+    "aan",
+    "à",
+    "para",
+    "a",
+    "către",
+    "till",
+    "til",
+    "do",
+    "komu",
+    "címzett",
+    "kime",
+    "kepada",
+    "đến",
+    "кому",
+    "προς",
+    "إلى",
+    "אל",
+    "प्रति",
+    "宛先",
+    "收件人",
+    "받는 사람",
+    "ถึง",
+];
+/// What an empty field says that has to be filled in, by language.
+const REQUIRED: &[&str] = &[
+    "required",
+    "erforderlich",
+    "pflichtfeld",
+    "verplicht",
+    "obligatoire",
+    "requis",
+    "obligatorio",
+    "requerido",
+    "obbligatorio",
+    "richiesto",
+    "obrigatório",
+    "necessário",
+    "obligatoriu",
+    "necesar",
+    "obligatoriskt",
+    "krävs",
+    "påkrævet",
+    "påkrevd",
+    "obowiązkowe",
+    "wymagane",
+    "povinné",
+    "vyžadováno",
+    "kötelező",
+    "zorunlu",
+    "gerekli",
+    "wajib",
+    "bắt buộc",
+    "обязательно",
+    "обов'язково",
+    "обов’язково",
+    "απαιτείται",
+    "υποχρεωτικό",
+    "مطلوب",
+    "חובה",
+    "נדרש",
+    "आवश्यक",
+    "必須",
+    "必填",
+    "필수",
+    "จำเป็น",
+];
+
+/// A field called `name` is for who gets the message, in another language than English.
+pub(crate) fn names_a_recipient(name: &str) -> bool {
+    let name = name.trim_matches(|c: char| c.is_whitespace() || matches!(c, ':' | '：'));
+    RECIPIENT.contains(&name.to_lowercase().as_str())
+}
+
+/// The label or the placeholder of a field says that it has to be filled in.
+pub(crate) fn says_required(text: &str) -> bool {
+    let text = text.trim().to_lowercase();
+    text.ends_with('*') || REQUIRED.iter().any(|w| text.contains(w))
+}
+
 /// The owner's answer to a question is a question itself ("Which ones are there?").
 pub(crate) fn asks_back(answer: &str) -> bool {
     let first = words(answer).next();

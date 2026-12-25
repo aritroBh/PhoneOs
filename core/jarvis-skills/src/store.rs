@@ -359,6 +359,7 @@ impl SkillStore {
             updated_ms: now_ms,
             runs: 0,
             last_run_ms: None,
+            from_file: false,
         };
         self.add(skill)?;
         Ok(id)
