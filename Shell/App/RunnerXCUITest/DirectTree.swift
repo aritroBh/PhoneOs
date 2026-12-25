@@ -101,13 +101,28 @@ struct DirectTree {
         return PrivateCalls.object(app, "accessibilityElement") as? NSObject
     }
 
+    /// XCTest's own way to the element at a point raised once: it is not taken again.
+    private static var hitRaises = false
+    /// Why the last question for a point had no answer, for the tests.
+    private(set) static var noHit: String?
+
     /// The process of the element at a point of the upright screen; `nil` when iOS does not tell.
     /// One question of about 25 ms on an iPhone, whatever the size of the app's tree.
     func process(atX x: Double, y: Double) -> Int32? {
-        guard let hit else { return nil }
-        var error: NSError?
-        let element = try? PrivateCalls.catching { hit.code(client, hit.name, CGPoint(x: x, y: y), &error) }
-        return (element as? NSObject).flatMap { PrivateCalls.process(of: $0) }
+        let point = CGPoint(x: x, y: y)
+        if let hit, !Self.hitRaises {
+            var error: NSError?
+            do {
+                let element = try PrivateCalls.catching { hit.code(client, hit.name, point, &error) }
+                if let process = (element as? NSObject).flatMap({ PrivateCalls.process(of: $0) }) { return process }
+            } catch {
+                Self.hitRaises = true
+            }
+        }
+        var why: NSString?
+        let element = JarvisElementAtPoint(point, 0.3, &why) as? NSObject
+        Self.noHit = why as String?
+        return element.flatMap { PrivateCalls.process(of: $0) }
     }
 
     /// The processes of the apps iOS counts as active.
