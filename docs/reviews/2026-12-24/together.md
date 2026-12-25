@@ -6,12 +6,12 @@ What forty passes on the safety gate and twelve reviews of single areas had not 
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| SEC-1 | medium | A page can make Jarvis itself tell the owner to type a password or a one-time code into it, and Jarvis leaves out the warnings it has for exactly this case | reported |
+| SEC-1 | medium | A page can make Jarvis itself tell the owner to type a password or a one-time code into it, and Jarvis leaves out the warnings it has for exactly this case | fixed in dd05ef9c |
 | SEC-2 | medium | What the owner answers to a question that a page put into Jarvis's mouth can be handed to that page by taps, without a question, and the question never said that it came from the page | reported |
 | SEC-3 | medium | Sentences from somebody else's backup file are offered on Ask as your own recent tasks, and one touch runs them as if you had written them | fixed in `f2f6870b` |
 | SEC-4 | medium | A restored file can give one app the name of another: "message Anna on WhatsApp" then opens Telegram, and Jarvis's own screens and its question call it WhatsApp | reported |
 | SEC-5 | medium | The words of a skill or workflow from somebody else's file count as your own words once it is switched on, and the switch does not show those words | reported |
-| SEC-6 | low | The restore page says a skill works "Only in Weather" and does not say that it may also read where you are | reported |
+| SEC-6 | low | The restore page says a skill works "Only in Weather" and does not say that it may also read where you are | fixed in `98994fe6` |
 | SEC-7 | medium | An app the owner sets to Denied is read and operated all the same, when its ID was once typed in other capitals | reported |
 | SEC-8 | low | Setting one app to Trusted also trusts every app whose ID goes on after it, and the first-use question never comes | reported |
 | SEC-9 | medium | While Jarvis waits for you to sign in, a watching device can read whatever other app you open meanwhile, although the core itself does not read that app | reported |

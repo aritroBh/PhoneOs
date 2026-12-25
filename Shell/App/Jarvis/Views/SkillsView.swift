@@ -478,7 +478,7 @@ struct SkillDetailView: View {
                         GuardrailRow(title: skill.confineToApps ? "Stays inside" : "Works in",
                                      value: appsLine(skill), identifier: "skill.detail.apps")
                         Divider().overlay(Theme.bezel)
-                        GuardrailRow(title: "App actions", value: toolsLine(skill), identifier: "skill.detail.tools")
+                        GuardrailRow(title: "App actions", value: skill.toolsLine, identifier: "skill.detail.tools")
                         Divider().overlay(Theme.bezel)
                         GuardrailRow(title: "Your rules", value: "Always apply", identifier: "skill.detail.rules")
                     }
@@ -540,11 +540,6 @@ struct SkillDetailView: View {
 
     private func appsLine(_ skill: Skill) -> String {
         skill.apps.isEmpty ? "Any app your rules allow" : skill.apps.map(model.name(ofApp:)).joined(separator: ", ")
-    }
-
-    private func toolsLine(_ skill: Skill) -> String {
-        if !skill.tools.isEmpty { return skill.tools.joined(separator: ", ") }
-        return skill.confineToApps ? "Only those of these apps" : "All that your rules allow"
     }
 }
 

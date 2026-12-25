@@ -8,7 +8,7 @@
     clippy::indexing_slicing
 )]
 
-use jarvis_observe::{screen_digest, screen_digest_input};
+use jarvis_observe::{screen_digest, screen_digest_input, ScreenDigest};
 use jarvis_proto::fixtures::{keyboard, node, rect, screen, text, IPHONE_SIZE};
 use jarvis_proto::{Role, Screen, UiNode};
 
@@ -79,6 +79,18 @@ fn texts_and_groups_do_not_run_into_each_other() {
     };
     assert_ne!(row("Pay Bob", "20"), row("Pay Bo", "b20"));
     assert_ne!(row("Pay", ""), row("", "Pay"));
+    // An app may write the sign that begins a text into its own texts.
+    let field = |label: &str, value: Option<&str>, id: Option<&str>, hint: &str| {
+        let mut n = node(Role::Cell, label, rect(16.0, 200.0, 361.0, 44.0));
+        n.value = value.map(str::to_owned);
+        n.identifier = id.map(str::to_owned);
+        n.placeholder = Some(hint.to_owned());
+        screen_digest(&page(vec![n]))
+    };
+    assert_ne!(
+        field("Pay", Some("Bob"), None, "a\u{1}b"),
+        field("Pay\u{1}Bob", None, Some("a"), "b")
+    );
     let frame = rect(16.0, 200.0, 361.0, 44.0);
     let cell = |children: Vec<UiNode>| UiNode::new(Role::Cell, frame).with_children(children);
     let (one, two) = (|| text("Bob", frame), || text("20", frame));
@@ -91,6 +103,21 @@ fn texts_and_groups_do_not_run_into_each_other() {
     for (i, a) in digests.iter().enumerate() {
         assert!(digests.iter().skip(i + 1).all(|b| a != b), "{i}");
     }
+}
+
+/// A question names the screen it was asked on by the digest in letters and digits: another
+/// screen has another name.
+#[test]
+fn a_screen_is_named_by_all_of_its_digest() {
+    let name = |label: &str| {
+        let button = node(Role::Button, label, rect(16.0, 200.0, 361.0, 44.0));
+        screen_digest(&page(vec![button])).to_hex()
+    };
+    let buy = name("Buy");
+    assert!(buy.len() == 64 && buy.bytes().all(|b| b.is_ascii_hexdigit()));
+    assert_eq!(buy, name("Buy"));
+    assert_ne!(buy, name("Sell"));
+    assert_eq!(ScreenDigest::default().to_hex(), "0".repeat(64));
 }
 
 /// What a password field holds never enters the digest, whether the field says so by its
