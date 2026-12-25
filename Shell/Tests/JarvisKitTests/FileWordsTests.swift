@@ -72,7 +72,7 @@ struct FileWordsTests {
         try phone.workflows.setEnabled(true, id: workflow.id)
         // A run of the others does not make them the owner's.
         for other in phone.skills.skills.dropFirst() { try phone.skills.recordRun(id: other.id) }
-        #expect(phone.skills.skills.dropFirst().allSatisfy(\.fromFile))
+        #expect(phone.skills.skills.dropFirst().allSatisfy { $0.fromFile })
     }
 
     @Test("an entry from before there was a mark is the owner's own")
@@ -111,6 +111,8 @@ struct FileWordsTests {
         let entry = { (mark: String) in
             #"{"workflows":[{"id":"w","name":"Evening","enabled":true,"steps":[{"type":"run_task","text":"Turn off Wi-Fi"}]\#(mark)}]}"#
         }
+        let folder = app.library.fileURL.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for (mark, fromFile) in [("", false), (#","from_file":true"#, true)] {
             try Data(entry(mark).utf8).write(to: app.library.fileURL)
             let library = WorkflowLibrary(fileURL: app.library.fileURL, skills: app.skills)
