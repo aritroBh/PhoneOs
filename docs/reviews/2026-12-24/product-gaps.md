@@ -4,7 +4,7 @@ One reader compared the plan, the checklist and the owner's requests with the co
 
 | Id | Severity | What | State |
 |---|---|---|---|
-| GAP-1 | high | The result never reaches the owner: no notification, no spoken answer, nothing brings Jarvis back | open, workflows: (c) the result in a Notify step; (a) the notification is in `9c8016f`; (b) Jarvis back in front: fixed (`AfterRunRuleTests`, `ComeBackTests`), not seen on a phone yet |
+| GAP-1 | high | The result never reaches the owner: no notification, no spoken answer, nothing brings Jarvis back | (c) the result in a Notify step: fixed in 0c7224f6 (`WorkflowResultTests`, `a_notification_says_what_came_out`); (a) the notification is in `9c8016f`; (b) Jarvis back in front: fixed (`AfterRunRuleTests`, `ComeBackTests`), not seen on a phone yet |
 | GAP-2 | high | A run that begins in another app stops with a needless question, or ends at once when that app is on "Never" | small half fixed in 21c99dea (`UnaskedRunTests`): schedules, automations, paired devices and all steps of a workflow begin on Jarvis's own page; open, core (medium half): spoken tasks |
 | GAP-3 | medium | An answer cannot be read again, and a run leaves no record of its steps | fixed: the answer in `66df0218`, the steps in `a80d485c` (`RunLogTests`): a page for each of the last 50 tasks |
 | GAP-4 | high | A workflow or a paired device takes the phone out of the owner's hand without a word | open, background: some seconds before it begins, with Stop. The run already asks for them before its first look, after an unlock and after a long wait (`TaskCenter.tellFirst`, 21c99dea), but nothing answers yet; it begins on Jarvis's own page (GAP-2), and a notification at the start is in `f355dc0a` |
