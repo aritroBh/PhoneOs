@@ -4,11 +4,11 @@ The gate must not ask less after something was added to a screen. The fuzzing (`
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| HID-1 | medium | A character nobody sees takes a label out of the gate's tables: names of icons, hosts, telephone numbers, prices of rows, words of other languages | fixed in `HASH1` |
-| HID-2 | medium | A gap too narrow to be noticed makes a word two words, and a list row content | fixed in `HASH1` |
-| HID-3 | medium | One element that says it is a menu item, anywhere beside it, makes a mail's "Forward" the paging button of the edit menu | fixed in `HASH1` |
-| HID-4 | low | An accent of its own (U+0301) takes words of other languages out of the tables | fixed in `HASH1` |
-| HID-5 | medium | A favourite in Phone is a button, and a tap on it calls unasked | fixed in `HASH1` |
+| HID-1 | medium | A character nobody sees takes a label out of the gate's tables: names of icons, hosts, telephone numbers, prices of rows, words of other languages | fixed in `0bc30744` |
+| HID-2 | medium | A gap too narrow to be noticed makes a word two words, and a list row content | fixed in `0bc30744` |
+| HID-3 | medium | One element that says it is a menu item, anywhere beside it, makes a mail's "Forward" the paging button of the edit menu | fixed in `0bc30744` |
+| HID-4 | low | An accent of its own (U+0301) takes words of other languages out of the tables | fixed in `0bc30744` |
+| HID-5 | medium | A favourite in Phone is a button, and a tap on it calls unasked | fixed in `0bc30744` |
 | HID-6 | medium | What lies under the keyboard is read by nobody: "OK" over "Pay Mallory $500" is pressed unasked | open: to be read as context, together with P42B-4 |
 
 ## HID-1. A character nobody sees
