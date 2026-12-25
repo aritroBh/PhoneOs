@@ -61,6 +61,11 @@ pub struct LocalModelOptions {
     /// memory limit, unlike the mapped file (`localModelMemory` says how much).
     #[uniffi(default = false)]
     pub repack_weights: bool,
+    /// Let Accelerate use as many threads as it likes for a prompt, whatever `threads` says.
+    /// Off, its work stays on the thread of the call. Which is better on a phone is not known
+    /// yet: more threads may be quicker and cost more processor time.
+    #[uniffi(default = false)]
+    pub accelerate_spreads: bool,
 }
 
 /// What a model takes of the memory, in bytes (`localModelMemory`).
@@ -110,6 +115,7 @@ pub struct LocalModelInfo {
     /// What the built-in llama.cpp was compiled to use of the processor, in its own words, and
     /// the devices it found. On an iPhone `DOTPROD = 1`, `MATMUL_INT8 = 1` and the device
     /// `BLAS` (Accelerate) must be in it: without them it is several times slower.
+    /// `Accelerate on one thread` follows where that is so (`accelerateSpreads`).
     #[uniffi(default = "")]
     pub system_info: String,
 }
@@ -400,6 +406,7 @@ impl From<LocalModelOptions> for l::ModelOptions {
             threads: o.threads,
             template: o.template.into(),
             repack_weights: o.repack_weights,
+            accelerate_spreads: o.accelerate_spreads,
         }
     }
 }
@@ -553,6 +560,7 @@ mod tests {
             threads: 0,
             template: LocalModelTemplate::FromFile,
             repack_weights: false,
+            accelerate_spreads: false,
         };
         let path = "/nonexistent.gguf".to_owned();
         let need = local_model_memory(path.clone(), options);

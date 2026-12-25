@@ -190,8 +190,9 @@ pub(crate) struct Uses {
     /// The whole app.
     app: Use,
     /// The threads that compute, as if they were one. Each call has a new one, for which iOS
-    /// would count from the start again; but Accelerate has helpers of its own that go on from
-    /// call to call, and they are never busier than the thread they help.
+    /// would count from the start again; but if Accelerate may use helpers
+    /// ([`ModelOptions::accelerate_spreads`](crate::ModelOptions::accelerate_spreads)), these go
+    /// on from call to call, and they are never busier than the thread they help.
     own: Use,
     /// The sum of those threads' clocks.
     own_used: Duration,
