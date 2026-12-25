@@ -201,13 +201,16 @@ impl Backup {
         let store = SkillStore::from_json(json).map_err(|_| BackupError::Malformed {
             what: "skills that are none",
         })?;
+        let own = jarvis_skills::built_in_skills();
         self.skills = store
             .list()
             .iter()
             .map(|skill| Skill {
-                // Only the app ships skills.
+                // Only the app ships skills: what else says so is the file's own claim.
                 kind: match skill.kind {
-                    SkillKind::BuiltIn => SkillKind::Written,
+                    SkillKind::BuiltIn if !own.iter().any(|o| same_skill(o, skill)) => {
+                        SkillKind::Written
+                    }
                     kind => kind,
                 },
                 ..definition_of_skill(skill)

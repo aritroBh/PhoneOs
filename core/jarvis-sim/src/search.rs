@@ -121,7 +121,7 @@ fn contents(app: &AppRuntime, def: &FindDef, query: &str) -> Vec<Found> {
                 label: render_string(&def.label, &env),
                 subtitle: render_string(&def.subtitle, &env),
                 open: Effect::Launch {
-                    app: app.def.id.clone(),
+                    app: app.def.twin.as_ref().map_or(&app.def.id, |t| &t.id).clone(),
                     with: BTreeMap::new(),
                     then: def.then.clone(),
                 },

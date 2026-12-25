@@ -105,6 +105,8 @@ pub const MAX_FAILED_STARTS: u32 = 3;
 /// after it was lost. The end of an interruption is not always reported, and sometimes too
 /// early. Only while Jarvis is in front and something would listen.
 pub const SESSION_RETRY_MS: [u64; 5] = [1_000, 2_000, 4_000, 5_000, 8_000];
+/// "Try it" ends by itself when the wake phrase was not heard for this long.
+pub const TRIAL_MS: u64 = 30_000;
 
 /// Requests remembered as "a stop was heard while it was starting" after their start
 /// timed out (so their late start says "Stopped."): the most recent ones.
@@ -293,6 +295,9 @@ pub struct VoiceSession {
     /// The transcript that waits for Start beside the phases, while the wake word goes on
     /// listening (with the owner's setting for other apps; without it, [`Phase::Confirming`]).
     row: Option<Row>,
+    /// The owner tries whether the wake phrase is heard, until then: it is reported, and
+    /// whatever else is heard does nothing, now and later.
+    trial_until: Option<u64>,
     /// A partial stop outside Listening, waiting for the endpoint.
     pending_stop: Option<PendingStop>,
     /// The wake-word engine reported the wake phrase, and the recogniser is looking for it (or
@@ -357,6 +362,7 @@ impl VoiceSession {
             may_go_on: false,
             went_on: false,
             row: None,
+            trial_until: None,
             pending_stop: None,
             check: None,
             stream: Stream::default(),
@@ -392,6 +398,9 @@ impl VoiceSession {
             interrupted: self.interrupted,
             keeps_microphone: self.keeps_the_microphone(),
             needs_owner: self.waits_for_the_owner(),
+            tries_again: self.tries_again(),
+            can_try: self.may_try(),
+            trying: self.trying(),
         }
     }
 
@@ -438,7 +447,14 @@ impl VoiceSession {
             VoiceEvent::SettingsChanged(settings) => self.on_settings(&mut out, settings),
             VoiceEvent::TranscriptConfirmed { text } => self.on_confirmed(&mut out, &text),
             VoiceEvent::TranscriptDiscarded => self.clear_row(&mut out),
+            VoiceEvent::TryWakeWord { on } => self.on_try(&mut out, on),
         }
+        // A request is listened for only while the microphone may run: what was heard of it is
+        // discarded, not started when it may again.
+        if matches!(self.phase, Phase::Listening(_)) && !self.can_listen() {
+            self.end_exchange(&mut out, None);
+        }
+        self.settle_trial();
         self.settle_row(&mut out);
         if !was_stop_context && self.stop_context() {
             // What the current stream heard before the stop context began is not read as a
@@ -500,6 +516,7 @@ impl VoiceSession {
     /// "Hey Jarvis" opens an exchange now.
     fn wake_phrase_counts(&self) -> bool {
         self.phase == Phase::Idle
+            && !self.trying()
             && self.check.is_none_or(|c| !c.stops_only)
             && !self.other_task
             && self.hands_free()
@@ -518,6 +535,10 @@ impl VoiceSession {
             return;
         }
         self.it_listens(out);
+        if self.trying() {
+            self.heard_in_trial(out, sure);
+            return;
+        }
         // Something to stop is heard for, covered or not.
         let stops_only = self.other_task || !self.speaking.is_empty();
         if !stops_only && (self.quiet() || self.answer_window() || !self.hands_free()) {
@@ -607,6 +628,71 @@ impl VoiceSession {
         }
     }
 
+    // -----------------------------------------------------------------------------------
+    // "Try it".
+    // -----------------------------------------------------------------------------------
+
+    fn trying(&self) -> bool {
+        self.trial_until.is_some()
+    }
+
+    /// The owner tries whether the wake phrase is heard, or has seen enough. Only where a touch
+    /// can land, and only while nothing else goes on.
+    fn on_try(&mut self, out: &mut Out, on: bool) {
+        if on && self.may_try() {
+            self.trial_until = Some(self.now.saturating_add(TRIAL_MS));
+            self.owner_acts();
+            self.stop_speaking(out);
+            self.close_check(out);
+        } else {
+            self.end_trial();
+        }
+    }
+
+    fn may_try(&self) -> bool {
+        let free = matches!(self.phase, Phase::Idle | Phase::Confirming { .. });
+        self.settings.wake_word && free && !self.other_task && !self.locked && self.active()
+    }
+
+    /// The trial ends when something else begins, when nothing can listen, and by itself after a
+    /// while.
+    fn settle_trial(&mut self) {
+        let over = self.trial_until.is_some_and(|until| self.now >= until);
+        let blocked = self.interrupted || self.resume_blocked;
+        if over || blocked || !self.may_try() {
+            self.end_trial();
+        }
+    }
+
+    /// What was said in the trial starts nothing afterwards: the wake-word engine may report it
+    /// only now, and a recogniser that has heard it is replaced ([`Stream::stale`]).
+    fn end_trial(&mut self) {
+        if self.trial_until.take().is_some() {
+            let tail = self.now.saturating_add(SPEAKING_TAIL_MS);
+            self.quiet_until = self.quiet_until.max(tail);
+        }
+    }
+
+    /// The recogniser listens for the wake phrase (where the wake-word engine cannot): it counts
+    /// where it counts otherwise, at the start of an utterance, and once.
+    fn hear_in_trial(&mut self, out: &mut Out, text: &str) {
+        self.stream.hear(self.now, text, false);
+        if self.stream.is_empty() {
+            return;
+        }
+        self.it_listens(out);
+        self.stream.stale = true;
+        if first_wake_phrase(self.stream.utterance(), false).is_some_and(|p| p.start == 0) {
+            self.consume_stream();
+            self.heard_in_trial(out, true);
+        }
+    }
+
+    fn heard_in_trial(&mut self, out: &mut Out, sure: bool) {
+        self.trial_until = Some(self.now.saturating_add(TRIAL_MS));
+        out.push(VoiceEffect::WakeWordHeard { sure });
+    }
+
     /// Opens (or reopens) Listening for a request on the recogniser, with the cue.
     fn listen_for_request(&mut self, out: &mut Out, ptt: bool) {
         self.swap_to_recognizer(out);
@@ -640,6 +726,10 @@ impl VoiceSession {
 
     fn on_partial(&mut self, out: &mut Out, text: &str) {
         if self.mic == Mic::Off {
+            return;
+        }
+        if self.trying() {
+            self.hear_in_trial(out, text);
             return;
         }
         let open = matches!(self.phase, Phase::Listening(_));
@@ -724,6 +814,12 @@ impl VoiceSession {
 
     fn on_final(&mut self, out: &mut Out, text: &str) {
         if self.mic == Mic::Off {
+            return;
+        }
+        if self.trying() {
+            self.hear_in_trial(out, text);
+            // The recognition is over (the wake word's stream starts a new one).
+            self.reset_stream();
             return;
         }
         if self.mic == Mic::Recognizer {
@@ -1111,7 +1207,7 @@ impl VoiceSession {
     /// switched on again. So the row then waits beside the phases, and "Hey Jarvis" is heard:
     /// what is said takes its place on the phone, and it is there again afterwards.
     fn settle_row(&mut self, out: &mut Out) {
-        let beside = self.listens_in_background();
+        let beside = self.listens_in_background() || self.trying();
         match &mut self.phase {
             Phase::Confirming { text } if beside => {
                 let text = std::mem::take(text);
@@ -1937,6 +2033,14 @@ impl VoiceSession {
         self.settings.wake_word && self.mic == Mic::Off && (blocked || closed)
     }
 
+    /// Nothing listens for the wake phrase that the owner has switched on, and the next try comes
+    /// by itself.
+    fn tries_again(&self) -> bool {
+        let session = self.session_retry.is_some() && self.may_ask_again();
+        let wake = self.can_listen() && self.now < self.wake_retry_at;
+        self.settings.wake_word && self.mic == Mic::Off && !self.locked && (session || wake)
+    }
+
     /// The system has taken the audio session, or does not give it.
     fn session_is_gone(&mut self, out: &mut Out) {
         self.interrupted = true;
@@ -2002,11 +2106,6 @@ impl VoiceSession {
     /// Brings the wake word, the barge-in recogniser and the audio session in line with the
     /// state. The activation goes first, the deactivation last.
     fn reconcile(&mut self, out: &mut Out) {
-        // A request is listened for only while the microphone may run: what was heard of it is
-        // discarded, not started when it may again.
-        if matches!(self.phase, Phase::Listening(_)) && !self.can_listen() {
-            self.end_exchange(out, None);
-        }
         // The stop words are listened for only while something can be stopped.
         let nothing_to_stop = !self.other_task && self.speaking.is_empty();
         let may_check = self.phase == Phase::Idle || self.row_waits_while_another_runs();

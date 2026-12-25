@@ -1004,6 +1004,54 @@ fn the_choice_between_accounts_is_the_owners_unless_the_request_makes_it() {
     assert!(r.prompts[2].contains("the request names another account"));
 }
 
+/// "Do it again" names no account, although the request before did and the model is told of it:
+/// the choice is the owner's.
+#[test]
+fn an_account_named_in_the_request_before_is_not_named_now() {
+    // 25 December 2026, 9:00 UTC, in milliseconds.
+    const NINE: u64 = 1_798_189_200_000;
+    let go = |task: &str, asked_ms: u64, memory: MemoryStore| {
+        let world = World {
+            offers: vec![alex(), sam()],
+            ..acme()
+        };
+        let script = vec![into("Password", "x"), tap("Sign in"), done()];
+        let mut c = case(world, task, script);
+        c.task = c.task.asked_at(asked_ms);
+        c.memory = memory;
+        c.wait = Box::new(|w, n, need| match (n, need) {
+            (_, OwnerNeed::Identity) => w.owner(true),
+            (1, _) => {
+                w.over = Some(FACE_ID);
+                w.after_sheet = alex().fills;
+            }
+            _ => {}
+        });
+        drive(c)
+    };
+    let first = go(
+        "Sign in to Acme with sam@example.com",
+        NINE,
+        MemoryStore::new(),
+    );
+    assert_eq!(first.world.fields[0].text, "sam@example.com");
+    assert_eq!(first.asked(RiskCategory::Credential).len(), 1);
+
+    let r = go("Do it again", NINE + 60_000, first.memory);
+    let line = "Asked just before: \"Sign in to Acme with sam@example.com\" (done)\n";
+    assert!(r.prompts[0].contains(line), "{}", r.prompts[0]);
+    // Nor does the new request ask to sign in: only its own words count.
+    assert_eq!(
+        r.waits[0].2,
+        "Please choose the account in Acme. Your request does not ask to sign in."
+    );
+    assert!(r.asked(RiskCategory::Credential).is_empty());
+    assert_eq!(
+        r.world.fields[0].text, "alex@example.com",
+        "the owner's choice"
+    );
+}
+
 /// No entry of iOS's: the owner types. A pause shorter than the rest is not the end, the
 /// content is never seen, and no step, model call or question is spent.
 #[test]

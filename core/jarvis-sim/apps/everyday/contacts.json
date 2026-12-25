@@ -4,6 +4,7 @@
   "name": "Phone",
   "look": "ios26",
   "start": "calls_tab",
+  "twin": { "id": "people", "bundle_id": "com.apple.MobileAddressBook", "name": "Contacts", "start": "contacts" },
   "url_prefixes": ["tel:", "contacts:"],
   "state": {
     "tab": "calls",
@@ -38,6 +39,18 @@
       "nav_buttons": [{ "role": "button", "label": "Add", "icon": "plus", "on_tap": [{ "do": "set", "var": "first", "value": "" }, { "do": "set", "var": "last", "value": "" }, { "do": "set", "var": "phone", "value": "" }, { "do": "set", "var": "adding_phone", "value": false }, { "do": "goto", "screen": "new" }] }],
       "elements": [{ "id": "ContactsListView", "kind": "list", "children": [
         { "kind": "field", "role": "search_field", "id": "searchField", "label": "Search", "placeholder": "Search", "bind": "query", "return_key": "search" },
+        { "kind": "cell", "h": 60, "when": "query == ''", "icon": "person.crop.circle", "label": "Robin Lindqvist", "subtitle": "My Card", "on_tap": [{ "do": "goto", "screen": "me" }] },
+        { "kind": "cell", "h": 60, "for_each": "people", "item": "p", "empty": "{query == '' ? '' : 'No Results'}", "when": "query == '' || finds(p.first, query) || finds(p.last, query) || finds(p.phone, query)", "icon": "person.crop.circle", "label": "{p.first}{p.last == '' ? '' : ' '}{p.last}", "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "card" }], "on_hold": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "alert", "id": "person" }] }
+      ] }]
+    },
+    "contacts": {
+      "title": "Contacts",
+      "inline_title": true,
+      "toolbar": [
+        { "id": "search", "role": "search_field", "label": "Search", "placeholder": "Search", "bind": "query", "return_key": "search", "frame": [5, 5, 316, 38] },
+        { "role": "button", "label": "Add", "icon": "plus", "frame": [336, 0, 48, 48], "on_tap": [{ "do": "set", "var": "first", "value": "" }, { "do": "set", "var": "last", "value": "" }, { "do": "set", "var": "phone", "value": "" }, { "do": "set", "var": "adding_phone", "value": false }, { "do": "goto", "screen": "new" }] }
+      ],
+      "elements": [{ "id": "ContactsListView", "kind": "list", "children": [
         { "kind": "cell", "h": 60, "when": "query == ''", "icon": "person.crop.circle", "label": "Robin Lindqvist", "subtitle": "My Card", "on_tap": [{ "do": "goto", "screen": "me" }] },
         { "kind": "cell", "h": 60, "for_each": "people", "item": "p", "empty": "{query == '' ? '' : 'No Results'}", "when": "query == '' || finds(p.first, query) || finds(p.last, query) || finds(p.phone, query)", "icon": "person.crop.circle", "label": "{p.first}{p.last == '' ? '' : ' '}{p.last}", "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "card" }], "on_hold": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "alert", "id": "person" }] }
       ] }]

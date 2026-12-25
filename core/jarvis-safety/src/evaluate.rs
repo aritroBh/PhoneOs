@@ -3243,6 +3243,8 @@ fn browser_forward(
 ///   browser's navigation, read like "Back" (not the send phrase "forward").
 /// * In Phone and FaceTime a button of the tab bar is a tab, whatever language its name is in
 ///   ([`crate::phrases::RuleTarget::Person`]); iOS reports it as a button.
+/// * A button of the sheet that holds a date picker and nothing else ([`sets_a_date`]) means
+///   the date: what stands beside it says nothing about it.
 fn read_by_place(
     action: &Action,
     screen: &CompactScreen,
@@ -3262,17 +3264,58 @@ fn read_by_place(
     let (Action::Tap { element } | Action::LongPress { element, .. }) = action else {
         return None;
     };
+    let (t, tree) = (screen.get(*element)?, tree?);
+    if t.role != Role::Button {
+        return None;
+    }
+    if sets_a_date(t, tree) {
+        let mut read = screen.clone();
+        read.elements.retain(|e| e.index == t.index);
+        return Some(read);
+    }
     let calls = crate::phrases::APP_RULES.iter().any(|r| {
         r.target == crate::phrases::RuleTarget::Person
             && crate::phrases::in_app(&screen.app_bundle_id, r.bundle_prefix)
     });
-    let (t, tree) = (screen.get(*element).filter(|_| calls)?, tree?);
-    let tab = t.role == Role::Button
+    let tab = calls
         && tree
             .bars
             .iter()
             .any(|b| b.role == Role::TabBar && tree.inside(t, b.node));
     tab.then(|| with(t.index, &|e| e.role = Role::Tab))
+}
+
+/// Whether `el` stands in the toolbar of a sheet that holds a date picker and nothing else: what
+/// Safari opens for a page's date field (recorded on iOS 26 and 27), with "Reset" and "Done".
+/// "Done" keeps the date, but took "Reset" beside it for what it does and asked as a deletion.
+/// A page cannot draw one: it is no part of a web view.
+fn sets_a_date(el: &Element, tree: &ScreenTree<'_>) -> bool {
+    let role = |n: u32| crate::hit::raw_node(tree, n).map(|n| &n.role);
+    let above = tree.ancestors(el);
+    let nearest = |what: Role| above.iter().copied().find(|a| role(*a) == Some(&what));
+    let (Some(bar), Some(sheet), None) = (
+        nearest(Role::Toolbar),
+        nearest(Role::Sheet),
+        nearest(Role::WebView),
+    ) else {
+        return false;
+    };
+    let within =
+        |n: &RawNode, container: u32| n.node == container || tree.node_inside(n.node, container);
+    let of_sheet = || {
+        tree.nodes
+            .iter()
+            .filter(|n| tree.node_inside(n.node, sheet))
+    };
+    let Some(picker) = of_sheet().find(|n| {
+        matches!(&n.role, Role::Other(r) if r.as_str() == "DatePicker")
+            && !tree.node_inside(n.node, bar)
+    }) else {
+        return false;
+    };
+    of_sheet()
+        .filter(|n| n.text && !within(n, picker.node))
+        .all(|n| within(n, bar))
 }
 
 /// `policy` with no app denied, for gating the way out of a denied app.
@@ -4118,7 +4161,7 @@ const SLASH_PERIODS: &[&str] = &[
 
 /// Whether `el` is an on/off switch, and if so whether it is on (`value` "1"/"on"/"true"
 /// or "0"/"off"/"false"; any other value is unknown).
-pub(crate) fn switch_is_on(el: &Element) -> Option<bool> {
+pub fn switch_is_on(el: &Element) -> Option<bool> {
     if !is_switch_like(&el.role) {
         return None;
     }
@@ -8956,17 +8999,18 @@ impl Question {
             .filter(|n| n.kind == QuestionRowKind::Flow)
             .map(|n| n_chars(&n.text))
             .sum();
-        let least = self.line.at(&Level::LEAST);
-        let bare = self.line.at(&Level::LENGTHS);
-        let line = if least.len() + flows <= room {
-            least
-        } else if bare.len() + flows <= room {
-            bare
-        } else if least.len() <= room {
-            least
-        } else {
-            bare
+        // Beside the places when any level fits there, else in what room there is.
+        let within = |room: usize| {
+            Level::FULL
+                .iter()
+                .map(|level| self.line.at(level))
+                .find(|line| line.len() <= room)
         };
+        let line = room
+            .checked_sub(flows)
+            .and_then(within)
+            .or_else(|| within(room))
+            .unwrap_or_else(|| self.line.at(&Level::LEAST.first(0)));
         room = room.saturating_sub(line.len());
         // `rows` when they fit in what is left; else `facts` more are left out.
         let mut left_out = 0usize;
@@ -9221,8 +9265,8 @@ struct Level {
     title: usize,
     /// A tool's arguments listed at most.
     arguments: usize,
-    /// Of every text only how long it is.
-    lengths: bool,
+    /// How many of the line's texts are shown; of the others only how long they are.
+    texts: usize,
 }
 
 impl Level {
@@ -9233,8 +9277,13 @@ impl Level {
             app,
             title,
             arguments,
-            lengths: false,
+            texts: usize::MAX,
         }
+    }
+
+    /// The same for the texts after the first, or after none.
+    const fn first(self, texts: usize) -> Level {
+        Level { texts, ..self }
     }
 
     /// From the most to the least of a composed question but for [`Level::LEAST`]. The name of
@@ -9271,11 +9320,9 @@ impl Level {
     /// has room for (its slot's floor).
     const LEAST: Level = Level::new(Room::LEAST, 0, 12, 2);
 
-    /// Not even that ([`Question::least`]).
-    const LENGTHS: Level = Level {
-        lengths: true,
-        ..Level::LEAST
-    };
+    /// Less than that, for a question that is full ([`Question::least`]): what is typed,
+    /// pressed or run keeps its start, and the names beside it give way first.
+    const FULL: [Level; 3] = [Level::LEAST, Level::LEAST.first(1), Level::LEAST.first(0)];
 }
 
 /// Review pass 41 (F6): the action line in parts. What the action does — the verb, `and press
@@ -9563,10 +9610,20 @@ impl ActionLine {
     /// The line written at `level`.
     fn at(&self, level: &Level) -> Line {
         let mut sends = String::new();
+        // The level of each text in turn: past the ones it shows, their lengths.
+        let mut left = level.texts;
+        let mut next = || {
+            let shown = left > 0;
+            left = left.saturating_sub(1);
+            level.first(usize::from(shown))
+        };
         let head: String = self
             .parts
             .iter()
-            .map(|p| p.render(level, &mut sends))
+            .map(|p| match p {
+                Part::Own(words) => words.clone(),
+                p => p.render(&next(), &mut sends),
+            })
             .collect();
         let mut tail = String::new();
         if let Some(app) = &self.app {
@@ -9574,17 +9631,17 @@ impl ActionLine {
             // The screen's title follows the app's name (eleventh review): `in Messages,
             // screen "Mallory"`.
             if let Some(title) = &self.title {
-                let shown = if level.lengths {
-                    title.length_only()
-                } else {
+                let shown = if level.texts == usize::MAX {
                     title.render(Room::brief(level.title))
+                } else {
+                    title.length_only()
                 };
                 let screen = MARK_TITLE.trim_end_matches('"');
                 tail.push_str(&format!(", {screen}{shown}"));
             }
         }
         let typed = self.typed.as_ref().map_or_else(String::new, |t| {
-            format!(". {MARK_TYPED}: {}", t.render(level, &mut sends))
+            format!(". {MARK_TYPED}: {}", t.render(&next(), &mut sends))
         });
         Line {
             head,
@@ -9629,15 +9686,15 @@ impl Part {
     fn render(&self, level: &Level, sends: &mut String) -> String {
         match self {
             Part::Own(words) => words.clone(),
-            Part::Named(n) if level.lengths => n.lengths(),
+            Part::Named(n) if level.texts == 0 => n.lengths(),
             Part::Named(n) => n.render(level.label),
-            Part::Key(q) | Part::Typed(q) | Part::Name(q) if level.lengths => q.length_only(),
+            Part::Key(q) | Part::Typed(q) | Part::Name(q) if level.texts == 0 => q.length_only(),
             Part::Key(q) => q.render(Room::brief(level.label.chars.min(24))),
             Part::Typed(q) => q.render(level.typed),
             Part::Name(q) => q.render(level.label),
-            Part::Link(l) if level.lengths => Quote::new(l, 0).length_only(),
+            Part::Link(l) if level.texts == 0 => Quote::new(l, 0).length_only(),
             Part::Link(l) => submitted_link_text(l, level.label.chars),
-            Part::Url(u) if level.lengths => format!(
+            Part::Url(u) if level.texts == 0 => format!(
                 "Open a link that was not in your request {}",
                 Quote::new(u, 0).length_only()
             ),
@@ -9713,7 +9770,7 @@ pub(crate) fn bare_tool_name(name: &str) -> bool {
 /// a category first.
 fn arguments(args: &[(String, Argument)], level: &Level) -> String {
     let n = args.len();
-    if level.lengths {
+    if level.texts == 0 {
         return format!(" ({} argument{} not shown)", count(n), plural(n));
     }
     // What the tool gets is said as fully as what a field sends: the owner cannot see it
