@@ -160,6 +160,9 @@ final class XCUITestPhoneRunner: PhoneRunner {
     /// something (`checkDirect`). Then with `snapshot()`.
     private lazy var direct = DirectTree(permission: permission)
     private var directIsChecked = false
+    /// What came of the last time limit for a tree, for the notes and the tests.
+    private(set) var requestLimit: RequestLimit?
+    private var limitIsNoted = false
     private var reader = BoundedReader()
     /// The app that was opened last, if it was closed before.
     private var fresh = FreshApp()
@@ -701,8 +704,8 @@ final class XCUITestPhoneRunner: PhoneRunner {
         )
     }
 
-    /// Whether trees come from the direct request, whose time limit holds. For the tests and
-    /// the notes: `false` until the first tree.
+    /// Whether trees come from the direct request (`requestLimit`: whether its time limit holds).
+    /// For the tests and the notes: `false` until the first tree.
     var readsDirectly: Bool { directIsChecked && direct != nil }
 
     /// The tree of an app that is there. Throws a `TreeRequestFailure` when it gives none.
@@ -731,9 +734,15 @@ final class XCUITestPhoneRunner: PhoneRunner {
     }
 
     private func read(_ bundleId: String, _ place: NSObject, _ direct: DirectTree) throws -> RawElement {
-        // XCTest can set the limit itself, so it is set before every tree.
-        if !direct.endRequests(after: directIsChecked ? configuration.answerLimit : Self.firstAnswerLimit) {
-            throw TreeRequestFailure.other("no time limit")
+        // XCTest can set the limit itself, so it is set before every tree. Without one the
+        // request is still the better way: it reads what `snapshot()` cannot, and an app that
+        // hangs is left from outside (`leaveHungApp`).
+        let (limit, undo) = direct.endRequests(after: directIsChecked ? configuration.answerLimit : Self.firstAnswerLimit)
+        defer { undo() }
+        requestLimit = limit
+        if let note = limit.note, !limitIsNoted {
+            limitIsNoted = true
+            pendingCommandNotes.append(note)
         }
         let reading = try reader.read(bundleId, at: place, from: direct.source)
         if reading.requests > 1 { pendingCommandNotes.append("the tree came in \(reading.requests) requests of \(reading.levels) levels") }

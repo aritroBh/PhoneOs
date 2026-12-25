@@ -129,6 +129,8 @@ pub struct Recorder {
     /// The bytes of text on the looks kept (see [`MAX_LOOKS_TEXT`]).
     looks_len: usize,
     sensitive_values: Vec<String>,
+    /// Words of the request were meant for a password or code field.
+    secret_words: bool,
     end: Option<(Look, String)>,
 }
 
@@ -166,6 +168,7 @@ impl Recorder {
             text_len: 0,
             looks_len: 0,
             sensitive_values: Vec::new(),
+            secret_words: false,
             end: None,
         }
     }
@@ -187,6 +190,12 @@ impl Recorder {
         if !value.is_empty() {
             self.sensitive_values.push(value.to_owned());
         }
+    }
+
+    /// `text` was meant for a password or code field, into which nothing is typed. When it
+    /// stands in the request, the request is private.
+    pub fn meant_for_a_secret_field(&mut self, text: &str) {
+        self.secret_words |= self.request.wrote(text);
     }
 
     /// Why the session cannot become a flow, if it already cannot.
@@ -609,11 +618,14 @@ impl Recorder {
             .or(self.end.as_ref().map(|(look, _)| look))
     }
 
-    /// Whether the request, or what was typed for it, is private.
-    fn is_private(&self) -> bool {
-        self.request
-            .owner_texts()
-            .any(|t| is_private(t) || holds_value(t, &self.sensitive_values))
+    /// Whether the request, or what was typed for it, is private: nothing is learned from it,
+    /// and no later request is told of it.
+    pub fn is_private(&self) -> bool {
+        self.secret_words
+            || self
+                .request
+                .owner_texts()
+                .any(|t| is_private(t) || holds_value(t, &self.sensitive_values))
             || self.steps.iter().any(|s| match &s.action {
                 // The request held what went into a password or code field.
                 Action::Type { text, .. } => {

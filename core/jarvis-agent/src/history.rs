@@ -11,6 +11,8 @@ use jarvis_safety::{redact_lines, sanitize_screen_text_with_limit};
 const QUOTE_CHARS: usize = 32;
 /// How the line of a step that opened a link begins ([`describe`]).
 pub(crate) const OPEN_URL: &str = "open_url ";
+/// How the line of a question of the model to the owner begins ([`describe`]).
+pub(crate) const ASK_USER: &str = "ask_user ";
 /// Steps shown in a prompt at most.
 pub(crate) const MAX_SHOWN: usize = 8;
 
@@ -183,7 +185,7 @@ pub(crate) fn describe(action: &Action, screen: &CompactScreen) -> String {
                 clean(&args.to_string(), 60)
             )
         }
-        Action::AskUser { question } => format!("ask_user {}", quoted(question)),
+        Action::AskUser { question } => format!("{ASK_USER}{}", quoted(question)),
         Action::Look => "look".to_owned(),
         Action::Done { summary } => format!("done {}", quoted(summary)),
         Action::Fail { reason } => format!("fail {}", quoted(reason)),

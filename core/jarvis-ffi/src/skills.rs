@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use jarvis_memory::{MemoryStore, Request};
+use jarvis_skills as sk;
 use jarvis_skills::{Ambiguity, SkillError, SkillStore, Upsert};
 
 use crate::error::JarvisError;
@@ -270,6 +271,14 @@ impl JarvisSkills {
                 .map_err(skill_error)
         })
     }
+}
+
+/// The skills Jarvis comes with (kind `builtIn`), for a store that is new.
+#[uniffi::export]
+pub fn built_in_skills() -> Result<Vec<Skill>, JarvisError> {
+    guarded("built_in_skills", || {
+        Ok(sk::built_in_skills().into_iter().map(Into::into).collect())
+    })
 }
 
 /// For each of `tasks` that a learned flow of `memory_json` would do: that flow's id.

@@ -104,6 +104,13 @@ enum StoredFile {
         }
     }
 
+    /// Whether a damaged file of this name was set aside before: a missing one is then not the
+    /// first there would be.
+    static func wasSetAside(_ url: URL, files: any FileLayer = DiskFiles()) -> Bool {
+        let beside = (try? files.names(in: url.deletingLastPathComponent())) ?? []
+        return beside.contains { $0.hasPrefix(url.lastPathComponent + ".corrupt-") }
+    }
+
     /// Throws unless `read` allows writing a new file in place of the one it read.
     static func requireWritable<Value>(_ read: StoredFileRead<Value>, _ url: URL) throws {
         switch read {

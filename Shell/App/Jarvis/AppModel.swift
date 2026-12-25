@@ -78,9 +78,9 @@ struct LaunchOptions {
     var realConnections: Bool
     /// The screen gallery's states (playground mode only).
     var gallery: GalleryStates
-    /// The first run comes up as on a new phone. Always in a normal start; a start with
-    /// `-jarvis-playground` or `-jarvis-reset` goes past it (those are for the tests of the other
-    /// screens) unless `-jarvis-first-run` is given too.
+    /// The first run comes up as on a new phone, and Jarvis's own skills are there. Always in a
+    /// normal start; a start with `-jarvis-playground` or `-jarvis-reset` goes past both (those
+    /// are for the tests of the other screens) unless `-jarvis-first-run` is given too.
     var firstRun: Bool
     /// `-jarvis-setup <name>` (with `-jarvis-playground`): what the setup finds
     /// (`SetupFixture`). Without it nothing is missing.
@@ -189,7 +189,7 @@ final class AppModel: ObservableObject {
             if settings.liveActivity != oldValue.liveActivity || settings.liveActivityAppName != oldValue.liveActivityAppName {
                 background.settingsChanged()
             }
-            if settings.voice != oldValue.voice { voice.setSettings(voiceSettings) }
+            if settings.voice != oldValue.voice { voiceSettingsChanged() }
             modelSettingsChanged(from: oldValue)
             if settings.connections != oldValue.connections {
                 native.ownerChanged(settings.connections)
@@ -312,6 +312,11 @@ final class AppModel: ObservableObject {
     /// On-device recognition can run (the mic button is offered).
     private(set) var voiceAvailable = false
     private(set) var voiceError: String?
+    /// Whether "Hey Jarvis" is heard now, and why not.
+    private(set) var voiceListening = ListeningState.notListening(.notYet)
+    /// "Try it" beside it, while it goes on and until the owner leaves the page.
+    private(set) var voiceTrial: WakeWordTrial?
+    private(set) var voiceCanTry = false
     /// Playground: final transcripts heard while a question was pending (the UI test reads it).
     private(set) var voiceHeardDuringQuestion = 0
 
@@ -529,8 +534,11 @@ final class AppModel: ObservableObject {
         return s
     }
 
-    /// Something other than the owner's settings changed `voiceSettings`.
-    func voiceSettingsChanged() { voice.setSettings(voiceSettings) }
+    /// `voiceSettings` changed: the owner's, or whether the phone test runs.
+    func voiceSettingsChanged() {
+        voice.isPhoneTestRunning = phoneTestState.isRunning && settings.voiceWakeWord
+        voice.setSettings(voiceSettings)
+    }
 
     @ObservationIgnored private(set) lazy var away: AwayModeController = {
         let away = AwayModeController(display: UIKitAwayDisplay(), acknowledged: settings.awayAcknowledged,
@@ -640,8 +648,9 @@ final class AppModel: ObservableObject {
         var seeds: [WorkflowDraft] = []
         if launch.seedScheduledWorkflow { seeds.append(WorkflowSeeds.scheduled) }
         if launch.playground, launch.voiceScriptedPhrase { seeds.append(WorkflowSeeds.spoken) }
-        self.stores = Loaded { [seeds] in
+        self.stores = Loaded { [seeds, asOnANewPhone = launch.firstRun] in
             let skills = SkillLibrary(fileURL: paths.skills)
+            if asOnANewPhone { skills.addBuiltInIfNew() }
             let workflows = WorkflowLibrary(fileURL: paths.workflows, skills: skills)
             for seed in seeds { _ = try? workflows.save(seed) }
             return Stores(skills: skills, workflows: workflows, audit: RemoteAuditLog(fileURL: paths.remoteAudit))
@@ -990,7 +999,11 @@ final class AppModel: ObservableObject {
 
     func setVoiceWakeWord(_ on: Bool) {
         settings.voiceWakeWord = on
+        if !on { tryWakeWord(false) }
     }
+
+    /// "Try it" under the switch, and Done.
+    func tryWakeWord(_ on: Bool) { voice.tryWakeWord(on) }
 
     func setVoiceListenInBackground(_ on: Bool) {
         settings.voiceListenInBackground = on
@@ -1010,6 +1023,9 @@ final class AppModel: ObservableObject {
             followAskOpening()
         }
         if voiceError != voice.lastError { voiceError = voice.lastError }
+        update(\.voiceListening, to: voice.listeningState)
+        update(\.voiceCanTry, to: voice.canTry)
+        update(\.voiceTrial, to: voice.trial)
         if voiceHeardDuringQuestion != voice.heardWhileQuestionPending {
             voiceHeardDuringQuestion = voice.heardWhileQuestionPending
         }

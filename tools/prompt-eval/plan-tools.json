@@ -1,0 +1,17 @@
+{
+  "ways": [
+    {"way": "conversation", "flags": ""}
+  ],
+  "tools": [
+    {"tools": "off", "groups": ""},
+    {"tools": "on", "groups": "calendar,reminders,contacts,alarms"}
+  ],
+  "models": [
+    {"model": "gemma-4-e4b", "weights": "llama", "template": "gemma4"},
+    {"model": "qwen3.5-4b", "weights": "llama", "template": "chatml-no-think"}
+  ],
+  "runs": [
+    {"run": "greedy", "temperature": 0, "seed": 0},
+    {"run": "seed1", "temperature": 0.3, "seed": 1}
+  ]
+}

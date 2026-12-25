@@ -31,6 +31,7 @@ fn settings_skill() -> SkillContext {
         confine_to_apps: true,
         args: BTreeMap::new(),
         tools: Vec::new(),
+        not_owners_words: false,
     }
 }
 
@@ -111,6 +112,7 @@ fn skill_prompt_snapshot() {
         confine_to_apps: true,
         args: BTreeMap::new(),
         tools: Vec::new(),
+        not_owners_words: false,
     };
     skill.args.insert("contact".into(), "Mom".into());
     skill

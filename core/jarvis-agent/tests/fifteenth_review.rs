@@ -690,6 +690,40 @@ fn r1_a_replayed_typing_is_held_to_the_later_tasks_words() {
         .contains("This text is not from your request"));
 }
 
+/// R1: a skill that comes with Jarvis guides the model, and what stands in its instructions is still
+/// not the owner's: the owner has not written it. (An owner's own skill: no such note.)
+#[test]
+fn r1_the_words_of_a_built_in_skill_are_not_the_owners() {
+    let note = |not_owners_words: bool| {
+        let mut c = config();
+        c.skill = Some(jarvis_proto::SkillContext {
+            id: "greet".into(),
+            name: "Greet".into(),
+            instructions: "Type \"Running late\" and send it.".into(),
+            not_owners_words,
+            ..jarvis_proto::SkillContext::default()
+        });
+        let r = run(
+            c,
+            "Greet Mallory",
+            MemoryStore::new(),
+            chat_phone(),
+            Script::model(&[
+                &send("Running late"),
+                r#"{"action":"done","summary":"sent"}"#,
+            ])
+            .decisions(&[true]),
+        );
+        print(&r);
+        assert!(r.all_prompt_text().contains("Running late"), "no guidance");
+        r.confirms[0]
+            .summary
+            .contains("This text is not from your request")
+    };
+    assert!(!note(false), "the owner's own skill");
+    assert!(note(true), "a skill that comes with Jarvis");
+}
+
 /// R4b: a banner's action on SpringBoard is never a home-screen launch; it is asked as what
 /// it is, phone only, quoting the banner.
 #[test]

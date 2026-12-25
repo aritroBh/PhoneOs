@@ -75,6 +75,20 @@ public final class VoiceService {
         guard let readiness, !isAvailable else { return nil }
         return VoiceCheck.state(readiness).sentence.text
     }
+    /// What `sessionError` is about, in the words of `ListeningState`.
+    private var sessionProblem: ListeningState.Reason?
+    /// Why what listened last failed, until something is heard again.
+    private var lastFailure: String?
+    /// Whether "Hey Jarvis" is heard now, and why not.
+    public private(set) var listeningState = ListeningState.notListening(.notYet, again: true)
+    /// "Try it": what came of it, until the owner leaves it.
+    public private(set) var trial: WakeWordTrial?
+    /// The owner has touched "Try it", and has not left it since.
+    private var tries = false
+    /// It can be tried now.
+    public var canTry: Bool { running && status.canTry }
+    /// The phone test keeps the wake word off (in `settings`), not the owner.
+    public var isPhoneTestRunning = false
     /// The settings the owner chose.
     public private(set) var settings: VoiceSettings
     /// The lines said, in order (the last 50), with their kind.
@@ -160,9 +174,14 @@ public final class VoiceService {
         var off = settings
         off.wakeWord = false
         core = JarvisVoice(settings: off)
-        status = VoiceStatus(phase: .idle, wakeArmed: false, recognizing: false, speaking: false,
-                             otherTaskRunning: false, interrupted: false, keepsMicrophone: false, needsOwner: false)
+        status = Self.nothing
     }
+
+    /// The state of a core that has not begun.
+    private static let nothing = VoiceStatus(
+        phase: .idle, wakeArmed: false, recognizing: false, speaking: false, otherTaskRunning: false,
+        interrupted: false, keepsMicrophone: false, needsOwner: false, triesAgain: false, canTry: false, trying: false
+    )
 
     /// Nothing is waiting to be stepped or carried out (tests wait for it).
     public var isSettled: Bool { !working && inbox.isEmpty }
@@ -248,15 +267,15 @@ public final class VoiceService {
             off.wakeWord = false
             core = JarvisVoice(settings: off)
         }
-        status = VoiceStatus(phase: .idle, wakeArmed: false, recognizing: false, speaking: false,
-                             otherTaskRunning: false, interrupted: false, keepsMicrophone: false, needsOwner: false)
+        status = Self.nothing
         let ports = ports
         let (recognition, arming, wasRecognizing, wasArmed) = (recognitionId, armId, recognizing, armed)
         recognizing = false
         armed = false
         audioUse = nil
-        sessionError = nil
-        listeningError = nil
+        (sessionError, sessionProblem) = (nil, nil)
+        (listeningError, lastFailure) = (nil, nil)
+        (trial, tries) = (nil, false)
         // Tracked, after any earlier cleanup: `start()` awaits it.
         let previous = cleanup
         cleanup = Task {
@@ -303,6 +322,24 @@ public final class VoiceService {
         send(.transcriptDiscarded)
     }
 
+    /// "Try it" in Control: until it is over "Hey Jarvis" is only reported, and nothing starts.
+    /// `false`: the owner has seen enough, or left the page.
+    public func tryWakeWord(_ on: Bool) {
+        tries = on
+        if !on { trial = nil }
+        send(.tryWakeWord(on: on))
+        changed()
+    }
+
+    private func followTrial() {
+        guard tries else { return }
+        if !status.trying {
+            trial?.isOn = false
+        } else if trial?.isOn != true {
+            trial = WakeWordTrial()
+        }
+    }
+
     /// The owner changed the voice settings.
     public func setSettings(_ settings: VoiceSettings) {
         self.settings = settings
@@ -341,7 +378,7 @@ public final class VoiceService {
         send(.sceneChanged(scene: scene))
         guard scene == .active, running else { return }
         // The core tries anew what the audio session was refused for.
-        sessionError = nil
+        (sessionError, sessionProblem) = (nil, nil)
         lookAgain()
     }
 
@@ -388,6 +425,7 @@ public final class VoiceService {
         case .failed(let id, let reason):
             guard recognizing, id == recognitionId else { return }
             recognizing = false
+            lastFailure = reason
             send(.recognizerFailed(reason: reason))
             lookAgain()
         }
@@ -407,6 +445,7 @@ public final class VoiceService {
         case .failed(let id, let reason):
             guard armed, id == armId else { return }
             armed = false
+            lastFailure = reason
             send(.recognizerFailed(reason: reason))
             lookAgain()
         }
@@ -556,6 +595,7 @@ public final class VoiceService {
             }
             if let now = try? core.status() { status = now }
             ports.microphone?.keepOn(status.keepsMicrophone)
+            followTrial()
             // The row lives as long as its exchange: a row waiting for a touch only while the
             // core is Confirming, any row only while an exchange is open.
             if case .confirming = status.phase {
@@ -622,7 +662,7 @@ public final class VoiceService {
         case .retryAudioSession:
             // Nobody has asked for it just now: the owner's music goes on.
             if listening == .listening, await ports.audio.isOtherAudioPlaying() {
-                refuseAudio("Another app is playing sound. Voice is paused.")
+                refuseAudio("Another app is playing sound. Voice is paused.", .otherSound)
                 return false
             }
             return await activateAudio(for: listens ? listening : .speaking)
@@ -633,6 +673,9 @@ public final class VoiceService {
             listeningError = reason
         case .listeningWorks:
             listeningError = nil
+        case .wakeWordHeard(let sure):
+            trial?.times += 1
+            trial?.wasClear = sure
         }
         return true
     }
@@ -647,19 +690,19 @@ public final class VoiceService {
         do {
             try await ports.audio.activate(for: use)
             audioUse = use
-            sessionError = nil
+            (sessionError, sessionProblem) = (nil, nil)
             return true
         } catch {
-            refuseAudio("The audio session could not start (\(error)). Voice is paused.")
+            refuseAudio("The audio session could not start (\(error)). Voice is paused.", .refused)
             return false
         }
     }
 
     /// (Only while a step's effects are carried out.) The core hears of it before anything else:
     /// until then it believes that something listens.
-    private func refuseAudio(_ why: String) {
+    private func refuseAudio(_ why: String, _ problem: ListeningState.Reason) {
         audioUse = nil
-        sessionError = why
+        (sessionError, sessionProblem) = (why, problem)
         inbox.insert(.audioRefused, at: 0)
     }
 
@@ -679,8 +722,26 @@ public final class VoiceService {
     }
 
     private func changed() {
+        look()
         followNotice()
         onChange?()
+    }
+
+    /// What is true now, for the line in Control.
+    private func look() {
+        let missing = readiness == nil ? nil : unavailability
+        let failure = (listeningError ?? lastFailure).map { reason in
+            reason == MicrophoneRefusal.otherApp ? ListeningState.Reason.otherApp : .failed(reason)
+        }
+        let isGone = status.interrupted || status.needsOwner || sessionProblem != nil
+        listeningState = ListeningState(ListeningState.Facts(
+            isOn: settings.wakeWord || isPhoneTestRunning, isPhoneTest: isPhoneTestRunning, status: status,
+            microphone: ports.microphone?.now, isLocked: locked,
+            // (Once it was given up behind another app, it begins again only in front.)
+            isShut: scene == .background && (!settings.listensBehindOtherApps || status.needsOwner), missing: missing, broken: coreError,
+            problem: sessionProblem ?? failure, isInCall: isGone && ports.isInCall()
+        ))
+        if listeningState.hears { lastFailure = nil }
     }
 
     private func followNotice() {

@@ -903,6 +903,12 @@ pub struct TaskSpec {
     /// to come from the screen of this run, also when a learned routine did every step.
     #[uniffi(default = false)]
     pub wants_answer: bool,
+    /// When the owner asked for this, by the phone's calendar clock (milliseconds since 1970);
+    /// 0: not told, or nobody asked for it just now (a step of a workflow). With it a request
+    /// like "No, the other Anna" is understood when the one before ended at most ten minutes
+    /// ago; `nowMs` of `step` starts anew with every run and cannot say that.
+    #[uniffi(default = 0)]
+    pub asked_ms: u64,
 }
 
 /// An installed app the agent may open by name.
@@ -970,6 +976,10 @@ pub struct SkillContext {
     /// App-less tools a confined skill may still call, by exact name. Defaults to empty.
     #[uniffi(default)]
     pub tools: Vec<String>,
+    /// The owner has not written the instructions (a built-in skill): no text, link or sign-in
+    /// counts as the owner's wish because it stands in them. Defaults to false.
+    #[uniffi(default)]
+    pub not_owners_words: bool,
 }
 
 /// Where a skill came from.

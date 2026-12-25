@@ -155,14 +155,18 @@ public struct VoicePorts: Sendable {
     /// The hardware behind the recogniser and the wake word; `nil` where there is none (a script
     /// speaks for them).
     public var microphone: (any MicrophoneHolding)?
+    /// Whether the phone is in a call, which then has the microphone.
+    public var isInCall: @MainActor @Sendable () -> Bool
 
     public init(recognizer: any SpeechRecognizing, synthesizer: any SpeechSynthesizing,
                 wakeWord: any WakeWordDetecting, audio: any AudioSessionControlling,
-                microphone: (any MicrophoneHolding)? = nil) {
+                microphone: (any MicrophoneHolding)? = nil,
+                isInCall: @escaping @MainActor @Sendable () -> Bool = { false }) {
         self.recognizer = recognizer
         self.synthesizer = synthesizer
         self.wakeWord = wakeWord
         self.audio = audio
         self.microphone = microphone
+        self.isInCall = isInCall
     }
 }
