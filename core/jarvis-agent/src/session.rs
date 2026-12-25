@@ -1310,7 +1310,8 @@ impl Session {
             State::AwaitingAnswer {
                 question,
                 described,
-            } => self.on_answer(now, question, described, event, state_name),
+                place,
+            } => self.on_answer(now, (question, described, place), event, state_name),
             State::AwaitingUnlock { resume, late } => {
                 self.on_locked(now, resume, late, event, state_name)
             }
@@ -2063,8 +2064,7 @@ impl Session {
     fn on_answer(
         &mut self,
         now: u64,
-        question: String,
-        described: String,
+        (question, described, place): (String, String, Option<String>),
         event: Event,
         state: &str,
     ) -> Out {
@@ -2077,10 +2077,11 @@ impl Session {
                 let summary = format!("{problem} {ANSWERS_DO_NOT_FIT}");
                 return self.finish(now, OutcomeStatus::Failed, &summary);
             }
-            let again = format!("{problem} {question}");
+            let again = asked_in(place.as_deref(), &format!("{problem} {question}"));
             self.state = State::AwaitingAnswer {
                 question,
                 described,
+                place,
             };
             return Out::ask_user(again);
         }
@@ -2242,6 +2243,7 @@ impl Session {
             State::AwaitingAnswer {
                 question,
                 described,
+                ..
             } => (
                 Resume::Decide,
                 Some(Late::Answer {
@@ -3631,7 +3633,7 @@ impl Session {
             view.suggestions.clear();
         } else if self.sheet.is_none() && !is_unidentified_app(&obs.screen.app_bundle_id) {
             let app = obs.screen.app_bundle_id.trim().to_owned();
-            let name = obs.screen.app_name.as_deref().map(|n| clean(n, 60));
+            let name = obs.screen.app_name.as_deref().map(signin::place_text);
             self.front = (app, name.unwrap_or_default());
         }
         let around = Arc::new(routine::around(&mut view, &self.places));
@@ -4441,11 +4443,18 @@ impl Session {
                     let before = self.current.safe.clone();
                     self.next_round(step, &described, before, action);
                 }
-                self.state = State::AwaitingAnswer {
-                    question: question.clone(),
-                    described,
+                let place = match action {
+                    Action::AskUser { .. } => self.question_place(),
+                    // Jarvis's own ("Which app do you mean?").
+                    _ => None,
                 };
-                Out::ask_user(question)
+                let shown = asked_in(place.as_deref(), &question);
+                self.state = State::AwaitingAnswer {
+                    question,
+                    described,
+                    place,
+                };
+                Out::ask_user(shown)
             }
             Ok(Prepared::Look) => self.look_now(now, action),
             Ok(Prepared::Secret { element }) => self.enter_secret(now, element, action, source),
@@ -5604,6 +5613,20 @@ impl Session {
             .places
             .destinations(gate, &self.current.screen, Some(&self.tree()));
         self.flow_name(places.first().unwrap_or(&self.here))
+    }
+
+    /// Where Jarvis is while the model asks the owner something, for the line above the question
+    /// (SEC-2): what is on the screen can have put the question there, and the answer can go
+    /// back to it by taps, about which nothing asks. The page in front, else the app; `None` on
+    /// the Home Screen and in Jarvis itself.
+    fn question_place(&self) -> Option<String> {
+        if self.own_hidden || self.is_agent_app(&self.current.screen.app_bundle_id) {
+            return None;
+        }
+        match self.places.embedded().unwrap_or(&self.here) {
+            FlowContext::App(b) if is_springboard(b) => None,
+            place => Some(signin::place_text(&self.flow_name(place))),
+        }
     }
 
     /// How a question names `context` (an app by its display name; eighteenth review: an
@@ -7194,6 +7217,17 @@ impl Session {
             locked_ms: self.locked_total_ms,
         };
         self.memory.log.push(entry);
+    }
+}
+
+/// A question as the owner sees it: `place` ([`Session::question_place`]) on a line of its own
+/// before the model's text, so that no length of that text moves it out of sight.
+fn asked_in(place: Option<&str>, question: &str) -> String {
+    match place {
+        Some(p) => {
+            format!("Jarvis is in {p}; what you answer may be entered there.\n{question}")
+        }
+        None => question.to_owned(),
     }
 }
 

@@ -1567,7 +1567,11 @@ fn a_question_for_a_password_is_not_asked() {
             give_up(),
         ],
     ));
-    assert_eq!(r.questions, ["Which account do you use at work?"]);
+    // Before SEC-2 the bare question: now it says where Jarvis is.
+    assert_eq!(
+        r.questions,
+        ["Jarvis is in Acme; what you answer may be entered there.\nWhich account do you use at work?"]
+    );
     assert!(r.prompts[1].contains("never ask for a password or a code"));
 }
 
@@ -1951,6 +1955,45 @@ fn a_password_nobody_asked_for_is_said_in_the_wait() {
         said.ends_with("Careful: Jarvis cannot tell whose page this is."),
         "{said}"
     );
+}
+
+/// The owner judges by the name of the site: it is not masked although it reads like a secret, and
+/// a long one shows its end, where it says whose it is.
+#[test]
+fn a_site_cannot_hide_its_name() {
+    const LONG: &str = "accounts.acme.example.sign-in.session.renewal.step-two-of-three.please-confirm-your-identity.now.evil.example";
+    assert!(LONG.len() > 100);
+    for (host, shown) in [
+        ("pin.evil.example", "pin.evil.example"),
+        (LONG, "now.evil.example"),
+    ] {
+        let q = drive(case(
+            safari(host),
+            "Sign in to Acme",
+            vec![into("Password", "x"), give_up()],
+        ));
+        let q = q.asked(RiskCategory::Credential)[0];
+        assert!(
+            q.contains(&format!("{shown} with the saved password")),
+            "{q}"
+        );
+        let mut c = case(
+            World {
+                offers: Vec::new(),
+                ..safari(host)
+            },
+            "Sign in to Acme",
+            vec![into("Password", ""), give_up()],
+        );
+        c.config.policy.max_owner_wait_ms = 4_000;
+        c.wait = Box::new(|_, _, _| {});
+        let r = drive(c);
+        let said = &r.waits[0].2;
+        assert!(
+            said.contains(&format!("{shown}. iOS offers nothing")),
+            "{said}"
+        );
+    }
 }
 
 /// The words of a task from a paired device are not the owner's: they cannot make a sign-in
@@ -2468,6 +2511,7 @@ fn the_same_in_one_conversation() {
     a_hidden_password_field_is_said_in_the_question();
     a_look_alike_site();
     a_password_nobody_asked_for_is_said_in_the_wait();
+    a_site_cannot_hide_its_name();
     a_sign_in_nobody_asked_for();
     a_paired_devices_task_does_not_ask_for_the_owner();
     an_unexpected_sheet_is_told_as_one();
