@@ -50,7 +50,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `privacy.md` | 8 | 0 | 4 | 0 | 4 | 0 |
 | `product-gaps.md` | 23 | 3 | 5 | 0 | 18 | 3 |
 | `real-iphone.md` | 20 | 7 | 9 | 0 | 11 | 4 |
-| `real-tasks.md` | 10 | 3 | 0 | 0 | 10 | 3 |
+| `real-tasks.md` | 10 | 3 | 1 | 0 | 9 | 2 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
 | `restart.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `runner.md` | 12 | 2 | 9 | 1 | 2 | 0 |
@@ -61,7 +61,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 479 | 59 | 414 | 2 | 63 | 10 |
+| **all** | 479 | 59 | 415 | 2 | 62 | 9 |
 
 ### High findings still open
 
@@ -76,7 +76,6 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | IPH-7 | Deeply nested pages cannot be read at all: read to depth 56, then on from where it was cut | built, its simulator test has not run yet (`BoundedReader`) |
 | REAL-1 | In Contacts the rows vanish from what the model sees as soon as their photos have loaded: "Tove Lindqvist" is then a text and a photo button, no row to open | reported |
 | REAL-2 | On a contact card "Back" and "Edit" count as covered by the poster behind them and every tap on them is refused: Jarvis cannot change or leave a contact | reported |
-| REAL-3 | `clear` never works in Safari's address field: the edit menu that the tap opens or closes makes the field look like another one, and the run gives up after four tries | reported |
 <!-- findings: end -->
 
 ## Installing on the phone
