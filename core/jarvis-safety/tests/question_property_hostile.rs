@@ -47,8 +47,8 @@ use jarvis_proto::{
 };
 use jarvis_safety::{
     classify, evaluate_from, first_use_question, first_use_request, flow_note_kinds, handoff_note,
-    not_owner_note, paste_note, question_noted_unreadable, return_question_noted_unreadable,
-    sensitive_note, unreadable_cause, Decision, FirstUse, ScreenSource, TypedText, Unreadable,
+    paste_note, question_beside, question_noted_unreadable, return_question_beside, sensitive_note,
+    unreadable_cause, Beside, Decision, FirstUse, Foreign, ScreenSource, TypedText, Unreadable,
 };
 
 const DEFAULT_FORMS: u64 = 2_000;
@@ -296,6 +296,7 @@ struct Case {
     typed: Vec<TypedText>,
     notes: Vec<QuestionRow>,
     unreadable: Option<Unreadable>,
+    foreign: Foreign,
     expect: Expect,
     /// The phrases written into the target.
     phrases: Vec<(RiskCategory, &'static str, &'static str)>,
@@ -556,10 +557,25 @@ fn case(seed: u64) -> Case {
             _ => classify(&action, &screen, None),
         }
     };
-    let mut notes = Vec::new();
-    if r.chance(20) {
-        notes.push(not_owner_note());
-    }
+    // What of it is not the owner's: the names of a tool's arguments are its maker's words.
+    let foreign = match &action {
+        Action::Type { submit, .. } => Foreign {
+            text: r.chance(20),
+            link: *submit && r.chance(20),
+            ..Foreign::default()
+        },
+        Action::OpenUrl { .. } => Foreign {
+            link: r.chance(50),
+            ..Foreign::default()
+        },
+        Action::CallTool { name, .. } => Foreign {
+            shortcut: name.starts_with("shortcut_run:") && r.chance(50),
+            arguments: (0..r.below(8)).map(|_| hostile(r, 60)).collect(),
+            ..Foreign::default()
+        },
+        _ => Foreign::default(),
+    };
+    let mut notes: Vec<QuestionRow> = foreign.note().into_iter().collect();
     if r.chance(10) {
         let k = hostile(r, 40);
         notes.push(sensitive_note(&["home_address", &k]));
@@ -611,6 +627,7 @@ fn case(seed: u64) -> Case {
         typed,
         notes,
         unreadable,
+        foreign,
         expect,
         phrases,
     }
@@ -684,32 +701,22 @@ struct Seen {
 
 fn check(seed: u64, seen: &mut Seen, show: bool) {
     let c = case(seed);
+    let beside = Beside {
+        notes: &c.notes,
+        unreadable: c.unreadable,
+        foreign: &c.foreign,
+    };
     let rows = match c.return_field {
         Some(f) => {
             let Action::Type { text, .. } = &c.action else {
                 unreachable!()
             };
-            return_question_noted_unreadable(
-                f,
-                text,
-                &c.screen,
-                c.category,
-                c.source,
-                None,
-                &c.typed,
-                &c.notes,
-                c.unreadable,
+            return_question_beside(
+                f, text, &c.screen, c.category, c.source, None, &c.typed, &beside,
             )
         }
-        None => question_noted_unreadable(
-            &c.action,
-            &c.screen,
-            c.category,
-            c.source,
-            None,
-            &c.typed,
-            &c.notes,
-            c.unreadable,
+        None => question_beside(
+            &c.action, &c.screen, c.category, c.source, None, &c.typed, &beside,
         ),
     };
     let sum = render_rows(&rows);
@@ -905,15 +912,19 @@ fn first_uses(screen: &CompactScreen, seed: u64) {
         keywords: Vec::new(),
     };
     let host = format!("login.mybank.example.{}.evil.example", "a".repeat(len % 90));
-    let site = first_use_question(&link, &FirstUse::Site(host.clone()), None).summary;
+    let foreign = Foreign {
+        shortcut: r.chance(50),
+        ..Foreign::default()
+    };
+    let site = first_use_question(&link, &FirstUse::Site(host.clone()), None, &foreign).summary;
     assert!(
         site.contains(&host) || (site.contains(".evil.example (") && site.contains(" not shown)")),
         "{site}"
     );
     for q in [
         first_use_request(&screen.app_bundle_id, screen.app_name.as_deref()).summary,
-        first_use_question(&link, &FirstUse::UnreadableSite, None).summary,
-        first_use_question(&link, &FirstUse::Tool(name), Some(&tool)).summary,
+        first_use_question(&link, &FirstUse::UnreadableSite, None, &foreign).summary,
+        first_use_question(&link, &FirstUse::Tool(name), Some(&tool), &foreign).summary,
         site,
     ] {
         let bare = outside(&q).unwrap_or_else(|e| panic!("{e}: {q}"));

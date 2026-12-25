@@ -121,13 +121,13 @@ impl Silence {
     fn doubt(self, step: &str) -> String {
         match self {
             Silence::Runner => format!(
-                "the phone did not answer the last step ({step}), and the screen is as it was before"
+                "the phone did not answer the last step ({step}), and nothing since shows that it worked"
             ),
             Silence::Tool => {
                 format!("no answer came to the last step ({step}), so it may or may not have happened")
             }
             Silence::Lock => format!(
-                "the phone locked during the last step ({step}), and the screen is as it was before"
+                "the phone locked during the last step ({step}), and nothing since shows that it worked"
             ),
             // (Told as a failure instead: `Evidence::unseen`.)
             Silence::Unseen => format!("the last step ({step}) changed nothing on the screen"),
@@ -195,6 +195,8 @@ pub(crate) struct Before {
     /// The field a text was to be sent from: as long as the text is in it, only something
     /// else on the screen (more than the keyboard going away) says that it was sent.
     pub holds: Option<u64>,
+    /// The step was Home.
+    pub goes_home: bool,
 }
 
 impl Before {
@@ -203,11 +205,21 @@ impl Before {
         Self {
             screen,
             holds: None,
+            goes_home: false,
         }
     }
 
-    /// Whether `now` shows that something has changed since.
-    fn differs(&self, now: &CompactScreen) -> bool {
+    /// Whether the Home Screen in front has nothing to do with the step: from an app only Home
+    /// leads there. The owner left the app, or it crashed.
+    pub(crate) fn app_was_left(&self) -> bool {
+        !self.goes_home && !is_launcher(&self.screen.app_bundle_id)
+    }
+
+    /// Whether `now` shows that something has changed since. `home`: it is the Home Screen.
+    fn differs(&self, now: &CompactScreen, home: bool) -> bool {
+        if home && self.app_was_left() {
+            return false;
+        }
         let was = |field| self.screen.find_by_fingerprint(field)?.value.as_deref();
         let is = |field| now.find_by_fingerprint(field)?.value.as_deref();
         match self.holds {
@@ -338,9 +350,9 @@ impl Evidence {
     }
 
     /// Whether `screen` shows it: it is another one than before a step like this one, and what
-    /// changed it is most likely that step.
-    pub(crate) fn came_late(&self, step: &Tried, screen: &CompactScreen) -> bool {
-        let differs = |o: &Open| o.before.differs(screen);
+    /// changed it is most likely that step. (`home`: see [`Before::differs`].)
+    pub(crate) fn came_late(&self, step: &Tried, screen: &CompactScreen, home: bool) -> bool {
+        let differs = |o: &Open| o.before.differs(screen, home);
         self.may_show_late(step) && self.open.as_ref().is_some_and(differs)
     }
 
@@ -395,14 +407,14 @@ impl Evidence {
     /// Jarvis never types), so a step that failed before it is history. When it is not the
     /// screen a step of unknown result was chosen on, the phone moved on since, and the
     /// model sees where to. When it had been told that the step changed nothing, that is not
-    /// true any more: the step, to tell it so.
-    pub(crate) fn seen(&mut self, screen: &CompactScreen) -> Option<String> {
+    /// true any more: the step, to tell it so. (`home`: see [`Before::differs`].)
+    pub(crate) fn seen(&mut self, screen: &CompactScreen, home: bool) -> Option<String> {
         if let Some(on) = self.answered.take() {
             if diff(&on, screen).changed {
                 self.worked(Weight::Moved);
             }
         }
-        if !self.open.as_ref()?.before.differs(screen) {
+        if !self.open.as_ref()?.before.differs(screen, home) {
             return None;
         }
         self.open.take()?.told
@@ -566,12 +578,12 @@ mod tests {
             send("a.b"),
         );
         assert!(matches!(e.doubt(), Some(Doubt::Unknown(_))));
-        e.seen(&page("a.b", "Sent"));
+        e.seen(&page("a.b", "Sent"), false);
         assert_eq!(e.doubt(), None);
         // One that fails after it still counts.
         e.unknown("tap Send", Silence::Runner, Before::of(before), send("a.b"));
         e.failed("tap -> failed".into(), &other());
-        e.seen(&page("a.b", "Sent"));
+        e.seen(&page("a.b", "Sent"), false);
         assert_eq!(e.doubt(), Some(Doubt::Failed("tap -> failed".into())));
     }
 
@@ -584,7 +596,7 @@ mod tests {
         e.unknown("tap Send", Silence::Runner, before, send("a.b"));
         e.failed("tap Send -> failed".into(), &send("a.b"));
         assert!(matches!(e.doubt(), Some(Doubt::Unknown(_))));
-        e.seen(&page("a.b", "Sent"));
+        e.seen(&page("a.b", "Sent"), false);
         assert_eq!(e.doubt(), None);
     }
 
@@ -598,12 +610,12 @@ mod tests {
             Before::of(before.clone()),
             send("a.b"),
         );
-        e.seen(&before);
+        e.seen(&before, false);
         assert_eq!(
             e.doubt(),
             Some(Doubt::Unknown(Silence::Runner.doubt("tap Send")))
         );
-        e.seen(&page("a.b", "Sent"));
+        e.seen(&page("a.b", "Sent"), false);
         assert_eq!(e.doubt(), None);
         // What was tried is remembered: another way of sending in the same app is not blind.
         let other = Tried {
@@ -634,18 +646,21 @@ mod tests {
             ..send(app)
         };
         assert!(e.may_show_late(&of_its_kind("a.b")) && !e.may_show_late(&of_its_kind("c.d")));
-        assert!(!e.came_late(&send("a.b"), &page("a.b", "Next")));
-        assert_eq!(e.seen(&page("a.b", "Next")), None);
+        assert!(!e.came_late(&send("a.b"), &page("a.b", "Next"), false));
+        assert_eq!(e.seen(&page("a.b", "Next"), false), None);
         assert_eq!(e.failures(), 2);
         assert_eq!(
             e.doubt(),
             Some(Doubt::Failed(format!("tap Next -> {failed}")))
         );
-        assert!(e.came_late(&send("a.b"), &page("a.b", "Page 2")));
-        assert_eq!(e.seen(&page("a.b", "Page 2")), Some("tap Next".to_owned()));
+        assert!(e.came_late(&send("a.b"), &page("a.b", "Page 2"), false));
+        assert_eq!(
+            e.seen(&page("a.b", "Page 2"), false),
+            Some("tap Next".to_owned())
+        );
         assert_eq!((e.failures(), e.doubt()), (0, None));
         // Told once.
-        assert_eq!(e.seen(&page("a.b", "Page 3")), None);
+        assert_eq!(e.seen(&page("a.b", "Page 3"), false), None);
         // The same step is remembered, not one of its kind on another control.
         assert_eq!(e.tried_before(&send("a.b")), Some(Silence::Unseen));
         assert_eq!(e.tried_before(&of_its_kind("a.b")), None);
@@ -686,11 +701,12 @@ mod tests {
         let field = typed.elements.iter().find(|e| e.label == "Message");
         let before = Before {
             holds: field.map(|e| e.fingerprint),
+            goes_home: false,
             screen: Arc::new(typed.clone()),
         };
-        assert!(!before.differs(&chat("Hi", &["Tom"], false)));
-        assert!(before.differs(&chat("", &["Tom"], true)));
-        assert!(before.differs(&chat("Hi", &["Tom", "Not delivered"], true)));
+        assert!(!before.differs(&chat("Hi", &["Tom"], false), false));
+        assert!(before.differs(&chat("", &["Tom"], true), false));
+        assert!(before.differs(&chat("Hi", &["Tom", "Not delivered"], true), false));
     }
 
     #[test]
@@ -743,5 +759,20 @@ mod tests {
         // Nothing says whether a tool without a declared risk did more than look something up.
         assert_eq!(weight(&call, &p, false, NO), Weight::Reached);
         assert_eq!(weight(&call, &p, false, RiskCategory::Delete), Weight::Did);
+    }
+
+    /// From an app only Home leads to the Home Screen.
+    #[test]
+    fn the_home_screen_is_a_sign_of_home_alone() {
+        let home = page("com.apple.springboard", "Mail");
+        let app = Arc::new(page("a.b", "Send"));
+        let mut before = Before::of(app);
+        assert!(!before.differs(&home, true));
+        // An alert of the system is SpringBoard's too.
+        assert!(before.differs(&home, false));
+        before.goes_home = true;
+        assert!(before.differs(&home, true));
+        let before = Before::of(Arc::new(page("com.apple.springboard", "Maps")));
+        assert!(before.differs(&home, true));
     }
 }

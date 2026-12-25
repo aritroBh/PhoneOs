@@ -4,9 +4,10 @@
 use std::path::Path;
 
 use crate::backend::{Candidate, Token, Vocabulary};
+use crate::forced::Forced;
 use crate::llama::{LlamaGrammar, ModelFile, Purpose};
 use crate::types::{LlmError, Template, Turn};
-use crate::{gbnf, prompt, template};
+use crate::{prompt, template};
 
 /// A file opened for its vocabulary alone.
 pub struct Words(ModelFile);
@@ -68,7 +69,7 @@ impl Words {
         mut choose: impl FnMut(usize) -> Option<usize>,
     ) -> Result<Vec<u8>, LlmError> {
         use crate::backend::Grammar;
-        gbnf::check(grammar).map_err(|reason| LlmError::BadGrammar { reason })?;
+        Forced::of_request(grammar)?;
         let mut g = LlamaGrammar::new(&self.0, grammar)?;
         let mut out = Vec::new();
         let count = Token::try_from(self.0.token_count()).unwrap_or(Token::MAX);

@@ -465,6 +465,14 @@ struct LoopCtrlRunnerTests {
         #expect(body["params"] == c.params)
     }
 
+    @Test("a key of the keyboard is not touched: this runner cannot see whether it is still there")
+    func noKeys() async throws {
+        let stub = try LoopCtrlStub(["tap": { _ in ok([:]) }])
+        let result = try await stub.runner().perform(.touchKey(key: "e", x: 113, y: 690))
+        #expect(!result.ok && result.failure == nil)
+        #expect(try stub.methods().isEmpty)
+    }
+
     @Test("activate_app launch strategy")
     func activateStrategy() async throws {
         let stub = try LoopCtrlStub(["activate_app": { _ in ok([:]) }])

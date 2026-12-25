@@ -10,7 +10,7 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 
 | # | Check | Status |
 |---|---|---|
-| N1 | Linux checks green on the newest commit (`core`, `shell`) | **fail** for speed, pass for the rest: 4,017 core tests (`d4ba7cd`, 0 failed, 8 ignored), clippy and format clean; 1,930 Swift tests with Swift 6.4.3 (`df0bd84`, 0 failed). GitHub's `core` is red since `749e9a4`: its speed job found that each step had become 3 to 17 times slower (SMA-1); being fixed. One test of `883a881` had not followed a change of the gate; corrected in `63f30c4` |
+| N1 | Linux checks green on the newest commit (`core`, `shell`) | **fail** for speed, pass for the rest: 4,060 core tests (`85e25c3`, 0 failed), clippy and format clean; 1,930 Swift tests with Swift 6.4.3 (`df0bd84`, 0 failed). GitHub's `core` is red since `749e9a4`, with two causes: the gate reads the whole screen at every call since the hidden characters were fixed (`0bc3074`; 1.2 ms instead of 0.1 on a full screen), and each step plans every control it offers (SMA-1; 43 ms instead of 5). Both with one builder since 06:24 |
 | N2 | UI tests green on iOS 26 | **fail**, better: run 51719784390 on `5b18e88` (25 December, 03:49 UTC; iPhone 17 Pro Max, iOS 26.5): 142 app tests, 106 passed, 10 failed, 26 skipped (these need a real model). Every test behind SIM-1 to 17 passes but one, which was fixed after that commit. Seven of the ten are the runner's: its two fast questions to iOS are refused (RUN-24), an app that is not installed holds it up for minutes (RUN-25), a list runs on after a drag, a switch is touched beside itself; its builder is on them. Three were faults of tests or of the test's patience, fixed (SIM-14, 18, 19). `docs/reviews/2026-12-24/ios27-tests.md` |
 | N2b | The same UI tests on iOS 27, the version the owner's phone runs | **fail**, much better than the first time: run 51694700935 on `dab8239` (25 December, 00:33 UTC; iPhone 18 Pro Max, iOS 27.2): 138 app tests, 95 passed, 17 failed, 26 skipped (these need a real model). 13 of the 17 have been fixed since, not yet seen on a Mac. The other four have one cause: on iOS 27.2 the runner cannot use its own fast way of reading a screen and falls back to Apple's, which has no time limit and cannot read a screen of 90 levels (RUN-24, high, being fixed). Each failure: `docs/reviews/2026-12-24/ios27-tests.md` |
 | N2c | Tree probes on iOS 27: what the screens look like there | pass, read and built in: first part 17 of 19 passed (one time limit, one skipped); of the system's screens 24 passed, 3 failed and the rest was skipped, each for a known reason (iOS 27.2, run 51694659042, `c15ef65`). The one difference in the trees that mattered (IPH-6) is built in |
@@ -23,7 +23,7 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 | N10 | JarvisKit compiles with the compilers of both Xcodes (Swift 6.3.3 and 6.4.3), plain and optimised | pass on `d6d122c` (`shell` run 51702248328), a check of its own since `6a8e1cd`. On `2ea91b6` it found that `KeepAlive.swift` did not compile with Xcode 26 (between 00:30 and 01:08 on 25 December; fixed in `496b1a6`) |
 | N7 | The core check gives an answer: 19 of 31 runs were cut off by their own time limit (FFI-1) | pass: 4 to 7 minutes instead of 20 (`664c958`, `77993a9`) |
 | N8 | A Mac takes our jobs within minutes. Found on 24 December: 15 outdated Linux runs held the account's places while no Apple-silicon Mac started; and GitHub itself is short of those Macs | **fail**, not in our hands: outdated runs are cancelled and iOS 27 is one job (`77993a9`), but on 25 December jobs still waited 30 minutes to an hour for a Mac |
-| N6 | Run 181: no sign-in alert, probe P13e at its time limit, `searchd` crashed on the simulator | open; both tests passed in the next two runs |
+| N6 | Run 181: no sign-in alert, probe P13e at its time limit, `searchd` crashed on the simulator | pass: both tests passed in the next two runs and since. iOS's own search service (`searchd`) had crashed in that simulator; that this was the cause is likely, not proven |
 
 ## Findings of the code review of 2026-12-24
 
@@ -40,18 +40,18 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `entrances.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `ffi-scripts.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `first-hour.md` | 12 | 0 | 12 | 0 | 0 | 0 |
-| `flow-checker.md` | 6 | 1 | 5 | 0 | 1 | 0 |
+| `flow-checker.md` | 6 | 1 | 6 | 0 | 0 | 0 |
 | `hidden-characters.md` | 6 | 0 | 5 | 0 | 1 | 0 |
 | `install.md` | 21 | 0 | 21 | 0 | 0 | 0 |
 | `ios27-tests.md` | 19 | 1 | 18 | 1 | 0 | 0 |
-| `last-loop.md` | 11 | 0 | 11 | 0 | 0 | 0 |
-| `last-shell.md` | 7 | 0 | 7 | 0 | 0 | 0 |
+| `last-loop.md` | 13 | 0 | 13 | 0 | 0 | 0 |
+| `last-shell.md` | 8 | 0 | 8 | 0 | 0 | 0 |
 | `memory-replay.md` | 30 | 12 | 30 | 0 | 0 | 0 |
 | `model-io.md` | 17 | 2 | 17 | 0 | 0 | 0 |
 | `native-tools.md` | 22 | 2 | 22 | 0 | 0 | 0 |
 | `observe.md` | 22 | 3 | 20 | 0 | 2 | 0 |
 | `pass42-controls.md` | 24 | 6 | 2 | 0 | 22 | 6 |
-| `pass42-question.md` | 27 | 7 | 0 | 0 | 27 | 7 |
+| `pass42-question.md` | 27 | 7 | 1 | 0 | 26 | 7 |
 | `pass42-unasked.md` | 16 | 2 | 0 | 0 | 16 | 2 |
 | `phone-model.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `pictures.md` | 32 | 3 | 32 | 0 | 0 | 0 |
@@ -62,7 +62,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
 | `restart.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `runner.md` | 13 | 3 | 10 | 1 | 2 | 1 |
-| `session.md` | 29 | 8 | 28 | 0 | 1 | 0 |
+| `session.md` | 29 | 8 | 29 | 0 | 0 | 0 |
 | `skills-workflows.md` | 24 | 4 | 24 | 0 | 0 | 0 |
 | `small-model.md` | 11 | 3 | 7 | 0 | 4 | 0 |
 | `time-limits.md` | 12 | 0 | 12 | 0 | 0 | 0 |
@@ -70,7 +70,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 597 | 79 | 501 | 2 | 94 | 19 |
+| **all** | 600 | 79 | 507 | 2 | 91 | 19 |
 
 ### High findings still open
 
@@ -103,7 +103,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 |---|---|---|
 | I1 | One command on a Mac builds, signs with a free Apple ID, installs both apps and starts the runner | landed: the script's tests pass on a Mac (`bfe393b`, run 51695452381). Phone: never run with a real Apple ID and iPhone |
 | I2 | The unsigned `.ipa` files install through a sideloading tool | phone |
-| I3 | The runner starts by tapping its icon, without a Mac | pass in the iOS 26.5 simulator, twice (`bc550fb`, run 51700936531; `5b18e88`, run 51719784406, all five checks): started like an app on its own it opens Jarvis, answers with a proven key, comes back to the front, a second start changes nothing, and it works again after it was closed. It had closed at once before (`0ef7e99` gave it the path to Apple's test libraries). iOS 27: that part of the run is not in yet. On the iPhone: phone |
+| I3 | The runner starts by tapping its icon, without a Mac | pass in the iOS 26 simulator, three times (`bc550fb`, run 51700936531; `5b18e88`, run 51719784406; `1ca5342`, run 51728079174, all five checks): started like an app on its own it opens Jarvis, answers with a proven key, comes back to the front, a second start changes nothing, and it works again after it was closed. It had closed at once before (`0ef7e99` gave it the path to Apple's test libraries). iOS 27: a job of its own waits for a Mac (run 51735593554). On the iPhone: phone |
 | I4 | Another bundle id than `dev.jarvis.app` works everywhere (free accounts need their own) | landed, Mac pending: one setting for the id (`d015f05`) |
 | I5 | The guide is followed word for word by someone who has not seen it | running: a reviewer new to it went through the guide and it was changed (`d4c74fb`). Nobody has followed it on a Mac with an iPhone |
 | I6 | An Apple ID that Apple has blocked for signing ("The provisioning profile is banned") is named as the cause, instead of "refresh" | pass: the script names the blocked Apple ID; its test ran on Linux and on a Mac (`2ee63e8`, run 51725188773) |

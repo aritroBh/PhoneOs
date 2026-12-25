@@ -44,12 +44,12 @@ impl Expect {
 
 /// One low-level command for the runner. JSON is internally tagged with `"type"`.
 ///
-/// Gestures and typing (`Tap`, `LongPress`, `Swipe`, `TypeText`, `PressKey`) carry an
-/// optional [`Expect`]: absent in JSON written before it existed, and omitted when `None`,
-/// so older runners and JSON keep working.
+/// Gestures and typing (`Tap`, `LongPress`, `Swipe`, `TypeText`, `PressKey`, `TouchKey`)
+/// carry an optional [`Expect`]: absent in JSON written before it existed, and omitted when
+/// `None`, so older runners and JSON keep working.
 ///
 /// `Debug` never shows the text of `TypeText` (it may carry substituted profile values),
-/// only its length.
+/// only its length, and not which key `TouchKey` touches.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RunnerCommand {
@@ -100,6 +100,22 @@ pub enum RunnerCommand {
         /// The key.
         key: Key,
         /// What the phone must show for the key to be pressed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expect: Option<Expect>,
+    },
+    /// Touch one key of the software keyboard, where the last look showed it. The runner does
+    /// it only while that key lies there, and otherwise answers [`RunnerFailure::Stale`]: once
+    /// an app has put the keyboard away, the same point is one of its own controls. A runner
+    /// that cannot look for the key refuses the command.
+    TouchKey {
+        /// The key: its label, or iOS's identifier for one that types no letter (`shift`,
+        /// `more`, `space`).
+        key: String,
+        /// Horizontal coordinate.
+        x: f64,
+        /// Vertical coordinate.
+        y: f64,
+        /// What the phone must show for the key to be touched.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         expect: Option<Expect>,
     },
@@ -164,6 +180,10 @@ impl std::fmt::Debug for RunnerCommand {
                 .field("key", key)
                 .field("expect", &front(expect))
                 .finish(),
+            RunnerCommand::TouchKey { expect, .. } => f
+                .debug_struct("TouchKey")
+                .field("expect", &front(expect))
+                .finish_non_exhaustive(),
             RunnerCommand::LaunchApp { bundle_id } => f
                 .debug_struct("LaunchApp")
                 .field("bundle_id", bundle_id)
@@ -183,6 +203,7 @@ impl RunnerCommand {
             RunnerCommand::Swipe { .. } => "swipe",
             RunnerCommand::TypeText { .. } => "type_text",
             RunnerCommand::PressKey { .. } => "press_key",
+            RunnerCommand::TouchKey { .. } => "touch_key",
             RunnerCommand::LaunchApp { .. } => "launch_app",
             RunnerCommand::OpenUrl { .. } => "open_url",
             RunnerCommand::Wait { .. } => "wait",
@@ -196,7 +217,8 @@ impl RunnerCommand {
             | RunnerCommand::LongPress { expect, .. }
             | RunnerCommand::Swipe { expect, .. }
             | RunnerCommand::TypeText { expect, .. }
-            | RunnerCommand::PressKey { expect, .. } => expect.as_ref(),
+            | RunnerCommand::PressKey { expect, .. }
+            | RunnerCommand::TouchKey { expect, .. } => expect.as_ref(),
             RunnerCommand::LaunchApp { .. }
             | RunnerCommand::OpenUrl { .. }
             | RunnerCommand::Wait { .. } => None,
@@ -213,7 +235,8 @@ impl RunnerCommand {
             | RunnerCommand::LongPress { expect, .. }
             | RunnerCommand::Swipe { expect, .. }
             | RunnerCommand::TypeText { expect, .. }
-            | RunnerCommand::PressKey { expect, .. } => *expect = want,
+            | RunnerCommand::PressKey { expect, .. }
+            | RunnerCommand::TouchKey { expect, .. } => *expect = want,
             RunnerCommand::LaunchApp { .. }
             | RunnerCommand::OpenUrl { .. }
             | RunnerCommand::Wait { .. } => {}
@@ -239,7 +262,8 @@ pub enum RunnerFailure {
     /// Stale-screen guard (layer 2): the command carried an [`Expect`] and the runner read
     /// another app in front, so it was refused and not carried out (the free-text error
     /// names the app in front). The core treats it like [`Self::DeviceLocked`]: nothing of
-    /// the step happened, it is refunded, the session observes again and decides again.
+    /// the step happened, it is refunded, the session observes again and decides again. Also
+    /// the answer to a `TouchKey` whose key is not at its place any more.
     Stale,
     /// No answer came (a deadline passed, the connection broke): the command may or may not
     /// have been carried out, wholly or in part. The session does not call it a failed step
@@ -303,6 +327,18 @@ impl RunnerResult {
     /// Whether this is a refusal because the device is locked.
     pub fn is_device_locked(&self) -> bool {
         !self.ok && self.failure == Some(RunnerFailure::DeviceLocked)
+    }
+
+    /// The command was refused because the key it was to touch is not at its place any more
+    /// ([`RunnerFailure::Stale`]); nothing was carried out.
+    pub fn key_gone() -> Self {
+        Self {
+            ok: false,
+            error: Some(
+                "not carried out: that key of the keyboard is not there any more".to_owned(),
+            ),
+            failure: Some(RunnerFailure::Stale),
+        }
     }
 
     /// The command was refused because `front`, not the expected app, is in front

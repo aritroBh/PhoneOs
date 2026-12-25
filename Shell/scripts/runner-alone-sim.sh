@@ -36,6 +36,7 @@ for package in Jarvis.app JarvisRunner-Runner.app; do
   [ -d "$products/$package" ] || die "$products/$package is missing; run scripts/sim-qa.sh first"
 done
 mkdir -p "$out"
+out="$(cd "$out" && pwd)"
 udid="$(xcrun simctl list devices booted | sed -n 's/.*(\([0-9A-F-]\{36\}\)) (Booted).*/\1/p' | head -n 1)"
 [ -n "$udid" ] || die "no simulator is booted"
 
@@ -48,8 +49,13 @@ runner_pid() { pid_of JarvisRunner-Runner.app/JarvisRunner-Runner; }
 
 started="$(date '+%Y-%m-%d %H:%M:%S')"
 touch "$out/started"
-# What the runner said since this script began (kinds of events only, by its own rule).
+# What the runner said since this script began (kinds of events only, by its own rule). It writes
+# its lines into this file, because the system's log can lose them (RunnerLog.swift); the log is
+# asked when there is none.
+says="$out/says.txt"
+: > "$says"
 said() {
+  if [ -s "$says" ]; then cat "$says"; return 0; fi
   xcrun simctl spawn "$udid" log show --start "$started" --style compact \
     --predicate 'process == "JarvisRunner-Runner" AND eventMessage BEGINSWITH "JarvisRunner:"' 2>/dev/null
 }
@@ -97,7 +103,7 @@ libraries="$(xcrun --sdk iphonesimulator --show-sdk-platform-path)/Developer"
 start_runner() {
   SIMCTL_CHILD_DYLD_FRAMEWORK_PATH="$libraries/Library/Frameworks:$libraries/Library/PrivateFrameworks" \
     SIMCTL_CHILD_DYLD_LIBRARY_PATH="$libraries/usr/lib" \
-    SIMCTL_CHILD_JARVIS_RUNNER_SERVE=1 \
+    SIMCTL_CHILD_JARVIS_RUNNER_SERVE=1 SIMCTL_CHILD_JARVIS_RUNNER_SAYS="$says" \
     xcrun simctl launch "$udid" "$runner" || failed "the runner did not start"
 }
 
