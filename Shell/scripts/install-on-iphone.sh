@@ -488,7 +488,7 @@ build() {
       return 0
     fi
     rm -f "$out/built"
-    say "The first time this takes a while. If macOS asks for your password for \"codesign\", enter the one of this Mac and choose Always Allow. Logs: $logs"
+    say "The first time this can take half an hour. If macOS asks for your password for \"codesign\", enter the one of this Mac and choose Always Allow. Logs: $logs"
   fi
   if [ "$mode" = refresh ]; then
     # Xcode keeps using the profile it has until that one runs out. With it out of the way it
@@ -502,6 +502,7 @@ build() {
   fi
   # Refused in an earlier run: not asked for again.
   if [ -f "$out/$team.entitlements" ]; then less="$out/$team.entitlements"; fi
+  [ "$dry_run" -eq 1 ] || say "Building the core ..."
   quietly bootstrap env JARVIS_DEVICE_ONLY=1 "$here/bootstrap.sh" || explain "$logs/bootstrap.log" "The Rust core could not be built."
   quietly xcodegen xcodegen generate --spec "$shell/project.yml" || explain "$logs/xcodegen.log" "The Xcode project could not be made."
   xcode_build Jarvis -scheme Jarvis -configuration Release build
