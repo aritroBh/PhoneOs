@@ -94,7 +94,7 @@ struct WorkflowsView: View {
 struct ScheduleNote: View {
     var body: some View {
         Label {
-            Text("Times only work while Jarvis is open. For one that always works, make an automation in the Shortcuts app that runs “Run Jarvis workflow”. With both, it still runs only once.")
+            Text("Times only work while Jarvis is open. For when it is closed, make an automation in the Shortcuts app that runs “Run Jarvis workflow” with the workflow's name. iOS may then ask you to open Jarvis. With both, it still runs only once.")
                 .font(Theme.meta)
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
