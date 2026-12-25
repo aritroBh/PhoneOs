@@ -264,6 +264,10 @@ final class JarvisAppUITests: QATestCase {
         require(app.staticTexts["control.title"], "Control after leaving Away mode", in: app)
 
         tab("Ask", in: app).tap()
+        let reminder = app.descendants(matching: .any)["ask.autoLockReminder"].firstMatch
+        require(reminder, "the line about Auto-Lock after Away mode", in: app)
+        app.buttons["ask.autoLockReminder.close"].tap()
+        XCTAssertTrue(reminder.waitForNonExistence(timeout: 5), "the line about Auto-Lock cannot be closed")
         require(app.buttons["ask.away"], "the Away button on Ask", in: app)
         app.buttons["ask.away"].tap()
         require(screen, "the black Away screen without the explanation the second time", in: app)

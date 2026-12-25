@@ -338,6 +338,23 @@ public final class JarvisCoordinator: Sendable {
         return own
     }
 
+    /// Opens Jarvis's own app, as it is, behind a run that has ended. Only from the app the run
+    /// ended in (`app`; `nil`: not known): in any other the owner has gone on by themselves. Not
+    /// on a locked phone. Returns whether Jarvis was opened; `false` when it was in front already.
+    ///
+    /// `willOpen`: called right before.
+    func comeForward(from app: String?, settings: JarvisSettings, willOpen: @MainActor () -> Void) async -> Bool {
+        let runner: (any PhoneRunner)? = switch selection {
+        case .demo: demoRunner?(demoDelay, demoLockedPolls)
+        case .live: settings.runnerKind == .jarvis ? jarvisRunner?() : nil
+        }
+        guard let runner, runner.opensAppsAsTheyAre, let own = ownPage(settings), (try? await runner.lockState()) == .unlocked,
+              let front = try? await runner.frontBundleId(), front != own, app == nil || front == app, !Task.isCancelled
+        else { return false }
+        await willOpen()
+        return (try? await runner.perform(.launchApp(bundleId: own)))?.ok == true
+    }
+
     private func noteMemory(_ status: MemorySaveStatus) {
         unsavedMemory.withLock { problem in
             switch status {
