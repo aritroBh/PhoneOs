@@ -302,7 +302,9 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   `SkillLibrary` (atomic, protected, damaged entries kept, a refused file set aside), sharing
   the live `JarvisSkills` for warnings and runs (lock order: workflows, then skills).
   `save(WorkflowDraft)`, `setEnabled`, `remove`, `recordRun`, `warnings(for:)`,
-  `forExternal(key:)`, `find(key)` (key, name, then id; only workflows that are on),
+  `forExternal(key:)`, `find(key)` (what "Run Jarvis workflow" may start: key, name, then id;
+  only workflows that are on, and by name or id only those with a schedule or a key: one that
+  starts by hand or with a phrase is not started by whoever says its name to Siri),
   `due(at:windowMinutes:)`,
   `minutesUntilNextRun(of:at:)`, `catalog`, and `resolve(text) -> AskRoute` over
   `resolveUtterance` (Ask no longer calls `matchTask` directly). `WorkflowField` routes a core
@@ -514,14 +516,14 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   Cancel; the code is read from the model each second and gone when the offer ends), devices
   with per-device permissions (Start and stop tasks, See what Jarvis sees, Approve for you,
   and "Watch the screen layout": off by default, stored with the device in the hub's
-  Keychain JSON, footnote "Shows this device what Jarvis is doing: outlines of the screen,
-  where it taps, and step captions. Never pictures of the screen, passwords or the lock
+  Keychain JSON, footnote "Shows this device your screen as a drawing, with the words on it
+  (shortened), where Jarvis taps and what it types. Never pictures, and never the lock
   screen.", a "Watching now" line while it watches), the core's never-remote list, rename,
   remove, lockout, audit log (watch start/stop/refusal and the permission's changes in
   words). App Intents: `AskJarvisIntent`, `RunJarvisWorkflowIntent` (`openAppWhenRun = false`);
-  both wait up to 25 s for the outcome with `value(of:within:)` (JarvisKit, tested: returns
-  `nil` at the limit without cancelling the task) and otherwise answer that it is still
-  running; an automation is answered with the rules problem or "cannot read its workflows
+  both go through `ExternalDesk` (JarvisKit, tested), wait up to 25 s for the outcome with
+  `value(of:within:)` (returns `nil` at the limit without cancelling the task) and otherwise
+  answer that it is still running; an automation is answered with the rules problem or "cannot read its workflows
   until the phone has been unlocked once" (`WorkflowLibrary.externalUnavailable`) rather than
   "there is no workflow". Adapters in `Platform/`: `KeychainSecretStore`
   (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, not synchronizable),
@@ -557,6 +559,8 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   `-jarvis-seed-damaged-skills` / `-jarvis-seed-ambiguous-skills` (write `SkillSeeds.damaged`
   / `.ambiguous` as the skills file, for the banner and chooser tests),
   `-jarvis-seed-scheduled-workflow` (saves `WorkflowSeeds.scheduled`),
+  `-jarvis-voice-scripted-phrase` (playground: the microphone button hears the phrase of
+  `WorkflowSeeds.spoken`, which is saved),
   `-jarvis-workflow-when <moment>` (playground, with a seeded workflow: it starts by itself a second
   after a task ended, Away mode came on, a field was filled in or a "Delete?" question opened, as a
   schedule may at any time),
@@ -632,7 +636,8 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   What is on each picture is checked: Xcode's accessibility audit and the rules in
   `ScreenChecks` (a name, 44 points, nothing past the edge, on something else or behind the tab
   bar). A finding fails the test; `ScreenChecks.accepted` lists the few that are right as they
-  are, with the reason.
+  are, with the reason. The audit only estimates contrast: what it reports is measured in the
+  picture (`PictureContrast`) and counts below 4.5:1.
   The `ios27` workflow runs it on a large iPhone with iOS 27 (artifact `gallery-<run>-large`), the
   `gallery` workflow a short list (`onSmallPhone`) on an iPhone SE with iOS 26
   (`gallery-<run>-small`). Each artifact holds `contact-sheet.html` (all pictures on one page,

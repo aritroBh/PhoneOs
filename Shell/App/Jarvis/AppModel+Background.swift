@@ -148,7 +148,7 @@ extension AppModel {
     /// Takes the step an opened entry waits for, once everything it needs is there.
     func followAskOpening() {
         guard links.opening.isOpen else { return }
-        let scripted = launch.playground && (launch.voiceScripted || launch.voiceScriptedLong)
+        let scripted = launch.playground && launch.voiceScripted || launch.scriptedTalk != nil
         let now = AskOpening.Now(isBusy: center.isBusy, isInFront: background.keepAlive.scene == .front,
                                  mayListen: scripted || VoiceAdapters.isAuthorized, voiceIsReady: voice.canPushToTalk)
         switch links.opening.next(now, atMs: links.clock.nowMs()) {
@@ -166,7 +166,7 @@ extension AppModel {
     }
 
     /// Ask, without the result of the last run or an open choice over it.
-    private func showAsk() {
+    func showAsk() {
         skillChoice = nil
         if showingRun { dismissRun() }
         if showingWorkflowRun { dismissWorkflowRun() }

@@ -7,12 +7,13 @@
 
 SET is what `build_set.py` wrote. STREAMS is the public benchmark OpenVoiceOS/ww-stream-bench at
 revision fae1377209b9fc083b4a1dad815d58cbea3399e3: half-hour recordings of ordinary sound without
-the phrase (`negatives/en-US`, `negatives/shared`) and three recordings with it.
+the phrase (`negatives/en-US`, `negatives/shared`), two recordings with it and one with the name
+alone.
 
 The engine itself runs over every recording (the example `measure`, which keeps every score);
 this script only counts. The half `dev` is what the thresholds were chosen on: the dev half of SET
 and every second recording without the phrase. The half `test` is the other half of both, and the
-three public recordings with the phrase. A phrase counts as heard when the engine fires from its
+three public recordings. A phrase counts as heard when the engine fires from its
 first sample until 1.2 s after its last; after a detection the engine is silent for 2 s.
 """
 
@@ -29,10 +30,10 @@ import soundfile as sf
 
 HERE = Path(__file__).resolve().parent
 LATE, QUIET = 1.2, 2.0
-WITH_PHRASE = {
+PUBLIC = {
     "tigregotico-hey_jarvis": "public, 400 clips",
     "synthetic-wakewords-hey_jarvis": "public, 400 clips (2)",
-    "picovoice-jarvis": "people saying only “Jarvis”",
+    "picovoice-jarvis": "public, people saying only “Jarvis”",
 }
 
 
@@ -90,17 +91,19 @@ def main():
 
     # What to run: (table, row, recording, phrases or None).
     jobs = []
-    scenes = defaultdict(list)
+    scenes, words = defaultdict(list), defaultdict(list)
     for line in (a.set / "scenes.jsonl").read_text().splitlines():
         d = json.loads(line)
         if d["split"] == a.half:
             scenes[d["stream"], d["kind"]].append((d["start"], d["end"]))
+            words[d["stream"], d["kind"]].append(d["text"])
     for (stream, kind), spans in sorted(scenes.items()):
         jobs.append((kind, stream.removeprefix(f"{a.half}-"), a.set / "streams" / f"{stream}.wav", spans))
     if a.half == "test":
-        for name in WITH_PHRASE:
+        for name in PUBLIC:
             d = json.loads((a.streams / f"manifest-{name}.jsonl").read_text().splitlines()[0])
-            jobs.append(("public", name, a.streams / d["audio"], list(zip(d["onsets"], d["ends"]))))
+            kind = "public" if "hey" in name else "name"
+            jobs.append((kind, name, a.streams / d["audio"], list(zip(d["onsets"], d["ends"]))))
     lines = (a.streams / "manifest-negatives-en-US.jsonl").read_text().splitlines()
     places = defaultdict(int)
     for line in lines:
@@ -127,13 +130,20 @@ def main():
             if kind in kinds:
                 peaks = highest(*got[path][1:], spans)
                 part = [(peaks < t).mean() if missed else (peaks >= t).mean() for t in thresholds]
-                rows.append((WITH_PHRASE.get(name, name), [f"{100 * v:.1f}" for v in part], len(spans)))
+                rows.append((PUBLIC.get(name, name), [f"{100 * v:.1f}" for v in part], len(spans)))
         return rows
 
     table("“Hey Jarvis” missed, %", "phrases", share(("wake",), True))
     if a.half == "test":
         table("Public recordings with the phrase, missed, %", "phrases", share(("public",), True))
-    table("Answered although only similar, % of phrases", "phrases", share(("hard", "near"), False))
+    table("Answered although only similar, % of phrases", "phrases", share(("hard", "near", "name"), False))
+    said = defaultdict(list)
+    for (stream, kind), spans in scenes.items():
+        if kind in ("hard", "near"):
+            for text, peak in zip(words[stream, kind], highest(*got[a.set / "streams" / f"{stream}.wav"][1:], spans)):
+                said[text].append(peak)
+    rows = [(f"“{text}”", [f"{100 * np.mean(np.array(p) >= t):.0f}" for t in thresholds], len(p)) for text, p in said.items()]
+    table("The same by what was said, %", "times", sorted(rows, key=lambda r: [-float(v) for v in r[1][::-1]]))
     alarms = defaultdict(lambda: [np.zeros(len(thresholds)), 0.0])
     for kind, name, path, _ in jobs:
         if kind == "without":

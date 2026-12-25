@@ -383,10 +383,13 @@ pub enum ConfirmVerb {
 /// element there still has this frame.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ConfirmTarget {
-    /// The element's index on the compact screen (as in the prompt), when the action names
-    /// or resolves to one.
+    /// The element's index on the compact screen, when the action names or resolves to one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub element: Option<u32>,
+    /// The number the model's prompts give that element. In a conversation it is not the
+    /// index; none for a saved step, whose element no prompt has named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row: Option<u32>,
     /// The element's raw node (its index in the screen digest's order), when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node: Option<u32>,
@@ -557,7 +560,8 @@ pub struct Progress {
     pub step: u32,
     /// Current phase.
     pub phase: Phase,
-    /// Most recent action chosen.
+    /// Most recent action chosen. Its element has the number the model's prompts give that
+    /// row; 0 for a saved step in a conversation, whose row no prompt has named.
     #[serde(default)]
     pub last_action: Option<Action>,
     /// Bundle id of the foreground app at the last observation.
