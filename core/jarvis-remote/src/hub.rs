@@ -658,6 +658,9 @@ struct Conn {
     last_rx_ms: u64,
     reader: RecordReader,
     phase: Phase,
+    /// The last welcome said that a task runs. Whoever was told that is told its end, also
+    /// when it has not subscribed yet (it does so once it has read the welcome).
+    told_busy: bool,
 }
 
 /// How a device's own task ended. The device may have been away: suspended, its connection
@@ -1279,6 +1282,7 @@ impl RemoteHub {
                 phase: Phase::Handshake {
                     eph: Some(Box::new(eph)),
                 },
+                told_busy: false,
             },
         );
         fx.push(HubEffect::Send {
@@ -1536,9 +1540,14 @@ impl RemoteHub {
         };
         self.broadcast(fx, |hub, c| {
             let p = hub.permissions(c.device_id)?;
-            (c.subscribed || (origin.is_some() && c.device_id == origin))
+            (c.subscribed
+                || (c.told_busy && p.see_progress)
+                || (origin.is_some() && c.device_id == origin))
                 .then(|| finished_message(p, outcome))
         });
+        for conn in self.conns.values_mut() {
+            conn.told_busy = false;
+        }
         if let Some(d) = origin.filter(|d| self.devices.iter().any(|p| p.id == *d)) {
             // Sent on a connection of a device that has just gone away it is heard by nobody.
             let sent = self
@@ -2762,6 +2771,11 @@ impl RemoteHub {
     /// Seals `msg` for one connection. A message too large for a frame becomes
     /// `Error { too_large }`.
     fn send(&mut self, conn_id: ConnId, msg: &ServerMessage, fx: &mut Vec<HubEffect>) {
+        if let ServerMessage::Welcome { busy, .. } = msg {
+            if let Some(conn) = self.conns.get_mut(&conn_id) {
+                conn.told_busy = *busy == Some(true);
+            }
+        }
         let bytes = match msg.to_bytes() {
             Ok(b) => b,
             Err(_) => match (ServerMessage::Error {
@@ -3099,6 +3113,7 @@ impl RemoteHub {
                     ConnView {
                         device_id: Some(*device_id),
                         subscribed: *subscribed,
+                        told_busy: c.told_busy,
                     },
                 )),
                 Phase::Handshake { .. } => None,
@@ -3156,6 +3171,7 @@ impl RemoteHub {
 struct ConnView {
     device_id: Option<DeviceId>,
     subscribed: bool,
+    told_busy: bool,
 }
 
 type PairRequest = ([u8; NONCE_LEN], [u8; PUBLIC_LEN], String, [u8; MAC_LEN]);

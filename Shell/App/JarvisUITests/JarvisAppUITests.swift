@@ -228,6 +228,12 @@ final class JarvisAppUITests: QATestCase {
         let title = app.staticTexts["skills.issues.title"]
         // Was "2 problems loading skills".
         XCTAssertEqual(title.label, "2 problems reading your skills")
+        // The file's own words wait behind a button since the banner tells it in plain ones.
+        XCTAssertFalse(app.staticTexts["skills.issue.0"].exists, "the details are open from the start")
+        let details = app.buttons["skills.issues.details"]
+        require(details, "the button with the details", in: app)
+        details.tap()
+        require(app.staticTexts["skills.issue.0"], "the first detail", in: app)
         let issues = [app.staticTexts["skills.issue.0"].label, app.staticTexts["skills.issue.1"].label]
         XCTAssertTrue(issues.contains { $0.contains("broken-entry") }, "issues shown: \(issues)")
         XCTAssertTrue(issues.contains { $0.contains("from_the_future") }, "issues shown: \(issues)")

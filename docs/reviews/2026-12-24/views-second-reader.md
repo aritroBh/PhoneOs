@@ -11,7 +11,7 @@ Somebody who did not write `views.md` ran or traced each of its findings and loo
 | UI-22 | low | A rule that could not be saved is reported only on Ask and Workflows; on Control and Apps the switch looks set | fixed in `8ee18aa` |
 | UI-23 | low | The approval sheet opens at half height without scrolling: a long question pushes both buttons out of sight | fixed in `2cd9537` |
 | UI-24 | low | The controller empties its field before the phone has accepted the task; a refusal loses the text | fixed in 7ecc22f, as REM-18 (the composer 20d1b5a) |
-| UI-25 | low | A heard and corrected request is lost when its start is refused because the rules cannot be used | in work (voice), as APP-13 |
+| UI-25 | low | A heard and corrected request is lost when its start is refused because the rules cannot be used | fixed in `b19667b4`, as APP-13 |
 | UI-26 | low | The switch in the workflow list hides that turning a workflow off failed | fixed in `8ee18aa` |
 | UI-27 | low | An app set to Denied later stays in a skill without being shown, so it cannot be removed there | fixed in `8ee18aa` |
 | UI-28 | medium | Approve comes up exactly under a finger that is about to tap Stop (depends on how iOS treats the touch) | fixed in `829eefd` |

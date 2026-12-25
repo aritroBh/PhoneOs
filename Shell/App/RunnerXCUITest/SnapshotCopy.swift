@@ -33,7 +33,7 @@ enum SnapshotCopy {
 
     /// One snapshot's own fields (no children).
     @MainActor
-    private static func one(_ snapshot: any XCUIElementSnapshot) -> RawElement {
+    static func one(_ snapshot: any XCUIElementSnapshot) -> RawElement {
         let frame = snapshot.frame
         return RawElement(
             elementType: snapshot.elementType.rawValue,

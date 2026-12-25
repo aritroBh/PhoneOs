@@ -407,6 +407,10 @@ pub const ACTION_PHRASES: &[Phrase] = &[
     g("join", RiskCategory::None),
     g("open", RiskCategory::None),
     g("allow access", SystemSetting),
+    // The calendar of a date picker: "Next" there confirms nothing. ("Previous Month" asks
+    // nothing anyway; beside the "Reset" of Safari's date input each month forward asked
+    // whether to delete something.)
+    x("next month"),
 ];
 
 /// Phrases that only count as *context* (text elsewhere on the screen), never as the label

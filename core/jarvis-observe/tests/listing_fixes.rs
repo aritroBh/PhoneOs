@@ -11,11 +11,11 @@
 
 mod common;
 
-use common::ios::capture;
+use common::ios::{capture, fixture};
 use common::*;
 use jarvis_observe::{compact, compact_view, diff, screen_digest};
 use jarvis_proto::fixtures::{node, text};
-use jarvis_proto::{Element, Point, Role, Screen, UiNode};
+use jarvis_proto::{Element, Point, Rect, Role, Screen, UiNode};
 use jarvis_safety::{takes_taps, tap_spot, CoveredBy, ScreenTree};
 
 /// The folders with the same probes' captures: iOS 26.5, and iOS 27.2 (what the phone runs).
@@ -461,4 +461,225 @@ fn obs4_the_indicator_of_a_list_over_the_page_covers_the_page() {
         tap(&s, "Delete chat"),
         Err("Vertical scroll bar, 2 pages".into())
     );
+}
+
+// ---- Controls inside a listed element (rest of OBS-1, OBS-20, OBS-21) ------------------------
+
+/// What the listing says of each control: its label and its value.
+fn controls(s: &Screen) -> Vec<(Role, String, String)> {
+    let c = compact(s);
+    let all = c.elements.into_iter().filter(|e| takes_taps(&e.role));
+    all.map(|e| (e.role, e.label, e.value.unwrap_or_default()))
+        .collect()
+}
+
+/// The number of controls listed as `role` "`label`".
+fn count(s: &Screen, role: &Role, label: &str) -> usize {
+    let all = controls(s);
+    all.iter()
+        .filter(|(r, l, _)| r == role && l == label)
+        .count()
+}
+
+/// The calendar's bar is a button "Month" that holds the ones that turn it. They were not
+/// listed, so only a day of the month on show could be chosen.
+#[test]
+fn obs1_the_calendar_can_be_turned_to_another_month() {
+    let s = capture(DATE_PICKER);
+    for (label, x, width) in [
+        ("Month", 83.0, 320.0),
+        ("Show year picker", 99.0, 131.7),
+        ("Previous Month", 314.3, 43.3),
+        ("Next Month", 357.7, 43.3),
+    ] {
+        assert_eq!(count(&s, &Role::Button, label), 1, "{label}");
+        let p = tap(&s, label).unwrap_or_else(|by| panic!("{label}: {by}"));
+        assert!((p.x - (x + width / 2.0)).abs() < 1.0, "{label}: {p:?}");
+        assert!((p.y - 273.5).abs() < 1.0, "{label}: {p:?}");
+    }
+}
+
+/// A stepper is a button with its name that holds the two that change it.
+#[test]
+fn a_steppers_buttons_can_be_tapped() {
+    let s = capture("ios26_probes/controls");
+    for (label, x) in [
+        ("Probe count 3, Decrement", 329.5),
+        ("Probe count 3, Increment", 376.5),
+    ] {
+        let p = tap(&s, label).unwrap_or_else(|by| panic!("{label}: {by}"));
+        assert_eq!((p.x, p.y.round()), (x, 824.0), "{label}");
+    }
+}
+
+/// Safari's bar in landscape: the address is a button filled by a text field of the same
+/// name, with two buttons in it; each tab is a button with a title and, on the one that is
+/// open, a button to close it.
+#[test]
+fn obs20_the_address_in_landscape_can_be_tapped() {
+    let s = capture("ios26_probes3/p7-landscape-04-landscape-after-tree");
+    let p = tap(&s, "Address").expect("the address");
+    assert!(p.x > 340.0 && p.x < 620.0, "beside its two buttons: {p:?}");
+    let all = controls(&s);
+    let fields = all.iter().filter(|(r, _, _)| *r == Role::TextField);
+    let fields: Vec<_> = fields.map(|(_, l, _)| l.as_str()).collect();
+    assert_eq!(fields, ["Probe mirror"], "the page's field and no title");
+    for label in ["Page Menu", "Reload Page", "Close"] {
+        assert_eq!(count(&s, &Role::Button, label), 1, "{label} in {all:?}");
+    }
+    let tabs = all.iter().filter(|(_, l, _)| l.is_empty());
+    let tabs: Vec<_> = tabs.map(|(_, _, v)| v.as_str()).collect();
+    assert_eq!(
+        tabs,
+        [
+            "",
+            "Start Page",
+            "Received",
+            "Probe3 web",
+            "Received",
+            "127.0.0.1",
+            "Probe3 web"
+        ]
+    );
+}
+
+/// Only a field that fills the button around it is that button's title. Any other one is a
+/// field of its own: listed, and it keeps the button's taps off itself.
+#[test]
+fn obs20_a_field_beside_other_things_in_a_button_is_no_title() {
+    let area = r(20.0, 200.0, 353.0, 100.0);
+    let wrapped = |field: Rect| {
+        let mut input = UiNode::new(Role::TextField, field);
+        input.placeholder = Some("Card number".into());
+        app_screen(vec![
+            node(Role::Button, "Payment", area).with_children(vec![input])
+        ])
+    };
+    let title = wrapped(area);
+    assert_eq!(controls(&title).len(), 1);
+    assert_eq!(tap(&title, "Payment"), Ok(area.center()));
+
+    let field = r(60.0, 220.0, 280.0, 60.0);
+    let form = wrapped(field);
+    let labels: Vec<_> = controls(&form).into_iter().map(|c| c.1).collect();
+    assert_eq!(labels, ["Payment", "Card number"]);
+    assert_eq!(tap(&form, "Card number"), Ok(field.center()));
+    let beside = tap(&form, "Payment").expect("room beside the field");
+    assert!(area.contains(beside) && !field.contains(beside));
+}
+
+/// iOS reports the "Dictate" of Settings' search field twice, at the same place.
+#[test]
+fn obs2_a_control_a_search_field_reports_twice_can_be_tapped() {
+    let s = fixture("settings_root");
+    assert_eq!(count(&s, &Role::Button, "Dictate"), 1);
+    let p = tap(&s, "Dictate").expect("nothing over it");
+    assert_eq!((p.x.round(), p.y), (382.0, 904.0));
+    // The second one elsewhere, under another name, is something else over the first.
+    let mut first = true;
+    let mut other = s.clone();
+    edit(&mut other.root, &mut |n| {
+        if n.label.as_deref() == Some("Dictate") && !std::mem::take(&mut first) {
+            n.label = Some("Clear".into());
+        }
+    });
+    assert_eq!(tap(&other, "Dictate"), Err("Clear".into()));
+}
+
+/// The wrapper around a control and the control are one.
+#[test]
+fn a_control_the_tree_reports_twice_is_listed_once() {
+    let s = capture("ios26_probes/controls");
+    assert_eq!(count(&s, &Role::Switch, "Probe switch"), 1);
+    let switches = controls(&s);
+    let switches = switches.iter().filter(|(r, _, _)| *r == Role::Switch);
+    for (_, label, _) in switches {
+        assert!(!label.is_empty());
+    }
+    // Under another role it is a second one only when it says more: a row's switch says
+    // whether it is on.
+    let row = |inner: UiNode| {
+        app_screen(vec![node(
+            Role::Button,
+            "Wi-Fi",
+            r(0.0, 100.0, 393.0, 50.0),
+        )
+        .with_children(vec![inner])])
+    };
+    let link = row(node(Role::Link, "Wi-Fi", r(0.0, 100.0, 393.0, 50.0)));
+    assert_eq!(controls(&link).len(), 1);
+    let mut switch = node(Role::Switch, "Wi-Fi", r(330.0, 110.0, 51.0, 31.0));
+    switch.value = Some("1".into());
+    let on = row(switch);
+    assert_eq!(
+        controls(&on),
+        [
+            (Role::Button, "Wi-Fi".into(), String::new()),
+            (Role::Switch, "Wi-Fi".into(), "1".into())
+        ]
+    );
+    assert_eq!(tap(&on, "Wi-Fi"), Ok(Point::new(196.5, 125.0)));
+}
+
+/// What holds a control need not be one.
+#[test]
+fn obs21_controls_inside_a_picture_or_a_sentence_are_listed() {
+    let area = r(20.0, 200.0, 353.0, 100.0);
+    let banner = node(Role::Image, "Banner", area)
+        .with_children(vec![button("Close ad", 330.0, 205.0, 30.0, 30.0)]);
+    let sentence = text(
+        "By continuing you accept the Terms",
+        r(20.0, 400.0, 300.0, 20.0),
+    )
+    .with_children(vec![node(Role::Link, "Terms", r(200.0, 400.0, 40.0, 20.0))]);
+    let in_row = node(Role::Cell, "", r(0.0, 500.0, 393.0, 60.0)).with_children(vec![text(
+        "Read the Terms",
+        r(20.0, 510.0, 120.0, 20.0),
+    )
+    .with_children(vec![node(Role::Link, "Terms", r(90.0, 510.0, 40.0, 20.0))])]);
+    let c = compact(&app_screen(vec![banner, sentence, in_row]));
+    let listed: Vec<_> = c.elements.iter().map(|e| (&e.role, &*e.label)).collect();
+    assert_eq!(
+        listed,
+        [
+            (&Role::Image, "Banner"),
+            (&Role::Button, "Close ad"),
+            (&Role::StaticText, "By continuing you accept the Terms"),
+            (&Role::Link, "Terms"),
+            (&Role::Cell, "Read the Terms"),
+            (&Role::Link, "Terms"),
+        ]
+    );
+}
+
+/// A control inside another one says what it is by what it shows: a label, a value, a
+/// picture. One that shows nothing is not listed; it still keeps taps meant for the card off
+/// itself. (iOS puts a hidden-away `DeleteButton` on every app icon.)
+#[test]
+fn a_control_without_words_inside_a_card_is_not_listed() {
+    let area = r(20.0, 200.0, 353.0, 100.0);
+    let title = || text("Wool socks", r(30.0, 210.0, 90.0, 20.0));
+    let card = |inner: UiNode| {
+        app_screen(vec![
+            node(Role::Button, "Wool socks", area).with_children(vec![title(), inner])
+        ])
+    };
+    let at = r(300.0, 220.0, 60.0, 60.0);
+    let labels = |s: &Screen| {
+        let c = compact(s);
+        c.elements.into_iter().map(|e| e.label).collect::<Vec<_>>()
+    };
+    let named = card(node(Role::Button, "Buy now $25.00", at));
+    assert_eq!(labels(&named), ["Wool socks", "Buy now $25.00"]);
+    let symbol =
+        card(UiNode::new(Role::Button, at).with_children(vec![node(Role::Image, "trash", at)]));
+    assert_eq!(labels(&symbol), ["Wool socks", "trash"]);
+
+    let middle = r(170.0, 230.0, 50.0, 50.0);
+    let mut silent = UiNode::new(Role::Button, middle);
+    silent.identifier = Some("DeleteButton".into());
+    let silent = card(silent);
+    assert_eq!(labels(&silent), ["Wool socks"]);
+    let beside = tap(&silent, "Wool socks").expect("room beside it");
+    assert!(area.contains(beside) && !middle.contains(beside));
 }
