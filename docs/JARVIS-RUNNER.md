@@ -179,6 +179,15 @@ Until 2026-12-24 the runner served only when Xcode's scheme told it to. On an iP
 
 **Later.** The lasting key stays the same until one side loses it. "Open Jarvis" on the runner's screen works as step 4 does with a key from before. Each time Jarvis comes to the front it looks for its runner until it has found it, also in the middle of a task, and for as long as the runner waits when its tasks use the other runner. So the runner does not take a model that thinks for half a minute, or one look that failed, for a Jarvis without a key.
 
+**When iOS stops Jarvis in the middle of a task.** A call, an alarm or another app can take the sound that keeps Jarvis running, and iOS then suspends it; the runner goes on. So the runner looks every 2 s whether a Jarvis at work has gone silent (`RunnerHost.bringBackSuspendedJarvis`). At work means that its last question about the phone was `stay_awake`, which it asks every 3 s while the model or a tool works. `lock_state` is what it asks while it waits for the owner, and once at the end of a run: from then on silence means nothing. After 10 s without a word the runner opens Jarvis as it is, and the task goes on from a fresh look (`docs/ARCHITECTURE.md`, *Background running*).
+
+- Once for each silence: an owner who goes on to another app is left alone.
+- Never during a call (`CXCallObserver`: whether one goes on, nothing else), on a locked phone or over Jarvis itself. It is made up for once that is over.
+- Not when the connection has ended. iOS keeps the connection of an app it suspends; an owner who closes Jarvis in the app switcher ends it.
+- It touches nothing in between: the runner acts only on a request, and refuses one that comes too late (`not_after_ms`).
+- A run whose model always answers within 3 s never asks `stay_awake`. When iOS stops that one, the owner has the notification.
+- No phone has shown yet that iOS lets the runner open a suspended Jarvis after a call.
+
 **When iOS takes the permission away.** Holding both volume buttons ends UI automation on the whole iPhone, whatever Jarvis or the runner do: that is the owner's stop. Other projects saw it end by itself too: after a lock, after an hour and a half without use, after a night. The runner's process then goes on, its port answers, and a tap returns as after any other tap although nothing was touched. XCTest says it ("Not authorized for performing UI testing actions", `XCTDaemonErrorDomain` code 41) only in the error of a failed snapshot and in the issues it records; the runner listens to both (`AutomationPermission`).
 
 - During a task, a look or a command that meets it fails and says so, and the task ends.

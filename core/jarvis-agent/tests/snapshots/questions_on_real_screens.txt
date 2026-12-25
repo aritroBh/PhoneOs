@@ -492,6 +492,9 @@ ios27/lock-probe-4a-home-once-observe-01 (com.apple.springboard): 12 controls
 ios27/lock-probe-5-recovery-01 (dev.jarvis.app): 13 controls
 ios27/lock-probe-5-recovery-02 (dev.jarvis.app): 9 controls
 ios27/lock-probe-5-recovery-03 (dev.jarvis.app): 9 controls
+ios27/own-island-01-home (com.apple.springboard): 12 controls
+ios27/own-island-02-home (com.apple.springboard): 12 controls
+ios27/own-island-03-large (com.apple.springboard): 12 controls
 ios27/p12a-surfaces-01-badge-permission (com.apple.springboard): 4 controls
   asks SystemSetting, only on the phone: StaticText "“Jarvis” Would Like to Send You Notifications"
   asks SystemSetting, only on the phone: StaticText "Notifications may include alerts, sounds, and icon badges. These can b…"

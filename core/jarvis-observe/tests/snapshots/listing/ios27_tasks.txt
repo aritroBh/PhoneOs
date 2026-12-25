@@ -133,7 +133,7 @@ App: Reminders (com.apple.reminders)
 
 == safari-address-caret-menu
 App: Safari (com.apple.mobilesafari)
-Keyboard: visible (Return key: "go")
+Keyboard: visible, "go" = submit:true
 [1] Other "Can’t Open Page" @ 0,62 440x574 tap 220,253
 [2] Button "Start Page" (selected) @ 16,62 102x44
 [3] Button "Bookmarks" @ 118,62 102x44
@@ -166,7 +166,7 @@ Keyboard: visible (Return key: "go")
 
 == safari-address-edit-menu
 App: Safari (com.apple.mobilesafari)
-Keyboard: visible (Return key: "go")
+Keyboard: visible, "go" = submit:true
 [1] Other "Can’t Open Page" @ 0,62 440x574 tap 220,253
 [2] Button "Start Page" (selected) @ 16,62 102x44
 [3] Button "Bookmarks" @ 118,62 102x44
@@ -200,7 +200,7 @@ Keyboard: visible (Return key: "go")
 
 == safari-address-focused-later
 App: Safari (com.apple.mobilesafari)
-Keyboard: visible (Return key: "go")
+Keyboard: visible, "go" = submit:true
 [1] Other "Can’t Open Page" @ 0,62 440x574 tap 220,253
 [2] Button "Start Page" (selected) @ 16,62 102x44
 [3] Button "Bookmarks" @ 118,62 102x44
@@ -228,7 +228,7 @@ Keyboard: visible (Return key: "go")
 
 == safari-address-focused
 App: Safari (com.apple.mobilesafari)
-Keyboard: visible (Return key: "go")
+Keyboard: visible, "go" = submit:true
 [1] Other "Can’t Open Page" @ 0,62 440x574 tap 220,253
 [2] Button "Start Page" (selected) @ 16,62 102x44
 [3] Button "Bookmarks" @ 118,62 102x44
