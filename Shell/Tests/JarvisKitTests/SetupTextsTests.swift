@@ -139,7 +139,7 @@ struct SetupTextsTests {
     @Test("the fixture holds every state of every check in the app's order")
     func fixture() async {
         let ready = await ReadinessList(checks: SetupFixture.checks(SetupFixture.ready)).look()
-        #expect(ready.rows.map(\.id) == [.runner, .room, .model, .installation, .notifications, .background, .voice, .connections, .localNetwork, .away])
+        #expect(ready.rows.map(\.id) == [.runner, .room, .model, .installation, .notifications, .background, .calls, .backup, .voice, .connections, .localNetwork, .away])
         #expect(ready.rows.allSatisfy { $0.state.isReady })
         #expect(SetupFixture.states[.runner]?.count == RunnerAndModelCheckTests.runners.count)
         #expect(SetupFixture.states[.model]?.count == RunnerAndModelCheckTests.models.count)
@@ -180,7 +180,7 @@ struct SetupTextsTests {
     func settings() throws {
         var settings = JarvisSettings()
         #expect(settings.setupProgress.opensAtLaunch && !settings.localNetworkAsked)
-        settings.setupProgress = SetupProgress(phase: .left, step: .tryIt)
+        settings.setupProgress = SetupProgress(phase: .left, step: .tryIt, callsAreBanners: true, lastBackup: 1_798_000_000)
         settings.localNetworkAsked = true
         let kept = try JSONDecoder().decode(JarvisSettings.self, from: JSONEncoder().encode(settings))
         #expect(kept == settings)

@@ -61,7 +61,12 @@ public struct RoomCheck: ReadinessCheck {
                 return .needsOwner("The model needs \(gigabytes: memory, up: true) of memory, and iOS leaves Jarvis only \(gigabytes: limit) for one.",
                                    SetupAction("Choose another model", .page(.model)))
             }
-            guard storage > 0 else { return .ready("The model has its room.") }
+            // The measured limit stands there also when it is enough: a signing tool may drop the
+            // entitlement for more at any renewal (docs/research/iphone/memory.md).
+            guard storage > 0 else {
+                guard let limit = room.memoryLimit else { return .ready("The model has its room.") }
+                return .ready("The model has its room, and iOS lets Jarvis use \(gigabytes: limit) of memory.")
+            }
             guard let free = room.freeStorage else {
                 return .needsOwner("Jarvis could not read how much storage is free.", .lookAgain)
             }
@@ -69,7 +74,10 @@ public struct RoomCheck: ReadinessCheck {
                 return .needsOwner("The model needs \(gigabytes: storage, up: true) of free storage, and this iPhone has \(gigabytes: free).",
                                    SetupAction("Make room", .page(.room)))
             }
-            return .ready("There is room: the model needs \(gigabytes: storage, up: true) of free storage, and this iPhone has \(gigabytes: free).")
+            guard let limit = room.memoryLimit else {
+                return .ready("There is room: the model needs \(gigabytes: storage, up: true) of free storage, and this iPhone has \(gigabytes: free).")
+            }
+            return .ready("There is room: the model needs \(gigabytes: storage, up: true) of free storage, this iPhone has \(gigabytes: free), and iOS lets Jarvis use \(gigabytes: limit) of memory.")
         }
     }
 }
@@ -286,6 +294,68 @@ public struct BackgroundCheck: ReadinessCheck {
         case .possible: .ready("Jarvis goes on while another app is in front.")
         case .notBuiltIn: .unavailable("In this version iOS may stop Jarvis in the middle of a task when another app is in front.")
         }
+    }
+}
+
+// MARK: - Incoming calls
+
+/// How iOS shows a call that comes in. A call that fills the screen takes it from a task, and
+/// stops the sound that keeps Jarvis awake behind other apps (docs/research/iphone/speech.md). No
+/// app can read or change it, so the line goes by what the owner says.
+public struct CallsCheck: ReadinessCheck {
+    public let id = ReadinessCheckID.calls
+    public let title: SetupText = "Incoming calls"
+    public let noun: SetupText = "calls as a banner"
+    public let purpose: SetupText = "A call that fills the screen interrupts a task, and a banner does not until you answer it."
+    public let needs = ReadinessNeeds(helpful: [.task, .voice])
+
+    private let areBanners: @Sendable () async -> Bool
+
+    public init(areBanners: @escaping @Sendable () async -> Bool) {
+        self.areBanners = areBanners
+    }
+
+    public func look() async -> ReadinessState { Self.state(areBanners: await areBanners()) }
+
+    public static func state(areBanners: Bool) -> ReadinessState {
+        areBanners
+            ? .ready("You have set incoming calls to Banner.")
+            : .needsOwner("Calls should show as a banner, and Jarvis cannot see whether they do.", SetupAction("Set calls to Banner", .page(.calls)))
+    }
+}
+
+// MARK: - Backup
+
+public struct BackupCheck: ReadinessCheck {
+    public let id = ReadinessCheckID.backup
+    public let title: SetupText = "Backup"
+    public let noun: SetupText = "a backup"
+    public let purpose: SetupText = "One file with your skills, workflows and rules, for the day this Jarvis no longer opens."
+    public let needs = ReadinessNeeds(helpful: [.task])
+
+    private let last: @Sendable () async -> Date?
+    private let now: @Sendable () -> Date
+
+    /// `last`: when the owner made one last.
+    public init(last: @escaping @Sendable () async -> Date?, now: @escaping @Sendable () -> Date = { Date() }) {
+        self.last = last
+        self.now = now
+    }
+
+    public func look() async -> ReadinessState { Self.state(last: await last(), now: now(), calendar: .current) }
+
+    /// Two renewals: what came since is worth a minute.
+    private static let isOldAfterDays = 14
+
+    public static func state(last: Date?, now: Date, calendar: Calendar) -> ReadinessState {
+        guard let last else {
+            return .needsOwner("You have not made a backup yet.", SetupAction("Make a backup", .page(.backup)))
+        }
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: last), to: calendar.startOfDay(for: now)).day ?? 0
+        guard days <= isOldAfterDays else {
+            return .needsOwner("Your last backup is \(days) days old.", SetupAction("Make a new backup", .page(.backup)))
+        }
+        return .ready(days < 1 ? "You made a backup today." : days == 1 ? "You made a backup yesterday." : "Your last backup is \(days) days old.")
     }
 }
 
