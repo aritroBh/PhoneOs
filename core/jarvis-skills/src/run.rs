@@ -43,9 +43,11 @@
 //!
 //! The run keeps the highest clock it has been given and measures with it, so a clock that
 //! jumps backwards cannot extend a wait's deadline or the total budget. [`RunLimits`] caps
-//! the steps a run may have, the total time from `Start` (checked on every answering
-//! event; a session answered after the deadline still finishes the run `Failed`) and any
-//! single wait.
+//! the steps a run may have, the total time from `Start` (checked on every answering event)
+//! and any single wait. A session that ends after the deadline counts as what it was: the run
+//! ends with it if it was the last step, and says that it ran out of time only when another
+//! step would have to start. The shell leaves out of the clock what a task's own time leaves
+//! out: waiting for an unlock, and the time iOS kept Jarvis suspended.
 
 use std::collections::BTreeMap;
 
@@ -352,8 +354,9 @@ impl WorkflowRun {
         // From here on the event is accepted: the clock only moves forwards.
         self.clock_ms = self.clock_ms.max(now);
         let now = self.clock_ms;
-        if self.state != State::Idle && self.over_time(now) {
-            return Ok(self.finish(WorkflowStatus::Failed, "The workflow ran out of time."));
+        let ended = matches!(event, WorkflowEvent::SessionFinished { .. });
+        if self.state != State::Idle && self.over_time(now) && !ended {
+            return Ok(self.out_of_time());
         }
         match (self.state.clone(), event) {
             (State::Idle, WorkflowEvent::Start) => Ok(self.start(now, skills)),
@@ -418,6 +421,10 @@ impl WorkflowRun {
         }
     }
 
+    fn out_of_time(&mut self) -> WorkflowEffect {
+        self.finish(WorkflowStatus::Failed, "The workflow ran out of time.")
+    }
+
     fn over_time(&self, now: u64) -> bool {
         now.saturating_sub(self.started_ms) > self.limits.max_total_ms
     }
@@ -451,6 +458,9 @@ impl WorkflowRun {
             let Some(step) = self.workflow.steps.get(index).cloned() else {
                 return self.complete();
             };
+            if self.over_time(now) {
+                return self.out_of_time();
+            }
             self.steps_run = self.steps_run.saturating_add(1);
             let failure = match step {
                 Step::RunSkill {

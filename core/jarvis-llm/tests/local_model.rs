@@ -38,6 +38,7 @@ fn options(template: Template) -> ModelOptions {
 
 fn ask(user: &str) -> Request {
     Request {
+        turns: Vec::new(),
         system: SYSTEM.to_owned(),
         user: user.to_owned(),
         grammar: None,
@@ -177,4 +178,25 @@ fn a_small_stack_is_enough() {
         .join()
         .unwrap();
     assert!(r.unwrap().text.contains("Paris"));
+}
+
+/// On a Mac as on an iPhone: Accelerate is built in, and stays on the thread of the call unless
+/// it is allowed to spread.
+#[cfg(target_vendor = "apple")]
+#[test]
+fn accelerate_is_there_and_keeps_to_one_thread() {
+    for spreads in [false, true] {
+        let options = ModelOptions {
+            accelerate_spreads: spreads,
+            ..options(Template::FromFile)
+        };
+        let model = LocalModel::open(&path(QWEN3), &options).unwrap();
+        let info = &model.info().system_info;
+        assert!(info.contains("devices: BLAS"), "{info}");
+        assert_eq!(
+            info.contains("Accelerate on one thread"),
+            !spreads,
+            "{info}"
+        );
+    }
 }

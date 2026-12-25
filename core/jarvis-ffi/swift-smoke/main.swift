@@ -83,13 +83,13 @@ func makeConfig() throws -> SessionConfig {
 
 let task = TaskSpec(id: "t1", text: "Turn off Wi-Fi")
 
-/// The element number of the prompt line `[N] <role> "<label>"`.
-func indexInPrompt(_ user: String, role: String, label: String) -> UInt32? {
-    let needle = "] \(role) \"\(label)\""
-    for line in user.split(separator: "\n") where line.contains(needle) {
-        let trimmed = line.drop(while: { $0 == " " })
-        guard trimmed.first == "[", let close = trimmed.firstIndex(of: "]") else { continue }
-        return UInt32(trimmed[trimmed.index(after: trimmed.startIndex)..<close])
+/// The number of the row `<role> "<label>"`, from the newest line of the whole conversation that
+/// has it: a later turn says only what is new on the screen.
+func rowNumber(_ request: ModelRequest, role: String, label: String) -> UInt32? {
+    let lines = (request.turns.map(\.user) + [request.user]).flatMap { $0.split(separator: "\n") }
+    for line in lines.reversed() where line.contains("] \(role) \"\(label)\"") {
+        guard let open = line.firstIndex(of: "["), let close = line.firstIndex(of: "]") else { continue }
+        return UInt32(line[line.index(after: open)..<close])
     }
     return nil
 }
@@ -145,7 +145,7 @@ func drive(memoryJson: String, config: SessionConfig? = nil,
             run.infers += 1
             let text: String
             if let step = script.isEmpty ? nil : script.removeFirst() {
-                guard let i = indexInPrompt(request.user, role: step.0, label: step.1) else {
+                guard let i = rowNumber(request, role: step.0, label: step.1) else {
                     run.error = "no \(step.0) \"\(step.1)\" in prompt:\n\(request.user)"
                     return run
                 }
@@ -313,7 +313,7 @@ do {
     var effect = s.step(nowMs: 2, event: .observed(observation: ScreenObservation(screen: settingsScreen(), screenshot: nil)))
     func tapRow(_ e: Effect) -> Event? {
         guard case let .infer(request) = e,
-              let i = indexInPrompt(request.user, role: "Cell", label: "Wi-Fi, HomeNet") else { return nil }
+              let i = rowNumber(request, role: "Cell", label: "Wi-Fi, HomeNet") else { return nil }
         return .modelOutput(output: ModelOutput(text: #"{"action":"tap","element":\#(i)}"#))
     }
     if let tap = tapRow(effect) {
@@ -634,7 +634,7 @@ do {
     _ = t.step(nowMs: 1, event: .start)
     effect = t.step(nowMs: 2, event: .observed(observation: obs))
     if case let .infer(request) = effect,
-       let i = indexInPrompt(request.user, role: "Cell", label: "Wi-Fi, HomeNet") {
+       let i = rowNumber(request, role: "Cell", label: "Wi-Fi, HomeNet") {
         effect = t.step(nowMs: 3, event: .modelOutput(output: ModelOutput(text: #"{"action":"tap","element":\#(i)}"#)))
     }
     if case .act = effect {

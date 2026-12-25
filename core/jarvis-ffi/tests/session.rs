@@ -414,7 +414,7 @@ fn a_driver_and_a_progress_poller_on_two_threads_do_not_interfere() {
                 let text = match script.pop_front().flatten() {
                     Some((role, label)) => format!(
                         r#"{{"action":"tap","element":{}}}"#,
-                        index_in_prompt(&request.user, role, label).unwrap()
+                        index_in_prompt(&request, role, label).unwrap()
                     ),
                     None => r#"{"action":"done","summary":"ok"}"#.to_owned(),
                 };
@@ -511,8 +511,8 @@ fn a_declined_first_use_blocks_through_the_bridge() {
             device_locked: false,
         },
     };
-    let tap_row = |user: &str| {
-        let i = index_in_prompt(user, "Cell", "Wi-Fi, HomeNet").unwrap();
+    let tap_row = |request: &ModelRequest| {
+        let i = index_in_prompt(request, "Cell", "Wi-Fi, HomeNet").unwrap();
         Event::ModelOutput {
             output: ModelOutput {
                 text: format!(r#"{{"action":"tap","element":{i}}}"#),
@@ -522,7 +522,7 @@ fn a_declined_first_use_blocks_through_the_bridge() {
     let Effect::Infer { request } = session.step(2, observed()) else {
         panic!("expected infer")
     };
-    let Effect::Confirm { request: ask } = session.step(3, tap_row(&request.user)) else {
+    let Effect::Confirm { request: ask } = session.step(3, tap_row(&request)) else {
         panic!("expected confirm")
     };
     assert_eq!(ask.category, RiskCategory::FirstUse);
@@ -542,7 +542,7 @@ fn a_declined_first_use_blocks_through_the_bridge() {
     let progress = session.progress().unwrap();
     assert_eq!(progress.model_calls, 2);
     assert_eq!(progress.parse_retries, 0);
-    let Effect::Finished { outcome } = session.step(5, tap_row(&request.user)) else {
+    let Effect::Finished { outcome } = session.step(5, tap_row(&request)) else {
         panic!("expected finished")
     };
     assert_eq!(
@@ -627,7 +627,7 @@ fn a_locked_phone_waits_resumes_by_observing_and_can_time_out() {
     ) else {
         panic!()
     };
-    let i = index_in_prompt(&request.user, "Cell", "Wi-Fi, HomeNet").unwrap();
+    let i = index_in_prompt(&request, "Cell", "Wi-Fi, HomeNet").unwrap();
     let effect = session.step(
         3,
         Event::ModelOutput {

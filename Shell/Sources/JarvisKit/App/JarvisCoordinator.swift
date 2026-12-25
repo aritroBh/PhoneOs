@@ -481,7 +481,7 @@ public final class JarvisCoordinator: Sendable {
         let (events, line) = AsyncStream.makeStream(of: RunEvent.self)
         let model = TappedModel(
             baseModel,
-            onPrompt: { line.yield(.prompt($0.user)) },
+            onPrompt: { line.yield(.prompt($0.userParts)) },
             onReply: { line.yield(.reply($0)) }
         )
 

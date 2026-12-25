@@ -399,6 +399,44 @@ fn limits_bound_steps_time_and_waits() {
     assert!(finished(&e).summary.contains("out of time"));
 }
 
+/// TIME-5: a task that ends after the hour has ended all the same. The run is over with it
+/// when it was the last step, and out of time only when another one would have to start.
+#[test]
+fn a_task_that_ends_late_counts_as_what_it_was() {
+    let skills = store_with(vec![]);
+    let limits = RunLimits {
+        max_total_ms: 10_000,
+        ..RunLimits::default()
+    };
+    let tasks = |n: usize| Workflow {
+        steps: vec![
+            Step::RunTask {
+                text: "Order the shopping".into(),
+            };
+            n
+        ],
+        ..leaving_work()
+    };
+    let mut run = R::new(tasks(1), &skills, limits);
+    ok(&mut run, 0, WorkflowEvent::Start);
+    let e = ok(&mut run, 20_000, session_done(true, "Ordered"));
+    assert_eq!(finished(&e).status, WorkflowStatus::Succeeded, "{e:?}");
+
+    let mut run = R::new(tasks(2), &skills, limits);
+    ok(&mut run, 0, WorkflowEvent::Start);
+    let e = ok(&mut run, 20_000, session_done(true, "Ordered"));
+    let o = finished(&e);
+    assert_eq!(o.status, WorkflowStatus::Failed);
+    assert!(o.summary.contains("out of time"), "{}", o.summary);
+    assert_eq!((o.steps_run, o.failed_step), (1, None));
+
+    // One that failed says why, not that time was up.
+    let mut run = R::new(tasks(1), &skills, limits);
+    ok(&mut run, 0, WorkflowEvent::Start);
+    let e = ok(&mut run, 20_000, session_done(false, "The shop is closed"));
+    assert!(finished(&e).summary.contains("The shop is closed"));
+}
+
 #[test]
 fn invalid_or_disabled_workflows_fail_at_start() {
     let skills = store_with(vec![]);

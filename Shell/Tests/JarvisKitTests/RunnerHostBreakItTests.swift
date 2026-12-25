@@ -66,24 +66,30 @@ private final class PhonePort: RunnerPort, RunnerConnector {
     let crowded = Mutex(false)
     /// The next connections of Jarvis that find nobody.
     let missed = Mutex(0)
+    /// The runner's try after its third refusal hangs on it. Its pauses between the tries make the
+    /// one clock jump by seconds, and Jarvis's limit for connecting would be over at once.
+    let fourthTry = Mutex<Latch?>(nil)
 
     var server: RunnerServer? { state.withLock { $0.server } }
     var opened: Int { state.withLock { $0.opened } }
     var refused: Int { state.withLock { $0.refused } }
 
     func open(_ port: UInt16, for server: RunnerServer, ended: @escaping @Sendable (String) -> Void) async throws {
-        let (free, close) = state.withLock { s -> (Bool, Bool) in
+        let (free, close, refusals) = state.withLock { s -> (Bool, Bool, Int) in
             guard s.server == nil else {
                 s.refused += 1
-                return (false, false)
+                return (false, false, s.refused)
             }
             s.server = server
             s.ended = ended
             s.opened += 1
             defer { s.closeAtOnce = max(0, s.closeAtOnce - 1) }
-            return (true, s.closeAtOnce > 0)
+            return (true, s.closeAtOnce > 0, s.refused)
         }
-        guard free else { throw Taken() }
+        guard free else {
+            if refusals > 3, let latch = fourthTry.withLock({ $0 }) { await latch.hang() }
+            throw Taken()
+        }
         if close { ended("closed by the system") }
         if let hook = afterOpen.withLock({ $0 }) { await hook() }
     }
@@ -397,14 +403,17 @@ struct RunnerKeyBreakItTests {
 
         let forged = DemoRunner()
         await phone.app.client?.disconnect()
+        let looked = Latch()
+        phone.port.fourthTry.withLock { $0 = looked }
         phone.port.lose(to: stranger(forged))
-        try await soon { phone.port.refused >= 3 }
+        try await soon { looked.entered > 0 }
         #expect(await phone.app.look() == .wrongKey)
         await #expect(throws: JarvisRunnerError.unauthenticated) { try await phone.app.client?.snapshot(includeScreenshot: true) }
         #expect(forged.count == 0 && phone.runner.count == before, "something was asked of the stranger")
         #expect(await phone.host.state == .noPort("address in use"))
 
         phone.port.strangerLeaves()
+        looked.release()
         try await soon { await phone.host.state == .serving }
         #expect(await phone.app.look() == .ready)
         #expect(phone.launches == 1, "Jarvis was started again although its key was good")
