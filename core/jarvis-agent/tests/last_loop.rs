@@ -22,8 +22,10 @@ use jarvis_proto::fixtures::{node, rect, screen, text, IPHONE_SIZE};
 use jarvis_proto::{
     AppInfo, ConfirmRequest, Effect, Event, Key, ModelOutput, ModelProfile, ModelRequest,
     Observation, Outcome, OutcomeStatus, Point, Policy, RiskCategory, Role, RunnerCommand,
-    RunnerResult, Screen, SessionConfig, TaskSpec, TimedEvent, ToolCall, ToolResult, UiNode,
+    RunnerFailure, RunnerResult, Screen, SessionConfig, TaskSpec, TimedEvent, ToolCall, ToolResult,
+    UiNode,
 };
+use jarvis_testkit::gbnf::Grammar;
 
 // -------------------------------------------------------------------------------------------
 // The driver.
@@ -329,6 +331,8 @@ struct Chat {
     /// Sent, and shown from then on.
     under_way: Vec<(u64, String)>,
     shown: Vec<String>,
+    /// The name stands a point lower: no row reads differently for that.
+    nudged: bool,
     /// The runner's answers to the coming commands, by their place in the order, and whether
     /// the phone carries the command out.
     answers: Vec<(usize, RunnerResult, bool)>,
@@ -346,6 +350,7 @@ impl Chat {
             server: 0,
             under_way: Vec::new(),
             shown: Vec::new(),
+            nudged: false,
             answers: Vec::new(),
             commands: 0,
         }
@@ -374,7 +379,8 @@ impl World for Chat {
             self.shown.push(m);
             self.draft.clear();
         }
-        let mut kids = vec![text("Mom", rect(16.0, 70.0, 200.0, 30.0))];
+        let top = if self.nudged { 71.0 } else { 70.0 };
+        let mut kids = vec![text("Mom", rect(16.0, top, 200.0, 30.0))];
         for (i, m) in self.shown.iter().enumerate() {
             let y = 120.0 + 50.0 * i as f64;
             kids.push(node(Role::Cell, m, rect(16.0, y, 300.0, 40.0)));
@@ -701,4 +707,50 @@ fn last_7_a_routine_without_the_step_that_was_given_back_does_not_say_done() {
         .memory(first.memory)
         .run(config(), task);
     assert!(w.on, "{}", second.transcript());
+}
+
+/// Whether `request` lets a model that is held to its grammar tap `label` on the screen `front`.
+fn offers_tap(request: &ModelRequest, front: &Screen, label: &str) -> bool {
+    let element = compact(front)
+        .elements
+        .iter()
+        .find(|e| e.label == label)
+        .unwrap()
+        .index;
+    let reply = format!(r#"{{"thought":"","action":"tap","element":{element}}}"#);
+    Grammar::read(request.grammar.as_deref().unwrap()).allows(&reply)
+}
+
+/// LAST-8: Send was tried twice and never done, because another app or a notification was in
+/// front, or because the screen moved after the owner's yes. It is no dead end.
+#[test]
+fn last_8_a_step_that_was_never_done_stays_on_offer() {
+    let mut held = config();
+    held.model.supports_grammar = true;
+    let send = tap("Send");
+    let banner = RunnerResult {
+        failure: Some(RunnerFailure::BannerStays),
+        ..RunnerResult::err("a notification is over the app")
+    };
+    let refused = [RunnerResult::stale("com.apple.springboard"), banner];
+    let twice = refused.map(|r| {
+        Chat::with(SAY)
+            .answer(0, r.clone(), false)
+            .answer(1, r, false)
+    });
+    let refused = twice.map(|chat| Rig::new(chat, &[&send, &send, DONE]));
+    let moving = Rig::new(Chat::with(SAY), &[&send, &send, DONE]).owner(|_, w, _| {
+        w.nudged = !w.nudged;
+        true
+    });
+    for rig in refused.into_iter().chain([moving]) {
+        let (r, mut w) = rig.run(held.clone(), TELL_MOM);
+        assert_eq!(r.requests.len(), 3, "{}", r.transcript());
+        assert!(w.sent.is_empty());
+        let front = w.screen(0);
+        for (i, request) in r.requests.iter().enumerate() {
+            let offered = offers_tap(request, &front, "Send");
+            assert!(offered, "request {i}: {}\n{}", request.user, r.transcript());
+        }
+    }
 }

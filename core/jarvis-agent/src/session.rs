@@ -2858,6 +2858,7 @@ impl Session {
             .change_note(&pending.gate, &self.current.safe)
             .unwrap_or_else(|| prompt::CHANGE_UNSEEN.to_owned());
         let result = prompt::approval_stale(&change, pending.stage == Stage::Return);
+        self.not_tried();
         let step = self.tried_step(pending);
         if self.evidence.came_late(&step, &self.current.screen) {
             // Nothing was sent, and nothing was missed: what changed is most likely what the
@@ -3049,9 +3050,7 @@ impl Session {
     /// step is spent, but nothing of the text is in the field, so it may be chosen (or
     /// replayed) again like a new one.
     fn put_off(&mut self, pending: &Pending, msg: &str) {
-        if let Some(tries) = self.last_try.take().and_then(|k| self.tries.get_mut(&k)) {
-            tries.times = tries.times.saturating_sub(1);
-        }
+        self.not_tried();
         // A model said "Wi-Fi is off" after the tap that was to switch it off had been refused.
         if self.shows(pending, true) == Weight::Did {
             let what = clean(&pending.described, 120);
@@ -3062,6 +3061,15 @@ impl Session {
             self.recorder.step_refused();
             self.tell(pending, msg);
         }
+    }
+
+    /// The step chosen last was given back before it was done: chosen again it is no repetition,
+    /// and it stays on offer. (What gives it back has a limit of its own.)
+    fn not_tried(&mut self) {
+        if let Some(tries) = self.last_try.take().and_then(|k| self.tries.get_mut(&k)) {
+            tries.times = tries.times.saturating_sub(1);
+        }
+        self.dead_ends.given_back();
     }
 
     /// Writes what became of `pending` into the history the model reads.
@@ -3430,9 +3438,7 @@ impl Session {
         };
         // Chosen again it is no circle: the screen is the same because of the notification, and
         // the task must not end with "Stuck", which says nothing of it.
-        if let Some(tries) = self.last_try.take().and_then(|k| self.tries.get_mut(&k)) {
-            tries.times = tries.times.saturating_sub(1);
-        }
+        self.not_tried();
         self.record_failure(pending, result);
         self.banner_failures = self.failures_in_a_row();
         self.observe(Owed::AfterCommand, ObservePurpose::Decide)

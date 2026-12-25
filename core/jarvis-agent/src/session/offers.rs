@@ -104,6 +104,13 @@ impl DeadEnds {
         }
     }
 
+    /// The step chosen last was given back before it was done (the phone was locked, another app
+    /// or a notification was in front, the screen moved after the owner's yes): nothing came to
+    /// nothing, and it may be what the task needs.
+    pub(super) fn given_back(&mut self) {
+        self.chosen = None;
+    }
+
     /// The field the step chosen last was to type into did not take the focus.
     pub(super) fn no_focus(&mut self) {
         if let Some(chosen) = &mut self.chosen {
