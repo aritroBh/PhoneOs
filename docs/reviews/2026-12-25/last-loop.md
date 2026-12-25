@@ -17,6 +17,7 @@ One reviewer read everything that landed in `core/jarvis-agent`, `core/jarvis-ob
 | LAST-11 | medium | The runner does not answer the tap on Send, then the phone locks: the model is told "done" for something nobody knows | fixed in `395b0218` |
 | LAST-12 | low | After a lock the question says "the phone did not answer the first try" of a step the phone had answered | fixed in `5420ac40` |
 | LAST-13 | medium | The app goes to the background or crashes after a tap nobody answered for: "seems to have worked, only late", and "done" is a success although nothing was sent | fixed in `d456e275` |
+| LAST-14 | medium | One of fourteen characters was deleted late, or half a text arrived late: the model is told that the whole step "seems to have worked", and goes on behind the rest | fixed in `HASH14` |
 
 "`done` right after a step the lock had refused is a success" was found here too, while `da9846f5` fixed it.
 
@@ -107,3 +108,11 @@ Jarvis pressed Send, the runner said so, and the phone locked before the next lo
 **Trace.** `Before::differs` (`core/jarvis-agent/src/evidence.rs:203`) takes every other screen for a sign of the step. It decides three things: the note above (`came_late`), whether a doubt falls (`seen`), and "seems done" at the look right after a command without an answer (`record_unanswered`, where the diff alone decided).
 
 **Fix.** No step inside an app leads to the Home Screen but Home. There it is no sign, in all three. An alert of the system, which is SpringBoard's too, still is one. The model is told that the app is not in front any more, and to open it and check.
+
+## LAST-14. Half a text
+
+**Scenario.** The message field is to be emptied and written anew. The runner does not answer the first Delete and carries out that one 18 seconds later. The model chooses `clear` again, the look before it shows one character less, and the model reads `The screen changed before the action (the same step from before seems to have worked, only late); it was not done`. It types, and the message reads "running late running late". The owner sees it in the question, or not. The same with a text of which the first half arrives late: "Sent" over half a text is a success.
+
+**Trace.** `Before::differs` (`core/jarvis-agent/src/evidence.rs:203`) compares the field with what it held before the step. Any other text in it was a sign.
+
+**Fix.** A typing or a deletion has worked when the field holds the whole text (`check_typed`, as after every typing), or nothing. Until then the look says what is true: "the control it acts on changed".

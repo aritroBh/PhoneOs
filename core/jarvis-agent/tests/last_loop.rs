@@ -1093,3 +1093,70 @@ fn last_13_control_an_alert_and_home_itself_are_signs() {
         r.transcript()
     );
 }
+
+/// Before the first look after the model's reply `n` (from 1) the phone does `late`.
+fn late_after<'a>(
+    n: usize,
+    late: impl Fn(&mut Chat) + 'a,
+) -> impl FnMut(&Effect, &mut Chat, u64) -> Option<Event> + 'a {
+    let (mut replies, mut done) = (0, false);
+    move |effect, chat, _| {
+        replies += usize::from(matches!(effect, Effect::Infer(_)));
+        if replies == n && !done && matches!(effect, Effect::Observe { .. }) {
+            done = true;
+            late(chat);
+        }
+        None
+    }
+}
+
+const CLEAR: &str = r#"{"action":"clear","element":"@Message"}"#;
+const WORKED_LATE: &str = "seems to have worked, only late";
+
+/// LAST-14: the runner does not answer the first Delete of a `clear`, and carries out that one
+/// only later. The field still holds the rest: the step did not work.
+#[test]
+fn last_14_a_text_that_is_half_deleted_is_not_told_as_cleared() {
+    // (The caret tap, then the Deletes.)
+    let half = || Chat::with(SAY).answer(1, RunnerResult::unanswered("no answer"), false);
+    let one_less = |c: &mut Chat| {
+        c.draft.pop();
+    };
+    let hi = type_in("Message", "Hi", false);
+    let model = [CLEAR, CLEAR, CLEAR, &hi, DONE];
+    let (r, w) = Rig::new(half(), &model)
+        .fault(late_after(2, one_less))
+        .run(config(), "Write Hi to Mom");
+    let told = r.told();
+    assert!(!told.contains(WORKED_LATE), "{told}");
+    assert_eq!(w.draft, "Hi", "{}", r.transcript());
+    // The control: all of it is gone.
+    let (r, w) = Rig::new(half(), &[CLEAR, CLEAR, &hi, DONE])
+        .fault(late_after(2, |c| c.draft.clear()))
+        .run(config(), "Write Hi to Mom");
+    assert!(r.told().contains(WORKED_LATE), "{}", r.told());
+    assert_eq!(w.draft, "Hi", "{}", r.transcript());
+}
+
+/// The same for a text of which a part arrives late.
+#[test]
+fn last_14_a_text_that_is_half_there_is_not_told_as_typed() {
+    let half = || Chat::with("").answer(0, RunnerResult::unanswered("no answer"), false);
+    let say = type_in("Message", SAY, false);
+    let (r, _) = Rig::new(half(), &[say.as_str(), &say, DONE])
+        .fault(late_after(2, |c| c.draft.push_str("On my")))
+        .run(config(), TELL_MOM);
+    let told = r.told();
+    assert!(!told.contains(WORKED_LATE), "{told}");
+    // Nor is "Sent" a success over half a text.
+    assert_eq!(
+        r.outcome.status,
+        OutcomeStatus::Failed,
+        "{}",
+        r.transcript()
+    );
+    let (r, _) = Rig::new(half(), &[say.as_str(), &say, DONE])
+        .fault(late_after(2, |c| c.draft.push_str(SAY)))
+        .run(config(), TELL_MOM);
+    assert!(r.told().contains(WORKED_LATE), "{}", r.told());
+}
