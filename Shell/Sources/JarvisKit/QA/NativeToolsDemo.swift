@@ -24,10 +24,12 @@ public enum NativeToolsDemo {
     /// "250 ml". `used`: as `connections` finds it, some weeks later. `openLink` gets the link
     /// Shortcuts answers with: the app has iOS open it, so that the way back is the real one;
     /// without it the link is taken in at once.
-    public static func toolkit(alarms: URL, used: Bool = false, openLink: (@Sendable (URL) -> Void)? = nil) -> NativeToolkit {
+    /// `device`: its battery, when it is another one than the demo phone's.
+    public static func toolkit(alarms: URL, used: Bool = false, device: DeviceState? = nil, openLink: (@Sendable (URL) -> Void)? = nil) -> NativeToolkit {
         let returns = ShortcutReturns()
         let open = openLink ?? { returns.receive($0) }
         var state = phone().now
+        if let device { state.device = device }
         if used {
             state.permissions = [.calendar: .allowed, .reminders: .denied, .contacts: .partly, .alarms: .allowed, .location: .notAsked,
                                  .device: .notNeeded, .shortcuts: .notNeeded]

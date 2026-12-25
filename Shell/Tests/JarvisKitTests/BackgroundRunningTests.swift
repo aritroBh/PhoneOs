@@ -28,11 +28,12 @@ final class BackgroundHarness {
     /// `delay`: every call to iOS takes this long.
     init(_ name: String, rules: ScriptedOwner.Rules = ScriptedOwner.Rules(), delay: Duration = .zero,
          phone: SimulatedAudioSession = SimulatedAudioSession(),
-         settingsProblem: @escaping @MainActor () -> String? = { nil }, gate: StartGate? = nil,
+         settingsProblem: @escaping @MainActor () -> String? = { nil }, gate: StartGate? = nil, device: (any DevicePort)? = nil,
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
          demoModel: (@Sendable (String) -> any ModelProvider)? = nil, away: AwayModeController? = nil) {
         self.phone = phone
-        app = AppHarness(name, rules: rules, settingsProblem: settingsProblem, gate: gate, demoRunner: demoRunner, demoModel: demoModel)
+        app = AppHarness(name, rules: rules, settingsProblem: settingsProblem, gate: gate, device: device, demoRunner: demoRunner,
+                         demoModel: demoModel)
         notices = SimulatedNotices(delay: delay)
         screen = SimulatedRunActivity(delay: delay)
         audio = AudioSessionCoordinator(port: phone)

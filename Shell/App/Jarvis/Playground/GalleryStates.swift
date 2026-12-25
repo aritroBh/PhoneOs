@@ -47,6 +47,9 @@ struct GalleryStates {
     /// `-jarvis-long-tap-guard`: `strayTapGuard` holds back for 8 s, long enough for a test on a
     /// slow simulator to tap into it.
     var longTapGuard = false
+    /// `-jarvis-battery-low`: the battery is at 7 percent, without a charger.
+    /// `-jarvis-low-power-mode`: iOS saves power. `nil`: neither.
+    var device: DeviceState?
 
     init(arguments: [String]) {
         guard arguments.contains("-jarvis-playground") else { return }
@@ -65,6 +68,10 @@ struct GalleryStates {
         remoteStarts = arguments.contains("-jarvis-remote-starts")
         asksLongQuestion = arguments.contains("-jarvis-ask-long-question")
         longTapGuard = arguments.contains("-jarvis-long-tap-guard")
+        let (isLow, savesPower) = (arguments.contains("-jarvis-battery-low"), arguments.contains("-jarvis-low-power-mode"))
+        if isLow || savesPower {
+            device = DeviceState(batteryPercent: isLow ? 7 : 64, power: .battery, lowPowerMode: savesPower, freeBytes: nil, totalBytes: nil)
+        }
     }
 
     /// Time the demo phone spends in each call.

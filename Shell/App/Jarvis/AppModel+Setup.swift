@@ -202,6 +202,7 @@ extension AppModel {
 
     /// What a task lacks, looked at before every start, whoever asked for it (`TaskCenter`).
     func missingBeforeStart(_ origin: TaskOrigin, unasked: UnaskedRun?) async -> ReadinessBlock? {
+        if let block = await BatteryRule.block(origin, unasked, device: native.ports.device) { return block }
         // The owner may leave Jarvis right after Start: it goes on looking, and then begins.
         background.keepAlive.set(.look, true)
         defer { background.keepAlive.set(.look, false) }

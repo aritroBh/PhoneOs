@@ -21,6 +21,8 @@ enum GalleryScreens {
         .then("ask-typing", .type("Turn off Wi-Fi", into: "ask.composer")),
         .start("ask-rules-damaged", with: ["-jarvis-seed-damaged-rules"], .wait("ask.rulesReviewed")),
         .start("ask-which-one", with: ["-jarvis-seed-ambiguous-skills"], .type("network off", into: "ask.composer"), .tap("ask.send"), .wait("skill.choice.title")),
+        .start("ask-battery-low", with: ["-jarvis-battery-low"], .wait("ask.battery")),
+        .start("ask-low-power-mode", with: ["-jarvis-low-power-mode"], .wait("ask.battery")),
         .start("ask-heard", with: ["-jarvis-voice-scripted-long"], .tap("ask.mic"), .wait("voice.transcript.text")),
         .start("run-not-started", with: ["-jarvis-seed-unreadable-memory"], .tap("ask.suggestion.0"), .wait("run.status")),
         .then("ask-not-started", .tap("run.newTask"), .wait("ask.setupError")),

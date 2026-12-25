@@ -260,6 +260,12 @@ extension TaskRecord {
                    sessionIds: [], requestedBy: origin.remoteDeviceName, closedWhileRunning: true)
     }
 
+    /// The entry of a workflow that an automation wanted to start and that did not begin.
+    static func heldBack(workflowRun runId: String, name: String, summary: String, at date: Date) -> TaskRecord {
+        TaskRecord(id: runId, task: name, status: .interrupted, summary: summary, steps: 0, modelCalls: 0, durationMs: 0, finishedAt: date,
+                   isWorkflow: true, workflowRunId: runId, workflowName: name, sessionIds: [], didNotRun: true)
+    }
+
     /// The entry for scheduled times of a workflow that passed without a run. Its id names the
     /// first of them: when the next one is missed too, the entry is replaced, not added to.
     static func missed(_ run: MissedRun, workflow id: String, name: String, at date: Date) -> TaskRecord {

@@ -35,6 +35,8 @@ public struct ReadinessCheckID: RawRepresentable, Hashable, Sendable, Expressibl
     public static let connections: Self = "connections"
     public static let localNetwork: Self = "localNetwork"
     public static let away: Self = "away"
+    /// No check of the list: `BatteryRule` holds a run back with it.
+    public static let battery: Self = "battery"
 }
 
 /// What the owner may want to do.

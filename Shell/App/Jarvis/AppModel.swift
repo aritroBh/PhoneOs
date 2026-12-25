@@ -390,6 +390,18 @@ final class AppModel: ObservableObject {
     /// Away mode was left and the owner has not closed the line about Auto-Lock.
     var remindsOfAutoLock = false
 
+    /// The line about a nearly empty battery, or Low Power Mode, on Ask.
+    private(set) var batteryLine: String?
+
+    /// Keeps that line true until the calling task is cancelled (Ask went away).
+    func watchBattery() async {
+        while !Task.isCancelled {
+            if appIsActive { update(\.batteryLine, to: BatteryRule.line(await native.ports.device.battery())) }
+            // A percent takes minutes, but a charger is plugged in while the owner looks.
+            try? await Task.sleep(for: .seconds(10))
+        }
+    }
+
     // Notifications ("Unlock to continue", Notify steps)
     private(set) var notificationAccess: NotificationAccess = .unknown
     /// Permission was asked in this launch (it is asked once, while Jarvis is in front).
@@ -1138,6 +1150,9 @@ final class AppModel: ObservableObject {
             resetRun()
         case .workflowFinished:
             refreshWorkflows()
+            Task { await refresh() }
+        case .workflowRefused(_, let block) where block.isLowBattery:
+            // Activity has a line about it.
             Task { await refresh() }
         case .sessionRefused, .workflowRefused:
             // Something is missing and nothing ran: the setup's notice says what (AppModel+Setup).
