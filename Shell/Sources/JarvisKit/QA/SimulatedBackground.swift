@@ -186,10 +186,14 @@ public final class SimulatedBackgroundTime: BackgroundTimePort {
 /// Notifications, as the phone would show them.
 public final class SimulatedNotices: NoticePort {
     public struct State: Sendable {
-        public var shown: Set<OwnerNotice> = []
+        /// On the lock screen, whoever posted it.
+        public var shown: Set<OwnerNotice> { own.union(left) }
+        var own: Set<OwnerNotice> = []
+        /// Shown for a Jarvis that iOS has ended since.
+        public internal(set) var left: Set<OwnerNotice> = []
         /// Waiting for their time.
         public var waiting: [OwnerNotice: Duration] = [:]
-        /// Every one shown at once so far, in order.
+        /// Every one shown so far, in order: each of them made the phone sound.
         public var alerts: [OwnerNotice] = []
         /// Every call, in order: "post needsYourOK", "post interrupted in 60 s", "remove …".
         public var log: [String] = []
@@ -207,14 +211,23 @@ public final class SimulatedNotices: NoticePort {
         if delay > .zero { try? await Task.sleep(for: delay) }
         state.withLock { s in
             s.log.append("post \(notice)" + (wait > .zero ? " in \(wait.components.seconds) s" : ""))
-            s.shown.remove(notice)
+            s.own.remove(notice)
             s.waiting[notice] = nil
             if wait > .zero {
                 s.waiting[notice] = wait
             } else {
-                s.shown.insert(notice)
+                s.own.insert(notice)
                 s.alerts.append(notice)
             }
+        }
+    }
+
+    public func takeBack(_ notice: OwnerNotice) async {
+        if delay > .zero { try? await Task.sleep(for: delay) }
+        state.withLock { s in
+            s.log.append("take back \(notice)")
+            s.own.remove(notice)
+            s.waiting[notice] = nil
         }
     }
 
@@ -222,7 +235,8 @@ public final class SimulatedNotices: NoticePort {
         if delay > .zero { try? await Task.sleep(for: delay) }
         state.withLock { s in
             s.log.append("remove \(notice)")
-            s.shown.remove(notice)
+            s.own.remove(notice)
+            s.left.remove(notice)
             s.waiting[notice] = nil
         }
     }
@@ -230,9 +244,15 @@ public final class SimulatedNotices: NoticePort {
     /// The waiting ones reach their time (iOS shows them, whatever Jarvis does).
     public func timePasses() {
         state.withLock { s in
-            s.shown.formUnion(s.waiting.keys)
+            s.own.formUnion(s.waiting.keys)
+            s.alerts += s.waiting.keys
             s.waiting = [:]
         }
+    }
+
+    /// A Jarvis that iOS has ended since had posted it.
+    public func leftBehind(_ notice: OwnerNotice) {
+        state.withLock { _ = $0.left.insert(notice) }
     }
 }
 
@@ -253,7 +273,7 @@ public final class SimulatedRunActivity: RunActivityPort {
         public var updates = 0
         /// iOS refuses to start one (Jarvis is not in front, or they are off in Settings).
         public var refuses = false
-        /// iOS drops updates and the end without an error.
+        /// iOS drops updates, the end and a removal without an error.
         public var drops = false
     }
 
@@ -286,7 +306,7 @@ public final class SimulatedRunActivity: RunActivityPort {
         await real?.removeAll()
         state.withLock { s in
             s.removals += 1
-            s.up = nil
+            if !s.drops { s.up = nil }
         }
     }
 

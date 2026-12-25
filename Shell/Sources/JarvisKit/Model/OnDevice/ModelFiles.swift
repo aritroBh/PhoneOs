@@ -79,9 +79,9 @@ public struct ModelFiles: Sendable, Equatable {
 /// would begin again from nothing. Every piece is asked for at the catalog's address; a
 /// finished piece stays, whatever happens to the others.
 struct ModelPiecePlan: Sendable, Equatable {
-    /// 64 MiB: under two minutes at 5 Mbit/s, so well inside the hour, and little to fetch
-    /// again after a pause; a model is then about 40 pieces, few enough to hand to the system
-    /// all at once, which it needs to go on while Jarvis is suspended.
+    /// 64 MiB: under two minutes at 5 Mbit/s, so three at a time are well inside the hour, and
+    /// little to fetch again after a pause; a model is then about 40 pieces, few enough to hand
+    /// to the system all at once, which it needs to go on while Jarvis is suspended.
     static let pieceBytes: Int64 = 64 << 20
 
     let bytes: Int64

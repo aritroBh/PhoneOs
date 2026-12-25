@@ -18,8 +18,9 @@ public enum ModelState: Sendable, Equatable {
 
 /// What a download that stands still waits for.
 public enum ModelWait: Sendable, Equatable {
-    /// The phone has only a limited network, and the owner did not agree to use it.
-    case wifi
+    /// Wi-Fi without a limit: the phone has only a limited network, and the owner did not agree
+    /// to use that.
+    case wifi(ModelNetwork.Limit)
     /// The phone is offline.
     case network
 }
@@ -33,6 +34,9 @@ public struct ModelItem: Sendable, Equatable, Identifiable {
     /// Bytes of an unfinished download that stay on this phone when it stops (its complete
     /// pieces; 0 without one).
     public let arrivedBytes: Int64
+    /// What has arrived of the pieces that are not complete: a pause throws it away, and it is
+    /// fetched again.
+    public let unfinishedBytes: Int64
     /// The download goes on by itself when this comes.
     public let waitsFor: ModelWait?
     /// Why it cannot run on this phone at all, in the owner's words: then it is not offered
@@ -41,12 +45,22 @@ public struct ModelItem: Sendable, Equatable, Identifiable {
 
     public var id: String { entry.id }
 
-    public init(entry: LocalModelEntry, isOwnFile: Bool, state: ModelState, arrivedBytes: Int64 = 0, waitsFor: ModelWait? = nil,
-                obstacle: String? = nil) {
+    /// The question before a pause that throws away more than a pause usually does (what had
+    /// arrived of the few pieces that run at a time in front); nil when it does not. After a time
+    /// in the background it can be nearly everything: there all pieces run side by side.
+    public var pauseWarning: String? {
+        guard unfinishedBytes > Int64(ModelLibrary.piecesAtOnce) * ModelPiecePlan.pieceBytes else { return nil }
+        return "\(ModelSize.words(unfinishedBytes)) of what has arrived is in parts that are not complete. "
+            + "After a pause they are downloaded again."
+    }
+
+    public init(entry: LocalModelEntry, isOwnFile: Bool, state: ModelState, arrivedBytes: Int64 = 0, unfinishedBytes: Int64 = 0,
+                waitsFor: ModelWait? = nil, obstacle: String? = nil) {
         self.entry = entry
         self.isOwnFile = isOwnFile
         self.state = state
         self.arrivedBytes = arrivedBytes
+        self.unfinishedBytes = unfinishedBytes
         self.waitsFor = waitsFor
         self.obstacle = obstacle
     }
@@ -55,11 +69,35 @@ public struct ModelItem: Sendable, Equatable, Identifiable {
 /// What a touch on Download led to.
 public enum ModelDownloadAnswer: Sendable, Equatable {
     case started
-    /// The phone is on mobile data, a hotspot or in Low Data Mode. Tell the owner that
-    /// `bytes` are still to come, and call `download` again with their consent.
-    case asksForMobileData(bytes: Int64)
+    /// The phone is on mobile data, a hotspot or in Low Data Mode. Ask the owner, and call
+    /// `download` again with their consent, or `downloadOnWiFi`.
+    case asksForMobileData(ModelDataQuestion)
     /// Why nothing was started, in the owner's words.
     case refused(String)
+}
+
+/// What the owner is asked before a limited network is used for a model.
+public struct ModelDataQuestion: Sendable, Equatable {
+    public let limit: ModelNetwork.Limit
+    /// Bytes that are still to come.
+    public let bytes: Int64
+    /// Of these, what has arrived already in pieces that are not complete: it is fetched again.
+    public let again: Int64
+
+    public init(limit: ModelNetwork.Limit, bytes: Int64, again: Int64 = 0) {
+        self.limit = limit
+        self.bytes = bytes
+        self.again = again
+    }
+
+    /// The question about the model called `name`.
+    public func words(for name: String) -> String {
+        let repeated = again >= Self.worthSaying ? ", \(ModelSize.words(again)) of it a second time" : ""
+        return "\(name): \(ModelSize.words(bytes)) to download\(repeated). \(limit.fact)"
+    }
+
+    /// Less is not worth a word: "0 MB".
+    private static let worthSaying: Int64 = 1_000_000
 }
 
 /// An installed model as a task needs it.
@@ -103,6 +141,10 @@ struct WrongModelFile: Error, Equatable {}
 ///   file gets its final name, in one step, only when its size and SHA-256 are the
 ///   catalog's. Anything else is deleted. `UsableModel.check` compares again before a model
 ///   is opened.
+/// - **Few pieces at a time while Jarvis is in front.** Only complete pieces are kept, so what
+///   a pause or a dropped connection costs is what had arrived of the pieces that were running.
+///   When Jarvis leaves the front the system gets all that is missing: it goes on without
+///   Jarvis only with what it has.
 /// - **The disk is the truth.** What has arrived is read from the files, so a crash or a
 ///   restart at any moment loses at most the unfinished pieces.
 @MainActor
@@ -113,6 +155,18 @@ public final class ModelLibrary {
     /// Pauses before a dropped download is started again, one per attempt in a row that
     /// brought nothing; after the last the owner is told. Together under two minutes.
     static let retryDelays: [Duration] = [.seconds(2), .seconds(5), .seconds(15), .seconds(30), .seconds(60)]
+    /// Pieces that are fetched at a time while Jarvis is in front. Chosen, not measured: more
+    /// than one, so that the next piece is on its way when one ends; few, because of what a pause
+    /// costs, and to leave room for whatever else the owner does.
+    ///
+    /// The library counts them itself. The system's own limit (`httpMaximumConnectionsPerHost`)
+    /// says nothing about HTTP/2, which the servers of the models speak: there all pieces share
+    /// one connection, and 41 of them, handed over together, were complete at almost the same
+    /// moment, at the very end (measured from a computer; docs/reviews/2026-12-24/phone-model.md).
+    nonisolated static let piecesAtOnce = 3
+    /// Back in front, Jarvis waits this long for the reports about what arrived meanwhile before
+    /// it takes pieces back (`takeBack`). Chosen, not measured.
+    static let afterReturn: Duration = .seconds(5)
     /// What the tasks are refused with while the list of models cannot be read.
     public static let unreadable = "Jarvis cannot read its models yet. Unlock the phone and try again."
 
@@ -121,8 +175,12 @@ public final class ModelLibrary {
     /// Why the library cannot be used now (its list could not be read), in the owner's words.
     public private(set) var problem: String?
     /// Something the owner should know that belongs to no row (a file they brought was gone
-    /// or changed).
-    public private(set) var notice: String?
+    /// or changed, the list could not be saved).
+    public var notice: String? {
+        let unsaved = unsaved.map { "Jarvis could not save its list of models (\($0)) and keeps trying. "
+            + "If it is closed before that works, a download you paused or cancelled can go on by itself." }
+        return unsaved.map { problem in told.map { "\(problem) \($0)" } ?? problem } ?? told
+    }
     /// A file is being copied in from Files.
     public private(set) var isImporting = false
 
@@ -145,6 +203,9 @@ public final class ModelLibrary {
     private let network: any ModelNetworkReading
     private let memory: any ModelMemoryReading
     private let pieceBytes: Int64
+    private let piecesAtOnce: Int
+    /// Where the list is written and read.
+    private let list: any FileLayer
     /// An injected pause (tests); nil sleeps on the continuous clock.
     private let sleep: (@Sendable (Duration) async throws -> Void)?
     /// Reads and joins files of several gigabytes.
@@ -155,11 +216,24 @@ public final class ModelLibrary {
     /// The list has been read (none counts as read), and what is on the disk was compared with it.
     private var isRead = false
     private var isTakenUp = false
+    /// The list was found damaged and begun anew.
+    private var listWasDamaged = false
+    /// Why the list on the disk is older than what the owner decided; nil when it is not.
+    private var unsaved: String?
+    /// What `notice` says beside that, until the owner has read it.
+    private var told: String?
     private var consumers: [Task<Void, Never>] = []
     /// What the transfer is told, one order after the other: a Continue right after a Pause
     /// must not reach it first.
     private let orders: AsyncStream<Order>
     private let orderSink: AsyncStream<Order>.Continuation
+    private var ordersGiven = 0
+    private var ordersDone = 0
+    /// Jarvis is in front, and stays there as far as it knows: it hands the pieces over itself,
+    /// a few at a time. "No" until the app says otherwise: iOS also starts Jarvis in the
+    /// background, where nobody may be there to hand over the next piece.
+    private var inFront = false
+    private var lookAfterReturn: Task<Void, Never>?
     /// Bytes of each download's complete pieces, as last read from the disk.
     private var arrived: [String: Int64] = [:]
     /// Bytes of the unfinished pieces, as reported.
@@ -171,7 +245,7 @@ public final class ModelLibrary {
     private var failures: [String: String] = [:]
     /// How often the system has said everything it had to say (`ModelTransferEvent.caughtUp`).
     private(set) var catchUps = 0
-    private var networkNow: ModelNetwork = .open
+    private(set) var networkNow: ModelNetwork = .open
 
     private enum Order {
         /// Fetch what is missing, or check the file when nothing is.
@@ -179,6 +253,8 @@ public final class ModelLibrary {
         case stop(model: String, run: String)
         /// Stop and delete everything that arrived.
         case discard(Index.Download)
+        /// Jarvis is in front again: back to few pieces at a time.
+        case takeBack(String)
     }
 
     /// `models.json`.
@@ -211,9 +287,10 @@ public final class ModelLibrary {
                   pieceBytes: ModelPiecePlan.pieceBytes, sleep: nil)
     }
 
-    /// `pieceBytes` and `sleep` are seams for tests.
+    /// `pieceBytes`, `piecesAtOnce`, `list` and `sleep` are seams for tests.
     init(files: ModelFiles, catalog: [LocalModelEntry], transfer: any ModelTransferring, storage: any ModelStorage,
          network: any ModelNetworkReading, memory: any ModelMemoryReading = UnknownMemory(), pieceBytes: Int64,
+         piecesAtOnce: Int = ModelLibrary.piecesAtOnce, list: any FileLayer = DiskFiles(),
          sleep: (@Sendable (Duration) async throws -> Void)? = nil) {
         self.files = files
         self.catalog = catalog
@@ -222,6 +299,8 @@ public final class ModelLibrary {
         self.network = network
         self.memory = memory
         self.pieceBytes = pieceBytes
+        self.piecesAtOnce = piecesAtOnce
+        self.list = list
         self.sleep = sleep
         (orders, orderSink) = AsyncStream.makeStream(of: Order.self)
         publish()
@@ -264,7 +343,7 @@ public final class ModelLibrary {
     }
 
     private func load() -> Bool {
-        switch StoredFile.read(files.index, decode: { try JSONDecoder().decode(Index.self, from: $0) }) {
+        switch StoredFile.read(files.index, files: list, decode: { try JSONDecoder().decode(Index.self, from: $0) }) {
         case .loaded(let read):
             index = read
         case .missing:
@@ -278,6 +357,7 @@ public final class ModelLibrary {
                 return false
             }
             index = Index()
+            listWasDamaged = true
         }
         problem = nil
         return true
@@ -285,30 +365,65 @@ public final class ModelLibrary {
 
     private func takeUp() async {
         let lost = adoptFiles()
-        // A download whose model this build offers from another file (or not at all) is over.
+        if listWasDamaged {
+            bringBackDownloads()
+            tell("Jarvis's list of models was damaged. It looks for the installed models again."
+                + (index.downloads.isEmpty ? "" : " A download that was going on is paused now; what had arrived of it is kept."))
+        }
         for (id, download) in index.downloads {
             let entry = catalog.first { $0.id == id }
-            if entry?.url != download.entry.url || entry?.bytes != download.entry.bytes || entry?.sha256 != download.entry.sha256 {
+            if index.installed[id] != nil {
+                // Written by a Jarvis that did not yet write both down in one save: over.
+                index.downloads[id] = nil
+            } else if entry?.url != download.entry.url || entry?.bytes != download.entry.bytes || entry?.sha256 != download.entry.sha256 {
+                index.downloads[id] = nil
+                let name = download.entry.name
+                tell(entry == nil ? "This version of Jarvis does not offer \(name) any more, so what had arrived of it was deleted."
+                    : "This version of Jarvis offers another file of \(name), so what had arrived of the old one was deleted.")
+            } else if !FileManager.default.fileExists(atPath: files.run(id, download.run).path) {
+                // Its folder is made before it is written down, and goes when the owner cancels
+                // it: cancelled, and the list could not be saved then.
                 index.downloads[id] = nil
             }
         }
         files.removeStrays(keeping: Set(index.downloads.map { "\($0.key)-\($0.value.run)" }))
         save()
         for (id, download) in index.downloads { arrived[id] = staging(download).arrivedBytes }
+        // Until such a file has been read nobody knows whether its model has to be fetched. From
+        // here on: the first report about the network comes while the system is still asked below.
+        checking.formUnion(lost)
         networkNow = await network.current()
         listen()
         publish()
         // What the system still fetches from before the restart: the pieces of a download that
         // is going on are left alone, all others stop.
         let running = await transfer.running()
-        for piece in Set(running.map { ModelPieceID(model: $0.model, run: $0.run, index: 0) }) {
+        for piece in Set(running.keys.map { ModelPieceID(model: $0.model, run: $0.run, index: 0) }) {
             let download = index.downloads[piece.model]
             if download?.run != piece.run || download?.paused == true {
-                orderSink.yield(.stop(model: piece.model, run: piece.run))
+                order(.stop(model: piece.model, run: piece.run))
             }
         }
-        for (id, download) in index.downloads where !download.paused { orderSink.yield(.goOn(id)) }
+        for (piece, bytes) in running where bytes > 0 && isCurrent(piece) && underway[piece] == nil { underway[piece] = bytes }
+        for (id, download) in index.downloads where !download.paused { order(.goOn(id)) }
+        publish()
         for id in lost { await recover(id) }
+    }
+
+    /// The list was damaged. What had arrived of a download lies in a folder with the model's
+    /// name, and can go on from there when the owner wants it: paused, and without their consent
+    /// to mobile data, which was lost with the list. (Should a piece be a wrong one, the check of
+    /// the whole file finds it.)
+    private func bringBackDownloads() {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: files.incoming.path)) ?? []
+        for entry in catalog where entry.url != nil && index.installed[entry.id] == nil {
+            let found = names.filter { $0.hasPrefix(entry.id + "-") }.map { String($0.dropFirst(entry.id.count + 1)) }
+                // (Not the folder of a model whose name begins like this one's.)
+                .filter { ModelFiles.isPlainName($0) && !$0.contains("-") }
+                .map { Index.Download(entry: entry, run: $0, pieceBytes: pieceBytes, mayUseLimitedNetwork: false, paused: true) }
+                .map { (download: $0, bytes: staging($0).arrivedBytes) }
+            if let most = found.max(by: { $0.bytes < $1.bytes }), most.bytes > 0 { index.downloads[entry.id] = most.download }
+        }
     }
 
     /// Compares the installed files with the list, without reading them whole (that happens
@@ -325,26 +440,45 @@ public final class ModelLibrary {
         return names.filter { $0.hasSuffix(".gguf") }.map { String($0.dropLast(5)) }.filter { index.installed[$0] == nil }.sorted()
     }
 
-    /// A model file without a record (the list was damaged, or Jarvis ended between storing a
-    /// file and writing it down): it is read whole. A file with the catalog's SHA-256 is that
-    /// model; a file the owner brought is known by its name, which holds the start of its
-    /// SHA-256. Anything else is deleted.
+    /// A model file without a record (the list was damaged or could not be saved, or Jarvis ended
+    /// between storing a file and writing it down): it is read whole. A file with the catalog's
+    /// SHA-256 is that model; a file the owner brought is known by its name, which holds the start
+    /// of its SHA-256. Anything else is deleted, and one that cannot be read is left alone.
     private func recover(_ id: String) async {
-        guard index.installed[id] == nil, checking.insert(id).inserted else { return }
-        publish()
         let file = files.model(id)
-        let read = try? await worker.run { try ModelFile.digest(of: file, stop: $0) }
+        let read: (sha256: String, stamp: FileStamp)
+        do {
+            read = try await worker.run { try ModelFile.digest(of: file, stop: $0) }
+        } catch {
+            checking.remove(id)
+            // It may well be the right one: nothing is fetched in its place without a touch.
+            if index.downloads[id]?.paused == false { halt(id) }
+            tell("A model file could not be read, so Jarvis kept it and tries again at its next start.")
+            publish()
+            return
+        }
         checking.remove(id)
-        if let read, let entry = catalog.first(where: { $0.id == id }), read.stamp.bytes == entry.bytes, read.sha256 == entry.sha256 {
+        defer { publish() }
+        if let entry = catalog.first(where: { $0.id == id }), read.stamp.bytes == entry.bytes, read.sha256 == entry.sha256 {
             index.installed[id] = Index.Installed(entry: entry, modifiedNs: read.stamp.modifiedNs, isOwnFile: false)
-        } else if let read, id == Self.ownID(read.sha256) {
+        } else if id == Self.ownID(read.sha256) {
             let entry = Self.ownEntry(id: id, name: "Model file", sha256: read.sha256, bytes: read.stamp.bytes)
             index.installed[id] = Index.Installed(entry: entry, modifiedNs: read.stamp.modifiedNs, isOwnFile: true)
         } else {
             try? FileManager.default.removeItem(at: file)
+            tell("Jarvis found a model file it does not know (\(Self.shownName(id)), \(ModelSize.words(read.stamp.bytes))) and deleted it.")
+            if index.downloads[id]?.paused == false { order(.goOn(id)) }
+            return
         }
+        failures[id] = nil
+        // It is here, so its download is over.
+        let download = index.downloads.removeValue(forKey: id)
         save()
-        publish()
+        if let download {
+            arrived[id] = nil
+            order(.discard(download))
+        }
+        onInstalled?(id)
     }
 
     private func forget(_ id: String, _ installed: Index.Installed, because why: String) {
@@ -354,9 +488,12 @@ public final class ModelLibrary {
         if catalog.contains(where: { $0.id == id }) {
             failures[id] = text + " Download it again to use it."
         } else {
-            notice = text
+            tell(text)
         }
     }
+
+    /// Adds to what `notice` says.
+    private func tell(_ text: String) { told = told.map { "\($0) \(text)" } ?? text }
 
     private func listen() {
         guard consumers.isEmpty else { return }
@@ -369,9 +506,26 @@ public final class ModelLibrary {
                 for await change in changes { self?.networkChanged(change) }
             },
             Task { @MainActor [weak self] in
-                for await order in orders { await self?.carryOut(order) }
+                for await order in orders {
+                    await self?.carryOut(order)
+                    self?.ordersDone += 1
+                }
             },
         ]
+    }
+
+    private func order(_ order: Order) {
+        ordersGiven += 1
+        orderSink.yield(order)
+    }
+
+    /// Whether every order so far has been carried out.
+    var isIdle: Bool { ordersDone == ordersGiven }
+
+    /// Returns when every order given so far has been carried out, or at `end`.
+    private func carriedOut(until end: ContinuousClock.Instant) async {
+        let all = ordersGiven
+        while ordersDone < all, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(20)) }
     }
 
     deinit {
@@ -384,6 +538,19 @@ public final class ModelLibrary {
     /// The owner touched Download (or Continue, or Try again) on `id`. `useMobileData`: they
     /// were told the size and agreed to use a limited network for it.
     public func download(_ id: String, useMobileData: Bool = false) async -> ModelDownloadAnswer {
+        await begin(id, useMobileData ? .agreed : .notAsked)
+    }
+
+    /// The owner was asked about a limited network (`.asksForMobileData`) and waits for another
+    /// one: the download is written down, also one that was paused, and begins by itself on that.
+    /// Every request forbids the system to use a limited network, so it can begin while Jarvis is
+    /// suspended.
+    public func downloadOnWiFi(_ id: String) async -> ModelDownloadAnswer { await begin(id, .refused) }
+
+    /// What the owner said about a limited network at this touch.
+    private enum Consent { case notAsked, agreed, refused }
+
+    private func begin(_ id: String, _ said: Consent) async -> ModelDownloadAnswer {
         if let problem { return .refused(problem) }
         networkNow = await network.current()
         guard let entry = catalog.first(where: { $0.id == id }), entry.url != nil else {
@@ -395,19 +562,18 @@ public final class ModelLibrary {
         if let other = index.downloads.first(where: { $0.key != id && !$0.value.paused }) {
             return .refused("\(other.value.entry.name) is being downloaded. Pause it first: one model downloads at a time.")
         }
-        if networkNow == .offline { return .refused("This phone is offline. Connect to Wi-Fi and try again.") }
+        if networkNow == .offline, said != .refused { return .refused("This phone is offline. Connect to Wi-Fi and try again.") }
 
         let known = index.downloads[id]
         if let known { arrived[id] = staging(known).arrivedBytes }
-        let left = entry.bytes - (known == nil ? 0 : arrived[id] ?? 0)
-        let consent = useMobileData || known?.mayUseLimitedNetwork == true
-        if networkNow == .limited, !consent { return .asksForMobileData(bytes: left) }
-        // One piece more than what is left: the pieces are joined one by one.
-        let piece = min(known?.pieceBytes ?? pieceBytes, entry.bytes)
-        if let refusal = roomRefusal(for: entry.name, bytes: left + piece) { return .refused(refusal) }
+        let consent = said == .agreed || said == .notAsked && known?.mayUseLimitedNetwork == true
+        if case .limited(let limit) = networkNow, !consent, said != .refused {
+            return .asksForMobileData(ModelDataQuestion(limit: limit, bytes: entry.bytes - (arrived[id] ?? 0), again: unfinished(id)))
+        }
+        if let refusal = roomRefusal(for: entry.name, need: storageNeeded(id)) { return .refused(refusal) }
 
         var download = known ?? Index.Download(entry: entry, run: Self.newRun(), pieceBytes: pieceBytes, mayUseLimitedNetwork: false, paused: false)
-        let consentIsNew = consent && !download.mayUseLimitedNetwork
+        let consentChanges = consent != download.mayUseLimitedNetwork
         download.mayUseLimitedNetwork = consent
         download.paused = false
         index.downloads[id] = download
@@ -422,12 +588,12 @@ public final class ModelLibrary {
         failures[id] = nil
         fruitless[id] = nil
         retries.removeValue(forKey: id)?.cancel()
-        if known?.paused == false, consentIsNew {
-            // The pieces that wait were asked for without mobile data: they start again.
+        if known?.paused == false, consentChanges {
+            // The pieces that run or wait were asked for with the other answer: they start again.
             underway = underway.filter { $0.key.model != id }
-            orderSink.yield(.stop(model: id, run: download.run))
+            order(.stop(model: id, run: download.run))
         }
-        orderSink.yield(.goOn(id))
+        order(.goOn(id))
         publish()
         return .started
     }
@@ -447,7 +613,7 @@ public final class ModelLibrary {
             underway = underway.filter { $0.key.model != id }
             arrived[id] = nil
             save()
-            orderSink.yield(.discard(download))
+            order(.discard(download))
         }
         publish()
     }
@@ -461,7 +627,7 @@ public final class ModelLibrary {
         fruitless[id] = nil
         retries.removeValue(forKey: id)?.cancel()
         save()
-        orderSink.yield(.stop(model: id, run: download.run))
+        order(.stop(model: id, run: download.run))
     }
 
     private func carryOut(_ order: Order) async {
@@ -472,38 +638,122 @@ public final class ModelLibrary {
             await transfer.stop(model: download.entry.id, run: download.run)
             // While its file is being checked, `check` deletes the folder when it returns.
             if !checking.contains(download.entry.id) { staging(download).remove() }
+            // Perhaps there was no room for the list, and now there is.
+            saveAgain()
         case .goOn(let id):
-            guard let download = index.downloads[id], !download.paused, !checking.contains(id), let url = download.entry.url else { return }
-            let staging = staging(download)
-            let missing = staging.missing
-            if missing.isEmpty {
-                check(id)
-                return
-            }
-            await transfer.start(missing.map {
-                ModelPieceRequest(id: staging.id($0), url: url, range: staging.plan.range($0), isWholeFile: staging.plan.isWholeFile,
-                                  mayUseLimitedNetwork: download.mayUseLimitedNetwork)
-            })
+            await fetch(id)
+        case .takeBack(let id):
+            await takeBack(id)
+            await fetch(id)
         }
     }
 
-    /// For the moment iOS wakes Jarvis because a download has finished, and suspends it again
-    /// when it says it is done: returns when everything the system had to say has been read
-    /// and a file that is complete now has been checked, or after `limit`. (What is not done
-    /// by then goes on the next time Jarvis runs.)
+    /// Asks for what is missing of download `id`: a few pieces while Jarvis is in front to ask
+    /// for the next ones, otherwise all of them. Checks the file when nothing is missing.
+    private func fetch(_ id: String) async {
+        guard let download = index.downloads[id], !download.paused, !checking.contains(id), let url = download.entry.url else { return }
+        let staging = staging(download)
+        var pieces = staging.missing
+        if pieces.isEmpty {
+            check(id)
+            return
+        }
+        if inFront {
+            let known = await transfer.running()
+            let running = pieces.filter { known[staging.id($0)] != nil }
+            // (It may have left the front meanwhile.)
+            if inFront { pieces = Array(pieces.filter { !running.contains($0) }.prefix(max(piecesAtOnce - running.count, 0))) }
+        }
+        await transfer.start(pieces.map {
+            ModelPieceRequest(id: staging.id($0), url: url, range: staging.plan.range($0), isWholeFile: staging.plan.isWholeFile,
+                              mayUseLimitedNetwork: download.mayUseLimitedNetwork)
+        })
+    }
+
+    // MARK: - In front and away
+
+    /// Jarvis is in front: from here on it asks for few pieces at a time.
+    public func cameToFront() {
+        guard !inFront else { return }
+        inFront = true
+        lookAfterReturn?.cancel()
+        lookAfterReturn = Task { @MainActor [weak self, sleep] in
+            do {
+                if let sleep { try await sleep(Self.afterReturn) } else { try await Task.sleep(for: Self.afterReturn) }
+            } catch {
+                return // it left again
+            }
+            guard let self, !Task.isCancelled else { return }
+            for (id, download) in self.index.downloads where !download.paused { self.order(.takeBack(id)) }
+        }
+    }
+
+    /// Jarvis is about to leave the front, where iOS suspends it: everything that is missing is
+    /// handed to the system now. Returns when the system has it, or after `limit`: Jarvis must
+    /// keep running until then. (Asked for from the background, a download begins when iOS finds
+    /// a good moment, which can be when the phone is on a charger.)
+    public func leaveFront(within limit: Duration) async {
+        inFront = false
+        lookAfterReturn?.cancel()
+        handOver()
+        await carriedOut(until: ContinuousClock.now + limit)
+    }
+
+    /// Gives the system all that is missing of a download that goes on, also when that waits for
+    /// something here (the pause before the next try, a network): what the system has goes on
+    /// without Jarvis, and it keeps a piece until there is a network for it.
+    private func handOver() {
+        for (id, download) in index.downloads where !download.paused {
+            retries.removeValue(forKey: id)?.cancel()
+            order(.goOn(id))
+        }
+    }
+
+    /// Back in front: of the pieces the system was given for the time without Jarvis, those of
+    /// which nothing has arrived are taken back. It may have put them off (`leaveFront`), and the
+    /// owner looks at a row that stands still. Then, down to `piecesAtOnce`, those that have got
+    /// the least, as long as that throws away no more than one piece holds.
+    private func takeBack(_ id: String) async {
+        guard inFront, let download = index.downloads[id], !download.paused, !checking.contains(id) else { return }
+        let running = await transfer.running().filter { $0.key.model == id && $0.key.run == download.run }
+        guard inFront else { return }
+        let emptiestFirst = running.map { (piece: $0.key, bytes: max($0.value, underway[$0.key] ?? 0)) }
+            .sorted { ($0.bytes, $1.piece.index) < ($1.bytes, $0.piece.index) }
+        var back: Set<ModelPieceID> = []
+        var thrownAway: Int64 = 0
+        for (piece, bytes) in emptiestFirst where bytes == 0 || running.count - back.count > piecesAtOnce {
+            guard thrownAway + bytes <= download.pieceBytes else { break }
+            thrownAway += bytes
+            back.insert(piece)
+        }
+        guard !back.isEmpty else { return }
+        await transfer.stop(back)
+        for piece in back { underway[piece] = nil }
+        publish()
+    }
+
+    /// For the moment iOS wakes Jarvis because its downloads have ended, and suspends it again
+    /// when it says it is done. Returns when everything the system had to say has been read, a
+    /// file that is complete now has been checked, and the system has whatever is still missing
+    /// (a piece the server refused), so that it wakes Jarvis once more; or after `limit`. (What is
+    /// not done by then goes on the next time Jarvis runs.)
     public func settle(within limit: Duration) async {
         let before = catchUps
         let end = ContinuousClock.now + limit
-        while catchUps == before || !checking.isEmpty, ContinuousClock.now < end {
-            try? await Task.sleep(for: .milliseconds(100))
-        }
+        while catchUps == before, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(100)) }
+        repeat {
+            while !checking.isEmpty, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(100)) }
+            handOver()
+            // (Its own second: this is what the wake-up is for, also when the check took all the time.)
+            await carriedOut(until: max(end, .now + .seconds(1)))
+        } while !checking.isEmpty && ContinuousClock.now < end
     }
 
     private func networkChanged(_ network: ModelNetwork) {
         networkNow = network
         // A download that waited for it goes on (pieces that are being fetched are left alone).
         for (id, download) in index.downloads where !download.paused && wait(of: download) == nil && retries[id] == nil {
-            orderSink.yield(.goOn(id))
+            order(.goOn(id))
         }
         publish()
     }
@@ -512,7 +762,7 @@ public final class ModelLibrary {
     private func wait(of download: Index.Download) -> ModelWait? {
         switch networkNow {
         case .open: nil
-        case .limited: download.mayUseLimitedNetwork ? nil : .wifi
+        case .limited(let limit): download.mayUseLimitedNetwork ? nil : .wifi(limit)
         case .offline: .network
         }
     }
@@ -521,7 +771,8 @@ public final class ModelLibrary {
         switch event {
         case .received(let piece, let bytes):
             guard isCurrent(piece) else { return }
-            if bytes > underway[piece] ?? 0 { fruitless[piece.model] = nil }
+            // (No word about `fruitless`: what has arrived of a piece is worth nothing when it
+            // stops before its end.)
             underway[piece] = bytes
             publish()
         case .finished(let piece, let status):
@@ -531,11 +782,18 @@ public final class ModelLibrary {
                 try? FileManager.default.removeItem(at: files.run(piece.model, piece.run))
                 return
             }
-            guard isCurrent(piece), let download = index.downloads[piece.model] else { return }
+            guard let download = index.downloads[piece.model], !checking.contains(piece.model) else { return }
             let id = piece.model
-            underway[piece] = nil
             let staging = staging(download)
             let expected = staging.plan.isWholeFile ? 200 : 206
+            if download.paused {
+                // It was on its way when the owner touched Pause.
+                if status != expected { try? FileManager.default.removeItem(at: files.piece(piece)) }
+                arrived[id] = staging.arrivedBytes
+                publish()
+                return
+            }
+            underway[piece] = nil
             guard status == expected, staging.has(piece.index) else {
                 try? FileManager.default.removeItem(at: files.piece(piece))
                 stopped(id, status == expected ? .connectionLost : status == 200 ? .rangeIgnored : .server(status))
@@ -544,10 +802,19 @@ public final class ModelLibrary {
             fruitless[id] = nil
             arrived[id] = staging.arrivedBytes
             publish()
-            if staging.missing.isEmpty { check(id) }
+            if staging.missing.isEmpty {
+                check(id)
+            } else if inFront, retries[id] == nil {
+                // The next one. (Otherwise the system has them all, or the next try brings it.)
+                order(.goOn(id))
+            }
+            saveAgain()
         case .stopped(let piece, let why):
             guard isCurrent(piece) else { return }
+            underway[piece] = nil
             stopped(piece.model, why)
+            publish()
+            saveAgain()
         case .caughtUp:
             catchUps += 1
         }
@@ -564,7 +831,7 @@ public final class ModelLibrary {
         let attempt = fruitless[id] ?? 0
         guard attempt < Self.retryDelays.count, why != .storageFull else {
             halt(id)
-            failures[id] = "The download stopped: \(why.words). What has arrived is kept."
+            failures[id] = "The download stopped: \(why.words). \(kept(id))"
             publish()
             return
         }
@@ -578,7 +845,7 @@ public final class ModelLibrary {
             }
             guard let self, !Task.isCancelled else { return }
             self.retries[id] = nil
-            self.orderSink.yield(.goOn(id))
+            self.order(.goOn(id))
         }
     }
 
@@ -588,14 +855,16 @@ public final class ModelLibrary {
         guard var download = index.downloads[id], !ModelPiecePlan(bytes: download.entry.bytes, pieceBytes: download.pieceBytes).isWholeFile else {
             return false
         }
-        orderSink.yield(.discard(download))
+        order(.discard(download))
         download.run = Self.newRun()
         download.pieceBytes = download.entry.bytes
         index.downloads[id] = download
         underway = underway.filter { $0.key.model != id }
         arrived[id] = 0
+        // (Without its folder the next start would take the download for a cancelled one.)
+        try? files.makeFolder(files.run(id, download.run))
         save()
-        orderSink.yield(.goOn(id))
+        order(.goOn(id))
         publish()
         return true
     }
@@ -605,7 +874,7 @@ public final class ModelLibrary {
         guard let download = index.downloads[id], checking.insert(id).inserted else { return }
         retries.removeValue(forKey: id)?.cancel()
         // Every piece is here: what still runs is a second request for one of them.
-        orderSink.yield(.stop(model: id, run: download.run))
+        order(.stop(model: id, run: download.run))
         publish()
         let staging = staging(download)
         let whole = staging.whole
@@ -629,18 +898,16 @@ public final class ModelLibrary {
         defer { publish() }
         guard index.downloads[id]?.run == download.run else {
             staging.remove() // cancelled meanwhile
+            saveAgain()
             return
         }
         switch read {
         case .success(let found) where found.stamp.bytes == download.entry.bytes && found.sha256 == download.entry.sha256:
             guard store(staging.whole, found.stamp, as: download.entry, isOwnFile: false) else {
                 halt(id)
-                failures[id] = "The model could not be stored on this phone. What has arrived is kept."
+                failures[id] = "The model could not be stored on this phone. \(kept(id))"
                 return
             }
-            index.downloads[id] = nil
-            arrived[id] = nil
-            save()
             staging.remove()
             onInstalled?(id)
         case .success:
@@ -652,9 +919,16 @@ public final class ModelLibrary {
         case .failure(let error):
             halt(id)
             failures[id] = (error as? ModelFileError)?.isStorageFull == true
-                ? "There is not enough free space to put the file together. What has arrived is kept."
-                : "The file could not be checked (\(error)). What has arrived is kept."
+                ? "There is not enough free space to put the file together. \(kept(id))"
+                : "The file could not be checked (\(error)). \(kept(id))"
         }
+    }
+
+    /// What a download that has stopped can go on from. (Not all that had arrived: what was there
+    /// of pieces that were not complete is gone.)
+    private func kept(_ id: String) -> String {
+        guard let download = index.downloads[id], let bytes = arrived[id], bytes > 0 else { return "Nothing of it was complete yet." }
+        return "\(ModelSize.words(bytes)) of \(ModelSize.words(download.entry.bytes)) is kept."
     }
 
     /// Gives a checked file its final name, in one step, then records it. (Ended in between:
@@ -668,6 +942,10 @@ public final class ModelLibrary {
         }
         ModelFile.setAttributes(target)
         index.installed[entry.id] = Index.Installed(entry: entry, modifiedNs: stamp.modifiedNs, isOwnFile: isOwnFile)
+        // In the same save: a list that has the model as installed and as on its way would have it
+        // fetched a second time after a restart.
+        index.downloads[entry.id] = nil
+        arrived[entry.id] = nil
         failures[entry.id] = nil
         save()
         return true
@@ -682,7 +960,7 @@ public final class ModelLibrary {
         if let problem { return .failure(ModelUnavailable(problem)) }
         guard !isImporting else { return .failure(ModelUnavailable("Another file is being copied. Wait until it is done.")) }
         isImporting = true
-        notice = nil
+        told = nil
         publish()
         defer {
             isImporting = false
@@ -697,7 +975,7 @@ public final class ModelLibrary {
             guard let size else {
                 return .failure(ModelUnavailable("This is not a model file Jarvis can read. It needs a file in the GGUF format."))
             }
-            if let refusal = roomRefusal(for: "This file", bytes: size) { return .failure(ModelUnavailable(refusal)) }
+            if let refusal = roomRefusal(for: "This file", need: size + Self.spareBytes) { return .failure(ModelUnavailable(refusal)) }
             try files.makeFolder(files.directory)
             try files.makeFolder(files.incoming)
             read = try await worker.run { stop in
@@ -805,8 +1083,11 @@ public final class ModelLibrary {
         return nil
     }
 
+    /// The owner has read `notice`. What it says about an unsaved list stays until it is saved,
+    /// which is tried again here.
     public func dismissNotice() {
-        notice = nil
+        told = nil
+        saveAgain()
         publish()
     }
 
@@ -829,28 +1110,34 @@ public final class ModelLibrary {
     /// Bytes that have arrived: the complete pieces and what is reported of the others.
     private func received(_ id: String) -> Int64 {
         guard let download = index.downloads[id] else { return 0 }
-        let partial = underway.filter { $0.key.model == id && $0.key.run == download.run }.values.reduce(0, +)
-        return min((arrived[id] ?? 0) + partial, download.entry.bytes)
+        return min((arrived[id] ?? 0) + unfinished(id), download.entry.bytes)
+    }
+
+    /// Bytes that have arrived of the pieces that are not complete.
+    private func unfinished(_ id: String) -> Int64 {
+        guard let download = index.downloads[id] else { return 0 }
+        return underway.filter { $0.key.model == id && $0.key.run == download.run }.values.reduce(0, +)
     }
 
     /// How much must be free for `download(id)` to start, or a download that goes on to come to
     /// its end; 0 once the model is installed.
     public func storageNeeded(_ id: String) -> Int64 {
         guard index.installed[id] == nil, let entry = catalog.first(where: { $0.id == id }) else { return 0 }
-        let known = index.downloads[id]
-        let left = entry.bytes - (known == nil ? 0 : arrived[id] ?? 0)
-        return left + min(known?.pieceBytes ?? pieceBytes, entry.bytes) + Self.spareBytes
+        // What has arrived has its room already, also of pieces that are not complete: should they
+        // have to be fetched again, the system deletes that first.
+        let left = entry.bytes - received(id)
+        // One piece more than what is left: the pieces are joined one by one.
+        return left + min(index.downloads[id]?.pieceBytes ?? pieceBytes, entry.bytes) + Self.spareBytes
     }
 
-    /// Why there is no room for `bytes` more; nil when there is.
-    private func roomRefusal(for name: String, bytes: Int64) -> String? {
+    /// Why there is no room for something that needs `need` bytes; nil when there is.
+    private func roomRefusal(for name: String, need: Int64) -> String? {
         // The folder may not exist yet: its nearest existing parent is on the same volume.
         var place = files.directory
         while !FileManager.default.fileExists(atPath: place.path), place.pathComponents.count > 1 { place.deleteLastPathComponent() }
         guard let free = storage.freeBytes(at: place) else {
             return "Jarvis could not find out how much space is free on this phone, so it did not start."
         }
-        let need = bytes + Self.spareBytes
         guard free < need else { return nil }
         return "There is not enough free space. \(name) needs \(ModelSize.words(need)), and \(ModelSize.words(free)) is free."
     }
@@ -866,12 +1153,24 @@ public final class ModelLibrary {
     private func writeIndex() throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try StoredFile.write(try encoder.encode(index), to: files.index)
+        try StoredFile.write(try encoder.encode(index), to: files.index, files: list)
+        unsaved = nil
     }
 
-    /// Writes the list down. A failure is not told: the files themselves say what is here, and
-    /// the next start reads them (`adoptFiles`, `recover`).
-    private func save() { try? writeIndex() }
+    /// Writes the list down. What is here the files themselves say, and the next start reads them
+    /// (`adoptFiles`, `recover`); that a download was paused or cancelled only the list says, so a
+    /// failure is told (`notice`) and tried again.
+    private func save() {
+        do { try writeIndex() } catch { unsaved = StoredFile.describe(error) }
+    }
+
+    /// Writes the list down when that has failed before. The app calls it every 20 seconds:
+    /// Jarvis may be ended before anything else happens here.
+    public func saveAgain() {
+        guard unsaved != nil else { return }
+        save()
+        publish()
+    }
 
     private func state(of id: String) -> ModelState {
         if checking.contains(id) { return .checking }
@@ -882,8 +1181,12 @@ public final class ModelLibrary {
         if download.paused { return .paused(bytes: arrived[id] ?? 0, total: total) }
         // In steps of a thousandth: the many reports of a download must not redraw the screen
         // each time.
+        return .downloading(bytes: Self.stepped(received(id), of: total), total: total)
+    }
+
+    private static func stepped(_ bytes: Int64, of total: Int64) -> Int64 {
         let step = max(total / 1_000, 1)
-        return .downloading(bytes: received(id) / step * step, total: total)
+        return bytes / step * step
     }
 
     /// Rebuilds the rows and tells the screen when something changed.
@@ -893,7 +1196,8 @@ public final class ModelLibrary {
             let waits = download?.paused == false && !checking.contains(entry.id) ? download.flatMap(wait(of:)) : nil
             let shown = index.installed[entry.id].map(self.entry(of:)) ?? entry
             return ModelItem(entry: shown, isOwnFile: false, state: state(of: entry.id),
-                             arrivedBytes: download == nil ? 0 : arrived[entry.id] ?? 0, waitsFor: waits, obstacle: obstacle(to: shown))
+                             arrivedBytes: download == nil ? 0 : arrived[entry.id] ?? 0,
+                             unfinishedBytes: Self.stepped(unfinished(entry.id), of: entry.bytes), waitsFor: waits, obstacle: obstacle(to: shown))
         }
         for (id, installed) in index.installed.sorted(by: { $0.key < $1.key }) where !catalog.contains(where: { $0.id == id }) {
             rows.append(ModelItem(entry: installed.entry, isOwnFile: installed.isOwnFile, state: .installed, obstacle: obstacle(to: installed.entry)))

@@ -299,6 +299,7 @@ fn ended(steps: Vec<Step>, limits: RunLimits, after_ms: u64) -> (WorkflowStatus,
 fn waits_that_leave_nothing_are_told_once() {
     let task = Step::RunTask {
         text: "Turn off the lights".into(),
+        on_screen: false,
     };
     let told = |last_ms: u64| {
         let steps = vec![wait(1_800_000), wait(last_ms), task.clone()];

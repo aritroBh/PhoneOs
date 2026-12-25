@@ -19,6 +19,17 @@ for file in "$app"/AppModel*.swift "$app"/PhoneTest/AppModel*.swift; do
   awk '/^(private )?struct [A-Za-z]+: (View|ViewModifier)/ { exit } { print }' "$file" > "$copied/$(basename "$file")"
 done
 
+# The sample workflows (`HeavyUse`) are scheduled in every third hour from one o'clock on. One that is
+# due, or was missed in the last quarter of an hour, would start in the middle of the count: the
+# check failed on Mondays, Wednesdays and Fridays at such hours. So here it is another hour.
+for zone in Etc/UTC Etc/GMT-1 Etc/GMT-2; do
+  hour="$(TZ="$zone" date +%-H)" minute="$(TZ="$zone" date +%-M)"
+  case $((hour % 3)) in
+    0) if [ "$minute" -lt 50 ]; then export TZ="$zone"; fi ;;
+    2) if [ "$minute" -ge 50 ]; then export TZ="$zone"; fi ;;
+  esac
+done
+
 cd "$here"
 # SwiftPM looks for new files in this package only; the kit's are found when it plans anew.
 touch Package.swift

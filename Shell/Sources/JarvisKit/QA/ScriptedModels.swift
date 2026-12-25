@@ -49,7 +49,7 @@ public enum ScriptedModels {
         let files = ModelFiles(directory: directory)
         let library = ModelLibrary(
             files: files, catalog: [first.entry, second.entry],
-            transfer: ScriptedTransfer(files: files, contents: [first, second], step: step),
+            transfer: ScriptedTransfer(files: files, contents: [first, second], network: network, step: step),
             storage: VolumeStorage(), network: FixedNetwork(network), memory: FixedMemory(limit: littleMemory ? 1_000_000_000 : nil),
             pieceBytes: 400_000
         )
@@ -65,25 +65,30 @@ struct SwitchedOffAppleModel: AppleModelSource {
     func makeProvider() -> any ModelProvider { ScriptedModel(steps: []) }
 }
 
-/// Delivers the pieces of its files one after the other, in steps.
+/// Delivers the pieces of its files one after the other, in steps. Like the system it keeps a
+/// piece that may not use the network there is.
 final class ScriptedTransfer: ModelTransferring {
     private let files: ModelFiles
     private let contents: [String: Data]
+    private let network: ModelNetwork
     private let step: Duration
     private let stream: AsyncStream<ModelTransferEvent>
     private let sink: AsyncStream<ModelTransferEvent>.Continuation
     /// The pieces to deliver, and the task that does.
     private let state = Mutex<(waiting: [ModelPieceRequest], delivery: Task<Void, Never>?)>(([], nil))
 
-    init(files: ModelFiles, contents: [ScriptedModels.File], step: Duration) {
+    init(files: ModelFiles, contents: [ScriptedModels.File], network: ModelNetwork, step: Duration) {
         self.files = files
+        self.network = network
         self.contents = Dictionary(uniqueKeysWithValues: contents.map { ($0.entry.id, $0.content) })
         self.step = step
         (stream, sink) = AsyncStream.makeStream(of: ModelTransferEvent.self)
     }
 
     func events() -> AsyncStream<ModelTransferEvent> { stream }
-    func running() async -> Set<ModelPieceID> { state.withLock { Set($0.waiting.map(\.id)) } }
+    func running() async -> [ModelPieceID: Int64] {
+        state.withLock { s in Dictionary(uniqueKeysWithValues: s.waiting.map { ($0.id, 0) }) }
+    }
 
     func start(_ pieces: [ModelPieceRequest]) async {
         state.withLock { s in
@@ -93,9 +98,12 @@ final class ScriptedTransfer: ModelTransferring {
         }
     }
 
-    func stop(model: String, run: String) async {
+    func stop(model: String, run: String) async { await stop { $0.model == model && $0.run == run } }
+    func stop(_ pieces: Set<ModelPieceID>) async { await stop(pieces.contains) }
+
+    private func stop(_ isMeant: (ModelPieceID) -> Bool) async {
         let delivery = state.withLock { s in
-            s.waiting.removeAll { $0.id.model == model && $0.id.run == run }
+            s.waiting.removeAll { isMeant($0.id) }
             defer { s.delivery = nil }
             return s.delivery
         }
@@ -110,8 +118,9 @@ final class ScriptedTransfer: ModelTransferring {
     private func deliver() async {
         while !Task.isCancelled {
             let next = state.withLock { s -> ModelPieceRequest? in
-                if s.waiting.isEmpty { s.delivery = nil }
-                return s.waiting.first
+                let next = s.waiting.first { network == .open || $0.mayUseLimitedNetwork }
+                if next == nil { s.delivery = nil }
+                return next
             }
             guard let piece = next, let content = contents[piece.id.model] else { return }
             let total = Int64(piece.range.count)
