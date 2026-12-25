@@ -462,3 +462,23 @@ fn last_1_control_a_lock_before_the_text_says_so() {
         r.told()
     );
 }
+
+/// LAST-2: the runner does not answer the typing, which never happened. The keyboard is up since
+/// the tap before the text; that is no sign of the text.
+#[test]
+fn last_2_the_keyboard_is_no_sign_that_the_text_arrived() {
+    let mut chat = Chat::with("").answer(1, RunnerResult::unanswered("timed out"), false);
+    chat.focused = false;
+    let (r, w) =
+        Rig::new(chat, &[type_in("Message", SAY, false), DONE.into()]).run(config(), TELL_MOM);
+    assert!(w.draft.is_empty());
+    let told = r.told();
+    assert!(!told.contains("seems done"), "{told}");
+    assert!(told.contains("may or may not have happened"), "{told}");
+    assert_eq!(
+        r.outcome.status,
+        OutcomeStatus::Failed,
+        "{}",
+        r.transcript()
+    );
+}

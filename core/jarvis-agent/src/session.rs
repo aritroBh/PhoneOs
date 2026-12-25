@@ -6361,8 +6361,9 @@ impl Session {
         let field_fp = field.map(|e| e.fingerprint).or(check.field);
         let (kind, found) = match verdict {
             // No answer came and the field does not say what it holds: nothing more is sent.
+            // (That the field has the keyboard is the doing of the tap before the text.)
             TypedVerdict::Unverifiable if pending.unanswered => {
-                let changed = diff(&pending.before, &screen).changed;
+                let changed = changed_beside(&check.on, &screen, field_fp);
                 self.record_unanswered(&pending, changed);
                 return self.decide(now);
             }
@@ -7840,7 +7841,7 @@ fn toggles(e: &Element) -> bool {
 /// The screen `pending` was done on, to see later whether it changed anything.
 fn before(pending: &Pending) -> Before {
     if pending.stage != Stage::Return {
-        return Before::of(pending.before.clone());
+        return before_it_ran(pending);
     }
     Before {
         screen: pending.bound.clone(),
@@ -7848,8 +7849,9 @@ fn before(pending: &Pending) -> Before {
     }
 }
 
-/// The same for a step that was given back. Of a typing or a deletion the focusing tap may
-/// have run: that the field has the keyboard now does not say that its text is another one.
+/// The same for a step that is no Return, also when it was given back. Of a typing or a deletion
+/// the focusing tap may have run: that the field has the keyboard now does not say that its text
+/// is another one.
 fn before_it_ran(pending: &Pending) -> Before {
     let field = focus_target(pending).and_then(|i| pending.before.get(i));
     Before {
