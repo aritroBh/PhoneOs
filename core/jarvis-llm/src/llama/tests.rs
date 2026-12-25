@@ -264,7 +264,9 @@ fn another_model_reuses_its_prefix_and_survives_a_cancel() {
     let mut fresh = Vec::new();
     for user in ["Who is Lily?", "Who is sad?"] {
         e.reset();
-        fresh.push(after_prompt(&mut e, &ask(user)).0);
+        let (scores, _) = after_prompt(&mut e, &ask(user));
+        e.reset();
+        fresh.push((scores, e.generate(&ask(user), &NEVER).unwrap().text));
     }
     for user in ["Tell me a story.", "Who ran away?"] {
         e.generate(&ask(user), &NEVER).unwrap();
@@ -280,15 +282,24 @@ fn another_model_reuses_its_prefix_and_survives_a_cancel() {
             });
             assert_eq!(r, Err(LlmError::Cancelled));
         }
-        for (user, expected) in ["Who is Lily?", "Who is sad?"].iter().zip(&fresh) {
+        for (user, (expected, said)) in ["Who is Lily?", "Who is sad?"].iter().zip(&fresh) {
             let (scores, reused) = after_prompt(&mut e, &ask(user));
             assert!(reused > 1_024, "{:?}: {reused} reused", facts.prefix_reuse);
-            // Evaluating the same prompt from scratch in pieces of 100 tokens instead of 128
-            // moves the scores of Qwen3-4B by up to 1.1, in a range from -16 to 46.
-            assert_same(&scores, expected, 1.5, user);
+            let reply = e.generate(&ask(user), &NEVER).unwrap();
+            assert!(reply.reused_tokens > 1_024, "{reply:?}");
+            if facts.prefix_reuse == PrefixReuse::SavedState {
+                // Cut at the same place, so it is the same computation to the last bit.
+                assert_eq!(apart(&scores, expected), 0.0, "{user}");
+                assert_eq!(reply.text, *said);
+            } else {
+                // Evaluating the same prompt from scratch in pieces of 100 tokens instead of
+                // 128 moves the scores of Qwen3-4B by up to 1.1, in a range from -16 to 46.
+                assert_same(&scores, expected, 1.5, user);
+            }
         }
     }
-    println!("{name}: {:?}, {own:?}", facts.prefix_reuse);
+    let replies: Vec<&String> = fresh.iter().map(|(_, said)| said).collect();
+    println!("{name}: {:?}, {own:?}, {replies:?}", facts.prefix_reuse);
 }
 
 /// Cancelled in the middle of a long prompt, at different depths of the computation: the call

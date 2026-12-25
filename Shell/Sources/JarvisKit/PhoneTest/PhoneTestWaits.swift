@@ -58,7 +58,7 @@ public final class PhoneTestSystemWaits: PhoneTestWaits {
         }
     }
 
-    private func again(_ length: Duration, _ kept: WritableKeyPath<PhoneTestLateness, Double?> & Sendable, run: Int) -> Task<Void, Never> {
+    private func again(_ length: Duration, _ kept: any WritableKeyPath<PhoneTestLateness, Double?> & Sendable, run: Int) -> Task<Void, Never> {
         Task.detached { [weak self] in
             while !Task.isCancelled {
                 let began = ContinuousClock.now
