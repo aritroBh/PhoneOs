@@ -127,10 +127,8 @@ public final class KeepAlive {
     private var granted: (id: Int, atMs: UInt64)?
     /// When the waiting notification is due and when it is moved on, while one waits.
     private var waiting: (dueMs: UInt64, moveAtMs: UInt64)?
-    /// The owner was told (or iOS did it): not again before Jarvis was opened.
+    /// The owner was told (or iOS did it): not again before Jarvis was opened, be it halfway.
     private var told = false
-    /// This Jarvis has posted the notification, waiting or shown.
-    private var posted = false
     /// A suspension was found; the owner is told at this time unless Jarvis is in front.
     private var tellAtMs: UInt64?
     private var suspensionsSeen = 0
@@ -193,10 +191,10 @@ public final class KeepAlive {
     public func setScene(_ new: AppScene) {
         guard new != scene else { return }
         scene = new
-        if new == .front {
-            (tellAtMs, told) = (nil, false)
-            retryAtMs = 0
-        }
+        // The notification goes, also when Jarvis is opened only halfway: the next suspension is
+        // told again.
+        if new != .background { (tellAtMs, told) = (nil, false) }
+        if new == .front { retryAtMs = 0 }
         // Already when covered: the App Switcher comes before the background, and once there
         // iOS may leave no time to ask.
         holdTime()
@@ -213,9 +211,12 @@ public final class KeepAlive {
         }
         if let tell = tellAtMs, now >= tell {
             tellAtMs = nil
-            if scene != .front, !told, !reasons.isEmpty {
-                (waiting, told, posted) = (nil, true, true)
-                notices.post(.interrupted)
+            if scene == .background, !told, !reasons.isEmpty {
+                // The waiting one stayed for the case that iOS suspends Jarvis again; it may have
+                // come due in these seconds.
+                let isShown = waiting.map { now >= $0.dueMs } ?? false
+                (waiting, told) = (nil, true)
+                if !isShown { notices.post(.interrupted) }
             }
         }
         holdTime()
@@ -303,8 +304,9 @@ public final class KeepAlive {
     private func timerBeat() {
         guard timer != nil else { return }
         beat()
-        // Nothing needs it and the session is given back: no timer until next time.
-        guard !isNeeded, !working, state == .off else { return }
+        // Nothing needs it and the session is given back: no timer until next time. What the beat
+        // has just set going comes to its end without one.
+        guard !isNeeded, state == .off else { return }
         timer?.cancel()
         timer = nil
     }
@@ -347,15 +349,14 @@ public final class KeepAlive {
         guard scene == .background, !reasons.isEmpty else {
             // In the background only its own: one that iOS showed for a Jarvis it had ended in the
             // middle of a run stays until the owner opens Jarvis.
-            if posted || scene != .background { notices.remove(.interrupted) }
-            (waiting, posted) = (nil, false)
+            if scene == .background { notices.takeBack(.interrupted) } else { notices.remove(.interrupted) }
+            waiting = nil
             return
         }
         guard !told, tellAtMs == nil else { return }
         let now = clock.nowMs()
         if let waiting, now < waiting.moveAtMs { return }
         waiting = (now &+ Self.noticeAfter.wholeMilliseconds, now &+ Self.noticeEvery.wholeMilliseconds)
-        posted = true
         notices.post(.interrupted, after: Self.noticeAfter)
     }
 }

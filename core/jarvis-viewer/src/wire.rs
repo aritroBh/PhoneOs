@@ -734,12 +734,6 @@ impl ViewerTimeline {
         self.steps.get(self.step_index(number?)?)
     }
 
-    /// The step before the step numbered `number`, `None` for the first kept step.
-    pub fn step_before(&self, number: u32) -> Option<&ViewerStep> {
-        let i = self.step_index(number)?;
-        self.steps.get(i.checked_sub(1)?)
-    }
-
     /// The step numbers kept, oldest first.
     pub fn step_numbers(&self) -> Vec<u32> {
         self.steps.iter().map(|s| s.number).collect()

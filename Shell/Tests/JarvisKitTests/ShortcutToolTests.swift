@@ -243,6 +243,35 @@ struct ShortcutToolTests {
         #expect(await ShortcutRunner(returns: returns, openers: [answered], limit: .milliseconds(100)).run(listed[0], text: nil) == .answered(.ran(text: "done")))
     }
 
+    /// The time can be up, or the task stopped, before the wait has looked for an answer. Of the
+    /// two only the stop comes first every time, so the test uses that; both end the wait in the
+    /// same way.
+    @Test("an answer that is there already is not lost with the end of the wait")
+    func answerAtTheEnd() async {
+        let returns = ShortcutReturns()
+        let token = returns.begin()
+        #expect(returns.receive(Self.answer(token, "done")))
+        let stopped = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await returns.answer(for: token, within: .seconds(5))
+        }
+        #expect(await stopped.value == .ran(text: "done"))
+        // The token is worth nothing afterwards.
+        #expect(!returns.receive(Self.answer(token, "again")))
+        // Without an answer a stopped task does not wait for one.
+        let other = returns.begin()
+        let nothing = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await returns.answer(for: other, within: .seconds(60))
+        }
+        #expect(await nothing.value == nil)
+        #expect(!returns.receive(Self.answer(other, "late")))
+    }
+
+    private static func answer(_ token: String, _ text: String) -> URL {
+        URL(string: ShortcutReturns.link(token, .ran) + "?result=\(text)")!
+    }
+
     private func host(_ returns: ShortcutReturns, limit: Duration, _ runner: any PhoneRunner) -> any ToolHost {
         let phone = InMemoryNativePhone()
         phone.change { $0.opening = .refused("Jarvis is not in front") }

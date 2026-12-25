@@ -20,7 +20,7 @@ struct PhoneCheckTests {
             return state
         }
         #expect(state(needs, storage: 41 * Self.gb, memory: 6 * Self.gb).sentence
-            == "There is room: the model needs 3.4 GB of free storage, and this iPhone has 41 GB.")
+            == "There is room: the model needs 3.4 GB of free storage, this iPhone has 41 GB, and iOS lets Jarvis use 6 GB of memory.")
         // Rounded apart: never "needs 3.3 GB, and has 3.3 GB".
         let full = state(needs, storage: 3_309_999_999, memory: 6 * Self.gb)
         #expect(full.sentence == "The model needs 3.4 GB of free storage, and this iPhone has 3.3 GB.")
@@ -33,7 +33,8 @@ struct PhoneCheckTests {
         #expect(tight.action?.kind == .page(.model))
         // On the phone already: only the memory still counts.
         let here = ModelNeeds.file(storage: 0, memory: ModelMemory.room(under: 3 * Self.gb))
-        #expect(state(here, storage: 0, memory: 3 * Self.gb).isReady)
+        #expect(state(here, storage: 0, memory: 3 * Self.gb) == .ready("The model has its room, and iOS lets Jarvis use 3 GB of memory."))
+        #expect(state(here, storage: 0, memory: nil) == .ready("The model has its room."))
         #expect(!state(here, storage: 0, memory: 3 * Self.gb - 5).isReady)
         // What cannot be read is not guessed.
         #expect(state(needs, storage: nil, memory: nil).action == .lookAgain)
@@ -52,6 +53,31 @@ struct PhoneCheckTests {
         #expect(VoiceCheck.state(.ready).isReady)
         for access in [NotificationAccess.unknown, .notDetermined, .allowed, .denied] { Words.expectWellFormed(NotificationsCheck.state(access)) }
         for voice in VoiceReadiness.allCases { Words.expectWellFormed(VoiceCheck.state(voice)) }
+    }
+
+    @Test("incoming calls: what the owner says counts, because no app can read it")
+    func calls() {
+        for state in [CallsCheck.state(areBanners: false), CallsCheck.state(areBanners: true)] { Words.expectWellFormed(state) }
+        #expect(CallsCheck.state(areBanners: false).action?.kind == .page(.calls))
+        #expect(CallsCheck.state(areBanners: true).isReady)
+    }
+
+    @Test("backup: never, today, yesterday, some days ago; after two weeks it is time for a new one")
+    func backup() {
+        let calendar = InstallationTests.berlin
+        func state(_ last: Date?) -> ReadinessState {
+            let state = BackupCheck.state(last: last, now: InstallationTests.date(24, 0, 30), calendar: calendar)
+            Words.expectWellFormed(state)
+            return state
+        }
+        #expect(state(nil).action?.kind == .page(.backup))
+        #expect(state(InstallationTests.date(24, 0, 10)) == .ready("You made a backup today."))
+        #expect(state(InstallationTests.date(23, 23, 50)) == .ready("You made a backup yesterday."))
+        #expect(state(InstallationTests.date(10, 23)) == .ready("Your last backup is 14 days old."))
+        #expect(state(InstallationTests.date(9, 23)).sentence == "Your last backup is 15 days old.")
+        #expect(state(InstallationTests.date(9, 23)).action?.kind == .page(.backup))
+        // A clock that was set back.
+        #expect(state(InstallationTests.date(26, 9)).isReady)
     }
 
     /// The switch is Jarvis's and the permission is iOS's: either can change without the other.
@@ -126,6 +152,8 @@ struct PhoneCheckTests {
             InstallationCheck(end: { nil }),
             NotificationsCheck(read: { .allowed }, ask: {}),
             BackgroundCheck(read: { .possible }),
+            CallsCheck(areBanners: { true }),
+            BackupCheck(last: { nil }),
             VoiceCheck(read: { .ready }, ask: {}),
             ConnectionsCheck(read: { [:] }),
             LocalNetworkCheck(read: { .notUsed }),
@@ -136,7 +164,7 @@ struct PhoneCheckTests {
         #expect(report.required(for: .voice).map(\.id) == [.runner, .room, .model, .voice])
         #expect(report.required(for: .tool("connections")).map(\.id) == [.connections])
         #expect(report.required(for: .remoteControl).map(\.id) == [.localNetwork])
-        #expect(report.rows(in: .better).map(\.id) == [.installation, .notifications, .background])
+        #expect(report.rows(in: .better).map(\.id) == [.installation, .notifications, .background, .calls, .backup])
         #expect(report.rows(in: .onlyWhenUsed).map(\.id) == [.voice, .connections, .localNetwork, .away])
         for row in report.rows {
             #expect(row.purpose.text.hasSuffix("."))
@@ -166,13 +194,14 @@ struct InstallationTests {
         return state
     }
 
-    @Test("two days before, the day before, on the day, after it")
+    @Test("three days before, two, the day before, on the day, after it")
     func states() {
         #expect(state(Self.date(17, 18, 40)).sentence == "Jarvis runs for 7 more days.")
         #expect(state(Self.date(18, 9)) == .ready("Jarvis runs for 6 more days, until it ends on Thursday at 18:40."))
-        #expect(state(Self.date(21, 23, 59)).isReady)
-        // From the first minute of the second day before, whatever the hour of the end.
-        #expect(state(Self.date(22, 0)).sentence == "Jarvis stops on Thursday at 18:40 unless you renew it.")
+        #expect(state(Self.date(20, 23, 59)).isReady)
+        // From the first minute of the third day before, whatever the hour of the end.
+        #expect(state(Self.date(21, 0)).sentence == "Jarvis stops on Thursday at 18:40 unless you renew it.")
+        #expect(state(Self.date(22, 12)).sentence == "Jarvis stops on Thursday at 18:40 unless you renew it.")
         #expect(state(Self.date(23, 12)).sentence == "Jarvis stops tomorrow at 18:40 unless you renew it.")
         #expect(state(Self.date(24, 8)).sentence == "Jarvis stops today at 18:40 unless you renew it.")
         #expect(state(Self.date(24, 8)).action?.kind == .page(.installation))
@@ -181,7 +210,9 @@ struct InstallationTests {
         #expect(state(Self.date(1, 0), end: nil).isReady)
     }
 
-    @Test("reminders: two days before and on the day, in the morning; never at night, never too late")
+    /// They were two days before and on the last day. On that day it can be too late: Apple's
+    /// sign-in, which a renewal needs, was out of order for days at a time.
+    @Test("reminders: three and two days before, in the morning, with the date of the end")
     func reminders() {
         func plan(_ end: Date, now: Date) -> [String] {
             Installation.reminders(end: end, now: now, calendar: Self.berlin).map {
@@ -190,19 +221,16 @@ struct InstallationTests {
             }
         }
         let fresh = Self.date(17, 18, 40)
-        #expect(plan(Self.end, now: fresh) == ["22. 10:00 Jarvis stops on Thursday at 18:40", "24. 10:00 Jarvis stops today at 18:40"])
-        // The end comes before a morning reminder leaves time to act: the evening before.
-        #expect(plan(Self.date(24, 12, 59), now: fresh).last == "23. 18:00 Jarvis stops tomorrow at 12:59")
-        #expect(plan(Self.date(24, 13), now: fresh).last == "24. 10:00 Jarvis stops today at 13:00")
-        #expect(plan(Self.date(24, 0, 5), now: fresh) == ["22. 10:00 Jarvis stops on Thursday at 0:05", "23. 18:00 Jarvis stops tomorrow at 0:05"])
+        #expect(plan(Self.end, now: fresh) == ["21. 10:00 Jarvis stops on Thursday at 18:40", "22. 10:00 Jarvis stops on Thursday at 18:40"])
+        #expect(plan(Self.date(24, 0, 5), now: fresh) == ["21. 10:00 Jarvis stops on Thursday at 0:05", "22. 10:00 Jarvis stops on Thursday at 0:05"])
         // Only what is still to come.
-        #expect(plan(Self.end, now: Self.date(22, 10)) == ["24. 10:00 Jarvis stops today at 18:40"])
-        #expect(plan(Self.end, now: Self.date(24, 11)).isEmpty)
+        #expect(plan(Self.end, now: Self.date(21, 10)) == ["22. 10:00 Jarvis stops on Thursday at 18:40"])
+        #expect(plan(Self.end, now: Self.date(22, 11)).isEmpty)
         #expect(plan(Self.end, now: Self.date(25, 11)).isEmpty)
         #expect(Installation.reminders(end: nil, now: fresh, calendar: Self.berlin).isEmpty)
         // The night the clocks go forward (29 March 2026).
         let spring = Self.date(29, 18, month: 3)
-        #expect(plan(spring, now: Self.date(23, 9, month: 3)) == ["27. 10:00 Jarvis stops on Sunday at 18:00", "29. 10:00 Jarvis stops today at 18:00"])
+        #expect(plan(spring, now: Self.date(23, 9, month: 3)) == ["26. 10:00 Jarvis stops on Sunday at 18:00", "27. 10:00 Jarvis stops on Sunday at 18:00"])
         for reminder in Installation.reminders(end: Self.end, now: fresh, calendar: Self.berlin) {
             #expect(Installation.reminderIDs.contains(reminder.id), "a reminder that would never be taken back")
         }
@@ -380,6 +408,14 @@ struct SetupServiceTests {
 
         rig.setup.finish()
         #expect(rig.setup.notice == nil)
+    }
+
+    @Test("what the owner says about calls and the time of a backup are kept, beside the place in the first run")
+    func ownersWord() async {
+        let rig = Rig(SetupProgress(phase: .left, step: .model))
+        await rig.setup.callsAreBanners()
+        await rig.setup.backupMade(at: Date(timeIntervalSince1970: 1_798_000_000.7))
+        #expect(rig.saved.last == SetupProgress(phase: .left, step: .model, callsAreBanners: true, lastBackup: 1_798_000_000))
     }
 
     @Test("a refused start is named in the notice until something changes; a paired device's is not the owner's")
