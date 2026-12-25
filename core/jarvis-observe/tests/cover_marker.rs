@@ -194,3 +194,34 @@ fn a_role_name_is_not_written_out_for_every_comparison() {
         "plain texts took {text:.3} s, odd roles {odd:.3} s"
     );
 }
+
+/// iOS labels the back button with the previous page's title and says what it is in its
+/// identifier only. The mark stands on that button and nowhere else: a page's own content can
+/// carry the same identifier.
+#[test]
+fn the_back_button_of_the_navigation_bar_says_so() {
+    let button = |label: &str, y: f64| {
+        node(Role::Button, label, Rect::new(16.0, y, 90.0, 44.0)).with_identifier("BackButton")
+    };
+    let bar = |label: &str| {
+        UiNode::new(Role::NavigationBar, Rect::new(0.0, 60.0, 393.0, 44.0))
+            .with_children(vec![button(label, 60.0)])
+    };
+    let web = UiNode::new(Role::WebView, Rect::new(0.0, 104.0, 393.0, 600.0))
+        .with_children(vec![button("Pay now", 200.0)]);
+    let shown = |children: Vec<UiNode>| render(&compact_view(&page(children)).screen, 1_000);
+
+    let text = shown(vec![bar("Shop"), button("Order again", 400.0), web]);
+    assert!(text.contains("Button \"Shop\" (back)\n"), "{text}");
+    for plain in ["Order again", "Pay now"] {
+        let line = text.lines().find(|l| l.contains(plain)).unwrap();
+        assert!(line.ends_with(&format!("Button \"{plain}\"")), "{text}");
+    }
+    assert_eq!(text.matches("(back)").count(), 1, "{text}");
+    // "Back" says it itself.
+    let text = shown(vec![bar("Back")]);
+    assert!(
+        text.contains("Button \"Back\"") && !text.contains("(back)"),
+        "{text}"
+    );
+}

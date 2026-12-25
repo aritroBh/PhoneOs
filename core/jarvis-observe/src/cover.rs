@@ -1,5 +1,7 @@
 //! Which listed controls a tap would be refused for because something covers them.
 //!
+//! (What its scroll view does not show is marked before: `compact` knows it.)
+//!
 //! The decision is `jarvis_safety::tap_spot`'s (the one every tap, long press, `type` and
 //! `clear` is planned with): a control is covered exactly when `tap_spot` finds no free spot
 //! for it (`Err`), with the default preference and the screen as the session holds it (the
@@ -234,7 +236,7 @@ pub(crate) struct Shape<'a> {
 }
 
 /// The listed controls ([`takes_taps`]) of `screen` a tap would be refused for, by
-/// ascending index, with what covers each.
+/// ascending index, with what covers each; those its cues mark already are left out.
 pub(crate) fn covered_controls(screen: &CompactScreen, shape: &Shape<'_>) -> Vec<CoveredControl> {
     let tree = ScreenTree {
         sources: shape.sources,
@@ -254,6 +256,9 @@ pub(crate) fn covered_controls(screen: &CompactScreen, shape: &Shape<'_>) -> Vec
         // Probe run 134: an element with no known position is refused as such, never as
         // covered (one marker, `cues.unplaced`).
         if !takes_taps(&e.role) || screen.cues.is_unplaced(e.index) {
+            continue;
+        }
+        if screen.cues.cover_of(e.index).is_some() {
             continue;
         }
         if work >= WORK_BUDGET {

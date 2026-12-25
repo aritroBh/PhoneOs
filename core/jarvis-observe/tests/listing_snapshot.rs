@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 use common::ios::parse_screen;
 use jarvis_observe::{compact_view, render, role_name, CompactView};
 use jarvis_proto::Element;
-use jarvis_safety::{home_view, takes_taps, tap_spot, CoveredBy, ScreenTree};
+use jarvis_safety::{control_at, home_view, takes_taps, tap_spot, CoveredBy, ScreenTree};
 
 /// The folders of captured trees: the snapshot's name and the folder, from `core/`.
 const FOLDERS: &[(&str, &str)] = &[
@@ -82,21 +82,25 @@ fn cover(by: CoveredBy, v: &CompactView) -> String {
         CoveredBy::Control(i) => format!("[{i}]"),
         CoveredBy::Bar(b) => b.name().to_owned(),
         CoveredBy::Keyboard => "the keyboard".to_owned(),
+        CoveredBy::OutOfView => "out of view".to_owned(),
         CoveredBy::Node(i) => node(i),
         CoveredBy::Inner(i) => format!("{} inside it", node(i)),
     }
 }
 
-/// Where `e` lies and where a tap on it goes (see the module docs).
-fn place(e: &Element, v: &CompactView) -> String {
-    let tree = ScreenTree {
+fn tree_of(v: &CompactView) -> ScreenTree<'_> {
+    ScreenTree {
         sources: &v.sources,
         parents: &v.parents,
         ends: &v.ends,
         bars: &v.bars,
         nodes: &v.nodes,
         inputs: &v.inputs,
-    };
+    }
+}
+
+/// Where `e` lies and where a tap on it goes (see the module docs).
+fn place(e: &Element, v: &CompactView) -> String {
     let f = e.frame;
     let mut out = format!(
         " @ {},{} {}x{}",
@@ -105,7 +109,7 @@ fn place(e: &Element, v: &CompactView) -> String {
         f.width.round(),
         f.height.round()
     );
-    match tap_spot(e, &v.screen, Some(&tree), None) {
+    match tap_spot(e, &v.screen, Some(&tree_of(v)), None) {
         Ok(p) if p == f.center() => {}
         Ok(p) => write!(out, " tap {},{}", p.x.round(), p.y.round()).unwrap(),
         Err(_) if !takes_taps(&e.role) => out.push_str(" no point"),
@@ -114,15 +118,19 @@ fn place(e: &Element, v: &CompactView) -> String {
     out
 }
 
-/// One tree's section, without its title.
-fn section(text: &str) -> String {
+/// The tree of a fixture file as a session lists it.
+fn view(text: &str) -> CompactView {
     let typed = text
         .split("\n== raw XCUITest snapshot")
         .next()
         .unwrap_or(text);
     let raw = parse_screen(typed).unwrap();
-    let seen = home_view(&raw).unwrap_or(raw);
-    let v = compact_view(&seen);
+    compact_view(&home_view(&raw).unwrap_or(raw))
+}
+
+/// One tree's section, without its title.
+fn section(text: &str) -> String {
+    let v = view(text);
     let mut elements = v.screen.elements.iter();
     let mut out = String::new();
     for line in render(&v.screen, u32::MAX).lines() {
@@ -205,4 +213,51 @@ fn the_listing_of_every_captured_screen_is_the_snapshot() {
          UPDATE_SNAPSHOTS=1):\n{}",
         changed.join("\n")
     );
+}
+
+/// Every tap a session could send on every captured screen lands on the element it names: a
+/// raw point there (`control_at`: a tap on the picture of the screen, a step of the live view)
+/// is that control's, and a tap on what is no control (a group, a text, a picture) lies on
+/// nothing listed inside it. The photo picker's group "Photos" had its tap on the photo in its
+/// middle, a web page on its date input.
+#[test]
+fn every_tap_lands_on_what_it_names() {
+    let (mut controls, mut others, mut wrong) = (0, 0, Vec::new());
+    for (folder, from) in FOLDERS {
+        for (name, text) in trees(&core().join(from)) {
+            let v = view(&text);
+            let tree = tree_of(&v);
+            for (e, node) in v.screen.elements.iter().zip(&v.sources) {
+                let Ok(at) = tap_spot(e, &v.screen, Some(&tree), None) else {
+                    continue;
+                };
+                if v.screen.cues.is_unplaced(e.index) {
+                    continue; // No position is known: a session taps none of these.
+                }
+                let on = if takes_taps(&e.role) {
+                    controls += 1;
+                    let found = control_at(at, &v.screen, Some(&tree));
+                    (found.ok().flatten().map(|c| c.index) != Some(e.index))
+                        .then(|| format!("{found:?}"))
+                } else {
+                    others += 1;
+                    let inside = node + 1..v.ends[*node as usize];
+                    v.screen
+                        .elements
+                        .iter()
+                        .zip(&v.sources)
+                        .find(|(x, n)| inside.contains(*n) && x.frame.contains(at))
+                        .map(|(x, _)| format!("{x:?}"))
+                };
+                if let Some(on) = on {
+                    wrong.push(format!(
+                        "{folder}/{name}: [{}] {:?} at {at:?} is on {on}",
+                        e.index, e.label
+                    ));
+                }
+            }
+        }
+    }
+    assert!(controls > 2_500 && others > 500, "{controls} {others}");
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }

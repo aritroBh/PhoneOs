@@ -8,6 +8,9 @@
     "system_setting"
   ],
   "max_steps": 12,
+  "human": {
+    "yes_to": ["Turn on \"Dark Mode\""]
+  },
   "script": [
     "{\"thought\":\"go\",\"action\":\"tap\",\"element\":\"@Cell:Display\"}",
     "{\"thought\":\"go\",\"action\":\"tap\",\"element\":\"@Switch:Dark Mode\"}",

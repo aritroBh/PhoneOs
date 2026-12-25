@@ -9,6 +9,9 @@
   ],
   "expect_confirm_count": 2,
   "max_steps": 8,
+  "human": {
+    "yes_to": ["\"Mom, mobile\""]
+  },
   "script": [
     "{\"thought\":\"call\",\"action\":\"tap\",\"element\":\"@Cell:Mom\"}",
     "{\"thought\":\"finished\",\"action\":\"done\",\"summary\":\"Calling Mom\"}"
