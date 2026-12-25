@@ -208,8 +208,9 @@ final class VoiceHarness {
 
     /// `asInTheApp`: voice's starts go through `AskDesk`, as `AppModel.startVoiceRun` sends them.
     init(_ name: String, rules: ScriptedOwner.Rules = ScriptedOwner.Rules(), settings: VoiceSettings,
-         autoFinishSpeech: Bool = true, available: Bool = true, gate: StartGate? = nil, asInTheApp: Bool = false) {
-        let app = AppHarness(name, rules: rules, gate: gate)
+         autoFinishSpeech: Bool = true, available: Bool = true, gate: StartGate? = nil, asInTheApp: Bool = false,
+         owners: JarvisSettings = JarvisSettings()) {
+        let app = AppHarness(name, rules: rules, settings: owners, gate: gate)
         self.app = app
         let ask = AskDesk(workflows: app.library, center: app.center, runner: app.runner)
         var start: VoiceService.StartTask?

@@ -924,6 +924,11 @@ pub struct TaskSpec {
     /// ago; `nowMs` of `step` starts anew with every run and cannot say that.
     #[uniffi(default = 0)]
     pub asked_ms: u64,
+    /// The words are the owner's own, and a voice set the task off that may be anybody's: a step
+    /// of a workflow whose phrase the microphone heard. What the owner allowed in advance does
+    /// not count in it.
+    #[uniffi(default = false)]
+    pub started_by_voice: bool,
 }
 
 /// An installed app the agent may open by name.

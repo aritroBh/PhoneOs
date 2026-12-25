@@ -181,25 +181,8 @@ struct SpokenPhraseTests {
         #expect(h.service.transcript?.text == "goodnight", "a refused request has to be said again")
     }
 
-    @Test("what is heard without a touch stays plain words, whoever says them")
-    func handsFree() async throws {
-        let h = VoiceHarness("heard-phrase", rules: Self.approving, settings: wakeOn(), asInTheApp: true)
-        defer { h.cleanUp() }
-        try h.app.library.save(WorkflowDraft(name: "Night", trigger: TriggerDraft(kind: .phrase, phrase: "goodnight"), steps: note))
-        try h.app.skills.save(SkillDraft(name: "Network off", triggers: ["network off"], instructions: "Turn off Wi-Fi."))
-        let started = sessions(h)
-        await h.service.start()
-        for (count, words) in ["goodnight", "network off"].enumerated() {
-            try await eventually("the wake word is armed") { h.wake.armed != nil && h.app.center.session == nil && h.service.isSettled }
-            h.pass(10_000)
-            h.wake.hear("Hey Jarvis, \(words)")
-            try await eventually("the task started") { h.specs.count == count + 1 }
-            #expect(started.all.last?.text == words && started.all.last?.skill == nil, "\(started.all)")
-            #expect(h.specs.last?.voice == true)
-            h.app.center.cancelSession()
-        }
-        #expect(h.app.notifier.posted.withLock { $0 }.isEmpty, "a voice in the room started a workflow")
-    }
+    // (Until GAP-9 a phrase that was only heard stayed plain words, and a test here said so. Now it
+    // starts its workflow or its skill, and asks everything anew: `HeardPhraseTests`.)
 }
 
 // MARK: - ENT-7
