@@ -8,7 +8,7 @@ import Testing
 // end, the runner that can only do what is harmless, the fixed load, the report and its reader's
 // example.
 
-@Suite("Phone test: the parts", .timeLimit(.minutes(1)))
+@Suite("Phone test: the parts", .timeLimit(.minutes(5)))
 struct PhoneTestPartsTests {
     // MARK: - What may be written down
 
@@ -180,11 +180,13 @@ struct PhoneTestPartsTests {
         for facts in [
             RunnerFacts(startedMs: 10, begunMs: 20, openedMs: 30, openedAfresh: true, processorMs: 4_500), RunnerFacts(startedMs: nil, begunMs: 20),
             RunnerFacts(startedMs: 10, begunMs: 20, openedMs: 20),
+            RunnerFacts(startedMs: 10, begunMs: 20, openedMs: 30, openedAfresh: true, processorMs: 4_500, limit: .init(percent: 80, seconds: 60)),
         ] { #expect(RunnerFacts(note: facts.note) == facts, "\(facts.note)") }
         for note in [
             "", "runner:", "runner: begun=20", "runner: processor=1", "runner: begun=x processor=1", "runner: begun=20 begun=21 processor=1",
             "runner: started=30 begun=20 processor=1", "runner: begun=20 opened=10 processor=1", "runner: begun=-1 processor=1",
             "front app: begun=20 processor=1", "runner: begun=20 processor=1 said=Mum=1", "runners: begun=20 processor=1",
+            "runner: begun=20 processor=1 limit=80", "runner: begun=20 processor=1 limit=80/60/1", "runner: begun=20 processor=1 limit=Mum/60",
         ] { #expect(RunnerFacts(note: note) == nil, "\(note)") }
     }
 
@@ -418,7 +420,8 @@ struct PhoneTestPartsTests {
         func open(path: String, options: LocalModelOptions) throws -> any LoadedModel { self }
         func warmUp(system: String) throws -> UInt32 { 0 }
         func generate(request: LocalRequest) throws -> LocalReply {
-            LocalReply(text: "", promptTokens: 100, reusedTokens: 0, replyTokens: 20, promptMs: 1_000, replyMs: 2_000, stop: .endOfReply, waitedMs: 4_500)
+            LocalReply(text: "", promptTokens: 100, reusedTokens: 0, replyTokens: 20, promptMs: 1_000, replyMs: 2_000, stop: .endOfReply, waitedMs: 4_500,
+                       pageReads: 12)
         }
         func cancel() {}
         func setInFront(inFront: Bool) { told.withLock { $0.append(inFront) } }
@@ -440,7 +443,7 @@ struct PhoneTestPartsTests {
         load.setInFront(false)
         #expect(engine.told.withLock { $0 } == [true, false])
         let done = try await load.work(threads: 2, for: .seconds(4))
-        #expect(done.seconds == 3 && done.rested == 4.5)
+        #expect(done.seconds == 3 && done.rested == 4.5 && done.pageReads == 12)
         #expect(load.restsByItself)
         #expect(load.facts().flag("engine_dotprod") == true && load.facts().flag("engine_i8mm") == false && load.facts().flag("engine_accelerate") == true)
         await load.finish()

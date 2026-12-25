@@ -52,7 +52,7 @@ use jarvis_proto::{
 use jarvis_safety::{floating_bar, system_bar, takes_taps, tallest_bottom_bar};
 
 use crate::digest::is_scroll_indicator;
-use crate::fingerprint::{identity_key, FingerprintAssigner};
+use crate::fingerprint::{identity_key, FingerprintAssigner, Fnv64};
 use crate::layout::{addr, Layout, Quiet, RawIndex};
 use crate::yields::Yields;
 
@@ -1016,6 +1016,11 @@ pub struct CompactView {
     /// character for character. For the session's own reading back of what it typed; never
     /// shown to the model or the owner.
     pub texts: Vec<InputText>,
+    /// Where the content of everything that scrolls stands: a hash of the scroll indicators'
+    /// values and of where what reaches off the screen begins. A text taller than the screen
+    /// lists the same element in the same place wherever it is scrolled to; this is another
+    /// one then.
+    pub position: u64,
     /// Thirteenth review: one mark per text input that holds text (not inside the keyboard
     /// or the input assistant; behind an alert or sheet too), in node order: a hash of its
     /// value, or for a secure field a hash of its length only (the secret is never kept).
@@ -1143,6 +1148,7 @@ pub fn compact_view(screen: &Screen) -> CompactView {
     // disjoint once nested ones are folded into their outer one.
     let mut remote: Vec<(u32, u32)> = Vec::new();
     let mut yields = Yields::new(&index, screen);
+    let mut position = Fnv64::new();
     layout.walk(&screen.root, |node, v| {
         let Some(&i) = index.by_addr.get(&addr(node)) else {
             return;
@@ -1167,6 +1173,15 @@ pub fn compact_view(screen: &Screen) -> CompactView {
         // coming and going does not make text appear).
         if v.quiet == Quiet::No && node.role.is_text_input() {
             input_marks.extend(input_mark(node));
+        }
+        if v.live && v.quiet == Quiet::No {
+            if is_scroll_indicator(node) {
+                position.field(node.value.as_deref().unwrap_or_default());
+            } else if v.in_content && layout.on_screen(node.frame) != Some(node.frame) {
+                let [x, y, ..] = round(&node.frame);
+                position.write(&x.to_le_bytes());
+                position.write(&y.to_le_bytes());
+            }
         }
         // While an alert or sheet is up the fields behind it are not what its buttons send.
         if v.quiet == Quiet::No && v.in_scope && node.role.is_text_input() {
@@ -1428,6 +1443,7 @@ pub fn compact_view(screen: &Screen) -> CompactView {
         nodes,
         inputs,
         texts,
+        position: position.finish(),
         input_marks,
         webviews,
     }

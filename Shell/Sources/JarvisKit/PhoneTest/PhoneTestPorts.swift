@@ -140,13 +140,17 @@ public struct PhoneTestWork: Sendable, Equatable {
     /// Tokens of the prompt and of the reply per second, when a model did it.
     public var promptRate: Double?
     public var replyRate: Double?
+    /// How often a reply had to wait for storage, because a page of the model was not in memory.
+    public var pageReads: Double?
 
-    public init(units: Double, seconds: Double, rested: Double = 0, promptRate: Double? = nil, replyRate: Double? = nil) {
+    public init(units: Double, seconds: Double, rested: Double = 0, promptRate: Double? = nil, replyRate: Double? = nil,
+                pageReads: Double? = nil) {
         self.units = units
         self.seconds = seconds
         self.rested = rested
         self.promptRate = promptRate
         self.replyRate = replyRate
+        self.pageReads = pageReads
     }
 
     var rate: Double { seconds > 0 ? units / seconds : 0 }
