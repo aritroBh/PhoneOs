@@ -364,6 +364,11 @@ final class FakeEngine: LocalModelEngine {
 
     fileprivate func reply(to request: LocalRequest) throws -> String { try answer(request) }
 
+    /// The beat of the model that is open.
+    fileprivate let beat = Mutex<(any LocalModelBeat)?>(nil)
+    /// The call that runs says that it goes on.
+    func sayThatItWorks() { beat.withLock { $0 }?.beat() }
+
     /// Holds calls like a model that is thinking.
     final class Gate: Sendable {
         private let condition = NSCondition()
@@ -414,9 +419,13 @@ private final class FakeLoadedModel: LoadedModel {
         engine.state.withLock { $0.alive -= 1 }
     }
 
+    func setBeat(beat: (any LocalModelBeat)?) { engine.beat.withLock { $0 = beat } }
+
     private func running<T>(endless: Bool = false, _ body: () throws -> T) throws -> T {
         engine.noteThread()
         engine.state.withLock { $0.began += 1 }
+        // The core's model says it at its first look, and then once a second.
+        engine.sayThatItWorks()
         call.withLock { $0 = false }
         defer {
             call.withLock { $0 = nil }

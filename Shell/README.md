@@ -105,9 +105,14 @@ If the generated files are missing, the manifest itself stops, and `swift build`
 
 `.github/workflows/shell.yml` runs the bootstrap and then `scripts/host-test.sh` (build and
 test) on a Linux runner for every change under `core/` or `Shell/`, so a core change the
-Swift side has not followed fails there in a few minutes. The app and UI tests under `App/`
-are compiled only by `.github/workflows/ios.yml` on a macOS runner, which runs the same
-script on the Mac host first.
+Swift side has not followed fails there in a few minutes. The tests run in groups, each in a
+process of its own (`scripts/swift-tests.py` says why). A second job compiles JarvisKit with
+the compilers of the two Xcodes (Swift 6.3.3 and 6.4.3), plain and optimised: 6.3.3 has crashed
+on code the other compilers took. The app and UI tests under `App/` are compiled only on a
+macOS runner. `app-types.yml` answers first: `scripts/typecheck-app.sh` checks the app, the
+Live Activity, the UI tests and the runner against the simulator's SDK without building
+anything, with bindings made on Linux. The whole builds are `ios-build.yml`, `ios.yml` and
+`ios27.yml`; `ios.yml` runs the same script as Linux on the Mac host first.
 
 `scripts/host-test.sh`, when the tests fail or the test process dies, reruns every suite
 alone, then every test of a failing suite alone, and on a Mac prints the newest crash report
@@ -239,7 +244,8 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   file with more than 500,000 values (a full memory has about 170,000) counts as damaged
   before it is read: reading millions of them takes gigabytes and ended the app at every task.
 - **`ModelLibrary`** (`Models/models.json`): while unreadable no task starts on a model file
-  and nothing is downloaded; `reloadIfBlocked()` reads it again. A damaged list is set aside
+  and nothing is downloaded. `readList()` reads the list at once, at launch and again with
+  `AppModel.reloadSettings()` (the first unlock, a shortcut); `reloadIfBlocked()` does the rest. A damaged list is set aside
   and the model files are recognised by reading them (`docs/ARCHITECTURE.md`, On-device model).
 - **`SkillLibrary` / `WorkflowLibrary`**: a file unreadable at launch leaves the library empty
   and saving blocked; `reloadIfBlocked()` (called with `AppModel.reloadSettings()`) reads it
@@ -411,19 +417,19 @@ apps, so the cursor is shown inside Jarvis, not over the app being driven.
 
 ### Approval preview
 
-The confirmation sheet shows a screenshot taken when Jarvis asked (or the layout of that
-screen) with the control the action names outlined (docs/ARCHITECTURE.md, *Approval preview*,
+The confirmation sheet shows the layout of the screen Jarvis asks about (or a picture of it)
+with the control the action names outlined (docs/ARCHITECTURE.md, *Approval preview*,
 which lists exactly what is checked: the outline comes from the tree the core used; pixels are
 not checked by the core, and content outside the accessibility tree can differ). The core's
 viewer computes the picture (`LiveViewModel.approvalTarget`: the evaluated observation's
 `ViewerFrameKey`, its screen id, the target in unit coordinates, caption, VoiceOver label).
 With "Show the real screen when Jarvis asks" on (`JarvisSettings.approvalScreenshots`, default
-on → `DriverConfiguration.approvalScreenshots`, driver default off), `SessionDriver` makes one
-best-effort capture of that observation before it asks (`viewerScreenshotTimeout`; the core's
-own pixels, taken with the tree, are reused as is; the Live view's frame of it or a fresh
-capture is kept only when a tree read after it shows the very screen evaluated, phone
-unlocked), whichever app is in front, into an `ApprovalFrameStore` (one frame, memory only),
-and removes it as soon as the question is resolved or the phone locks.
+on → `DriverConfiguration.approvalScreenshots`, driver default off), `SessionDriver` keeps the
+picture that this very observation carried because the core had asked for one, phone unlocked,
+in an `ApprovalFrameStore` (one frame, memory only), and removes it as soon as the question is
+resolved or the phone locks. It takes none for the question. The core asks for pictures only
+for a model that reads them, and no model does yet (`ModelBackendFactory.modelReadsPictures`):
+until then the switch is not shown and the sheet shows the drawing.
 `ApprovalPreview.make(prompt:target:frames:appActive:)` binds the picture to the pending
 confirmation and the open question, and shows the screenshot ("Screen when Jarvis asked") only
 under exactly the evaluated key, with the screen's aspect ratio (±2%) and the app active; else
@@ -510,7 +516,8 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   view section with its two settings, then the rules (identifiers `rules.*` kept). The
   settings beyond the rules: "Show real screen in Live view" (`liveViewScreenshots`,
   `live_view_screenshots`, off by default) and "Show the real screen when Jarvis asks"
-  (`approvalScreenshots`, `approval_screenshots`, on by default; see *Approval preview*). Workflows: list (trigger, steps, on/off, next run,
+  (`approvalScreenshots`, `approval_screenshots`, on by default; shown once a model reads
+  pictures, see *Approval preview*). Workflows: list (trigger, steps, on/off, next run,
   load-issue banner, schedule note), detail as a node chain, editor (trigger kinds, ordered
   steps with add/remove/reorder, on-failure, the core's messages inline, skill warnings), Run
   now with the workflow run view (step states, the session inside, Stop, outcome). Ask runs a
@@ -523,12 +530,17 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   (shortened), where Jarvis taps and what it types. Never pictures, and never the lock
   screen.", a "Watching now" line while it watches), the core's never-remote list, rename,
   remove, lockout, audit log (watch start/stop/refusal and the permission's changes in
-  words). App Intents: `AskJarvisIntent`, `RunJarvisWorkflowIntent` (`openAppWhenRun = false`);
+  words). App Intents: `AskJarvisIntent`, `RunJarvisWorkflowIntent` (behind; to the front
+  for a workflow with a task in it, `ExternalDesk.needsFront`);
   both go through `ExternalDesk` (JarvisKit, tested), wait up to 25 s for the outcome with
   `value(of:within:)` (returns `nil` at the limit without cancelling the task) and otherwise
-  answer that it is still running; an automation is answered with the rules problem or "cannot read its workflows
+  answer that it is still running. Where there is no result the action ends with an error that
+  shows the words, so no later action of the shortcut takes them for one (`ExternalAnswer.isProblem`:
+  a refusal, a failed run, a task that takes longer; not a workflow that does). An automation is
+  answered with the rules problem or "cannot read its workflows
   until the phone has been unlocked once" (`WorkflowLibrary.externalUnavailable`) rather than
-  "there is no workflow". Adapters in `Platform/`: `KeychainSecretStore`
+  "there is no workflow". The red line on Ask and Workflows is a `StandingProblem`: it goes when
+  its reason has gone. Adapters in `Platform/`: `KeychainSecretStore`
   (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, not synchronizable),
   `SecureRandomSource` (`SecRandomCopyBytes`), `NetworkRemoteTransport` (`NWListener`, TCP,
   Bonjour `_jarvis-remote._tcp`, no cellular interface; Info.plist

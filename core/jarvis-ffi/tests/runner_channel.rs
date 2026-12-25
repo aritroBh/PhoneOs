@@ -206,6 +206,7 @@ fn requests_and_typed_replies_cross_intact() {
     };
     for request in [
         RunnerWireRequest::LockState,
+        RunnerWireRequest::StayAwake,
         RunnerWireRequest::Perform {
             command: RunnerCommand::Tap { x: 1.0, y: 2.0 },
             expect: None,

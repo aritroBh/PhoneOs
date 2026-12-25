@@ -24,6 +24,7 @@ struct DirectTree {
     private typealias Attributes = @convention(c) (
         AnyObject, Selector, AnyObject, AnyObject, AutoreleasingUnsafeMutablePointer<NSError?>?
     ) -> AnyObject?
+    private typealias Hit = @convention(c) (AnyObject, Selector, CGPoint, AutoreleasingUnsafeMutablePointer<NSError?>?) -> AnyObject?
     private typealias SetLimit = @convention(c) (AnyObject, Selector, Double, AutoreleasingUnsafeMutablePointer<NSError?>?) -> Bool
     private typealias Limit = @convention(c) (AnyObject, Selector) -> Double
 
@@ -38,6 +39,7 @@ struct DirectTree {
     private let client: NSObject
     private let request: (code: Request, name: Selector)
     private let attributes: (code: Attributes, name: Selector)?
+    private let hit: (code: Hit, name: Selector)?
     private let setLimit: (code: SetLimit, name: Selector)
     private let limit: (code: Limit, name: Selector)
     private let permission: AutomationPermission
@@ -45,6 +47,7 @@ struct DirectTree {
     init?(permission: AutomationPermission) {
         let (ask, tell) = ("requestSnapshotForElement:attributes:parameters:error:", "attributesForElement:attributes:error:")
         let (set, get) = ("_setAXTimeout:error:", "AXTimeout")
+        let point = "accessibilityElementForElementAtPoint:error:"
         guard let client = PrivateCalls.client()?.client,
               let request = PrivateCalls.code(client, ask, types: "@@:@@@^@"),
               let setLimit = PrivateCalls.code(client, set, types: "B@:d^@"),
@@ -56,6 +59,9 @@ struct DirectTree {
         self.limit = (unsafeBitCast(limit, to: Limit.self), NSSelectorFromString(get))
         attributes = PrivateCalls.code(client, tell, types: "@@:@@^@").map {
             (unsafeBitCast($0, to: Attributes.self), NSSelectorFromString(tell))
+        }
+        hit = PrivateCalls.code(client, point, types: "@@:{CGPoint=dd}^@").map {
+            (unsafeBitCast($0, to: Hit.self), NSSelectorFromString(point))
         }
     }
 
@@ -71,6 +77,20 @@ struct DirectTree {
         // XCTest looks for the app's process when it is asked for its state.
         guard app.state.rawValue >= XCUIApplication.State.runningBackgroundSuspended.rawValue else { return nil }
         return PrivateCalls.object(app, "accessibilityElement") as? NSObject
+    }
+
+    /// The process of the element at a point of the upright screen; `nil` when iOS does not tell.
+    /// One question of about 25 ms on an iPhone, whatever the size of the app's tree.
+    func process(atX x: Double, y: Double) -> Int32? {
+        guard let hit else { return nil }
+        var error: NSError?
+        let element = try? PrivateCalls.catching { hit.code(client, hit.name, CGPoint(x: x, y: y), &error) }
+        return (element as? NSObject).flatMap { PrivateCalls.process(of: $0) }
+    }
+
+    /// The processes of the apps iOS counts as active.
+    var activeProcesses: [Int32] {
+        (PrivateCalls.object(client, "activeApplications") as? [NSObject] ?? []).compactMap { PrivateCalls.process(of: $0) }
     }
 
     var source: TreeSource<NSObject, Node> {

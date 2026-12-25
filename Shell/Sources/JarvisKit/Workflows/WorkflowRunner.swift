@@ -308,12 +308,7 @@ public final class WorkflowRunner {
         let limit = askLimit.map { min($0, left) } ?? left
         let broker = center.broker
         let watch = SuspensionWatch(clock: clock)
-        let beat = Task {
-            while !Task.isCancelled {
-                watch.check()
-                try? await Task.sleep(for: watch.beat)
-            }
-        }
+        let beat = StrictTimer("jarvis.workflow-question", every: watch.beat) { watch.check() }
         defer { beat.cancel() }
         let yes = try? await IORace<Bool>().run(kind: .answer, timeout: limit, suspendedMs: { watch.check().totalMs }) {
             try await broker.askYesNo(question)

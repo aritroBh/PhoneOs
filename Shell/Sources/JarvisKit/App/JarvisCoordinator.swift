@@ -58,6 +58,11 @@ public enum BackendSelection: Sendable, Equatable {
 /// phone have to be made ready first (a file checked and loaded): that is `PhoneModels.prepare`,
 /// which the coordinator calls for them.
 public enum ModelBackendFactory {
+    /// Whether a model that Jarvis can use reads pictures. None does yet. "Show the real screen
+    /// when Jarvis asks" hangs on it: the question shows the picture the model was given with the
+    /// look it is about, and takes none of its own.
+    public static let modelReadsPictures = false
+
     public enum FactoryError: Error, Equatable, CustomStringConvertible {
         case invalidBaseURL(String)
         case invalidRunnerURL(String)
@@ -84,7 +89,7 @@ public enum ModelBackendFactory {
                 model: settings.modelName,
                 capabilities: ModelCapabilities(
                     contextTokens: UInt32(min(max(settings.modelContextTokens, 1_024), 1_000_000)),
-                    supportsVision: false,
+                    supportsVision: modelReadsPictures,
                     constrainedDecoding: .jsonSchema
                 ),
                 promptCaching: settings.modelPromptCaching
@@ -191,6 +196,8 @@ public enum TaskRunOutcome: Sendable, Equatable {
     case finished(TaskSpec, RunResult)
     /// The run could not be set up (bad settings, core rejected the config).
     case notStarted(String)
+    /// The owner stopped it before it began, while the model was being checked and loaded.
+    case stoppedBeforeStart
 }
 
 /// Builds a `SessionDriver` from the settings and runs one task: loads the memory (and
@@ -469,7 +476,7 @@ public final class JarvisCoordinator: Sendable {
                     runner = own
                 }
             } catch is CancellationError {
-                return .notStarted("Stopped before it began.")
+                return .stoppedBeforeStart
             } catch {
                 return .notStarted(String(describing: error))
             }

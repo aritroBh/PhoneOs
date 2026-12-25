@@ -67,7 +67,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
             still: StillScreen = StillScreen(),
             answerLimit: Double = XCUITestPhoneRunner.answerLimit,
             keyboardWait: TimeInterval = 3,
-            launchWait: TimeInterval = 15,
+            launchWait: TimeInterval = XCUITestPhoneRunner.launchWait,
             noteLockSignalsEveryObservation: Bool = false,
             bannerWait: Duration = BannerGate.maxWait
         ) {
@@ -87,8 +87,11 @@ final class XCUITestPhoneRunner: PhoneRunner {
     /// A simulator on a busy Mac is slower than any iPhone.
     #if targetEnvironment(simulator)
     nonisolated static let answerLimit = 15.0
+    nonisolated static let launchWait = 15.0
     #else
     nonisolated static let answerLimit = 5.0
+    /// Jarvis hears of a command after 16 s at the latest (`JarvisRunnerTiming`).
+    nonisolated static let launchWait = 13.0
     #endif
     /// The first tree after the runner's start gets longer: XCTest loads the accessibility of
     /// iOS for it.
@@ -154,12 +157,22 @@ final class XCUITestPhoneRunner: PhoneRunner {
     private lazy var direct = DirectTree(permission: permission)
     private var directIsChecked = false
     private var reader = BoundedReader()
+    /// The app that was opened last, if it was closed before.
+    private var fresh = FreshApp()
+    /// What this process has computed, and when the phone was last used.
+    private var pace = RunnerPace()
+    private var awake = KeepAwake(nowMs: RunnerUptimeClock.nowMs())
+    /// The app that was on top when Home was pressed last; `nil` when it was something of iOS's,
+    /// which Home may close without leaving the app below.
+    private var leftByHome: String?
     /// What to do when the app in front gives no tree, and which app that was last.
     private var hung = HungApp()
     private var treeless = "the app in front"
     /// The app XCTest is asking something now. Written on the main thread before it hangs with
     /// that app, read from others meanwhile.
     private nonisolated let asked = Mutex<String?>(nil)
+    /// Whether the banner that is up has outlived a wait already (`BannerGate`).
+    private nonisolated let bannerPatience = Mutex(BannerPatience())
 
     /// `permission`: hears the issues XCTest records too, when the test passes them on.
     init(configuration: Configuration = Configuration(), permission: AutomationPermission = AutomationPermission()) {
@@ -174,8 +187,28 @@ final class XCUITestPhoneRunner: PhoneRunner {
 
     // MARK: - PhoneRunner
 
-    nonisolated func snapshot(includeScreenshot: Bool) async throws -> RunnerObservation {
+    /// Before every look and every command.
+    private nonisolated func getReady() async throws {
         permission.working()
+        let pause = await pauseBeforeWork()
+        if pause > .zero { try await Task.sleep(for: pause) }
+    }
+
+    /// The rest that iOS's limit for an app in the background asks for (`RunnerPace`; there is
+    /// none in a simulator), and the wait for a keyboard that the last Shift hid.
+    private func pauseBeforeWork() -> Duration {
+        let now = RunnerUptimeClock.nowMs()
+        #if targetEnvironment(simulator)
+        let rest = Duration.zero
+        #else
+        let rest = pace.rest(nowMs: now, used: ProcessorTime.used())
+        if rest > .zero { pendingCommandNotes.append("rested \(rest): the runner had used the processor too much") }
+        #endif
+        return max(rest, awake.wait(nowMs: now))
+    }
+
+    nonisolated func snapshot(includeScreenshot: Bool) async throws -> RunnerObservation {
+        try await getReady()
         if await takeSettle() {
             try await standStill()
         }
@@ -267,6 +300,23 @@ final class XCUITestPhoneRunner: PhoneRunner {
         return await lockStateOnMain()
     }
 
+    nonisolated func stayAwake() async throws -> DeviceLockState {
+        let state = try await lockState()
+        if state == .unlocked { await useThePhone() }
+        return state
+    }
+
+    /// Presses Shift when it is due (`KeepAwake`). Not over a keyboard in Jarvis itself: there
+    /// it is the owner who writes.
+    private func useThePhone() {
+        // A simulator does not lock itself, and ignores the key.
+        #if !targetEnvironment(simulator)
+        let ownerWrites = awake.keyboard && lastActivated == JarvisUnderTest.ids?.app
+        guard !ownerWrites, awake.isDue(nowMs: RunnerUptimeClock.nowMs()), GesturePermit.isOpen else { return }
+        if let missing = JarvisPressShift() { XCTestHabits.note("the phone may lock itself while the model computes: \(missing)") }
+        #endif
+    }
+
     /// Stale-screen guard (`FrontAppGuard`): the top layer, by the same decision the
     /// observations and the check next to a gesture use (`TopLayer`: a SpringBoard alert,
     /// else Spotlight in front, else the last activated app while it is in front, else the
@@ -314,7 +364,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
     }
 
     nonisolated func perform(_ command: RunnerCommand, expect: CommandExpect?) async throws -> RunnerResult {
-        permission.working()
+        try await getReady()
         if case .wait(let ms) = command {
             try await Task.sleep(for: .milliseconds(Int(min(ms, 30_000)))) // capped: no UI-test wait over 30 s
             return RunnerResult(ok: true, error: nil)
@@ -332,27 +382,69 @@ final class XCUITestPhoneRunner: PhoneRunner {
         }
         // No event while a notification banner is up (`BannerGate`, run 138: XCUITest holds
         // the event until the banner goes, up to 15 s, then sends it onto whatever is on the
-        // screen): wait for the banner to go (bounded, off the main actor), then answer stale
-        // either way; the caller looks again. A system surface or an alert comes first (run
+        // screen): wait for the banner to go (bounded, off the main actor), then answer that
+        // nothing was done either way; the caller looks again. One that stays until it is swiped
+        // away is waited for once (`BannerPatience`). A system surface or an alert comes first (run
         // 139: Notification Centre's rows have the banner's identifier): no wait, the check
         // next to the gesture decides at once.
         try Task.checkCancellation()
-        if BannerGate.synthesizesEvent(command), await bannerOnlyIsUp() {
+        if BannerGate.synthesizesEvent(command) {
+            guard await bannerOnlyIsUp() else {
+                bannerPatience.withLock { $0.noBanner() }
+                return await act(command, expect: expect)
+            }
             let clock = ContinuousClock()
             let start = clock.now
             var left = false
-            while clock.now - start < configuration.bannerWait {
+            let most = bannerPatience.withLock { $0.wait(configuration.bannerWait) }
+            while clock.now - start < most {
                 try await Task.sleep(for: BannerGate.pollInterval)
                 if !(await bannerIsUp()) {
                     left = true
                     break
                 }
             }
+            bannerPatience.withLock { [left] in $0.waited(left: left) }
             let refusal = BannerGate.refusal(waited: clock.now - start, bannerLeft: left)
             await noteCommand(command, refusal)
             return refusal
         }
-        return await act(command, expect: expect)
+        let pause = await freshAppPause(before: command)
+        if pause > .zero { try await Task.sleep(for: pause) }
+        let result = await act(command, expect: expect)
+        guard result.ok, case .pressKey(.home) = command, let app = await leftByHome else { return result }
+        return try await isAway(from: app) ? result : await swipeHome(from: app)
+    }
+
+    private func freshAppPause(before command: RunnerCommand) -> Duration {
+        guard let app = lastActivated else { return .zero }
+        return fresh.wait(before: command, in: app, nowMs: RunnerUptimeClock.nowMs())
+    }
+
+    /// Whether Home took `app` off the screen, within 2 s.
+    private nonisolated func isAway(from app: String) async throws -> Bool {
+        for _ in 0..<8 {
+            if await frontOnMain() != app { return true }
+            try await Task.sleep(for: OpeningWatch.pause)
+        }
+        return false
+    }
+
+    /// Home the way a finger does it, for when the button did nothing. Only on an iPhone without
+    /// a Home button, which all have a screen more than twice as high as wide: on the others the
+    /// same swipe opens Control Centre.
+    private func swipeHome(from app: String) async throws -> RunnerResult {
+        guard let size = lastScreenSize, size.height > size.width * 2 else { return fail("Home did nothing: \(app) is still in front") }
+        pendingCommandNotes.append("Home did nothing; swiped up from the lower edge instead")
+        let swiped = XCTestHabits.withoutIdleWait {
+            send {
+                drag(application(Self.springboard), from: Point(x: size.width / 2, y: size.height - 3),
+                     to: Point(x: size.width / 2, y: size.height * 0.45), speed: .fast, rest: 0)
+                lastActivated = nil
+            }
+        }
+        guard swiped.ok else { return swiped }
+        return try await isAway(from: app) ? ok : fail("Home did nothing: \(app) is still in front")
     }
 
     /// Whether a notification banner is up with neither a system surface nor an alert
@@ -423,7 +515,17 @@ final class XCUITestPhoneRunner: PhoneRunner {
     }
 
     private func observe(includeScreenshot: Bool) throws -> RunnerObservation {
-        try XCTestHabits.withoutIdleWait { try look(includeScreenshot: includeScreenshot) }
+        try XCTestHabits.withoutIdleWait {
+            let seen = try look(includeScreenshot: includeScreenshot)
+            // A picture shows the app the look names only when that app was in front before it
+            // and after it. Otherwise it can be the screen of an app Jarvis must not show.
+            guard seen.screenshot != nil, topNow().top.bundleId != seen.appBundleId else { return seen }
+            var again = try look(includeScreenshot: includeScreenshot)
+            guard again.screenshot != nil, topNow().top.bundleId != again.appBundleId else { return again }
+            again.screenshot = nil
+            again.notes.append("the app in front changed while the picture was taken, twice; it was thrown away")
+            return again
+        }
     }
 
     private func look(includeScreenshot: Bool) throws -> RunnerObservation {
@@ -476,7 +578,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
             // Nothing behind the lock screen is read or passed on: no snapshot of the app, no
             // tree, no pixels (the lock screen shows notifications).
             notes.append("the phone is locked: no tree and no screenshot were taken (nothing behind the lock screen is read)")
-            return emptyObservation(bundleId: Self.springboard, screen: board?.frame, notes: notes, locked: true,
+            return emptyObservation(bundleId: Self.springboard, screen: board?.frame, notes: notes, lock: .locked,
                                     includeScreenshot: false)
         }
 
@@ -515,7 +617,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
             reportedBanners = []
             reportedSurface = top.surface
             return emptyObservation(bundleId: FrontApp.unidentified, screen: board?.frame, notes: notes,
-                                    locked: false, includeScreenshot: includeScreenshot)
+                                    lock: verdict.state, includeScreenshot: includeScreenshot)
         }
         reportedSurface = nil
 
@@ -564,6 +666,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
             focusNoteGiven = true
             notes.append("keyboard focus is not readable from snapshots on this iOS; focused flags are false")
         }
+        awake.looked(keyboardVisible: built.keyboardVisible, nowMs: RunnerUptimeClock.nowMs())
         // A picture costs processor time, and iOS ends a runner that uses too much of it.
         let shot = includeScreenshot || onObservation != nil ? XCUIScreen.main.screenshot() : nil
         let number = nextObservationNumber()
@@ -578,9 +681,10 @@ final class XCUITestPhoneRunner: PhoneRunner {
             screenSize: size,
             keyboardVisible: built.keyboardVisible,
             orientation: orientation(),
-            screenshot: includeScreenshot ? shot.map { captured($0) } : nil,
+            screenshot: includeScreenshot ? shot.flatMap { captured($0) } : nil,
             deviceLocked: false,
             notes: notes,
+            lockState: verdict.state,
             treeCut: built.treeCut
         )
     }
@@ -647,7 +751,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
     /// An observation that reads no app's tree: the application node only (`FrontApp.emptyRaw`)
     /// at `screen` (SpringBoard's frame when it was read, else the last size seen, else a
     /// screenshot's), for a locked phone or an app Jarvis cannot identify.
-    private func emptyObservation(bundleId: String, screen: Rect?, notes: [String], locked: Bool,
+    private func emptyObservation(bundleId: String, screen: Rect?, notes: [String], lock: DeviceLockState,
                                   includeScreenshot: Bool) -> RunnerObservation {
         var notes = notes
         let size: Size
@@ -659,6 +763,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
             size = screenshotSize()
         }
         lastScreenSize = size
+        awake.looked(keyboardVisible: false, nowMs: RunnerUptimeClock.nowMs())
         let raw = FrontApp.emptyRaw(screen: Rect(x: 0, y: 0, width: size.width, height: size.height))
         let built = UiTreeBuilder.build(raw, screenSize: size)
         notes += pendingLockNotes
@@ -678,9 +783,10 @@ final class XCUITestPhoneRunner: PhoneRunner {
             screenSize: size,
             keyboardVisible: false,
             orientation: orientation(),
-            screenshot: shot.map { captured($0) },
-            deviceLocked: locked,
-            notes: notes
+            screenshot: shot.flatMap { captured($0) },
+            deviceLocked: lock == .locked,
+            notes: notes,
+            lockState: lock
         )
     }
 
@@ -691,11 +797,41 @@ final class XCUITestPhoneRunner: PhoneRunner {
         }
     }
 
-    private func captured(_ shot: XCUIScreenshot) -> CapturedScreenshot {
+    /// A picture for the Live view: nothing else is read. None while the phone is locked, for the
+    /// lock screen shows messages.
+    nonisolated func viewerScreenshot() async throws -> CapturedScreenshot? {
+        permission.working()
+        return await viewerPicture()
+    }
+
+    private func viewerPicture() -> CapturedScreenshot? {
+        guard judgedLockState() == .unlocked else { return nil }
+        return captured(XCUIScreen.main.screenshot())
+    }
+
+    /// The picture upright, like the tree and the touches: on a turned phone XCTest gives the
+    /// pixels as the upright phone has them, and a note on how to turn them. As JPEG, because
+    /// putting a PNG of this size together takes the runner far more processor time, and iOS
+    /// ends a runner that uses too much of it.
+    private func captured(_ shot: XCUIScreenshot) -> CapturedScreenshot? {
         let image = shot.image
+        let quality = 0.8
+        let data: Data?
+        if image.imageOrientation == .up {
+            data = image.jpegData(compressionQuality: quality)
+        } else {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = image.scale
+            format.opaque = true
+            format.preferredRange = .standard
+            data = UIGraphicsImageRenderer(size: image.size, format: format).jpegData(withCompressionQuality: quality) { _ in
+                image.draw(at: .zero)
+            }
+        }
+        guard let data else { return nil }
         return CapturedScreenshot(
-            data: shot.pngRepresentation,
-            mimeType: "image/png",
+            data: data,
+            mimeType: "image/jpeg",
             pixelWidth: Double(image.size.width * image.scale).clampedUInt32,
             pixelHeight: Double(image.size.height * image.scale).clampedUInt32,
             scale: Double(image.scale)
@@ -729,7 +865,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
     /// then must show its Home Screen, `TopLayer.decide`).
     private func foregroundBundleId(notes: inout [String]) -> String {
         frontReading = .unclear
-        if let id = lastActivated, application(id).state == .runningForeground {
+        if let id = lastActivated, application(id).state == .runningForeground, isOnScreen(id) {
             frontAppPath = "the last launched app (\(id)) is in front (its application state)"
             return id
         }
@@ -767,6 +903,25 @@ final class XCUITestPhoneRunner: PhoneRunner {
         }
         lastActivated = nil
         return Self.springboard
+    }
+
+    /// Whether the app is really there: iOS can call it "foreground" for seconds after the Home
+    /// Screen is up (`PointOwner`).
+    private func isOnScreen(_ bundleId: String) -> Bool {
+        guard let screen = lastScreenSize else { return true }
+        return PointOwner.isOnScreen(screen) { owner(atX: $0, y: $1, of: bundleId) }
+    }
+
+    /// Whose element lies at a point, as seen from the app `bundleId`.
+    private func owner(atX x: Double, y: Double, of bundleId: String) -> PointOwner {
+        // A point is one of the upright screen here, and of the turned one in an app that lies
+        // on its side.
+        guard let direct, let screen = lastScreenSize, screen.height > screen.width else { return .unknown }
+        func process(_ app: String) -> Int32? {
+            direct.place(of: application(app)).flatMap { PrivateCalls.process(of: $0) }
+        }
+        let hit = direct.process(atX: x, y: y)
+        return PointOwner(hit: hit, app: process(bundleId), springBoard: process(Self.springboard)) { direct.activeProcesses }
     }
 
     /// The top layer now, read cheaply (queries on the OS's processes; SpringBoard's snapshot
@@ -1030,8 +1185,16 @@ final class XCUITestPhoneRunner: PhoneRunner {
             onCommand?(command, refusal)
             return refusal
         }
+        // The last question before the event, and believed over everything above: what lies
+        // under the finger.
+        if let p = BannerCover.touchPoint(command),
+           let refusal = owner(atX: p.x, y: p.y, of: top).refusal(for: top, y: p.y, screen: lastScreenSize) {
+            onCommand?(command, refusal)
+            return refusal
+        }
         settlePending = true
         opening.commandSent()
+        leftByHome = TopLayer.isSpringBoard(top) || top == Self.spotlight || FrontApp.isUnidentified(top) ? nil : top
         eventStarted = ContinuousClock.now
         let executed = allowed(asking(top) { execute(command, in: top) })
         // The window XCUITest leaves open: a banner or an alert that came up after the checks
@@ -1049,7 +1212,8 @@ final class XCUITestPhoneRunner: PhoneRunner {
     /// XCTest returns from a tap iOS refused as from any other; the issue it recorded has told
     /// `permission`. Such a command was not carried out.
     private func allowed(_ result: RunnerResult) -> RunnerResult {
-        result.ok && permission.isMissing ? fail(AutomationPermission.Missing().description) : result
+        guard permission.isMissing, result.ok || result.failure == .unanswered else { return result }
+        return fail(AutomationPermission.Missing().description)
     }
 
     /// The last check before XCUITest types into `app` (after the keyboard wait, which can
@@ -1086,28 +1250,26 @@ final class XCUITestPhoneRunner: PhoneRunner {
             }
         }
         let app = application(unidentified ? Self.springboard : bundleId)
+        // XCTest asks the app of a coordinate for its frame before every touch, and SpringBoard
+        // answers when the app in front hangs. Its points are those of the upright screen, so
+        // an app that lies on its side is asked itself.
+        let isUpright = lastScreenSize.map { $0.height > $0.width } ?? false
+        let ground = isUpright ? application(Self.springboard) : app
         switch command {
         case .tap(let x, let y):
-            return send { point(app, x, y).tap() }
+            return send { point(ground, x, y).press(forDuration: Touching.tap) }
         case .longPress(let x, let y, let ms):
-            return send { point(app, x, y).press(forDuration: Double(ms) / 1_000) }
+            return send { point(ground, x, y).press(forDuration: Double(ms) / 1_000) }
         case .swipe(let from, let to, _):
-            // press(forDuration:thenDragTo:) drags at XCTest's own speed; the requested
-            // duration is not honoured (a short hold keeps it a drag, not a long press).
-            return send { point(app, from.x, from.y).press(forDuration: 0.05, thenDragTo: point(app, to.x, to.y)) }
+            // At XCTest's own speed; the requested duration is not honoured.
+            return send { drag(ground, from: from, to: to, speed: .default, rest: Touching.rest(from: from, to: to)) }
         case .typeText(let text):
             return typingRefusal(app) ?? send { app.typeText(text) }
         case .pressKey(let key):
             return press(key, in: app)
         case .launchApp(let id):
-            let target = application(id)
-            let sent = send { target.activate() }
-            guard sent.ok else { return sent }
-            lastActivated = id
-            guard target.wait(for: .runningForeground, timeout: configuration.launchWait) else {
-                return fail("\(id) did not reach the foreground within \(configuration.launchWait) s (state \(target.state.rawValue))")
-            }
-            return ok
+            // Already there, with nothing over it.
+            return id == bundleId ? ok : open(id)
         case .openUrl(let text):
             guard let url = URL(string: text) else { return fail("not a URL: \(text)") }
             // The handling app is found on the next observation.
@@ -1117,6 +1279,35 @@ final class XCUITestPhoneRunner: PhoneRunner {
             }
         case .wait:
             return ok // handled before the main-actor hop
+        }
+    }
+
+    /// Opens an app and waits until it, or what iOS puts before it, can be looked at.
+    private func open(_ id: String) -> RunnerResult {
+        let clock = ContinuousClock()
+        let began = clock.now
+        var opening = AppOpening(limit: .seconds(configuration.launchWait))
+        let target = application(id)
+        let wasClosed = target.state == .notRunning
+        let sent = send { target.activate() }
+        // A problem that XCTest reports is no end yet: there is another way.
+        guard sent.ok || sent.failure == .unanswered else { return sent }
+        lastActivated = id
+        while true {
+            let isInFront = target.wait(for: .runningForeground, timeout: 0.5)
+            switch opening.next(isInFront: isInFront, front: isInFront ? nil : FrontProcess.bundleId(),
+                                alert: !isInFront && systemLayers().layers.alert, waited: clock.now - began) {
+            case .isThere:
+                if wasClosed { fresh.opened(id, nowMs: RunnerUptimeClock.nowMs()) }
+                return ok
+            case .wait:
+                break
+            case .otherWay:
+                guard GesturePermit.take() else { return tooLate }
+                if WayOut.open(id) { pendingCommandNotes.append("\(id) did not open for XCTest; opened past it") }
+            case .giveUp:
+                return fail("\(id) did not reach the foreground within \(configuration.launchWait) s (state \(target.state.rawValue))")
+            }
         }
     }
 
@@ -1159,6 +1350,11 @@ final class XCUITestPhoneRunner: PhoneRunner {
         }
     }
 
+    private func drag(_ app: XCUIApplication, from: Point, to: Point, speed: XCUIGestureVelocity, rest: Double) {
+        point(app, from.x, from.y).press(forDuration: Touching.grip, thenDragTo: point(app, to.x, to.y),
+                                         withVelocity: speed, thenHoldForDuration: rest)
+    }
+
     private func point(_ app: XCUIApplication, _ x: Double, _ y: Double) -> XCUICoordinate {
         // The core sends absolute screen points; the app's frame origin is the screen origin
         // in portrait, so offset from the normalised (0, 0) corner.
@@ -1175,8 +1371,11 @@ final class XCUITestPhoneRunner: PhoneRunner {
     private func send(_ event: () -> Void) -> RunnerResult {
         guard GesturePermit.take() else { return tooLate }
         eventStarted = ContinuousClock.now
+        awake.touched(nowMs: RunnerUptimeClock.nowMs())
+        let issues = permission.issues
         event()
-        return ok
+        // XCTest returns from a failed event as from any other, and only records an issue.
+        return permission.issues == issues ? ok : .unanswered("XCTest reported a problem with it")
     }
 
     private var tooLate: RunnerResult { fail("not carried out: it was given up before it began") }

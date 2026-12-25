@@ -46,10 +46,12 @@ public struct ExternalDesk {
         }
         switch center.start(task, skill: skill, origin: .owner, unasked: .siri) {
         case .failure(let refusal):
-            return .refused(refusal.description)
+            return .refused(StandingProblem(refusal))
         case .success(let run):
             onStart()
             guard let result = await value(of: run, within: limit) else { return .running(workflow: nil) }
+            // It never began: the reason is a sentence of Jarvis's own, no text from the screen.
+            if case .notStarted(let why) = result { return .refused(StandingProblem(words(why))) }
             return .ended(workflow: nil, summary: words(result.outcome.summary), succeeded: result.outcome.status == .success)
         }
     }
@@ -85,13 +87,14 @@ public struct ExternalDesk {
     private func run(_ workflow: Workflow, unasked: UnaskedRun, limit: Duration) async -> ExternalAnswer {
         switch runner.start(id: workflow.id, unasked: unasked) {
         case .failure(let refusal):
-            return .refused(refusal.description)
+            return .refused(StandingProblem(refusal))
         case .success(let task):
             onStart()
             // Returns at the limit without cancelling the workflow (a task group would wait
             // for it to end, and iOS would end the intent first).
             guard let outcome = await value(of: task, within: limit) else { return .running(workflow: workflow.name) }
-            return .ended(workflow: workflow.name, summary: words(outcome.summary), succeeded: outcome.status == .succeeded)
+            return .ended(workflow: workflow.name, summary: words(outcome.summary), succeeded: outcome.status == .succeeded,
+                          asSet: outcome.status == .stopped || outcome.status == .completedWithFailures)
         }
     }
 }

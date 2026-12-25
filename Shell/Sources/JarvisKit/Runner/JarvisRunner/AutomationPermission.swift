@@ -33,6 +33,7 @@ public final class AutomationPermission: Sendable {
 
     private struct State {
         var missing = false
+        var issues = 0
         var workedMs: UInt64?
         var changed: @Sendable () -> Void = {}
     }
@@ -45,6 +46,10 @@ public final class AutomationPermission: Sendable {
     }
 
     public var isMissing: Bool { state.withLock { $0.missing } }
+
+    /// How many issues were heard. One more after a touch than before it says that something was
+    /// wrong with the touch: XCTest itself returns as after any other.
+    public var issues: Int { state.withLock { $0.issues } }
 
     /// `then` is called after every change, on whatever thread it happened.
     public func onChange(_ then: @escaping @Sendable () -> Void) { state.withLock { $0.changed = then } }
@@ -66,6 +71,7 @@ public final class AutomationPermission: Sendable {
 
     /// An issue XCTest recorded, in its own words.
     public func heard(_ issue: String) {
+        state.withLock { $0.issues += 1 }
         if Self.says(issue) { set(missing: true) }
     }
 

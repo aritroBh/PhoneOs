@@ -234,8 +234,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(JARVIS_BUNDLE_ID).uitests
         TEST_TARGET_NAME: Jarvis
-        # Swift cannot catch an Objective-C exception; one C function does it.
-        SWIFT_OBJC_BRIDGING_HEADER: App/RunnerXCUITest/JarvisCatch.h
+        # Swift cannot catch an Objective-C exception; the little that needs it is in there.
+        SWIFT_OBJC_BRIDGING_HEADER: App/RunnerXCUITest/RunnerObjC.h
     dependencies:
       - target: Jarvis
       - package: JarvisKit
@@ -261,7 +261,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(JARVIS_BUNDLE_ID).runner
         TEST_TARGET_NAME: Jarvis
-        SWIFT_OBJC_BRIDGING_HEADER: App/RunnerXCUITest/JarvisCatch.h
+        SWIFT_OBJC_BRIDGING_HEADER: App/RunnerXCUITest/RunnerObjC.h
         # Started by its icon or by devicectl, the runner must use the iPhone's own copy of
         # Apple's test libraries (it comes with the developer disk image, under
         # /System/Developer); with a copy of Xcode's inside, only Xcode can start it. Xcode 26

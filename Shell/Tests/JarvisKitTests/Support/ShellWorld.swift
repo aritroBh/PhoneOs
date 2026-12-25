@@ -335,6 +335,8 @@ final class ShellWorld {
             case .notStarted(let why):
                 notStarted += 1
                 check(why)
+            case .stoppedBeforeStart:
+                notStarted += 1
             }
         case .sessionRefused(let session, let block):
             if open != nil { chaos.problem("a task was refused after a task had started") }

@@ -955,7 +955,7 @@ struct WorkflowRunView: View {
                 if case .session = progress.activity, progress.isRunning {
                     VStack(alignment: .leading, spacing: Theme.gapSmall) {
                         TextAndTrailing {
-                            StatusPill(status: model.live.status)
+                            StatusPill(status: model.live.status, isStarting: model.live.isStarting)
                         } trailing: {
                             Text(model.live.caption(appName: model.name(ofApp:))).font(Theme.monoSmall).foregroundStyle(Theme.textTertiary)
                         }
@@ -1055,5 +1055,6 @@ struct WorkflowRunView: View {
         .card()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("workflow.run.outcome")
+        .onAppear { announce("\(outcome.status.title). \(model.outcomeText(outcome.summary))") }
     }
 }

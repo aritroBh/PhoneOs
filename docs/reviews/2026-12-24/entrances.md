@@ -4,18 +4,18 @@ One reviewer attacked what landed on 24 December in this area, across the border
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| ENT-1 | medium | A workflow set to start "By hand" can be started by anyone who says its name to Siri, also at the locked phone, and by any shortcut, although its form says only a tap on Run now or a paired device starts it | reported |
-| ENT-2 | medium | The phrase of a workflow or a skill does not start it when the owner says it with the microphone on Ask: the words go to the model as a plain task, although Jarvis tells the owner to say it there | reported |
-| ENT-3 | low | Two workflows with the same word for Shortcuts: the automation only ever starts one of them, and nothing says so | reported |
-| ENT-4 | low | A shortcut that uses Jarvis's answer goes on with an excuse as if it were the answer: a refusal, a failure or "Jarvis is still working on it." is returned as the successful value of the action | reported |
-| ENT-5 | low | Stopping a task while the model is still loading is reported as a failure: voice says "I could not do that." instead of "Stopped.", and the result card, the Live Activity and a paired device say "Failed" | reported |
-| ENT-6 | low | When iOS started Jarvis before the first unlock after a restart, "Run Jarvis workflow" goes on being refused with "Jarvis cannot read its models yet. Unlock the phone and try again." on the unlocked phone, until Jarvis is opened once | reported (plausible, not shown) |
-| ENT-7 | medium | The automation that the app recommends as the one that "always works" runs Jarvis without bringing it to the front, which the project's own research says must not be done | reported; whether it goes on is on the owner's list in docs/PHONE-TEST.md |
-| ENT-8 | low | Siri reads a task's or a workflow's answer aloud although "Read answers aloud" is on Never, which is the default | reported |
-| ENT-9 | low | The red line on Ask and Workflows stays after its reason is gone: "Jarvis is already running a task." when that task is long over, "No model is installed yet." when the model is there | reported |
-| ENT-10 | low | "Ask Jarvis" with a blank text answers "Jarvis is already running a task." although nothing runs | reported |
+| ENT-1 | medium | A workflow set to start "By hand" can be started by anyone who says its name to Siri, also at the locked phone, and by any shortcut, although its form says only a tap on Run now or a paired device starts it | fixed in `2a39a9ba` |
+| ENT-2 | medium | The phrase of a workflow or a skill does not start it when the owner says it with the microphone on Ask: the words go to the model as a plain task, although Jarvis tells the owner to say it there | fixed in `2a39a9ba` |
+| ENT-3 | low | Two workflows with the same word for Shortcuts: the automation only ever starts one of them, and nothing says so | fixed in `611cf63d` |
+| ENT-4 | low | A shortcut that uses Jarvis's answer goes on with an excuse as if it were the answer: a refusal, a failure or "Jarvis is still working on it." is returned as the successful value of the action | fixed in `611cf63d` |
+| ENT-5 | low | Stopping a task while the model is still loading is reported as a failure: voice says "I could not do that." instead of "Stopped.", and the result card, the Live Activity and a paired device say "Failed" | fixed in `611cf63d` |
+| ENT-6 | low | When iOS started Jarvis before the first unlock after a restart, "Run Jarvis workflow" goes on being refused with "Jarvis cannot read its models yet. Unlock the phone and try again." on the unlocked phone, until Jarvis is opened once | fixed in `611cf63d` |
+| ENT-7 | medium | The automation that the app recommends as the one that "always works" runs Jarvis without bringing it to the front, which the project's own research says must not be done | fixed in `2a39a9ba`; whether iOS then lets the run go on behind other apps is on the owner's list in docs/PHONE-TEST.md |
+| ENT-8 | low | Siri reads a task's or a workflow's answer aloud although "Read answers aloud" is on Never, which is the default | fixed in `611cf63d` |
+| ENT-9 | low | The red line on Ask and Workflows stays after its reason is gone: "Jarvis is already running a task." when that task is long over, "No model is installed yet." when the model is there | fixed in `611cf63d` |
+| ENT-10 | low | "Ask Jarvis" with a blank text answers "Jarvis is already running a task." although nothing runs | fixed in `611cf63d` |
 | ENT-11 | low | "Run Jarvis workflow" with a name can start another workflow that was once called that | fixed in dea7dee |
-| ENT-12 | low | Started in the background by a Shortcut, voice believes that Jarvis is in front and tries to switch the microphone on | reported |
+| ENT-12 | low | Started in the background by a Shortcut, voice believes that Jarvis is in front and tries to switch the microphone on | fixed in `611cf63d` |
 
 ## ENT-1. A workflow set to start "By hand" can be started by anyone who says its name to Siri, also at the locked phone, and by any shortcut, although its form says only a tap on Run now or a paired device starts it
 
