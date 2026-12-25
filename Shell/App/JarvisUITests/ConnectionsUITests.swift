@@ -92,6 +92,7 @@ final class ConnectionsUITests: ConnectionsTestCase {
     @MainActor
     func testALinkFromOutsideDoesNothing() {
         let app = launch()
+        openTab("Ask", in: app)
         require(app.textFields["ask.composer"], "the composer", in: app)
         let token = String(repeating: "0123456789abcdef", count: 4)
         for link in ["jarvis-return://shortcut/\(token)/ran?result=done", "jarvis-return://ask?task=Turn%20off%20Wi-Fi", "jarvis-return://type"] {

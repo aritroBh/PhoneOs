@@ -6,13 +6,13 @@ name: app-types
 # build (ios-build.yml) takes most of an hour, and twice in one day a missing `.text` kept every
 # Mac busy with a state that could not compile. The bindings come from Linux: the Mac, of which
 # there are few, compiles no Rust.
+# (On pull requests, like shell.yml: a run for a push cannot read that workflow's cache.)
 on:
   push:
-    paths:
-      - "core/**"
-      - "Shell/**"
-      - ".github/workflows/app-types.yml"
-  workflow_dispatch:
+    branches: [main]
+    paths: ["core/**", "Shell/**", ".github/workflows/app-types.yml"]
+  pull_request:
+    paths: ["core/**", "Shell/**", ".github/workflows/app-types.yml"]
 
 # A run in flight is finished, the newest push waits, older waiting ones are dropped.
 concurrency:
@@ -38,8 +38,6 @@ jobs:
           key: shell-${{ runner.os }}-${{ hashFiles('core/Cargo.lock') }}
           restore-keys: shell-${{ runner.os }}-
       - name: Bindings
-        env:
-          JARVIS_FFI_PROFILE: debug
         run: |
           (cd core && rustup show)
           Shell/scripts/bootstrap.sh

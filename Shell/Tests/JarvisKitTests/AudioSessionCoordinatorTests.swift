@@ -44,10 +44,10 @@ struct AudioSessionCoordinatorTests {
         Row(claims: [.stayingAwake], category: .playback, options: [.mixWithOthers], silence: true),
         Row(claims: [.voiceSpeaking], category: .playback, options: [.duckOthers], silence: false),
         Row(claims: [.voiceSpeaking, .stayingAwake], category: .playback, options: [.duckOthers], silence: true),
-        Row(claims: [.voiceListening], category: .playAndRecord, options: [.defaultToSpeaker], silence: false),
-        Row(claims: [.voiceListening, .voiceSpeaking], category: .playAndRecord, options: [.defaultToSpeaker], silence: false),
-        Row(claims: [.voiceListening, .stayingAwake], category: .playAndRecord, options: [.defaultToSpeaker], silence: true),
-        Row(claims: Set(AudioClaim.allCases), category: .playAndRecord, options: [.defaultToSpeaker], silence: true),
+        Row(claims: [.voiceListening], category: .playAndRecord, options: [.defaultToSpeaker, .allowBluetoothA2DP], silence: false),
+        Row(claims: [.voiceListening, .voiceSpeaking], category: .playAndRecord, options: [.defaultToSpeaker, .allowBluetoothA2DP], silence: false),
+        Row(claims: [.voiceListening, .stayingAwake], category: .playAndRecord, options: [.defaultToSpeaker, .allowBluetoothA2DP], silence: true),
+        Row(claims: Set(AudioClaim.allCases), category: .playAndRecord, options: [.defaultToSpeaker, .allowBluetoothA2DP], silence: true),
     ]
 
     @Test("what each set of claims needs", arguments: rows)
@@ -286,7 +286,7 @@ struct AudioSessionCoordinatorTests {
         try await coordinator.claim(.stayingAwake)
         phone.report(.servicesReset)
         try await waitUntil { events.all.count == 2 }
-        #expect(events.all == [.interruptionBegan(ended: [.stayingAwake]), .interruptionEnded(shouldResume: true)])
+        #expect(events.all == [.interruptionBegan(ended: [.stayingAwake]), .interruptionEnded(shouldResume: false)])
         try await coordinator.claim(.stayingAwake)
         #expect(phone.now.keepsRunning)
     }

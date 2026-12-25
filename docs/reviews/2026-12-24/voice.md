@@ -8,16 +8,16 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | VOICE-2 | high | "Jarvis, stop" works once; later typed tasks cannot be stopped by voice, and "Hey Jarvis" can stay deaf | fixed in `c0b927e` |
 | VOICE-3 | high | A hands-free request that was cancelled, refused or discarded starts a few seconds later | fixed in `c0b927e` |
 | VOICE-4 | medium | "Stop" does not end an answer that is being read aloud | fixed in `72b56a5f` |
-| VOICE-5 | medium | After an audio interruption whose end is never reported, voice stays off until the app is restarted | reported |
+| VOICE-5 | medium | After an audio interruption whose end is never reported, voice stays off until the app is restarted | fixed in `3a30fbcd` |
 | VOICE-6 | medium | "Stop listening" does nothing when "Hey Jarvis" opened the exchange, and the request starts | fixed in `c0b927e` |
-| VOICE-7 | medium | Without the microphone permission Jarvis says "I did not catch that." and takes the audio session every 5 seconds | reported |
-| VOICE-8 | medium | With Bluetooth headphones connected Jarvis speaks out of the loudspeaker | reported |
+| VOICE-7 | medium | Without the microphone permission Jarvis says "I did not catch that." and takes the audio session every 5 seconds | fixed in `3a30fbcd` |
+| VOICE-8 | medium | With Bluetooth headphones connected Jarvis speaks out of the loudspeaker | fixed in `ba16eba8` |
 | VOICE-9 | low | A row edited to more than 300 characters is thrown away by Start | fixed in `b19667b4` |
 | VOICE-10 | low | "Jarvis, stop" is no longer heard once one recognition holds 2,000 characters | fixed in `c0b927e` |
 | VOICE-11 | low | A bare "Stop" right after "On it." is not heard | fixed in `72b56a5f` |
-| VOICE-12 | low | The red "Voice is paused." error stays after voice works again | reported |
-| VOICE-13 | low | The sound that says "I am listening" is muted while the microphone is on | reported |
-| VOICE-14 | low | After iOS restarts its audio service, voice stays dead until the app is restarted | reported |
+| VOICE-12 | low | The red "Voice is paused." error stays after voice works again | fixed in `3a30fbcd` |
+| VOICE-13 | low | The sound that says "I am listening" is muted while the microphone is on | fixed in `e00ae43e` |
+| VOICE-14 | low | After iOS restarts its audio service, voice stays dead until the app is restarted | fixed in `ba16eba8` |
 
 ## VOICE-1. Push to talk keeps only the words spoken after the last pause
 

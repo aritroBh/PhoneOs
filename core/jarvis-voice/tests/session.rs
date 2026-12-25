@@ -11,13 +11,14 @@ mod common;
 use common::*;
 use jarvis_proto::TaskOrigin;
 use jarvis_voice::phrases::{
-    APPROVAL_ON_PHONE, BUSY, COULD_NOT, DONE, DONE_ANSWER_ON_PHONE, NOT_CAUGHT, NOT_READY, ON_IT,
-    STOPPED, TOO_LONG,
+    APPROVAL_ON_PHONE, BUSY, COULD_NOT, DONE, DONE_ANSWER_ON_PHONE, NOT_CAUGHT, NOT_LISTENING,
+    NOT_READY, ON_IT, STOPPED, TOO_LONG,
 };
 use jarvis_voice::{
     CueKind, SpeakAnswers, TaskEvent, UtteranceKind, VoiceEffect, VoiceEvent, VoicePhase,
-    VoiceSettings, ECHO_WINDOW_MS, ENDPOINT_SILENCE_MS, LISTEN_NO_SPEECH_MS, MAX_REQUEST_CHARS,
-    MAX_SPEAKING_MS, MAX_UTTERANCE_MS, SPEAKING_TAIL_MS, START_TIMEOUT_MS, WAKE_RETRY_MS,
+    VoiceSettings, ECHO_WINDOW_MS, ENDPOINT_SILENCE_MS, FAILED_START_MS, LISTEN_NO_SPEECH_MS,
+    MAX_REQUEST_CHARS, MAX_SPEAKING_MS, MAX_UTTERANCE_MS, SPEAKING_TAIL_MS, START_TIMEOUT_MS,
+    WAKE_RETRY_MS,
 };
 
 fn show_final(text: &str, needs_confirm: bool, endpointed: bool) -> VoiceEffect {
@@ -456,7 +457,14 @@ fn an_interruption_discards_a_listening_exchange_and_resumes_when_told() {
     assert_eq!(v.session.status().phase, VoicePhase::Idle);
     // Late results of the cut exchange never start it.
     assert!(v.final_("open Settings").is_empty());
-    v.wait(ENDPOINT_SILENCE_MS * 4);
+    // The audio session is asked for again, and refused: the call goes on.
+    let out = v.wait(ENDPOINT_SILENCE_MS * 4);
+    assert_eq!(
+        out,
+        [VoiceEffect::RetryAudioSession, VoiceEffect::ArmWakeWord]
+    );
+    let out = v.send(VoiceEvent::AudioRefused);
+    assert_eq!(out, [VoiceEffect::DisarmWakeWord]);
     // Ended without "should resume": nothing is armed until Jarvis comes to the front.
     let out = v.send(VoiceEvent::AudioInterrupted {
         began: false,
@@ -667,10 +675,25 @@ fn a_dedicated_wake_engine_opens_listening() {
 fn recogniser_and_wake_word_failures() {
     let mut v = Voice::new(VoiceSettings::default());
     v.send(VoiceEvent::PushToTalk { pressed: true });
+    v.wait(FAILED_START_MS);
     let out = v.send(VoiceEvent::RecognizerFailed {
         reason: "no speech".into(),
     });
     assert_eq!(said(&out), [NOT_CAUGHT]);
+    // It has never listened: there was nothing to catch.
+    let mut v = Voice::new(VoiceSettings::default());
+    v.send(VoiceEvent::PushToTalk { pressed: true });
+    v.wait(FAILED_START_MS - 1);
+    let out = v.send(VoiceEvent::RecognizerFailed {
+        reason: "not allowed".into(),
+    });
+    assert_eq!(said(&out), [NOT_LISTENING]);
+    assert!(has(
+        &out,
+        &VoiceEffect::ListeningFailed {
+            reason: "not allowed".into()
+        }
+    ));
 
     let mut v = Voice::new(wake_on());
     let out = v.send(VoiceEvent::RecognizerFailed {
@@ -679,6 +702,12 @@ fn recogniser_and_wake_word_failures() {
     assert!(!has(&out, &VoiceEffect::ArmWakeWord));
     assert!(!has(&v.wait(WAKE_RETRY_MS - 1), &VoiceEffect::ArmWakeWord));
     assert!(has(&v.wait(1), &VoiceEffect::ArmWakeWord));
+    // One that has listened is started again at once.
+    v.wait(FAILED_START_MS);
+    let out = v.send(VoiceEvent::RecognizerFailed {
+        reason: "no speech".into(),
+    });
+    assert_eq!(out, [VoiceEffect::ArmWakeWord]);
 }
 
 #[test]

@@ -23,6 +23,7 @@ use jarvis_remote::{
 use jarvis_viewer::delta::{wire_timeline, DeltaBody};
 use jarvis_viewer::{
     Applied, LiveView, ReducerConfig, Update, ViewerDelta, ViewerTimeline, MAX_SNAPSHOT_BYTES,
+    SNAPSHOT_STEPS,
 };
 
 // ---- the phone's Live view -----------------------------------------------------------
@@ -92,8 +93,12 @@ impl Phone {
     }
 
     fn tap(&mut self, x: f64, y: f64) {
+        self.act(p::RunnerCommand::Tap { x, y, expect: None });
+    }
+
+    fn act(&mut self, command: p::RunnerCommand) {
         self.number += 1;
-        let effect = p::Effect::Act(p::RunnerCommand::Tap { x, y, expect: None });
+        let effect = p::Effect::Act(command);
         self.live.apply(Update::Effect {
             effect: effect.clone(),
             number: self.number,
@@ -182,6 +187,22 @@ fn allow(rig: &mut Rig, creds: &jarvis_remote::ClientCredentials, allowed: bool)
     rig.hub.set_watch_screen(creds.device_id, allowed, rig.now)
 }
 
+/// Pairs a device that has "See what Jarvis sees": without it the stream has no words in it
+/// ([`the_layout_alone_has_no_word_in_it`]), and most tests here compare all of it.
+fn pair_reader(rig: &mut Rig, name: &str) -> (Link, jarvis_remote::ClientCredentials) {
+    let (mut link, creds) = rig.pair(name);
+    rig.set_permissions(&mut link, &creds, reads(true));
+    (link, creds)
+}
+
+/// What a new device may do, with or without "See what Jarvis sees".
+fn reads(see_screen_text: bool) -> RemotePermissions {
+    RemotePermissions {
+        see_screen_text,
+        ..RemotePermissions::NEW_DEVICE
+    }
+}
+
 fn same_as_phone(phone: &Phone, view: &LiveView) {
     let want = ViewerTimeline::decode(&wire_timeline(phone.live.timeline()).encode()).unwrap();
     assert_eq!(
@@ -256,7 +277,7 @@ fn without_the_permission_start_is_denied_and_nothing_is_sent() {
 #[test]
 fn a_watcher_gets_a_snapshot_then_deltas_and_rebuilds_the_phone_timeline() {
     let mut rig = Rig::new();
-    let (link, creds) = rig.pair("Mac");
+    let (link, creds) = pair_reader(&mut rig, "Mac");
     let fx = allow(&mut rig, &creds, true);
     assert!(fx.contains(&HubEffect::StoreChanged));
     assert!(audits(&fx).iter().any(|a| matches!(
@@ -264,10 +285,7 @@ fn a_watcher_gets_a_snapshot_then_deltas_and_rebuilds_the_phone_timeline() {
         AuditEvent::Accepted { request, detail: Some(d) } if request == "watch_screen_permission" && d == "on"
     )));
     // watch_screen leaves the other permissions (and so approvals) as they were.
-    assert_eq!(
-        rig.hub.devices()[0].permissions,
-        RemotePermissions::NEW_DEVICE
-    );
+    assert_eq!(rig.hub.devices()[0].permissions, reads(true));
     let mut phone = Phone::new("t");
     phone.observe(screen_tree(&labels(5, "first")), false);
     phone.tap(10.0, 70.0);
@@ -362,7 +380,7 @@ fn revoking_the_permission_stops_the_stream_in_the_same_call() {
 #[test]
 fn two_devices_with_different_permissions() {
     let mut rig = Rig::new();
-    let (a, creds_a) = rig.pair("Mac");
+    let (a, creds_a) = pair_reader(&mut rig, "Mac");
     let (mut b, _creds_b) = rig.pair("iPad");
     allow(&mut rig, &creds_a, true);
     // B sees progress (default) but may not watch.
@@ -395,7 +413,7 @@ fn two_devices_with_different_permissions() {
 #[test]
 fn a_slow_link_is_coalesced_into_one_snapshot() {
     let mut rig = Rig::new();
-    let (link, creds) = rig.pair("Mac");
+    let (link, creds) = pair_reader(&mut rig, "Mac");
     allow(&mut rig, &creds, true);
     let mut w = Watcher::new(link);
     let mut phone = Phone::new("t");
@@ -502,7 +520,7 @@ fn at_most_one_screen_per_interval_and_newer_screens_replace_waiting_ones() {
 #[test]
 fn a_locked_phone_streams_nothing_of_its_screen() {
     let mut rig = Rig::new();
-    let (link, creds) = rig.pair("Mac");
+    let (link, creds) = pair_reader(&mut rig, "Mac");
     allow(&mut rig, &creds, true);
     let mut w = Watcher::new(link);
     let fx = w.request(&mut rig, ViewerRequest::StartWatching);
@@ -564,7 +582,7 @@ fn stored_devices_from_before_the_permission_load_with_it_off() {
 #[test]
 fn a_new_run_continues_the_stream_with_a_reset() {
     let mut rig = Rig::new();
-    let (link, creds) = rig.pair("Mac");
+    let (link, creds) = pair_reader(&mut rig, "Mac");
     allow(&mut rig, &creds, true);
     let mut w = Watcher::new(link);
     let fx = w.request(&mut rig, ViewerRequest::StartWatching);
@@ -652,4 +670,277 @@ fn a_watch_started_right_after_a_stop_keeps_running() {
             reason: ViewerEndReason::Stopped
         }]
     );
+}
+
+// ---- PRIV-3: the layout alone ------------------------------------------------------------
+
+/// What a run in a chat puts on the screen, does and names: none of it is layout.
+const WORDS: [&str; 9] = [
+    "Meyer",
+    "biopsy",
+    "1,250",
+    "Reply",
+    "Chatter",
+    "com.example.chat",
+    "Anna",
+    "example.org",
+    "contacts_find",
+];
+
+fn chat(message: &str) -> p::UiNode {
+    let node = |role: p::Role, label: &str, y: f64| {
+        let mut n = p::UiNode::new(role, p::Rect::new(16.0, y, 360.0, 44.0));
+        n.label = Some(label.to_owned());
+        n
+    };
+    let mut reply = node(p::Role::TextField, "Reply", 700.0);
+    reply.focused = true;
+    let mut row = node(p::Role::Cell, "Dr. Meyer", 100.0);
+    row.children = vec![node(p::Role::StaticText, "Dr. Meyer", 100.0)];
+    let mut root = p::UiNode::new(p::Role::Application, p::Rect::new(0.0, 0.0, 393.0, 852.0));
+    root.label = Some("Chatter".into());
+    root.children = vec![row, node(p::Role::StaticText, message, 200.0), reply];
+    root
+}
+
+fn chat_seen(message: &str) -> p::Event {
+    let p::Event::Observed(mut o) = observed(chat(message), false) else {
+        unreachable!()
+    };
+    o.screen.app_bundle_id = "com.example.chat".into();
+    o.screen.app_name = Some("Chatter".into());
+    p::Event::Observed(o)
+}
+
+impl Phone {
+    fn look(&mut self, event: p::Event) {
+        self.number += 1;
+        let effect = p::Effect::Observe { screenshot: false };
+        self.live.apply(Update::Effect {
+            effect: effect.clone(),
+            number: self.number,
+        });
+        self.live.apply(Update::EffectCompleted { effect, event });
+    }
+
+    /// One step of every kind that names something, and a tool.
+    fn chats(&mut self, message: &str) {
+        self.act(p::RunnerCommand::LaunchApp {
+            bundle_id: "com.example.chat".into(),
+        });
+        self.look(chat_seen(message));
+        self.tap(100.0, 120.0);
+        self.act(p::RunnerCommand::OpenUrl {
+            url: "https://example.org/a".into(),
+        });
+        self.look(chat_seen(message));
+        self.number += 1;
+        let text = "Hello Anna".to_owned();
+        let effect = p::Effect::Act(p::RunnerCommand::TypeText {
+            text: text.clone(),
+            expect: None,
+        });
+        self.live.apply(Update::Effect {
+            effect: effect.clone(),
+            number: self.number,
+        });
+        self.live.apply(Update::Progress(p::Progress {
+            last_action: Some(p::Action::Type {
+                element: None,
+                text,
+                submit: false,
+            }),
+            ..p::Progress::default()
+        }));
+        self.live.apply(Update::EffectCompleted {
+            effect,
+            event: p::Event::ActResult(p::RunnerResult::ok()),
+        });
+        self.number += 1;
+        self.live.apply(Update::Effect {
+            effect: p::Effect::CallTool(p::ToolCall {
+                name: "contacts_find".into(),
+                args: Default::default(),
+            }),
+            number: self.number,
+        });
+    }
+}
+
+/// Everything the device was sent of the view, as text.
+fn all_sent(events: &[ViewerEvent]) -> String {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            ViewerEvent::Delta { bytes } | ViewerEvent::Snapshot { bytes, .. } => {
+                Some(String::from_utf8(bytes.clone()).unwrap())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn words_in(text: &str) -> Vec<&'static str> {
+    WORDS.into_iter().filter(|w| text.contains(w)).collect()
+}
+
+/// The outlines and the kinds of the steps are the phone's; its captions say only the kind.
+fn same_layout(phone: &Phone, view: &LiveView) {
+    let (p, d) = (phone.live.timeline(), view.timeline());
+    // A snapshot has the newest steps only.
+    let newest = &p.steps[p.steps.len().saturating_sub(d.steps.len())..];
+    assert!(d.steps.len() >= SNAPSHOT_STEPS.min(p.steps.len()));
+    for (p, d) in newest.iter().zip(&d.steps) {
+        assert_eq!(p.number, d.number);
+        assert_eq!(p.gesture.kind(), d.gesture.kind());
+        assert_eq!(p.gesture.press_point(), d.gesture.press_point());
+        assert_eq!(p.state, d.state);
+        assert_eq!(
+            p.target.as_ref().map(|t| t.frame),
+            d.target.as_ref().map(|t| t.frame)
+        );
+    }
+    let outlines = |t: &ViewerTimeline| -> Vec<_> {
+        t.current_screen().map_or_else(Vec::new, |s| {
+            s.elements
+                .iter()
+                .map(|e| (e.frame, e.kind, e.depth, e.secure))
+                .collect()
+        })
+    };
+    assert_eq!(outlines(p), outlines(d));
+    assert!(!outlines(d).is_empty(), "the scenario");
+}
+
+/// A device that may watch the screen layout but not see what Jarvis sees gets outlines,
+/// where Jarvis taps and what kind of action it was: no text of the screen, no name of an app,
+/// a site or a tool, nothing Jarvis typed. Before, it got all of them.
+#[test]
+fn the_layout_alone_has_no_word_in_it() {
+    let mut rig = Rig::new();
+    let (link, creds) = rig.pair("Mac");
+    allow(&mut rig, &creds, true);
+    let mut w = Watcher::new(link);
+    let fx = w.request(&mut rig, ViewerRequest::StartWatching);
+    w.drain(&mut rig, &fx);
+    let mut phone = Phone::new("t");
+    for message in ["The biopsy result is here, call me", "Rent: 1,250 EUR"] {
+        phone.chats(message);
+        rig.now += 1_000;
+        let fx = phone.publish(&mut rig);
+        w.drain(&mut rig, &fx);
+        // And the whole of it again, as after a gap or a reconnect.
+        let fx = w.request(&mut rig, ViewerRequest::ViewerResync);
+        w.drain(&mut rig, &fx);
+    }
+    let seen = String::from_utf8(phone.live.timeline().encode()).unwrap();
+    assert_eq!(words_in(&seen), WORDS.to_vec(), "the scenario");
+    assert_eq!(words_in(&all_sent(&w.events)), Vec::<&str>::new());
+    same_layout(&phone, &w.view);
+    let captions: Vec<&str> = w
+        .view
+        .timeline()
+        .steps
+        .iter()
+        .map(|s| s.caption.as_str())
+        .collect();
+    let one = ["Open an app", "Tap", "Open a link", "Type text"];
+    assert_eq!(captions, [one, one].concat());
+    assert_eq!(w.view.timeline().activity.caption(), "Using a tool");
+}
+
+/// The words come with "See what Jarvis sees" and go with it, also those that were already
+/// waiting for a slow line, while the device keeps watching.
+#[test]
+fn the_words_of_the_view_come_and_go_with_their_permission() {
+    let mut rig = Rig::new();
+    let (link, creds) = rig.pair("Mac");
+    allow(&mut rig, &creds, true);
+    let mut w = Watcher::new(link);
+    let fx = w.request(&mut rig, ViewerRequest::StartWatching);
+    w.drain(&mut rig, &fx);
+    let mut phone = Phone::new("t");
+    phone.chats("The biopsy result is here, call me");
+    let fx = phone.publish(&mut rig);
+    w.drain(&mut rig, &fx);
+    assert_eq!(words_in(&all_sent(&w.events)), Vec::<&str>::new());
+
+    let switch = |rig: &mut Rig, w: &mut Watcher, on: bool| {
+        let fx = rig.local(LocalEvent::PermissionsChanged {
+            device_id: creds.device_id,
+            permissions: reads(on),
+        });
+        w.events.clear();
+        w.drain(rig, &fx);
+    };
+    switch(&mut rig, &mut w, true);
+    let text = |t: &ViewerTimeline| String::from_utf8(t.encode()).unwrap();
+    let there = words_in(&text(phone.live.timeline()));
+    assert!(there.contains(&"biopsy"), "the scenario");
+    assert_eq!(words_in(&text(w.view.timeline())), there);
+    same_layout(&phone, &w.view);
+
+    // The line stands still; what waits for it has words in it.
+    w.events.clear();
+    let mut held = Vec::new();
+    for i in 0..60 {
+        rig.now += MIN_SCREEN_INTERVAL_MS;
+        phone.chats(&format!("Rent: 1,250 EUR {i} {}", "biopsy ".repeat(20)));
+        held.push(phone.publish(&mut rig));
+    }
+    for fx in held {
+        w.take(&mut rig, &fx, false);
+    }
+    switch(&mut rig, &mut w, false);
+    let fx = rig.hub.written(w.link.conn, usize::MAX, rig.now);
+    w.drain(&mut rig, &fx);
+    assert_eq!(words_in(&all_sent(&w.events)), Vec::<&str>::new());
+    same_layout(&phone, &w.view);
+    assert_eq!(words_in(&text(w.view.timeline())), Vec::<&str>::new());
+
+    // It goes on without them.
+    phone.chats("The biopsy result is here, call me");
+    rig.now += 1_000;
+    let fx = phone.publish(&mut rig);
+    w.drain(&mut rig, &fx);
+    // The second of the two screens comes when one is due again.
+    rig.now += MIN_SCREEN_INTERVAL_MS;
+    let fx = rig.hub.tick(rig.now);
+    w.drain(&mut rig, &fx);
+    assert_eq!(words_in(&all_sent(&w.events)), Vec::<&str>::new());
+    same_layout(&phone, &w.view);
+    assert!(!w.view.needs_resync());
+}
+
+/// Two devices watch one run, each as it may.
+#[test]
+fn each_watching_device_gets_what_it_may_see() {
+    let mut rig = Rig::new();
+    let (a, creds_a) = pair_reader(&mut rig, "Mac");
+    let (b, creds_b) = rig.pair("iPad");
+    let mut phone = Phone::new("t");
+    let watch = |rig: &mut Rig, link: Link, creds: &jarvis_remote::ClientCredentials| {
+        allow(rig, creds, true);
+        let mut w = Watcher::new(link);
+        let fx = w.request(rig, ViewerRequest::StartWatching);
+        w.drain(rig, &fx);
+        w
+    };
+    let mut reader = watch(&mut rig, a, &creds_a);
+    let mut layout = watch(&mut rig, b, &creds_b);
+    for i in 0..4 {
+        rig.now += 1_000;
+        phone.chats(&format!("The biopsy result is here {i}"));
+        let fx = phone.publish(&mut rig);
+        reader.drain(&mut rig, &fx);
+        layout.drain(&mut rig, &fx);
+        // The second of the two screens comes when one is due again.
+        rig.now += MIN_SCREEN_INTERVAL_MS;
+        let fx = rig.hub.tick(rig.now);
+        reader.drain(&mut rig, &fx);
+        layout.drain(&mut rig, &fx);
+    }
+    same_as_phone(&phone, &reader.view);
+    same_layout(&phone, &layout.view);
+    assert_eq!(words_in(&all_sent(&layout.events)), Vec::<&str>::new());
 }
