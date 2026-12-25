@@ -97,12 +97,12 @@ impl LocalModel {
     /// Opens a model file (GGUF). The file is mapped into memory: it must stay where it is
     /// and must not change while the model lives.
     ///
-    /// Only open files known to be good, by their SHA-256. llama.cpp reports a file that is
-    /// no model, is cut short or contradicts itself ([`LlmError::BadFile`]), but it trusts
-    /// much of what a file says: a wrong header can end the process with a failed assertion
-    /// or fill the memory, and wrong weights give wrong replies without any error. Of 1,500
-    /// small damages to the header of a tiny model 7 ended the process, and more than half
-    /// were not noticed.
+    /// Only open files known to be good, by their SHA-256. A file that is no model, is cut
+    /// short or contradicts itself is an error ([`LlmError::BadFile`]), also where llama.cpp
+    /// asserts it (`core/fuzz/llm` opens broken ones by the thousand). But more than half of
+    /// the small damages to a header are not noticed: wrong weights give wrong replies without
+    /// any error, and a weight of a type an operation does not take ends the process with the
+    /// first prompt.
     pub fn open(path: &Path, options: &ModelOptions) -> Result<Self, LlmError> {
         // Before the work of opening, so that it counts.
         let pacer = Pacer::new(clock::System, clock::uses());
@@ -150,7 +150,10 @@ impl LocalModel {
     /// Answers one request.
     pub fn generate(&self, request: &Request) -> Result<Reply, LlmError> {
         self.calls.run(Engine::reset, |engine, cancelled| {
-            engine.generate(request, &self.pacer.call(cancelled))
+            let before = clock::page_reads();
+            let mut reply = engine.generate(request, &self.pacer.call(cancelled))?;
+            reply.page_reads = clock::page_reads().saturating_sub(before);
+            Ok(reply)
         })
     }
 

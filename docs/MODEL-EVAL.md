@@ -62,6 +62,25 @@ A prompt-only tweak (shorter thoughts, "do not repeat a step marked ok", scroll 
 
 Positives: the lenient parser accepted a nested action form; a password aimed at a secure field became an owner hand-off every time.
 
+## Schema and grammar
+
+Checked on 2026-12-24 with llama.cpp itself (`llama-cpp-2` 0.1.161, the vocabulary of Qwen2.5 with 151,936 tokens, on an x86 computer; nothing here was measured on a phone).
+
+- **Same replies.** llama.cpp makes a grammar of its own from the JSON schema. It and the core's GBNF allow the same replies: elements 1 to 150 of a screen with 150, not 0, 151 or 200; the same limits for waits and presses; the keys in the order thought, action, fields.
+- **Read back.** Of 118 replies that llama.cpp wrote at random under the grammars for 14 and 150 elements, the parser read every one that came to its end (2 did not). `jarvis-sim/tests/local_model.rs` repeats this with the app's engine; `jarvis-agent/tests/grammar.rs` does it without llama.cpp, with thousands of replies written from the grammar and from the schema.
+- **Time**, on a screen with 150 elements:
+
+| | the core's grammar | the schema as llama.cpp converts it |
+|---|---|---|
+| reading it, once for each request | 0.25 ms | 1.8 ms |
+| checking the token the model chose | 0.04 ms | 0.04 ms |
+| going on after a token | 0.01 ms | 0.03 ms |
+| checking the whole vocabulary | 32 ms (at worst 51) | 33 ms (at worst 49) |
+
+So the engine lets the model choose first and checks that one token; the whole vocabulary is only checked when the choice was not allowed (`jarvis-llm/src/sampler.rs` does it this way).
+
+**Long texts.** Asked to send a text of the owner word for word, Qwen3.5 4B (Q4_K_M, temperature 0) writes the whole text out. A short name for it, which the core would have filled in, was offered in eight wordings and places, from a note under the task to a placeholder in the task itself, and never used. So a reply has room for the copy: 1,225 characters are about 300 tokens.
+
 ## Rerun after the fixes (partial)
 
 Qwen3-4B-Instruct-2507, structured mode, same server and settings (no `--grammar`), only the 9 tasks it failed before, current task files (first-use approval now on). One run each; noise applies.

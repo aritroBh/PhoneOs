@@ -15,6 +15,8 @@ struct PhoneTestState: Equatable {
     var pad = PhoneTestPad.Mode.hidden
     /// Goes up when the field has to be empty.
     var emptied = 0
+    /// An alert of the test's own page.
+    var alert = PhoneTestPad.Alert.none
     /// The test has ended and the owner has not closed its result yet.
     var showsResult = false
 
@@ -112,6 +114,7 @@ extension AppModel {
         state.problem = phoneTest.problem
         state.pad = phoneTest.pad.mode
         state.emptied = phoneTest.pad.emptied
+        state.alert = phoneTest.pad.alert
         if wasRunning, !state.isRunning { state.showsResult = true }
         if state.isRunning { state.showsResult = false }
         // Only a change redraws the screen, which costs the processor time that is measured.

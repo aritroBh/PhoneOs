@@ -29,17 +29,17 @@ None was wrong. WF-2, WF-14 and the store's half of WF-8 were fixed by the work 
 |---|---|---|
 | WF-1 | `RunCoverTests` (`workflowOverAResult`, `controls`, `shown`), UI test `testWorkflowOverAnOpenResultCanBeLeft` | both proposals, and one cover for both run views instead of two |
 | WF-2 | `learned_flows_reads_the_memory_once_however_many_tasks_there_are`, `learned_flows_reads_the_memory_once_however_many_flows_there_are` (`core/jarvis-ffi/tests/skills.rs`) | the one core call, and off the main actor; a look that ends after a later one began is dropped |
-| WF-4 | `OneRunPerMinuteTests` (seven tests) | the scheduler hears every start itself (`heard`); a second request by the owner is not refused |
+| WF-4 | `OneRunPerMinuteTests` (eight tests) | the scheduler hears every start itself (`heard`); a second request by the owner is not refused, nor a shortcut that comes later than two minutes after the schedule's own start (83967fbc) |
 | WF-5 | `removedSlot`, `leftBehind`; `SkillTests.crud` expected the old value to stay | also takes away what an earlier version left behind |
 | WF-6 | `UnansweredQuestionTests`; `a_question_without_an_answer_stops_the_run` | silence is not a "no": the run stops at the question (`NotAnswered`). As a "no", a workflow without a condition would have gone on to its next task with nobody there |
 | WF-7 | `a_value_keeps_the_signs_and_symbols_written_with_it`, `separators_and_closing_marks_stay_out_of_a_value` | a closing ".", "!" and the like stay out as before, "?" and symbols stay in |
 | WF-8 | `FailedLibrarySaveTests` (`StoreRecoveryTests.swift`), `savedTwice` | |
-| WF-9 | `waits_that_use_up_the_time_of_a_run_are_warned_about` | |
+| WF-9 | `waits_that_use_up_the_time_of_a_run_are_warned_about`, `waits_that_leave_no_time_for_the_tasks_are_warned_about` | also waits below the hour that leave the other steps too little of it (a862136d) |
 | WF-10 | `anotherSkill`, `slotRemovedLater` | when saving, not when choosing: the owner who goes back to the first skill finds the values again |
 | WF-11 | `find` | one that is off is never found, and the name comes before the id |
 | WF-12 | `a_slot_may_stand_for_one_word_of_an_equivalent_phrase`, `an_equivalent_phrase_is_not_taken_apart_for_a_phrase_of_one_word` | the phrase is compiled a second time; not when its other words are only the slot ("log {what}") |
 | WF-13 | `failedSteps`, `refusedStep` | |
-| WF-14 | `clockRanAhead` (`ScheduleRecoveryTests.swift`), `clockSetBackDoesNotRefire` (`WorkflowTests.swift`, extended) | a minute more than a day ahead counts as fired up to now |
+| WF-14 | `clockRanAhead` (`ScheduleRecoveryTests.swift`), `clockSetBackDoesNotRefire` (`WorkflowTests.swift`, extended) | a minute more than a day ahead counts as fired up to now; since 83967fbc more than an hour (WF-22) |
 | WF-15 | `nextRun` | |
 | WF-16 | `localDays` (ten calendars, two years) | |
 

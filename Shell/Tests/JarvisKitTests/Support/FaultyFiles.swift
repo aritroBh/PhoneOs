@@ -60,13 +60,18 @@ final class FaultyFiles: FileLayer {
     /// Runs when a file was read, before the reader has its bytes, in the same way.
     let afterRead = Mutex<(@Sendable () -> Void)?>(nil)
 
-    init(_ fault: @escaping @Sendable (Int, Call) -> Fault? = { _, _ in nil }) {
+    /// Whether the machine under the tests has to write its own disk. What a power cut would
+    /// lose is worked out here either way; a test that saves thousands of times goes without.
+    private let syncsDisk: Bool
+
+    init(syncsDisk: Bool = true, _ fault: @escaping @Sendable (Int, Call) -> Fault? = { _, _ in nil }) {
+        self.syncsDisk = syncsDisk
         self.fault = Mutex(fault)
     }
 
     /// `fault` at call number `n`, nothing before or after.
-    convenience init(_ fault: Fault, at n: Int) {
-        self.init { i, _ in i == n ? fault : nil }
+    convenience init(_ fault: Fault, at n: Int, syncsDisk: Bool = true) {
+        self.init(syncsDisk: syncsDisk) { i, _ in i == n ? fault : nil }
     }
 
     /// Changes what goes wrong from now on.
@@ -164,11 +169,7 @@ final class FaultyFiles: FileLayer {
 
     func write(_ data: Data, to url: URL) throws {
         let halved = try enter(.write(url.lastPathComponent), url.lastPathComponent)
-        if halved != nil {
-            try disk.write(data.prefix(data.count / 2), to: url)
-        } else {
-            try disk.write(data, to: url)
-        }
+        try put(halved != nil ? data.prefix(data.count / 2) : data, to: url)
         state.withLock { _ = $0.unsynced.insert(url.path) }
         if halved == .killHalfway {
             kill()
@@ -177,9 +178,17 @@ final class FaultyFiles: FileLayer {
         if halved == .full { throw Self.noSpace(url.lastPathComponent) }
     }
 
+    /// Foundation's own write waits for the disk as well.
+    private func put(_ data: Data, to url: URL) throws {
+        if syncsDisk { return try disk.write(data, to: url) }
+        guard let file = fopen(url.path, "w") else { throw Self.ioError(url.lastPathComponent) }
+        let written = data.withUnsafeBytes { fwrite($0.baseAddress, 1, $0.count, file) }
+        guard fclose(file) == 0, written == data.count else { throw Self.ioError(url.lastPathComponent) }
+    }
+
     func sync(_ url: URL) throws {
         _ = try enter(.sync(url.lastPathComponent), url.lastPathComponent)
-        try disk.sync(url)
+        if syncsDisk { try disk.sync(url) }
         state.withLock { s in
             if s.unsynced.remove(url.path) == nil {
                 s.renames.removeAll { ($0.to as NSString).deletingLastPathComponent == url.path }

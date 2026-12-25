@@ -169,33 +169,31 @@ impl WorkflowStore {
     /// runs: `RunSkill` steps naming a skill that does not exist or is disabled, arguments
     /// the skill does not declare, required parameters left empty, values too long; the first
     /// wait with which the waits alone take all the time a run has
-    /// ([`RunLimits::max_total_ms`]); and conditions that nothing before them can fulfil, at
-    /// which every run stops. One line each.
+    /// ([`RunLimits::max_total_ms`]), or the last one when they leave too little of it for the
+    /// other steps; and conditions that nothing before them can fulfil, at which every run
+    /// stops. Also a question whose answer no condition looks at: what follows runs after a No
+    /// as well. One line each.
     pub fn warnings(workflow: &Workflow, skills: &SkillStore) -> Vec<String> {
         let mut out = Vec::new();
         let most_ms = RunLimits::default().max_total_ms;
         let mut waited_ms = 0u64;
+        let tight = wait_that_leaves_too_little(&workflow.steps, most_ms);
+        // No run gets behind a condition that never holds.
+        let reached = (0..workflow.steps.len())
+            .find(|&i| never_holds(&workflow.steps, i).is_some())
+            .unwrap_or(workflow.steps.len());
         for (i, step) in workflow.steps.iter().enumerate() {
             let n = i + 1;
-            if let Step::StopUnless { condition } = step {
-                let before = workflow.steps.iter().take(i);
-                let (fulfilled, lacks) = match condition {
-                    Condition::OwnerSaidYes => (
-                        before
-                            .into_iter()
-                            .any(|s| matches!(s, Step::AskOwner { .. })),
-                        "no question is asked",
-                    ),
-                    Condition::LastSucceeded | Condition::LastSummaryContains { .. } => (
-                        before
-                            .into_iter()
-                            .any(|s| matches!(s, Step::RunTask { .. } | Step::RunSkill { .. })),
-                        "no task runs",
-                    ),
-                };
-                if !fulfilled {
+            if let Some(lacks) = never_holds(&workflow.steps, i) {
+                out.push(format!(
+                    "step {n}: {lacks} before it, so the workflow always stops here"
+                ));
+            }
+            if let Step::AskOwner { .. } = step {
+                let after = workflow.steps.iter().take(reached).skip(n);
+                if let Some(next) = runs_after_a_no(after) {
                     out.push(format!(
-                        "step {n}: {lacks} before it, so the workflow always stops here"
+                        "step {n}: no condition looks at the answer before the next {next}"
                     ));
                 }
             }
@@ -207,6 +205,14 @@ impl WorkflowStore {
                     out.push(format!(
                         "step {n}: with this wait the waits take {minutes} minutes or more, \
                          and a workflow ends after {minutes} minutes"
+                    ));
+                }
+                if tight == Some(i) {
+                    out.push(format!(
+                        "step {n}: the waits take {} of the {} minutes a workflow has, too much \
+                         for its other steps",
+                        waited_ms / 60_000,
+                        most_ms / 60_000
                     ));
                 }
             }
@@ -349,4 +355,68 @@ impl WorkflowStore {
         store.issues = issues.clone();
         Ok((store, issues))
     }
+}
+
+/// What the condition at `index` lacks when nothing before it can fulfil it: every run stops
+/// there. `None` for a condition that can hold and for every other step.
+fn never_holds(steps: &[Step], index: usize) -> Option<&'static str> {
+    let Some(Step::StopUnless { condition }) = steps.get(index) else {
+        return None;
+    };
+    let mut before = steps.iter().take(index);
+    match condition {
+        Condition::OwnerSaidYes => {
+            (!before.any(|s| matches!(s, Step::AskOwner { .. }))).then_some("no question is asked")
+        }
+        Condition::LastSucceeded | Condition::LastSummaryContains { .. } => {
+            (!before.any(does_something)).then_some("no task runs")
+        }
+    }
+}
+
+/// What runs after a question also when the owner says No: `None` when a condition looks at the
+/// answer first, or when nothing is done any more.
+fn runs_after_a_no<'a>(mut after: impl Iterator<Item = &'a Step>) -> Option<&'static str> {
+    while let Some(step) = after.next() {
+        match step {
+            Step::StopUnless {
+                condition: Condition::OwnerSaidYes,
+            } => return None,
+            Step::RunTask { .. } | Step::RunSkill { .. } => return Some("task"),
+            // Its answer takes the place of this one, which then decided nothing.
+            Step::AskOwner { .. } => return after.any(does_something).then_some("question"),
+            Step::StopUnless { .. } | Step::Notify { .. } | Step::Wait { .. } => {}
+        }
+    }
+    None
+}
+
+/// Whether the step operates the phone.
+fn does_something(step: &Step) -> bool {
+    matches!(step, Step::RunTask { .. } | Step::RunSkill { .. })
+}
+
+/// Room that a task or a question gets in [`wait_that_leaves_too_little`]: tasks take one to
+/// three minutes, and an owner does not answer at once.
+const ROOM_PER_STEP_MS: u64 = 5 * 60_000;
+
+/// The last wait, when the waits take at least half of the time a run has and leave the tasks
+/// and questions less than [`ROOM_PER_STEP_MS`] each. Waits that take all of it are not meant.
+fn wait_that_leaves_too_little(steps: &[Step], most_ms: u64) -> Option<usize> {
+    let mut waited_ms = 0u64;
+    let mut last = None;
+    let mut others = 0u64;
+    for (i, step) in steps.iter().enumerate() {
+        match step {
+            Step::Wait { ms } => {
+                waited_ms = waited_ms.saturating_add(*ms);
+                last = Some(i);
+            }
+            Step::RunTask { .. } | Step::RunSkill { .. } | Step::AskOwner { .. } => others += 1,
+            Step::StopUnless { .. } | Step::Notify { .. } => {}
+        }
+    }
+    let left_ms = most_ms.checked_sub(waited_ms).filter(|left| *left > 0)?;
+    let tight = waited_ms >= most_ms / 2 && left_ms < others.saturating_mul(ROOM_PER_STEP_MS);
+    last.filter(|_| tight)
 }
