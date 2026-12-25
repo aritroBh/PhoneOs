@@ -38,6 +38,8 @@ public final class BackgroundRunning {
     private let settings: @MainActor () -> JarvisSettings
     private let stopRun: @MainActor () -> Void
     private let workflowNotified: @MainActor () -> Bool
+    /// The model on this phone.
+    private let model: (any RunningModel)?
     private let clock: any MonotonicClock
 
     private var tracker = RunActivityTracker()
@@ -51,12 +53,14 @@ public final class BackgroundRunning {
 
     /// `settings`: read at every use, the owner may change them in the middle of a run.
     /// `stopRun`: the app's Stop (the workflow with its task, or the task). `workflowNotified`:
-    /// whether the workflow that ran last had a Notify step carried out. `beats`: whether the
+    /// whether the workflow that ran last had a Notify step carried out. `model`: hears that the
+    /// microphone is open and that no run goes on, and says when it rests. `beats`: whether the
     /// one-second beat runs by itself (tests drive it).
     public init(center: TaskCenter, ports: BackgroundPorts, settings: @escaping @MainActor () -> JarvisSettings,
                 stopRun: @escaping @MainActor () -> Void, workflowNotified: @escaping @MainActor () -> Bool = { false },
-                clock: any MonotonicClock = SystemMonotonicClock(), beats: Bool = true) {
+                model: (any RunningModel)? = nil, clock: any MonotonicClock = SystemMonotonicClock(), beats: Bool = true) {
         self.center = center
+        self.model = model
         self.settings = settings
         self.stopRun = stopRun
         self.workflowNotified = workflowNotified
@@ -95,6 +99,7 @@ public final class BackgroundRunning {
 
     public func setScene(_ scene: AppScene) {
         keepAlive.setScene(scene)
+        if scene == .background, !center.isBusy { model?.rest() }
         followQuestion()
         guard scene == .front else { return }
         activity.cameToFront()
@@ -187,11 +192,14 @@ public final class BackgroundRunning {
 
     private func follow() {
         let asking = center.broker.pending != nil
+        if let model { Task { [audio] in model.setMicrophoneOpen(await audio.isListening) } }
+        // The model gives its memory back first, then the sound stops: iOS suspends Jarvis then.
+        if !center.isBusy, keepAlive.scene == .background { model?.rest() }
         keepAlive.set(.run, center.isBusy)
         keepAlive.set(.question, asking)
         keepAlive.set(.unlock, tracker.awaitingUnlock && center.isBusy)
         followQuestion()
-        guard let run = tracker.run, let state = tracker.state(asking: asking, appName: appName) else { return }
+        guard let run = tracker.run, let state = tracker.state(asking: asking, appName: appName, pause: model?.pause) else { return }
         // A stop takes the question away before the run has ended. What the activity showed stays
         // until then: "Working" in between would tell the owner that the stop did not work.
         if center.isStopping, tracker.ended == nil { return }

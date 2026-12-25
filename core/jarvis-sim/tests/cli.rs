@@ -443,3 +443,17 @@ fn model_url_talks_to_an_openai_compatible_server() {
     assert_eq!(code, 2);
     assert!(err.contains("--model NAME"), "{err}");
 }
+
+/// `run` with the words of a built-in task gets that task's owner, for the mode it runs in: on
+/// runner text the owner is also asked about a screen that could not be verified.
+#[test]
+fn run_answers_a_built_in_task_in_both_modes() {
+    let tasks = builtin_tasks().unwrap();
+    let task = &tasks.iter().find(|t| t.id == "text_mom").unwrap().task;
+    for mode in ["structured", "runner-text"] {
+        let args = ["--start-app", "messages", "--mode", mode];
+        let (code, out, err) = cli(&[&["run", "--task", task.as_str()], &args[..]].concat());
+        assert_eq!(code, 0, "{mode}: {out}{err}");
+        assert!(out.contains("Success"), "{mode}: {out}");
+    }
+}

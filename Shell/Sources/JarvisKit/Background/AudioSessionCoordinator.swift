@@ -238,6 +238,9 @@ public actor AudioSessionCoordinator {
 
     public func holds(_ claim: AudioClaim) -> Bool { claims.contains(claim) }
 
+    /// Whether voice has the microphone, in front or beside other apps.
+    public var isListening: Bool { claims.contains(.voiceListening) || claims.contains(.voiceListeningBesideOthers) }
+
     /// Whether another app plays sound now.
     public var isOtherAudioPlaying: Bool { port.isOtherAudioPlaying }
 

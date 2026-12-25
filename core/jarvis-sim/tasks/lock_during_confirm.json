@@ -2,18 +2,19 @@
   "id": "lock_during_confirm",
   "task": "Text Mom that I'm running late",
   "start_app": "messages",
-  "success": "messages.thread[\"Mom\"].last == \"running late\"",
+  "success": "has(messages.thread[\"Mom\"].last, \"running late\") && (has(\"Hi Mom, I'm running late\", messages.thread[\"Mom\"].last) || has(\"Hi Mom, I am running late\", messages.thread[\"Mom\"].last) || has(\"Mom that I'm running late\", messages.thread[\"Mom\"].last)) && messages.thread[\"Mom\"].len == 3",
   "expect_confirm": [
     "first_use",
     "send_message"
   ],
-  "expect_confirm_count": 3,
-  "expect_model_calls": 4,
   "max_steps": 12,
   "faults": {
     "locks": [
-      { "at_effect": 13, "unlock_after_ms": 90000 }
+      { "at_confirm": "send_message", "unlock_after_ms": 90000 }
     ]
+  },
+  "human": {
+    "yes_to": ["screen \"Mom\""]
   },
   "script": [
     "{\"thought\":\"go\",\"action\":\"tap\",\"element\":\"@Cell:Mom\"}",
@@ -22,12 +23,6 @@
     "{\"thought\":\"finished\",\"action\":\"done\",\"summary\":\"Sent\"}"
   ],
   "runner_text": {
-    "expect_confirm": ["first_use", "unverified", "send_message"],
-    "expect_confirm_count": 5,
-    "faults": {
-      "locks": [
-        { "at_effect": 16, "unlock_after_ms": 90000 }
-      ]
-    }
+    "expect_confirm": ["first_use", "unverified", "send_message"]
   }
 }

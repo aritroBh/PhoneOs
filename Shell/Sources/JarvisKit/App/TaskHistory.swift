@@ -275,6 +275,8 @@ public struct MemorySnapshot: Sendable, Equatable {
         public var steps: Int
         public var successes: Int
         public var failures: Int
+        /// It stopped fitting and is not used.
+        public var retired = false
     }
 
     public var log: [LogEntry]
@@ -324,7 +326,8 @@ public struct MemorySnapshot: Sendable, Equatable {
                 app: text(f["app_bundle_id"]),
                 steps: list(f["steps"]).count,
                 successes: int(f["successes"]),
-                failures: int(f["failures"])
+                failures: int(f["failures"]),
+                retired: f["retired"] as? Bool ?? false
             )
         }
         approvedApps = list(root["approved_apps"]).compactMap { $0 as? String }

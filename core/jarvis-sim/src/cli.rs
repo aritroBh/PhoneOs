@@ -16,7 +16,7 @@ use crate::driver::RunReport;
 use crate::error::SimError;
 use crate::eval::{
     call_rows, human_for, id_width, run_one, table_header, table_row, table_totals, TaskDef,
-    TaskResult,
+    TaskPolicy, TaskResult,
 };
 use crate::harness::{run_task, PhoneSet, RunSetup};
 use crate::human::Human;
@@ -30,7 +30,7 @@ jarvis-sim: run the Jarvis agent against a simulated phone
 USAGE
   jarvis-sim run --task \"...\" [--start-app home|settings|...] [--mode structured|runner-text]
                  [--model-url URL --model NAME [--api-key KEY] [--timeout SECS]]
-                 [--model-file FILE.gguf [--template NAME] [--threads N]]
+                 [--model-file FILE.gguf [--template NAME] [--threads N] [--repack]]
                  [--script FILE.jsonl] [--approve | --decline] [--context-tokens N]
                  [--max-steps N] [--grammar] [--memory FILE.json]
                  [--step-by-step] [--no-first-use] [--approve-app APP]... [--tools GROUP,..]
@@ -54,7 +54,8 @@ MODELS
                         with --release --features jarvis-llm/llama); replies follow the core's
                         grammar, and `eval` prints tokens and times of every step
                         [--template from-file|chatml|chatml-no-think|gemma|llama3|gemma4]
-                        [--threads N]
+                        [--threads N] [--repack: a second copy of the weights in memory,
+                        with which a computer reads prompts many times faster; the app has none]
   --script FILE         one model output per line; `\"element\":\"@Label\"` resolves by label
   (neither)             a built-in task's bundled script, matched by its task text
   --grammar             ask for constrained replies (response_format: json_schema)
@@ -87,8 +88,9 @@ POLICY
   --tools GROUP,..      switch these groups of native tools on (`jarvis-sim apps` lists them);
                         a built-in task switches its own on
 
---approve/--decline answer every confirmation (default: approve). `eval` exits non-zero on
-failed tasks only with --strict.
+--approve/--decline answer every confirmation. Without them `run` approves, unless the task is
+a built-in one: its owner approves what the task asks for and declines the rest. `eval` exits
+non-zero on failed tasks only with --strict.
 ";
 
 #[derive(Debug, Default)]
@@ -98,8 +100,9 @@ struct Args {
     flags: BTreeSet<String>,
 }
 
-const BOOL_FLAGS: [&str; 15] = [
+const BOOL_FLAGS: [&str; 16] = [
     "probe",
+    "repack",
     "whole-prompts",
     "no-thought",
     "approve",
@@ -295,8 +298,8 @@ fn http_model(args: &Args) -> Result<Option<Box<dyn Model>>, String> {
 /// The model that `--model-file` or `--model-url` names, if either does.
 fn real_model(args: &Args, setup: &RunSetup) -> Result<Option<Box<dyn Model>>, String> {
     let Some(path) = args.get("model-file") else {
-        for option in ["template", "threads"] {
-            if args.get(option).is_some() {
+        for option in ["template", "threads", "repack"] {
+            if args.get(option).is_some() || args.flag(option) {
                 return Err(format!("--{option} belongs to --model-file"));
             }
         }
@@ -321,7 +324,7 @@ fn real_model(args: &Args, setup: &RunSetup) -> Result<Option<Box<dyn Model>>, S
         context_tokens: setup.context_tokens,
         threads: args.number("threads")?.unwrap_or(0),
         template,
-        repack_weights: false,
+        repack_weights: args.flag("repack"),
         accelerate_spreads: false,
     };
     let model = InProcessModel::open(Path::new(path), &options)?.with_sampling(
@@ -427,6 +430,7 @@ fn cmd_run(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
             "model-file",
             "template",
             "threads",
+            "repack",
             "script",
             "approve",
             "decline",
@@ -447,7 +451,11 @@ fn cmd_run(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
         PhoneSet::Everyday => everyday_tasks(),
     }
     .map_err(|e| e.to_string())?;
-    let matched = builtin.iter().find(|t| t.task == task);
+    // Several tasks have the same words; `run` does not apply a task's policy, so one that has
+    // none fits it better.
+    let mut same = builtin.iter().filter(|t| t.task == task);
+    let plain = same.clone().find(|t| t.policy == TaskPolicy::default());
+    let matched = plain.or_else(|| same.next());
     if let Some(t) = matched {
         setup.tools.extend(t.tools.iter().cloned());
         if setup.phone == PhoneSet::Everyday {
@@ -469,7 +477,7 @@ fn cmd_run(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
         );
     };
     let mut human = match matched {
-        Some(t) => human_for(t, approve),
+        Some(t) => human_for(&t.for_mode(setup.mode), approve),
         None if approve == Some(false) => Human::decline_all(),
         None => Human::approve_all(),
     };
@@ -546,6 +554,7 @@ fn cmd_eval(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
             "model-file",
             "template",
             "threads",
+            "repack",
             "approve",
             "decline",
             "context-tokens",
@@ -636,6 +645,7 @@ fn cmd_eval(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
                 sim_ms: 0,
                 real_model_ms: 0,
                 confirmations: Vec::new(),
+                beyond: Vec::new(),
                 reasons: vec!["no model: the task has no script and no model was named".to_owned()],
                 summary: String::new(),
                 transcript: None,

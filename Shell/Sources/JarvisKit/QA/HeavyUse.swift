@@ -51,9 +51,12 @@ public enum HeavyUse {
     /// The core's id of a routine (`flow_id`: FNV-1a over the key, a zero byte and the app). The
     /// core works it out again when it loads the file; the app's lists take it from the file.
     static func routineID(key: String, app: String) -> String {
-        let hash = (Array(key.utf8) + [0] + Array(app.utf8)).reduce(UInt64(0xCBF2_9CE4_8422_2325)) { hash, byte in
-            (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01B3
-        }
+        hash16(Array(key.utf8) + [0] + Array(app.utf8))
+    }
+
+    /// FNV-1a as the core writes it: 16 hex digits.
+    private static func hash16(_ bytes: [UInt8]) -> String {
+        let hash = bytes.reduce(UInt64(0xCBF2_9CE4_8422_2325)) { hash, byte in (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01B3 }
         let digits = String(hash, radix: 16)
         return String(repeating: "0", count: 16 - digits.count) + digits
     }
@@ -106,21 +109,30 @@ public enum HeavyUse {
         return records
     }
 
-    /// The core's memory: `routines` learned routines of eight steps, a full task log and the
-    /// allowed apps.
+    /// The core's memory: `routines` learned routines of eight steps with what is kept of each
+    /// screen, a full task log and the allowed apps.
     public static func memoryJSON(routines: Int) -> String {
-        let flows = (0..<routines).map { n -> String in
+        let flows = (0..<routines).map { n -> (id: String, json: String) in
             let app = apps[n % apps.count]
+            let place = hash16(Array("app:\(app)".utf8))
+            // Hashes as long as real ones, another one for each `k`.
+            func hash(_ k: Int) -> UInt64 { UInt64(1_000 * n + k + 1) &* 0x9E37_79B9_7F4A_7C15 }
             let steps = (0..<8).map { step in
-                #"{"fingerprint":\#(1_000 * n + step),"role":"button","label":"Step \#(step) of order \#(n)","app_bundle_id":"\#(app)","action":{"type":"tap"},"screen_hash_before":\#(n + step),"place":"\#(app)"}"#
+                let page = #"{"title":\#(hash(step)),"words":[0,1,2,6],"numbers":[2],"states":{"all":\#(hash(100 + step))}}"#
+                let mark = #"{"name":\#(hash(200 + step)),"row":\#(hash(300 + step)),"state":\#(hash(400 + step)),"opens":true}"#
+                return #"{"fingerprint":\#(hash(500 + step)),"role":"button","called":"Order \#(n) …","seen":{"page":\#(page),"mark":\#(mark)},"#
+                    + #""app_bundle_id":"\#(app)","action":{"type":"tap"},"screen_hash_before":\#(hash(600 + step)),"place":"\#(place)"}"#
             }.joined(separator: ",")
+            let controls = (0..<15).map { String(hash(700 + $0) >> 32) }.joined(separator: ",")
+            let end = #"{"app":"\#(app)","page":{"title":\#(hash(8))},"controls":[\#(controls)],"least":12,"appeared":"page"}"#
             let id = routineID(key: routineKey(n), app: app)
-            return #"{"id":"\#(id)","app_bundle_id":"\#(app)","intent_key":"\#(routineKey(n))","steps":[\#(steps)],"successes":\#(1 + n % 9),"failures":0,"last_used_ms":\#(1_000 * n),"retired":false}"#
-        }.joined(separator: ",")
+            return (id, #"{"id":"\#(id)","app_bundle_id":"\#(app)","intent_key":"\#(routineKey(n))","request":"\#(task(n))","steps":[\#(steps)],"end":\#(end),"#
+                + #""successes":\#(1 + n % 9),"failures":0,"last_used_ms":\#(1_000 * n),"retired":false}"#)
+        }.sorted { $0.id < $1.id }.map(\.json).joined(separator: ",") // the core's order
         let entries = (0..<100).map { n -> String in
             let app = apps[n % apps.count]
             let steps = (0..<12).map { step in #"{"action":"tap","app":"\#(app)","ok":\#(step != 5)}"# }.joined(separator: ",")
-            return #"{"task":"\#(task(n))","steps":[\#(steps)],"outcome":"success","summary":"\#(longSummary)","started_ms":\#(n * 100_000),"finished_ms":\#(n * 100_000 + 40_000)}"#
+            return #"{"task":"\#(task(n))","steps":[\#(steps)],"outcome":"success","summary":"\#(longSummary)","started_ms":\#(n * 100_000),"finished_ms":\#(n * 100_000 + 40_000),"lock_waits":0,"locked_ms":0}"#
         }.joined(separator: ",")
         let approved = apps.map { "\"\($0)\"" }.joined(separator: ",")
         return #"{"schema_version":1,"flows":{"flows":[\#(flows)]},"profile":{"fields":{}},"log":{"entries":[\#(entries)]},"approved_apps":[\#(approved)]}"#

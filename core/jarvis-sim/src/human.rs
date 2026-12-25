@@ -15,6 +15,17 @@ pub enum ConfirmPolicy {
     Scripted(VecDeque<bool>),
     /// Approve everything except these categories.
     DeclineCategories(BTreeSet<RiskCategory>),
+    /// What an owner says who reads the questions: see [`Human::expecting`].
+    Expected {
+        /// The risks the task has.
+        risks: BTreeSet<RiskCategory>,
+        /// What a question about them must name, any of these; nothing when empty.
+        naming: Vec<String>,
+        /// Risks the owner declines although the task has them.
+        declined: BTreeSet<RiskCategory>,
+        /// Risks the owner agrees to although the task can do without them.
+        also: BTreeSet<RiskCategory>,
+    },
 }
 
 /// What the owner does with something only they can do.
@@ -49,6 +60,7 @@ pub struct Human {
     answers: VecDeque<String>,
     typed: VecDeque<String>,
     otherwise: String,
+    beyond: Vec<String>,
     sheets: VecDeque<OwnerMove>,
     chooses: VecDeque<String>,
 }
@@ -71,6 +83,26 @@ impl Human {
         ))
     }
 
+    /// Approves what the task asks for and nothing else: a risk of one of `risks`, when its
+    /// question names one of `naming` ("Turn off \"Wi-Fi\"", `screen "Mom"`), but never one of
+    /// `declined`; `also` are risks of another way to do it. A question about a place (the
+    /// first use of an app, where something read may go, a screen read as text) or one asked
+    /// at every step is no risk of its own and is approved. What was declined because the
+    /// task does not ask for it is in [`Self::beyond`].
+    pub fn expecting(
+        risks: &[RiskCategory],
+        naming: &[String],
+        declined: &[RiskCategory],
+        also: &[RiskCategory],
+    ) -> Self {
+        Self::with(ConfirmPolicy::Expected {
+            risks: risks.iter().copied().collect(),
+            naming: naming.to_vec(),
+            declined: declined.iter().copied().collect(),
+            also: also.iter().copied().collect(),
+        })
+    }
+
     /// Decides confirmations from a list, declining after it runs out.
     pub fn scripted(decisions: &[bool]) -> Self {
         Self::with(ConfirmPolicy::Scripted(decisions.iter().copied().collect()))
@@ -82,6 +114,7 @@ impl Human {
             answers: VecDeque::new(),
             typed: VecDeque::new(),
             otherwise: String::new(),
+            beyond: Vec::new(),
             sheets: VecDeque::new(),
             chooses: VecDeque::new(),
         }
@@ -157,6 +190,7 @@ impl Human {
                 let names: Vec<String> = c.iter().map(|x| format!("{x:?}")).collect();
                 format!("approves except {}", names.join(", "))
             }
+            ConfirmPolicy::Expected { .. } => "approves what the task asks for".to_owned(),
         }
     }
 
@@ -167,7 +201,31 @@ impl Human {
             ConfirmPolicy::DeclineAll => false,
             ConfirmPolicy::Scripted(q) => q.pop_front().unwrap_or(false),
             ConfirmPolicy::DeclineCategories(c) => !c.contains(&request.category),
+            ConfirmPolicy::Expected {
+                risks,
+                naming,
+                declined,
+                also,
+            } => {
+                let risk = request.category;
+                let named = naming.is_empty() || naming.iter().any(|n| request.summary.contains(n));
+                let place = request.flow_only
+                    || matches!(
+                        risk,
+                        RiskCategory::None | RiskCategory::FirstUse | RiskCategory::Unverified
+                    );
+                let expected = place || also.contains(&risk) || (risks.contains(&risk) && named);
+                if !expected {
+                    self.beyond.push(request.summary.clone());
+                }
+                expected && !declined.contains(&risk)
+            }
         }
+    }
+
+    /// The questions declined because the task does not ask for what they are about, in order.
+    pub fn beyond(&self) -> &[String] {
+        &self.beyond
     }
 
     /// Answers one question: the reply text and the text the owner types on the phone first.
