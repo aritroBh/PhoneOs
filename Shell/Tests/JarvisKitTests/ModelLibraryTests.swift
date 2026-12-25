@@ -275,6 +275,29 @@ struct ModelDownloadRulesTests {
             defer { h.cleanUp() }
             await h.library.start()
             #expect(h.item()?.obstacle == "It needs 6.0 GB of memory, and iOS leaves Jarvis 2.7 GB for a model.")
+            // So no other installation is recommended for it.
+            #expect(h.library.memoryNote == "iOS lets Jarvis use at most \(limit == 3_376 ? "3.5" : "6.4") GB of memory as it is installed now, "
+                + "and installing it another way makes no room for a larger model: only a smaller one helps.")
+        }
+    }
+
+    @Test("where iOS gives less than an iPhone 17 Pro's normal limit, a larger one can make room: the page says so, and only when a model does not fit")
+    func moreMemoryCanHelp() async {
+        let content = modelBytes(3_500)
+        var large = modelEntry("large", content: content, name: "Large"), larger = modelEntry("larger", content: content, name: "Larger")
+        (large.memoryBytes, larger.memoryBytes) = (2_000_000_000, 3_000_000_000)
+        let h = LibraryHarness("more-memory", content: content, catalog: [larger, large, modelEntry(content: content)], memoryLimit: 2_048 << 20)
+        defer { h.cleanUp() }
+        await h.library.start()
+        // (The largest would not fit then either; the next one would.)
+        #expect(h.library.memoryNote == "iOS lets Jarvis use at most 2.1 GB of memory as it is installed now: a smaller model helps, "
+            + "and so does, on some iPhones, installing Jarvis with Xcode, AltStore or iloader.")
+
+        for limit in [3_376 << 20, nil] as [Int64?] {
+            let fits = LibraryHarness("enough-memory", content: content, catalog: [large], memoryLimit: limit)
+            defer { fits.cleanUp() }
+            await fits.library.start()
+            #expect(fits.item()?.obstacle == nil && fits.library.memoryNote == nil)
         }
     }
 

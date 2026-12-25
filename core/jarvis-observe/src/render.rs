@@ -268,7 +268,11 @@ fn header(screen: &CompactScreen) -> String {
     };
     if screen.keyboard_visible {
         out.push_str("\nKeyboard: visible");
-        // The Return key's label only when it says more than "return" (a "send" key sends).
+        // The Return key's label only when it says more than "return" (a "send" key sends), and
+        // with it how the key is pressed, as the rule about `type` in the system prompt writes
+        // it: the key is no row, and a real model that wanted to press "go" looked for one and
+        // tapped something else, three times in one task (REAL-8). It takes as many tokens as
+        // the name alone did (` (Return key: "go")`).
         if let Some(key) = screen
             .cues
             .return_key
@@ -276,7 +280,7 @@ fn header(screen: &CompactScreen) -> String {
             .map(str::trim)
             .filter(|k| !k.is_empty() && !k.eq_ignore_ascii_case("return"))
         {
-            out.push_str(&format!(" (Return key: \"{}\")", escape(key)));
+            out.push_str(&format!(", \"{}\" = submit:true", escape(key)));
         }
     }
     if let Some((page, count)) = screen.cues.page {
@@ -401,12 +405,10 @@ fn static_text_omission_order(screen: &CompactScreen) -> Vec<usize> {
 /// Renders the screen as prompt text within `budget_tokens` (see [`estimate_tokens`]).
 ///
 /// First line `App: Name (bundle.id)`, then `Keyboard: visible` when up (with
-/// `(Return key: "send")` when the Return key reads anything but "return"), then one line per
-/// element, e.g. `[4] TextField "Email" value="a@b.c" (focused)`. Over budget, it degrades in
-/// order: truncate long labels and values; omit static texts far from interactive elements
-/// (`… N static texts omitted`); drop elements from the bottom
-/// (`… N more elements below; scroll down`). Element indices are never
-/// renumbered. If even the header and footer exceed the budget, those alone are returned.
+/// `, "send" = submit:true` when the Return key reads anything but "return"), then one
+/// line per element, e.g. `[4] TextField "Email" value="a@b.c" (focused)`. Over budget, it degrades in order: truncate long labels and values; omit static
+/// texts far from interactive elements (`… N static texts omitted`); drop elements from the
+/// bottom (`… N more elements below; scroll down`). Element indices are never renumbered. If even the header and footer exceed the budget, those alone are returned.
 ///
 /// The back button of the navigation bar has the flag `back`: iOS labels it with the previous
 /// page's title.
