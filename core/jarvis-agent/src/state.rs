@@ -322,6 +322,10 @@ pub(crate) struct TypeCheck {
     pub repairs: u32,
     /// How many of them typed (the others only deleted).
     pub retyped: u32,
+    /// The text goes on key by key: sending it as a whole lost characters again.
+    pub by_keys: bool,
+    /// How many times in a row other keys were brought up for the next character.
+    pub turned: u8,
     /// How far the text had come at the last repair: the next one needs it to be further, so
     /// a field that takes no more, or changes the text each time, ends it.
     pub came: Option<Came>,

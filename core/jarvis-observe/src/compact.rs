@@ -55,6 +55,7 @@ use jarvis_safety::{floating_bar, system_bar, takes_taps, tallest_bottom_bar};
 
 use crate::fingerprint::{fnv1a64, identity_key, FingerprintAssigner, Fnv64};
 use crate::indicator::{holds_only_its_bar, indicator};
+use crate::keys::{typing_keys, TypingKey};
 use crate::layout::{addr, is_content_role, is_input_assistant, Layout, Quiet, RawIndex};
 use crate::yields::{is_title_of, Yields};
 
@@ -1333,6 +1334,11 @@ pub(crate) struct ReturnKey {
     pub kind: Option<&'static str>,
 }
 
+/// Whether iOS gives this identifier to a Return key.
+pub(crate) fn names_return_key(identifier: &str) -> bool {
+    return_key_type_of(identifier).is_some()
+}
+
 /// `keyboard`'s Return key: the key or button **inside the `Keyboard` subtree** whose
 /// identifier names a Return-key type (audit C1: what UIKit reports, whatever the system
 /// language), else the one whose whole label is a known Return-key label (no type then).
@@ -1488,6 +1494,9 @@ pub struct CompactView {
     /// lists the same element in the same place wherever it is scrolled to; this is another
     /// one then.
     pub position: u64,
+    /// The keys of the keyboard on screen that type a character when they are touched. Empty
+    /// without a keyboard, and when there is more than one: which one types is not known then.
+    pub keys: Vec<TypingKey>,
     /// Thirteenth review: one mark per text input that holds text (not inside the keyboard
     /// or the input assistant; behind an alert or sheet too), in node order: a hash of its
     /// value, or for a secure field a hash of its length only (the secret is never kept).
@@ -1896,6 +1905,10 @@ fn view_of(screen: &Screen, layout: Layout<'_>) -> CompactView {
             .iter()
             .filter_map(|k| k.kind)
             .any(|k| Some(k) != return_key.kind);
+    let typing = match layout.keyboards.as_slice() {
+        [one] if !layout.odd_keyboards => typing_keys(one),
+        _ => Vec::new(),
+    };
     let ordinals = walker.ordinals;
     // A suggestion lies in the keyboard's area, where nothing else is listed: it is shown
     // where it is on screen.
@@ -2074,6 +2087,7 @@ fn view_of(screen: &Screen, layout: Layout<'_>) -> CompactView {
         inputs,
         texts,
         position: position.finish(),
+        keys: typing,
         input_marks,
         webviews,
         rows,
