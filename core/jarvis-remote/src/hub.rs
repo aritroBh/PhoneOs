@@ -31,6 +31,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use jarvis_proto::{ConfirmRequest, Outcome, OutcomeStatus, Progress, RiskCategory};
+use jarvis_safety::contains_secret;
 use jarvis_viewer::delta::DeltaClass;
 use jarvis_viewer::{DeltaEncoder, ViewerTimeline};
 use serde::{Deserialize, Serialize};
@@ -179,6 +180,8 @@ pub const MAX_SCREEN_TEXT_CHARS: usize = 4_000;
 pub const MAX_SUMMARY_CHARS: usize = 500;
 /// Most catalog entries kept per list.
 pub const MAX_CATALOG_ENTRIES: usize = 64;
+/// Longest description in the catalog (of an entry, or of a value it asks for), in characters.
+pub const MAX_CATALOG_TEXT_CHARS: usize = 200;
 
 /// Why the hub closed a connection. For the shell and the audit log only: the remote is
 /// told nothing, it just sees the connection close.
@@ -3465,19 +3468,21 @@ fn clean_args(args: BTreeMap<String, String>) -> Option<BTreeMap<String, String>
 
 /// What devices may list and run. A name is often the words of a task the owner typed, and the
 /// id repeats it: an entry with something in either that no device is told (a card number, a
-/// labelled code) is left out, so no device can run it.
+/// labelled code) is left out, so no device can run it. In the other texts it is masked.
 fn clean_catalog(entries: Vec<CatalogEntry>) -> Vec<CatalogEntry> {
-    let secret = |text: &str| redact_text(text, usize::MAX) != clean_text(text, usize::MAX, false);
+    let secret = |text: &str| contains_secret(&clean_text(text, usize::MAX, false));
     entries
         .into_iter()
         .filter(|e| !e.id.is_empty() && e.id.chars().count() <= MAX_ID_CHARS)
         // The id has the letters and digits of the name, and "-" between them.
         .filter(|e| !secret(&e.name) && !secret(&e.id) && !secret(&e.id.replace('-', " ")))
         .take(MAX_CATALOG_ENTRIES)
-        .map(|e| CatalogEntry {
-            id: e.id,
-            name: redact_text(&e.name, 64),
-            summary: redact_text(&e.summary, 200),
+        .map(|mut e| {
+            e.summary = redact_text(&e.summary, MAX_CATALOG_TEXT_CHARS);
+            for p in &mut e.params {
+                p.description = redact_text(&p.description, MAX_CATALOG_TEXT_CHARS);
+            }
+            e.cleaned()
         })
         .collect()
 }

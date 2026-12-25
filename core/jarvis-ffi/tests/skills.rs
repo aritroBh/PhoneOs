@@ -517,3 +517,53 @@ fn learned_flows_reads_the_memory_once_however_many_tasks_there_are() {
     println!("one task {one:.4} s, 200 tasks {all:.4} s");
     assert!(all < one * 60.0, "one task {one} s, 200 tasks {all} s");
 }
+
+/// A device that fills in a skill of another phone has the list's parameters only, not the
+/// skill: what the phone would refuse is told before it is sent.
+#[test]
+fn the_values_of_a_skill_are_checked_before_it_starts() {
+    let param = |name: &str, required| SkillParam {
+        name: name.into(),
+        description: String::new(),
+        required,
+    };
+    let params = vec![
+        param("who", true),
+        param("message", true),
+        param("sign_off", false),
+    ];
+    let problem = |values: &[(&str, &str)]| {
+        let values = values
+            .iter()
+            .map(|(k, v)| ((*k).into(), (*v).into()))
+            .collect();
+        skill_values_problem(params.clone(), values)
+    };
+    assert_eq!(
+        problem(&[("who", "Mum"), ("message", "On my way")]).unwrap(),
+        None
+    );
+    // Blank is missing, and what may be left out is not asked for.
+    assert_eq!(
+        problem(&[("message", " \u{200B}\n")]).unwrap(),
+        Some(SkillValuesProblem::Missing {
+            names: vec!["who".into(), "message".into()]
+        })
+    );
+    assert_eq!(
+        problem(&[("who", "Mum"), ("message", &"a".repeat(501))]).unwrap(),
+        Some(SkillValuesProblem::TooLong {
+            name: "message".into(),
+            limit: 500
+        })
+    );
+    // A value it does not ask for is a mistake of the caller.
+    assert!(matches!(
+        problem(&[("who", "Mum"), ("message", "Hi"), ("other", "x")]),
+        Err(JarvisError::InvalidSkill { .. })
+    ));
+    assert_eq!(
+        skill_values_problem(vec![], Default::default()).unwrap(),
+        None
+    );
+}

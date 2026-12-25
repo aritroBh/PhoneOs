@@ -88,6 +88,12 @@ public struct ConnectionSettings: Codable, Sendable, Equatable {
         return nil
     }
 
+    /// Whether `shortcut` is listed as it is: saving it again would change nothing.
+    public func lists(_ shortcut: ListedShortcut) -> Bool {
+        var tried = self
+        return (try? tried.save(shortcut)) != nil && tried == self
+    }
+
     public mutating func removeShortcut(id: UUID) {
         shortcuts.removeAll { $0.id == id }
     }

@@ -36,6 +36,8 @@ enum RemoteStep: Equatable, Sendable {
 
 enum RemoteDeviceStep: Equatable, Sendable {
     case starts(String), stops, answers(Bool)
+    /// It runs the phone's skill, or its workflow.
+    case runsSkill, runsWorkflow
     /// Everything gets through, or nothing.
     case line(Bool)
     /// iOS keeps it out of the local network, or no longer does.
@@ -61,6 +63,8 @@ private final class RemoteDevice {
     // Since it was paired or its Jarvis opened:
     var sent: Set<String> = []
     private(set) var returned: Set<String> = []
+    /// The phone's skills and workflows it asked for, and those that began.
+    var runs = (asked: 0, begun: 0)
     /// Tasks that ended.
     var ended = 0
     /// Ends it may be told once more: opened again, it does not know which it has shown.
@@ -87,10 +91,27 @@ private final class RemoteDevice {
         }
     }
 
+    /// The phone's clock runs ten times as fast here (`RemoteWorld`), so on a busy computer it gives a
+    /// handshake up after a second and says so in its log. That says nothing about remote control: the
+    /// owner taps Pair again.
     func pair() async throws {
-        c.forget()
-        (sent, returned, ended, again) = ([], [], 0, 0)
-        id = try await r.pair(c)
+        let giveUp = ContinuousClock.now + .seconds(20)
+        while true {
+            c.forget()
+            (sent, returned, runs, ended, again) = ([], [], (0, 0), 0, 0)
+            let before = handshakesGivenUp
+            do {
+                id = try await r.pair(c)
+                return
+            } catch {
+                guard handshakesGivenUp != before, ContinuousClock.now < giveUp else { throw error }
+            }
+        }
+    }
+
+    /// Several of them within a minute are one line with a number.
+    private var handshakesGivenUp: [String] {
+        r.service.audit.entries.map(\.text).filter { $0.contains(RemoteAuditText.describe(CloseReason.handshakeTimeout)) }
     }
 
     func openAgain() {
@@ -98,7 +119,7 @@ private final class RemoteDevice {
         c.disconnect()
         c = Self.model(r, line, secrets)
         listen()
-        (sent, returned, ended, again) = ([], [], 0, 1)
+        (sent, returned, runs, ended, again) = ([], [], (0, 0), 0, 1)
         c.activate()
     }
 
@@ -120,6 +141,8 @@ private final class RemoteDevice {
 private final class RemoteWorld {
     /// On the page the phone reads, on its lock screen, and in the model's own words at the end.
     private static let page = "PAGE-SECRET", notice = "LOCK-SECRET", result = "Wi-Fi is off"
+    /// What only the list of the phone's skills says.
+    private static let listed = "LIST-SECRET"
 
     private let phone = StagedPhone(words: page, notice: notice)
     private let gate = StartGate()
@@ -156,6 +179,7 @@ private final class RemoteWorld {
             StepDraft(kind: .runTask, text: "Turn off Wi-Fi"), StepDraft(kind: .askOwner, text: "Go on?"),
             StepDraft(kind: .runTask, text: "Ask me which network"),
         ])).id
+        _ = try? r.base.skills.save(SkillDraft(name: "Lights out", summary: Self.listed, triggers: ["turn off wi-fi"]))
         r.base.center.observe { [weak self] event in self?.saw(event) }
         gate.onLook = { [weak self] in if let self { self.hubAtLook = self.r.hubsMade } }
     }
@@ -169,7 +193,9 @@ private final class RemoteWorld {
         switch event {
         case .sessionStarted(let session):
             waitsForUnlock = false
-            started.insert(session.text)
+            if session.skill == nil { started.insert(session.text) } else { began(session.origin) }
+        case .workflowStarted(let slot):
+            began(slot.origin)
         case .session(_, .update(.progress(let progress))):
             waitsForUnlock = progress.waitingForUnlock
         case .sessionFinished(let session, let outcome):
@@ -183,9 +209,17 @@ private final class RemoteWorld {
             if hubAtLook != r.hubsMade { last = nil }
         case .workflowFinished(let slot, let outcome):
             ended(slot.origin, RemoteControlService.outcome(outcome).status)
+        case .workflowRefused(let slot, _):
+            guard slot.origin.remoteDeviceId != nil else { break }
+            ended(slot.origin, .failed)
+            if hubAtLook != r.hubsMade { last = nil }
         default:
             break
         }
+    }
+
+    private func began(_ origin: TaskOrigin) {
+        devices.first { $0.id == origin.remoteDeviceId }?.runs.begun += 1
     }
 
     private func ended(_ origin: TaskOrigin, _ status: OutcomeStatus) {
@@ -201,7 +235,7 @@ private final class RemoteWorld {
         do {
             for d in devices { try await d.pair() }
         } catch {
-            return problems.append("could not pair: \(error)")
+            return problems.append("could not pair: \(error); the phone noted \(r.service.audit.entries.prefix(8).map(\.text))")
         }
         for (n, step) in steps.enumerated() where problems.isEmpty {
             await play(step)
@@ -236,6 +270,14 @@ private final class RemoteWorld {
     private func play(_ step: RemoteDeviceStep, _ d: RemoteDevice) async {
         switch step {
         case .starts(let text): if (try? d.c.startTask(text)) != nil { d.sent.insert(text) }
+        case .runsSkill:
+            guard (try? d.c.runSkill("lights-out")) != nil else { break }
+            d.runs.asked += 1
+            reach("skill from a device")
+        case .runsWorkflow:
+            guard let workflow, (try? d.c.runWorkflow(workflow)) != nil else { break }
+            d.runs.asked += 1
+            reach("workflow from a device")
         case .stops: try? d.c.stop()
         case .answers(let yes):
             if (try? d.c.answer(approved: yes, to: d.c.state.question?.requestId)) != nil { reach("answered on a device") }
@@ -280,12 +322,14 @@ private final class RemoteWorld {
     private func remove(_ d: RemoteDevice, away: Bool) async {
         guard r.service.isOn else { return }
         let center = r.base.center, old = d.id
+        // Of a workflow's task the workflow says who asked for it.
+        let asker = { (center.workflow?.origin ?? center.session?.origin)?.remoteDeviceId }
         do {
             if away { d.line.cut() }
-            let other = center.session.flatMap { $0.origin.remoteDeviceId == old || center.isStopping ? nil : $0.id }
+            let other = center.session.flatMap { asker() == old || center.isStopping ? nil : $0.id }
             try r.service.revoke(deviceId: old)
             if let other, center.session?.id != other || center.isStopping { return problems.append("removing a device stopped the task of another") }
-            guard await soon({ center.session?.origin.remoteDeviceId != old }) else { return problems.append("the task of a removed device goes on") }
+            guard await soon({ asker() != old }) else { return problems.append("the task of a removed device goes on") }
             d.line.cut(false)
             d.line.refuse(false)
             if away {
@@ -367,6 +411,7 @@ private final class RemoteWorld {
         let hears = may != .device(start: false, progress: false) && (may.seeProgress || running?.remoteDeviceId == d.id)
         if s.isBusy != (running != nil && hears) { return "it shows \(s.activity); on the phone runs \(String(describing: running))" }
         if s.isSendingTask { return "a task is still on its way" }
+        if may.startTasks != (s.catalog?.skills.map(\.summary) == [Self.listed]) { return "it has the list \(String(describing: s.catalog))" }
         if s.stop == .asked || (s.stop != nil && !s.isBusy) { return "a Stop of nothing: \(String(describing: s.stop))" }
 
         let asked = center.broker.pendingConfirmation?.request
@@ -399,7 +444,7 @@ private final class RemoteWorld {
         }
         // A device that does not know whether the phone took its task cannot tell an end it has
         // shown from that task's (the phone repeats one for 15 s).
-        let unsure = d.returned.subtracting(started).count + d.again
+        let unsure = d.returned.subtracting(started).count + max(0, d.runs.asked - d.runs.begun) + d.again
         let ends = s.entries.filter { $0.kind == .outcome }.count
         if ends > d.ended + unsure { return "\(ends) ends of \(d.ended) tasks: \(s.entries.map(\.text))" }
         return nil
@@ -410,7 +455,11 @@ private final class RemoteWorld {
     private func heldWithoutPermission(_ d: RemoteDevice) -> String? {
         let held = d.held
         if held.contains(where: { $0.contains(Self.notice) }) { return "the lock screen reached it" }
-        guard d.c.isWelcomed, let may = d.c.state.permissions, !may.seeScreenText else { return nil }
+        guard d.c.isWelcomed, let may = d.c.state.permissions else { return nil }
+        if !may.startTasks, let place = held.first(where: { $0.contains(Self.listed) }) {
+            return "the list without \u{201C}Start and stop tasks\u{201D}, in \(place)"
+        }
+        guard !may.seeScreenText else { return nil }
         // A question it may answer names the app; the picture never does without that permission.
         for secret in [Self.page, Self.result, DemoPhone.bundleId] {
             let places = secret == DemoPhone.bundleId ? held.suffix(1) : held[...]
@@ -432,9 +481,11 @@ struct RemoteRandomTests {
         n += 1
         let d = r.below(2)
         let text = r.pick(["Turn off Wi-Fi", "Turn off Wi-Fi", "Delete my account", "Ask me which network"]) + " \(n)"
-        let start: RemoteStep = switch r.below(10) {
+        let start: RemoteStep = switch r.below(13) {
         case 0..<6: .device(d, .starts(text))
         case 6..<9: .ownerStarts(text)
+        case 9, 10: .device(d, .runsSkill)
+        case 11: .device(d, .runsWorkflow)
         default: .workflow
         }
         let answer: RemoteStep = r.chance(50) ? .device(r.chance(70) ? d : 1 - d, .answers(r.chance(80))) : .phoneAnswers(r.chance(80))
@@ -580,7 +631,8 @@ struct RemoteRandomTests {
         // A few runs of one seed, to look at a failure, need not get everywhere.
         guard Self.number("JARVIS_REMOTE_RUNS", 60) >= 60 else { return }
         for what in ["at rest", "running on a device", "workflow on a device", "question on a device", "answerable on a device", "answered on a device",
-                     "waiting on a device", "watched steps", "end on a device", "paired again", "shut out", "opened again"] {
+                     "waiting on a device", "watched steps", "end on a device", "paired again", "shut out", "opened again",
+                     "skill from a device", "workflow from a device"] {
             #expect(all[what, default: 0] > 0, "no run got to: \(what)")
         }
     }

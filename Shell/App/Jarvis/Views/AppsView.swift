@@ -140,7 +140,8 @@ struct AppsView: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Runner")
                 .accessibilityIdentifier("apps.runnerKind")
-                LabeledField(label: "Address of the runner", text: $model.settings.runnerBaseURL, identifier: "apps.runnerURL")
+                AddressField(label: "Address of the runner", address: $model.settings.runnerBaseURL,
+                             isInUse: model.settings.runnerKind == .textRunner, identifier: "apps.runnerURL")
             }
         }
         .padding(.horizontal, Theme.gutter)
@@ -300,6 +301,40 @@ struct LabeledField: View {
                 .accessibilityLabel(label)
                 .accessibilityIdentifier(identifier)
         }
+    }
+}
+
+/// The address of a model server or a runner. While it is in use, what is typed counts with a
+/// button: iOS asks for every change of it, each key would be one, and half of an address can be
+/// another computer's.
+struct AddressField: View {
+    var label: String
+    @Binding var address: String
+    var isInUse: Bool
+    var identifier: String
+    /// What is to be said of the address that stands there.
+    var warning: (String) -> String? = { _ in nil }
+    /// Not in use yet.
+    @State private var typed: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.gap) {
+            LabeledField(label: label, text: Binding(get: { typed ?? address }, set: { if isInUse { typed = $0 } else { address = $0 } }),
+                         identifier: identifier)
+            if let warning = warning(typed ?? address) {
+                Text(warning)
+                    .font(Theme.meta)
+                    .foregroundStyle(Theme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("\(identifier).warning")
+            }
+            if let typed, typed != address {
+                Button("Use this address") { address = typed }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("\(identifier).use")
+            }
+        }
+        .onChange(of: address) { typed = nil }
     }
 }
 

@@ -124,6 +124,8 @@ enum GalleryScreens {
         .then("shortcut-remove", .tap("shortcut.edit.remove"), .waitName("Take it off the list?")),
         .start("shortcut-new", .tab("Control"), .tap("control.connections"), .tap("connections.addShortcut"), .bar("Save"), .wait("shortcut.edit.error")),
         .then("shortcut-tried", .type("Log water", into: "shortcut.edit.name"), .tap("shortcut.test"), .show("shortcut.test.result")),
+        .start("shortcut-refused", with: ["-jarvis-owner-refuses"], .tab("Control"), .tap("control.connections"), .tap("connections.addShortcut"),
+               .type("Log water", into: "shortcut.edit.name"), .bar("Save"), .wait("settings.refused")),
     ]
 
     private static let model = "test-model-one"
@@ -172,13 +174,14 @@ enum GalleryScreens {
     ]
 
     static let controller: [GalleryScreen] = [
-        .start("controller-pair", pages: true, .tab("Control"), .tap("control.remote"), .tap("remote.controlAnother"), .wait("controller.title")),
+        .start("controller-pair", with: [examples], pages: true, .tab("Control"), .tap("control.remote"), .tap("remote.controlAnother"), .wait("controller.title")),
         .then("controller-waiting", .tap("controller.qa.pairHere"), .wait("controller.confirmCheck")),
         .then("remote-confirm-device", .back, .show("remote.pending.0.confirm")),
         .then("controller-numbers", .tap("remote.pending.0.confirm"), .wait("remote.device.0"), .tap("remote.controlAnother"), .show("controller.checkMatched")),
-        .then("controller-connected", pages: true, .tap("controller.checkMatched"), .gone("controller.check")),
+        .then("controller-connected", pages: true, .tap("controller.checkMatched"), .gone("controller.check"), .wait("controller.skill.send-the-shopping-list")),
+        .then("controller-skill-values", .tap("controller.skill.send-the-shopping-list"), .wait("controller.form.title")),
         // The other phone's Remote control goes off: after two tries its new address is asked for.
-        .then("controller-not-found", pages: true, .back, .turnOff("remote.enabled"), .tap("remote.controlAnother"), .wait("controller.newAddress")),
+        .then("controller-not-found", pages: true, .tap("controller.form.cancel"), .gone("controller.form.title"), .back, .turnOff("remote.enabled"), .tap("remote.controlAnother"), .wait("controller.newAddress")),
     ]
 
     /// No simulator has a camera: what it would show stays black.

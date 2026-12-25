@@ -268,6 +268,9 @@ private struct ShortcutEditorView: View {
     @State private var isTesting = false
     @State private var testResult: ShortcutTest?
     @State private var confirmingRemoval = false
+    /// Save was touched. The form closes once the Shortcut counts: iOS may ask first whether it is
+    /// the owner, and after a no everything that was typed is still there.
+    @State private var isSaving = false
 
     init(initial: ListedShortcut) {
         _draft = State(initialValue: initial)
@@ -334,8 +337,11 @@ private struct ShortcutEditorView: View {
         .interactiveDismissDisabled(draft != initial)
         // Once Save was refused, the form says what is wrong with it now, until nothing is.
         .onChange(of: draft) { _, changed in
+            isSaving = false
             if problem != nil { problem = model.settings.connections.problem(with: changed) }
         }
+        .onChange(of: isSaving && model.settings.connections.lists(draft)) { _, isSaved in if isSaved { dismiss() } }
+        .saysRefusedChanges()
     }
 
     private func footnote(_ text: String) -> some View {
@@ -405,6 +411,7 @@ private struct ShortcutEditorView: View {
 
     private func save() {
         problem = model.saveShortcut(draft)
-        if problem == nil { dismiss() } else { refusals += 1 }
+        isSaving = problem == nil
+        if problem != nil { refusals += 1 }
     }
 }
