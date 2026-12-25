@@ -189,6 +189,7 @@ use crate::typing::{
     arrived_inside, begins_like, check_typed, may_go_on, repair, MismatchKind, Repair, TypedVerdict,
 };
 
+mod offers;
 mod routine;
 
 use routine::Fit;
@@ -4168,7 +4169,7 @@ impl Session {
     /// Why the request just built cannot be sent ([`prompt::does_not_fit`]).
     fn does_not_fit(&self, request: &ModelRequest) -> Option<String> {
         let shows_a_row = match &self.conversation {
-            Some(talk) => talk.numbers().next().is_some(),
+            Some(talk) => talk.rows().next().is_some(),
             None => prompt::last_element(&request.user) > 0,
         };
         let blind =
@@ -4290,15 +4291,16 @@ impl Session {
         } else {
             Vec::new()
         };
-        // What this prompt shows: the elements in front of the model, by the numbers it knows
-        // them by, and a tool when there was room for one.
-        let (system, turns, user, elements) = match conversation {
+        // What this prompt shows: the elements in front of the model, each with the number it
+        // knows it by, and a tool when there was room for one.
+        let (system, turns, user, rows): (_, _, _, Vec<(u32, u32)>) = match conversation {
             None => {
                 let model = &self.config.model;
                 let (system, user) = prompt::build(&parts, model, max_tokens, self.thought);
                 let marked = marks.iter().map(|m| m.index).max().unwrap_or(0);
-                let elements = Numbers::up_to(prompt::last_element(&user).max(marked));
-                (system, Vec::new(), user, elements)
+                let last = prompt::last_element(&user).max(marked);
+                let rows = (1..=last).map(|index| (index, index)).collect();
+                (system, Vec::new(), user, rows)
             }
             Some(talk) => {
                 let system = prompt::conversation_system_prompt(
@@ -4320,11 +4322,10 @@ impl Session {
                     m.index = number.unwrap_or(m.index);
                     number.is_some()
                 });
-                (system, turns, user, Numbers::of(talk.numbers()))
+                (system, turns, user, talk.rows().collect())
             }
         };
-        let offer = Offer {
-            elements,
+        let offer = self.config.model.supports_grammar.then(|| Offer {
             tools: turns
                 .iter()
                 .map(|t| &t.user)
@@ -4333,8 +4334,8 @@ impl Session {
             vision: self.config.model.supports_vision && !self.own_hidden,
             picture: vision,
             thought: self.thought,
-        };
-        let grammar = self.config.model.supports_grammar;
+            ..self.offer_on(&rows)
+        });
         ModelRequest {
             system,
             turns,
@@ -4342,8 +4343,8 @@ impl Session {
             marks,
             image: screenshot,
             max_tokens,
-            grammar: grammar.then(|| action_gbnf_for(&offer)),
-            json_schema: grammar.then(|| action_json_schema_for(&offer)),
+            grammar: offer.as_ref().map(action_gbnf_for),
+            json_schema: offer.as_ref().map(action_json_schema_for),
             kind: if vision {
                 RequestKind::Vision
             } else {

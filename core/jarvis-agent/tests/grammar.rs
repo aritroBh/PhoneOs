@@ -1,8 +1,9 @@
 //! The prompt, the JSON schema, the GBNF grammar and the parser accept the same replies.
 //!
-//! The grammar's own text is read here and followed: it writes random replies, each of which
-//! the parser has to read as exactly the action it spells, and it is asked whether it allows
-//! a given one. What `jarvis-llm` and a llama.cpp server do with the same text was checked
+//! The grammar's own text is read (`jarvis_testkit::gbnf`) and followed: it writes random
+//! replies, each of which the parser has to read as exactly the action it spells, and it is asked
+//! whether it allows a given one. What `jarvis-llm` and a llama.cpp server do with the same text
+//! was checked
 //! with llama.cpp itself (docs/MODEL-EVAL.md, *Schema and grammar*).
 
 #![allow(
@@ -20,330 +21,16 @@ use std::fmt;
 use common::schema_allows;
 use jarvis_agent::{
     action_examples, action_gbnf_for, action_json_schema_for, action_names, parse_model_output,
-    system_prompt, Numbers, Offer, ParseError,
+    system_prompt, Drag, Numbers, Offer, ParseError,
 };
 use jarvis_proto::fixtures::random::Rng;
 use jarvis_proto::{Action, Direction};
+use jarvis_testkit::gbnf::Grammar;
 use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
 
-// ------------------------------------------------------------------------------------------
-// GBNF, as far as the core uses it.
-// ------------------------------------------------------------------------------------------
-
-#[derive(Debug, Clone)]
-enum Node {
-    Text(Vec<char>),
-    /// Ranges, and whether everything but them is meant.
-    Class(Vec<(char, char)>, bool),
-    Rule(String),
-    Seq(Vec<Node>),
-    Alt(Vec<Node>),
-    /// At least, at most.
-    Repeat(Box<Node>, usize, Option<usize>),
-}
-
-struct Grammar {
-    rules: BTreeMap<String, Node>,
-    /// Rules to go through at least until a rule is written out.
-    depth: BTreeMap<String, usize>,
-}
-
-struct Reader<'a> {
-    s: &'a [char],
-    i: usize,
-}
-
-impl Reader<'_> {
-    fn space(&mut self) {
-        while self.s.get(self.i) == Some(&' ') {
-            self.i += 1;
-        }
-    }
-
-    fn peek(&mut self) -> Option<char> {
-        self.space();
-        self.s.get(self.i).copied()
-    }
-
-    /// One character of a text or a class, with its escapes.
-    fn escaped(&mut self) -> char {
-        let c = self.s[self.i];
-        self.i += 1;
-        if c != '\\' {
-            return c;
-        }
-        let e = self.s[self.i];
-        self.i += 1;
-        match e {
-            'x' => {
-                let hex: String = self.s[self.i..self.i + 2].iter().collect();
-                self.i += 2;
-                char::from_u32(u32::from_str_radix(&hex, 16).unwrap()).unwrap()
-            }
-            'n' => '\n',
-            '"' | '\\' | ']' | '[' => e,
-            other => panic!("escape \\{other}"),
-        }
-    }
-
-    fn alternatives(&mut self) -> Node {
-        let mut out = vec![self.sequence()];
-        while self.peek() == Some('|') {
-            self.i += 1;
-            out.push(self.sequence());
-        }
-        if out.len() == 1 {
-            out.remove(0)
-        } else {
-            Node::Alt(out)
-        }
-    }
-
-    fn sequence(&mut self) -> Node {
-        let mut out = Vec::new();
-        while let Some(c) = self.peek() {
-            let node = match c {
-                '|' | ')' => break,
-                '"' => {
-                    self.i += 1;
-                    let mut text = Vec::new();
-                    while self.s[self.i] != '"' {
-                        text.push(self.escaped());
-                    }
-                    self.i += 1;
-                    Node::Text(text)
-                }
-                '[' => {
-                    self.i += 1;
-                    let not = self.s[self.i] == '^';
-                    self.i += usize::from(not);
-                    let mut ranges = Vec::new();
-                    while self.s[self.i] != ']' {
-                        let from = self.escaped();
-                        let to = if self.s[self.i] == '-' && self.s[self.i + 1] != ']' {
-                            self.i += 1;
-                            self.escaped()
-                        } else {
-                            from
-                        };
-                        ranges.push((from, to));
-                    }
-                    self.i += 1;
-                    Node::Class(ranges, not)
-                }
-                '(' => {
-                    self.i += 1;
-                    let inner = self.alternatives();
-                    assert_eq!(self.peek(), Some(')'));
-                    self.i += 1;
-                    inner
-                }
-                c if c.is_ascii_alphanumeric() => {
-                    let from = self.i;
-                    while self
-                        .s
-                        .get(self.i)
-                        .is_some_and(|c| c.is_ascii_alphanumeric() || *c == '-')
-                    {
-                        self.i += 1;
-                    }
-                    Node::Rule(self.s[from..self.i].iter().collect())
-                }
-                other => panic!("{other:?} in the grammar"),
-            };
-            out.push(self.repeated(node));
-        }
-        if out.len() == 1 {
-            out.remove(0)
-        } else {
-            Node::Seq(out)
-        }
-    }
-
-    fn repeated(&mut self, node: Node) -> Node {
-        let (min, max) = match self.s.get(self.i) {
-            Some('?') => (0, Some(1)),
-            Some('*') => (0, None),
-            Some('+') => (1, None),
-            Some('{') => {
-                let end = self.i + self.s[self.i..].iter().position(|c| *c == '}').unwrap();
-                let inside: String = self.s[self.i + 1..end].iter().collect();
-                self.i = end;
-                match inside.split_once(',') {
-                    None => (inside.parse().unwrap(), Some(inside.parse().unwrap())),
-                    Some((a, "")) => (a.parse().unwrap(), None),
-                    Some((a, b)) => (a.parse().unwrap(), Some(b.parse().unwrap())),
-                }
-            }
-            _ => return node,
-        };
-        self.i += 1;
-        Node::Repeat(Box::new(node), min, max)
-    }
-}
-
-impl Grammar {
-    fn read(text: &str) -> Grammar {
-        let mut rules = BTreeMap::new();
-        for line in text.lines() {
-            let (name, body) = line.split_once(" ::= ").unwrap();
-            let s: Vec<char> = body.chars().collect();
-            let mut r = Reader { s: &s, i: 0 };
-            let node = r.alternatives();
-            assert_eq!(r.i, s.len(), "{line}");
-            assert!(rules.insert(name.to_owned(), node).is_none(), "{name}");
-        }
-        let mut g = Grammar {
-            rules,
-            depth: BTreeMap::new(),
-        };
-        // Every rule that can be written out gets its depth; the others are a mistake.
-        while g.depth.len() < g.rules.len() {
-            let found: Vec<(String, usize)> = g
-                .rules
-                .iter()
-                .filter(|(name, _)| !g.depth.contains_key(*name))
-                .filter_map(|(name, node)| Some((name.clone(), 1 + g.depth_of(node)?)))
-                .collect();
-            assert!(!found.is_empty(), "a rule is missing or never ends");
-            g.depth.extend(found);
-        }
-        g
-    }
-
-    fn depth_of(&self, node: &Node) -> Option<usize> {
-        match node {
-            Node::Text(_) | Node::Class(..) | Node::Repeat(_, 0, _) => Some(0),
-            Node::Rule(name) => {
-                assert!(self.rules.contains_key(name), "no rule {name}");
-                self.depth.get(name).copied()
-            }
-            Node::Seq(parts) => parts
-                .iter()
-                .map(|p| self.depth_of(p))
-                .try_fold(0, |a, b| Some(a.max(b?))),
-            Node::Alt(parts) => parts.iter().filter_map(|p| self.depth_of(p)).min(),
-            Node::Repeat(inner, ..) => self.depth_of(inner),
-        }
-    }
-
-    /// Writes a random text the grammar allows.
-    fn write(&self, r: &mut Rng) -> String {
-        let mut out = String::new();
-        self.write_node(&self.rules["root"], r, 0, &mut out);
-        out
-    }
-
-    fn write_node(&self, node: &Node, r: &mut Rng, depth: usize, out: &mut String) {
-        // Deep inside nested arguments, or long enough: the way that ends soonest.
-        let ending = depth > 12 || out.len() > 800;
-        match node {
-            Node::Text(t) => out.extend(t),
-            Node::Class(ranges, not) => out.push(pick(ranges, *not, r)),
-            Node::Rule(name) => self.write_node(&self.rules[name], r, depth + 1, out),
-            Node::Seq(parts) => {
-                for p in parts {
-                    self.write_node(p, r, depth, out);
-                }
-            }
-            Node::Alt(parts) => {
-                let p = if ending {
-                    parts
-                        .iter()
-                        .min_by_key(|p| self.depth_of(p).unwrap())
-                        .unwrap()
-                } else {
-                    &parts[below(r, parts.len())]
-                };
-                self.write_node(p, r, depth, out);
-            }
-            Node::Repeat(inner, min, max) => {
-                let most = max.unwrap_or(usize::MAX);
-                let more = match below(r, 10) {
-                    _ if ending => 0,
-                    0 => 0,
-                    1 => most - min,
-                    _ => below(r, 9),
-                };
-                for _ in 0..min + more.min(most - min).min(300) {
-                    self.write_node(inner, r, depth, out);
-                }
-            }
-        }
-    }
-
-    /// Whether the grammar allows `text`.
-    fn allows(&self, text: &str) -> bool {
-        let s: Vec<char> = text.chars().collect();
-        self.ends(&self.rules["root"], &s, 0).contains(&s.len())
-    }
-
-    /// Where `node` can end when it starts at `at`.
-    fn ends(&self, node: &Node, s: &[char], at: usize) -> BTreeSet<usize> {
-        match node {
-            Node::Text(t) => {
-                let end = at + t.len();
-                (s.get(at..end) == Some(t))
-                    .then_some(end)
-                    .into_iter()
-                    .collect()
-            }
-            Node::Class(ranges, not) => s
-                .get(at)
-                .filter(|c| in_ranges(ranges, **c) != *not)
-                .map(|_| at + 1)
-                .into_iter()
-                .collect(),
-            Node::Rule(name) => self.ends(&self.rules[name], s, at),
-            Node::Seq(parts) => parts.iter().fold(BTreeSet::from([at]), |from, p| {
-                from.into_iter().flat_map(|i| self.ends(p, s, i)).collect()
-            }),
-            Node::Alt(parts) => parts.iter().flat_map(|p| self.ends(p, s, at)).collect(),
-            Node::Repeat(inner, min, max) => {
-                let mut reached = BTreeSet::from([at]);
-                let mut out = if *min == 0 {
-                    reached.clone()
-                } else {
-                    BTreeSet::new()
-                };
-                let mut n = 0;
-                while !reached.is_empty() && max.is_none_or(|m| n < m) {
-                    n += 1;
-                    reached = reached
-                        .iter()
-                        .flat_map(|i| self.ends(inner, s, *i))
-                        .filter(|i| !out.contains(i))
-                        .collect();
-                    if n >= *min {
-                        out.extend(&reached);
-                    }
-                }
-                out
-            }
-        }
-    }
-}
-
 fn below(r: &mut Rng, n: usize) -> usize {
     usize::try_from(r.below(n as u64)).unwrap()
-}
-
-fn in_ranges(ranges: &[(char, char)], c: char) -> bool {
-    ranges.iter().any(|(a, b)| (*a..=*b).contains(&c))
-}
-
-fn pick(ranges: &[(char, char)], not: bool, r: &mut Rng) -> char {
-    if not {
-        // What people write, and what could be taken for something else.
-        const ANY: &str =
-            "aeinorstlüßéñ你好हि🙂 .,;:!?'`/()[]{}<>|=+-_#*@&0123456789\u{a0}\u{2028}";
-        let all: Vec<char> = ANY.chars().filter(|c| !in_ranges(ranges, *c)).collect();
-        return all[below(r, all.len())];
-    }
-    let (a, b) = ranges[below(r, ranges.len())];
-    let span = u32::from(b) - u32::from(a) + 1;
-    char::from_u32(u32::from(a) + u32::try_from(below(r, span as usize)).unwrap()).unwrap()
 }
 
 // ------------------------------------------------------------------------------------------
@@ -571,14 +258,14 @@ fn same_action(a: &Action, b: &Action) -> bool {
 
 /// Requests of every kind: screens with no element, with one, with 9, 10 and 150 (where the
 /// numbers get another digit), with the numbers a conversation leaves, and any; with a thought
-/// before the action and without.
+/// before the action and without; and screens where each action has elements of its own.
 fn offers() -> Vec<Offer> {
     let text_only = |elements, tools| Offer {
-        elements: Numbers::up_to(elements),
         tools,
         vision: false,
         picture: false,
         thought: elements % 2 == 1,
+        ..Offer::on(Numbers::up_to(elements))
     };
     vec![
         text_only(0, false),
@@ -587,28 +274,60 @@ fn offers() -> Vec<Offer> {
         text_only(10, false),
         text_only(150, true),
         Offer {
-            elements: Numbers::up_to(14),
             tools: false,
-            vision: true,
             picture: false,
-            thought: true,
+            ..Offer::on(Numbers::up_to(14))
         },
         Offer {
-            elements: Numbers::up_to(27),
-            tools: true,
-            vision: true,
-            picture: true,
             thought: false,
+            ..Offer::on(Numbers::up_to(27))
         },
         Offer {
-            elements: Numbers::of([3, 4, 5, 9, 12, 13, 98, 99, 100, 101, 230]),
-            tools: false,
-            vision: false,
-            picture: false,
             thought: false,
+            ..text_only(0, false)
         },
+        Offer {
+            thought: false,
+            ..Offer::on(Numbers::of([3, 4, 5, 9, 12, 13, 98, 99, 100, 101, 230]))
+        },
+        form(),
         Offer::any(),
     ]
+}
+
+/// A form on a screen of 21 rows: two fields, one with a text in it; a greyed-out button (14);
+/// rows that a sideways swipe moves; the page at its end, with a list in it that scrolls on.
+fn form() -> Offer {
+    let drag = |page, elements: &[u32]| Drag {
+        page,
+        elements: Numbers::of(elements.iter().copied()),
+    };
+    let rows = [2, 3, 7];
+    Offer {
+        tap: Numbers::of((1..=13).chain(15..=21)),
+        long_press: Numbers::of((1..=13).chain(16..=21)),
+        type_into: Numbers::of([5, 9]),
+        clear: Numbers::of([9]),
+        scroll: [
+            drag(true, &[11, 12]),
+            drag(false, &[11, 12]),
+            drag(true, &rows),
+            drag(true, &rows),
+        ],
+        swipe: [
+            drag(false, &[]),
+            drag(true, &[11]),
+            drag(false, &rows),
+            drag(true, &[]),
+        ],
+        home: false,
+        wait: Some(3_001),
+        ask: false,
+        tools: false,
+        vision: false,
+        picture: false,
+        thought: true,
+    }
 }
 
 #[test]
@@ -619,7 +338,8 @@ fn every_reply_the_grammar_can_write_is_read_as_the_action_it_spells() {
         let g = Grammar::read(&action_gbnf_for(&offer));
         let schema: Value = serde_json::from_str(&action_json_schema_for(&offer)).unwrap();
         for seed in 0..700u64 {
-            let reply = g.write(&mut Rng::new(seed * 100 + i as u64));
+            let mut r = Rng::new(seed * 100 + i as u64);
+            let reply = g.write(&mut |n| below(&mut r, n));
             assert!(g.allows(&reply), "{reply}");
             let v: Value = serde_json::from_str(&reply).unwrap_or_else(|e| panic!("{e}: {reply}"));
             assert!(schema_allows(&schema, &v), "the schema refuses {reply}");
@@ -722,11 +442,8 @@ fn every_reply_the_schema_can_write_is_allowed_by_the_grammar() {
                 ));
             }
             let reply = format!("{{{}}}", pairs.join(","));
-            // The schema goes from the first number to the last. The grammar leaves out those
-            // between them that name nothing any more, which the session refuses.
-            let read = parse_model_output(&reply).unwrap_or_else(|e| panic!("{e}: {reply}"));
-            let names_a_row = read.action.element().is_none_or(|n| offer.elements.has(n));
-            assert_eq!(g.allows(&reply), names_a_row, "{reply}");
+            parse_model_output(&reply).unwrap_or_else(|e| panic!("{e}: {reply}"));
+            assert!(g.allows(&reply), "{reply}");
         }
     }
 }
@@ -738,10 +455,7 @@ fn only_elements_of_the_screen_can_be_named() {
     for n in [
         1, 2, 9, 10, 11, 14, 19, 20, 99, 100, 101, 109, 110, 150, 199, 200, 234,
     ] {
-        let offer = Offer {
-            elements: Numbers::up_to(n),
-            ..Offer::any()
-        };
+        let offer = Offer::on(Numbers::up_to(n));
         let g = Grammar::read(&action_gbnf_for(&offer));
         let schema: Value = serde_json::from_str(&action_json_schema_for(&offer)).unwrap();
         for i in 0..=n + 120 {
@@ -755,16 +469,12 @@ fn only_elements_of_the_screen_can_be_named() {
     }
 }
 
-/// In a conversation the numbers count on: some are gone, and later ones came. The grammar
-/// allows exactly those in front of the model; the schema everything from the first to the last
-/// (`Numbers`), and the session refuses the rest.
+/// In a conversation the numbers count on: some are gone, and later ones came. Grammar and schema
+/// allow exactly those in front of the model.
 #[test]
 fn only_the_numbers_a_conversation_left_can_be_named() {
     let given = |numbers: &[u32]| {
-        let offer = Offer {
-            elements: Numbers::of(numbers.iter().copied()),
-            ..Offer::any()
-        };
+        let offer = Offer::on(Numbers::of(numbers.iter().copied()));
         let schema: Value = serde_json::from_str(&action_json_schema_for(&offer)).unwrap();
         (Grammar::read(&action_gbnf_for(&offer)), schema)
     };
@@ -777,19 +487,11 @@ fn only_the_numbers_a_conversation_left_can_be_named() {
     ] {
         let (g, schema) = given(&numbers);
         let last = numbers.iter().max().unwrap();
-        let hull = numbers.iter().min().unwrap()..=last;
         for i in 0..=last + 30 {
-            assert_eq!(
-                g.allows(&tap(i)),
-                numbers.contains(&i),
-                "{i} of {numbers:?}"
-            );
+            let there = numbers.contains(&i);
+            assert_eq!(g.allows(&tap(i)), there, "{i} of {numbers:?}");
             let v = serde_json::from_str(&tap(i)).unwrap();
-            assert_eq!(
-                schema_allows(&schema, &v),
-                hull.contains(&&i),
-                "{i} of {numbers:?}"
-            );
+            assert_eq!(schema_allows(&schema, &v), there, "{i} of {numbers:?}");
         }
     }
     // Every number stays allowed when there are more ranges than a grammar tells apart, and
@@ -829,11 +531,10 @@ fn an_action_that_cannot_be_used_is_not_offered() {
     };
     assert_eq!(names(Offer::any()), action_names());
     let nothing = Offer {
-        elements: Numbers::up_to(0),
         tools: false,
         vision: false,
         picture: false,
-        thought: true,
+        ..Offer::on(Numbers::up_to(0))
     };
     assert_eq!(
         names(nothing.clone()),
@@ -853,8 +554,10 @@ fn an_action_that_cannot_be_used_is_not_offered() {
     assert!(g.allows(r#"{"thought":"","action":"scroll","direction":"up"}"#));
     assert!(!g.allows(r#"{"thought":"","action":"scroll","direction":"up","element":1}"#));
     let text_only = Offer {
-        elements: Numbers::up_to(3),
-        ..nothing
+        tools: false,
+        vision: false,
+        picture: false,
+        ..Offer::on(Numbers::up_to(3))
     };
     for missing in ["call_tool", "look", "tap_point"] {
         assert!(
@@ -892,11 +595,9 @@ fn every_example_in_the_prompt_is_a_reply() {
             .filter(|l| l.starts_with("{\"action\":"))
             .collect();
         let offer = Offer {
-            elements: Numbers::up_to(17),
-            tools: true,
             vision,
             picture: vision,
-            thought: true,
+            ..Offer::on(Numbers::up_to(17))
         };
         let g = Grammar::read(&action_gbnf_for(&offer));
         let schema: Value = serde_json::from_str(&action_json_schema_for(&offer)).unwrap();
@@ -929,10 +630,7 @@ fn every_example_in_the_prompt_is_a_reply() {
 /// The order of the keys, the thought, the element and the limits are part of the format.
 #[test]
 fn what_the_format_leaves_out_is_refused() {
-    let offer = Offer {
-        elements: Numbers::up_to(17),
-        ..Offer::any()
-    };
+    let offer = Offer::on(Numbers::up_to(17));
     let g = Grammar::read(&action_gbnf_for(&offer));
     for (reply, allowed) in [
         (r#"{"thought":"x","action":"tap","element":3}"#, true),
