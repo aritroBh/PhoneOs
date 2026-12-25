@@ -91,10 +91,27 @@ private final class RemoteDevice {
         }
     }
 
+    /// The phone's clock runs ten times as fast here (`RemoteWorld`), so on a busy computer it gives a
+    /// handshake up after a second and says so in its log. That says nothing about remote control: the
+    /// owner taps Pair again.
     func pair() async throws {
-        c.forget()
-        (sent, returned, runs, ended, again) = ([], [], (0, 0), 0, 0)
-        id = try await r.pair(c)
+        let giveUp = ContinuousClock.now + .seconds(20)
+        while true {
+            c.forget()
+            (sent, returned, runs, ended, again) = ([], [], (0, 0), 0, 0)
+            let before = handshakesGivenUp
+            do {
+                id = try await r.pair(c)
+                return
+            } catch {
+                guard handshakesGivenUp != before, ContinuousClock.now < giveUp else { throw error }
+            }
+        }
+    }
+
+    /// Several of them within a minute are one line with a number.
+    private var handshakesGivenUp: [String] {
+        r.service.audit.entries.map(\.text).filter { $0.contains(RemoteAuditText.describe(CloseReason.handshakeTimeout)) }
     }
 
     func openAgain() {
@@ -218,7 +235,7 @@ private final class RemoteWorld {
         do {
             for d in devices { try await d.pair() }
         } catch {
-            return problems.append("could not pair: \(error)")
+            return problems.append("could not pair: \(error); the phone noted \(r.service.audit.entries.prefix(8).map(\.text))")
         }
         for (n, step) in steps.enumerated() where problems.isEmpty {
             await play(step)
