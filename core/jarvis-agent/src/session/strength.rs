@@ -309,6 +309,7 @@ fn typing_follows_a_tap_only_in_a_field() {
 fn only_typed_text_that_can_be_seen_is_checked() {
     let mut session = Session::new(
         SessionConfig {
+            catalog: Vec::new(),
             policy: Policy::default(),
             tools: Vec::new(),
             model: ModelProfile::default(),
@@ -419,6 +420,8 @@ fn typing(before: CompactScreen, into: Option<u32>, text: &str) -> Pending {
         settle_looked: false,
         asked: None,
         unanswered: false,
+        secret: None,
+        sheet: None,
     }
 }
 

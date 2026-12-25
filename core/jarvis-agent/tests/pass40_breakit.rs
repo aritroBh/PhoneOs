@@ -267,6 +267,8 @@ fn drive(
                 text: "go on".into(),
             },
             Effect::AwaitUnlock { .. } => Event::DeviceUnlocked,
+            // The owner's part of a sign-in: the shell's timer, nothing done.
+            Effect::AwaitOwner { .. } => Event::Tick,
             Effect::Finished(_) => return Drive { steps },
         };
     }

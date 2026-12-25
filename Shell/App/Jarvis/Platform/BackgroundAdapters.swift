@@ -315,6 +315,7 @@ final class SystemRunActivity: RunActivityPort, @unchecked Sendable {
         case .working: .working
         case .needsOK: .needsOK
         case .needsUnlock: .needsUnlock
+        case .needsYou: .needsYou
         case .done: .done
         case .stopped: .stopped
         case .failed: .failed

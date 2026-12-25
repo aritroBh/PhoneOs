@@ -573,6 +573,7 @@ fn drive(looks: Vec<Screen>, model: &[&str]) -> Ran {
                 text: String::new(),
             },
             Effect::AwaitUnlock { .. } => Event::DeviceUnlocked,
+            Effect::AwaitOwner { .. } => panic!("nothing here is the owner's"),
             Effect::CallTool(_) => panic!("no tools here"),
             Effect::Finished(end) => {
                 out.end = format!("{end:?}");

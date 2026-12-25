@@ -558,6 +558,8 @@ pub enum Activity {
     WaitingForAnswer,
     /// The phone is locked.
     Locked,
+    /// Something only the owner can do is on the phone; the text is what, in fixed words.
+    NeedsOwner(String),
     /// The run is over.
     Finished(ViewerOutcome),
     /// An activity from a newer sender (its tag, or `finished` with an outcome this reader
@@ -582,6 +584,7 @@ impl Activity {
             }
             Activity::WaitingForAnswer => Cow::Borrowed("Waiting for your answer"),
             Activity::Locked => Cow::Borrowed("Unlock to continue"),
+            Activity::NeedsOwner(what) => Cow::Owned(format!("Waiting for you · {what}")),
             Activity::Finished(outcome) => Cow::Borrowed(outcome.title()),
             Activity::Unknown(_) => Cow::Borrowed("Working…"),
         }
@@ -603,6 +606,7 @@ impl Activity {
             Activity::WaitingForApproval(_) => "waiting_for_approval",
             Activity::WaitingForAnswer => "waiting_for_answer",
             Activity::Locked => "locked",
+            Activity::NeedsOwner(_) => "needs_owner",
             Activity::Finished(_) => "finished",
             Activity::Unknown(tag) => tag,
         }
@@ -614,7 +618,9 @@ impl Serialize for Activity {
         let mut m = s.serialize_map(None)?;
         m.serialize_entry("kind", self.tag())?;
         match self {
-            Activity::UsingTool(text) | Activity::WaitingForApproval(text) => {
+            Activity::UsingTool(text)
+            | Activity::WaitingForApproval(text)
+            | Activity::NeedsOwner(text) => {
                 m.serialize_entry("text", text)?;
             }
             Activity::Finished(outcome) => m.serialize_entry("outcome", outcome)?,
@@ -643,6 +649,7 @@ impl<'de> Deserialize<'de> for Activity {
             "waiting_for_approval" => Activity::WaitingForApproval(need(w.text, "text")?),
             "waiting_for_answer" => Activity::WaitingForAnswer,
             "locked" => Activity::Locked,
+            "needs_owner" => Activity::NeedsOwner(need(w.text, "text")?),
             "finished" => {
                 // An outcome this reader does not know reads as an unknown activity.
                 match w

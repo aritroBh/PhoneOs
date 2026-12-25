@@ -312,6 +312,24 @@ struct AwakeForARunTests {
         #expect(phone.awakeAtCommand.withLock { $0 } == [plays, plays])
     }
 
+    @Test("a step that is the owner's own: awake, and the Live Activity says so without saying what")
+    func ownerStep() async throws {
+        let h = BackgroundHarness("awake-owner", demoRunner: { _, _ in DemoPhone(ownerLooks: 10_000) })
+        defer { h.cleanUp() }
+        let task = try h.app.center.start("Turn off Wi-Fi").get()
+        h.leave()
+        // iOS is told at most once a second, on the beat.
+        let deadline = ContinuousClock.now + .seconds(20)
+        while h.screen.now.up?.state.phase != .needsYou, ContinuousClock.now < deadline { try await h.beat() }
+        #expect(h.screen.now.up?.state.phase == .needsYou, "\(h.screen.now.history)")
+        #expect(h.running.keepAlive.reasons == [.run])
+        let told = h.screen.now.history.joined(separator: " ") + String(describing: h.screen.now.up)
+        for word in ["Face", "passcode", "Demo"] { #expect(!told.localizedCaseInsensitiveContains(word), "\(told)") }
+        h.app.center.cancelSession()
+        _ = try await value(of: task, "the run")
+        try await h.expectReleased("owner step", told: .stopped)
+    }
+
     /// The beat asks what is true: even an event that never came cannot keep Jarvis awake.
     @Test("a reason nothing backs any more goes with the next beat")
     func selfHealing() async throws {
@@ -514,7 +532,7 @@ struct EndNoticeTests {
     @Test("the words are these, whatever the task was")
     func words() {
         #expect(OwnerNotice.ends.map(\.text) == ["Jarvis is done.", "Jarvis stopped.", "Jarvis could not finish."])
-        #expect(RunActivityState.Phase.allCases.filter { OwnerNotice.end($0) == nil } == [.working, .needsOK, .needsUnlock])
+        #expect(RunActivityState.Phase.allCases.filter { OwnerNotice.end($0) == nil } == [.working, .needsOK, .needsUnlock, .needsYou])
         #expect(OwnerNotice.allCases.filter { !$0.makesSound } == [.stopped])
     }
 

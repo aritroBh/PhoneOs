@@ -31,7 +31,7 @@ public enum OwnerNotice: String, Sendable, CaseIterable {
     /// `nil` for a run that goes on.
     static func end(_ phase: RunActivityState.Phase) -> OwnerNotice? {
         switch phase {
-        case .working, .needsOK, .needsUnlock: nil
+        case .working, .needsOK, .needsUnlock, .needsYou: nil
         case .done: .done
         case .stopped: .stopped
         case .failed: .failed

@@ -489,6 +489,8 @@ fn a_swipe_planned_on_the_home_screen_is_not_sent_once_the_layer_changed() {
                 text: String::new(),
             },
             Effect::AwaitUnlock { .. } => Event::DeviceUnlocked,
+            // The owner's part of a sign-in: the shell's timer, nothing done.
+            Effect::AwaitOwner { .. } => Event::Tick,
             Effect::Finished(_) => break,
         };
     }

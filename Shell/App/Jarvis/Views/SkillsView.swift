@@ -622,6 +622,9 @@ struct SkillEditorView: View {
     /// What the form opened with: as long as nothing was changed, a swipe closes it.
     @State private var initial: SkillDraft
     @State private var error: SkillLibraryError?
+    /// What Save refused. The message goes with the first change: "The name is still empty" stood
+    /// beside a name that had just been typed.
+    @State private var refused: SkillDraft?
     /// How often Save was refused: each time the form shows where.
     @State private var refusals = 0
     /// Saved, and on its way out: a second tap on Save would make a second skill.
@@ -632,14 +635,13 @@ struct SkillEditorView: View {
         _initial = State(initialValue: initial)
     }
 
-    private func message(for field: SkillField) -> String? {
-        guard let error, error.field == field else { return nil }
-        return error.ownerText
-    }
+    private var problem: String? { draft == refused ? error?.ownerText : nil }
+
+    private func message(for field: SkillField) -> String? { error?.field == field ? problem : nil }
 
     var body: some View {
         NavigationStack {
-            EditorPage(refusals: refusals, problem: error?.ownerText) {
+            EditorPage(refusals: refusals, problem: problem) {
                 if let general = message(for: .general) {
                     InlineError(text: general, identifier: "skill.edit.error.general")
                 }
@@ -791,7 +793,10 @@ struct SkillEditorView: View {
             error = nil
             dismiss()
         case .failure(let failure):
-            withMotion(Theme.fast) { error = failure }
+            withMotion(Theme.fast) {
+                error = failure
+                refused = draft
+            }
             refusals += 1
         }
     }

@@ -34,6 +34,7 @@ enum GalleryScreens {
         .then("run-replaying", .tap("run.runAgain"), .wait("run.stop"), .wait("run.step.1")),
         .start("run-stopped", with: [slow], .tap("ask.suggestion.0"), .tap("confirm.approve"), .wait("run.step.1"), .tap("run.stop"), .wait("run.status")),
         .start("run-locked", with: ["-jarvis-demo-locked"], .tap("ask.suggestion.0"), .wait("run.lock.title")),
+        .start("run-needs-you", with: ["-jarvis-demo-owner-step"], .tap("ask.suggestion.0"), .tap("confirm.approve"), .wait("run.owner.title")),
         .start("run-stayed-locked", with: ["-jarvis-demo-stays-locked"], .tap("ask.suggestion.0"), .wait("run.status")),
         .start("run-with-picture", with: ["-jarvis-demo-pictures"], .tap("ask.suggestion.0"), .tap("confirm.approve"), .wait("run.status")),
         .start("run-heard-by-voice", with: ["-jarvis-voice-scripted"], .tap("confirm.decline"), .wait("run.status")),
@@ -43,6 +44,7 @@ enum GalleryScreens {
         .start("approval-delete", .tap("ask.suggestion.1"), .tap("confirm.approve"), .waitText("confirm.category", contains: "Delete"), .ready("confirm.approve")),
         .then("approval-full-screen", .tap("confirm.preview"), .wait("confirm.preview.close")),
         .then("run-declined", .tap("confirm.preview.close"), .tap("confirm.decline"), .wait("run.status")),
+        .start("approval-long", with: ["-jarvis-ask-long-question"], pages: true, .ready("confirm.approve")),
         .start("question", .type("Ask me which network to turn off", into: "ask.composer"), .tap("ask.send"), .wait("question.text")),
         .then("question-typing", .type("The guest network", into: "question.field")),
     ]
@@ -207,7 +209,7 @@ enum GalleryScreens {
 
     /// What the smallest iPhone pictures too (`ScreenGallerySmallUITests`), by name.
     static let onSmallPhone: Set<String> = [
-        "ask", "ask-heard", "run-done", "approval-delete", "question-typing", "skill-details", "workflow-details", "workflow-editor-steps",
+        "ask", "ask-heard", "run-done", "approval-delete", "approval-long", "question-typing", "skill-details", "workflow-details", "workflow-editor-steps",
         "apps-details", "control", "connections-used", "controller-pair", "activity", "away-explained",
     ]
 

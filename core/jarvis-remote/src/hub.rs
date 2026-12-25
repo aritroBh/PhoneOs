@@ -1405,10 +1405,13 @@ impl RemoteHub {
                 // whatever the shell passed.
                 // Seventeenth review: nor Jarvis's own app while the run does not drive it
                 // (the model saw a stub of it; a remote device sees no more).
+                // Nor a screen with a field for a password or a code (the same flag), nor
+                // anything while the task waits for its owner.
                 let screen_text = screen_text.filter(|_| {
                     !progress.screen_locked
                         && !progress.waiting_for_unlock
                         && !progress.screen_hidden
+                        && progress.owner_need.is_none()
                 });
                 // Seventeenth review: a device without the screen-text permission gets no
                 // detail the model chooses — no app, no action kind, no step counter, not
@@ -1425,7 +1428,14 @@ impl RemoteHub {
                     }
                     Some(ServerMessage::Progress {
                         step: progress.step,
-                        phase: progress.phase,
+                        phase: match progress.phase {
+                            // Face ID, a purchase, a password: that the task waits for its
+                            // owner is all a paired device hears, never what for or where.
+                            jarvis_proto::Phase::WaitingForOwner => {
+                                jarvis_proto::Phase::WaitingForUser
+                            }
+                            phase => phase,
+                        },
                         app: progress.app.as_deref().map(|a| clean_text(a, 256, false)),
                         last_action: progress.last_action.as_ref().map(|a| a.name().to_owned()),
                         screen_text: if p.see_screen_text {
@@ -3183,7 +3193,10 @@ impl RemoteHub {
     fn pending_message(&self, perms: RemotePermissions) -> Option<ServerMessage> {
         let p = self.pending.as_ref().filter(|p| !p.decided && p.remote)?;
         let can_approve = !p.phone_only && perms.can_approve(p.category);
-        let summary = if perms.see_screen_text || can_approve {
+        // A question about signing in names the account: that one is asked is all another
+        // device hears, whatever it may see otherwise.
+        let private = p.category == jarvis_proto::RiskCategory::Credential;
+        let summary = if !private && (perms.see_screen_text || can_approve) {
             redact_text(&p.summary, MAX_SUMMARY_CHARS)
         } else {
             format!("Waiting for confirmation ({})", category_name(p.category))
