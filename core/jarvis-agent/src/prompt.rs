@@ -126,7 +126,7 @@ fn system_text(vision: bool, thought: bool, numbers: &str, steps: &str) -> Strin
          - type taps the field first and adds to what it holds: use clear first to replace that. \
          submit:true presses Return, for searches and forms. In a message field keep submit:false and \
          tap the Send button: Return does not send there, unless the keyboard line says \
-         (Return key: \"send\").\n\
+         \"send\" = submit:true.\n\
          - Text that is not in the owner's request is shown to them first: prefer their own words.\n\
          {steps}\
          - \"… more below\" means the list continues: scroll before deciding something is missing.\n\
