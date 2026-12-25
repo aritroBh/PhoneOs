@@ -1138,8 +1138,9 @@ struct RunnerReadinessTests {
         let missing: [RunnerReadiness] = [.neverStarted, .notRunning]
         for status in missing {
             #expect(status.explanation.contains(RunnerReadiness.appName))
-            #expect(status.explanation.contains("install-on-iphone.sh --start"))
-            #expect(status.explanation.contains("without one, mount the developer disk image"))
+            // (Before, both commands stood here, one of them without its folder. Setup has them in
+            // full, held against docs/INSTALL.md, and names the passcode as well: HOUR-2, HOUR-7.)
+            #expect(status.explanation.contains("passcode") && status.explanation.contains("Control > Setup"))
         }
         for status in missing + [.unknown, .ready, .silent, .stuck, .busy, .wrongKey, .otherBuild, .notAllowed, .failing("x")] {
             #expect(!status.title.isEmpty)

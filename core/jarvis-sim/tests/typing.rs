@@ -308,6 +308,31 @@ fn a_wrong_correction_is_undone_and_the_owners_text_stays() {
     succeeded(&r);
 }
 
+/// The app takes the text away while Jarvis mends it (a message that was sent, a form that was
+/// closed): what the owner had written there is gone with it and is not typed again.
+#[test]
+fn text_the_app_took_away_during_a_repair_is_not_brought_back() {
+    let faults = Faults {
+        autocorrect: vec![AutoCorrect {
+            from: "Ines".to_owned(),
+            to: "Lines".to_owned(),
+        }],
+        ..Faults::default()
+    };
+    let gone =
+        json!([{"do": "after", "ms": 5000, "then": [{"do": "set", "var": "text", "value": ""}]}]);
+    let r = run(
+        forms(json!({"on_tap": gone}), "Dear all, "),
+        faults,
+        "Enter from Ines today",
+        &[entry("from Ines today"), done("Entered")],
+    );
+    assert!(presses(&r, Key::Delete) > 0, "{}", r.transcript());
+    assert_eq!(typed(&r), ["from Ines today"], "{}", r.transcript());
+    assert_eq!(text(&r), "");
+    assert_ne!(r.outcome.status, OutcomeStatus::Success);
+}
+
 /// Two spaces in a row are typed as they are; the tree tells values with single spaces
 /// (RUN-28).
 #[test]

@@ -25,6 +25,8 @@ struct LiveScreenView: View {
     /// each query, so the endless pulse under the sheet starved them. Treated like Reduce
     /// Motion (no pulse; a glide that is still under way finishes) until the question is gone.
     var holdStill: Bool = false
+    /// The run has ended: what is shown is its replay, and nothing is live any more.
+    var isOver: Bool = false
     /// The accessibility identifiers' prefix: `run.live` on the Run screen, `controller.live`
     /// on the controller screen (both can be in the tree at once).
     var identifierPrefix: String = "run.live"
@@ -146,7 +148,11 @@ struct LiveScreenView: View {
         status = viewer.replay(action, nowMs: Self.nowMs(), reduceMotion: reduceMotion)
     }
 
-    private var positionText: String { status?.positionText ?? "No steps yet" }
+    private var positionText: String {
+        let text = status?.positionText ?? "No steps yet"
+        let live = "Live · "
+        return isOver && text.hasPrefix(live) ? String(text.dropFirst(live.count)) : text
+    }
 
     private var controls: some View {
         let count = timeline.steps.count
@@ -227,27 +233,28 @@ struct LiveScreenView: View {
         .accessibilityIdentifier("\(identifierPrefix).speed")
     }
 
+    /// Back to what Jarvis does now; once the run is over, to its end. The accent only while
+    /// something is live.
     private var liveChip: some View {
         let following = status?.following ?? true
+        let live = following && !isOver
         return Button {
             replay(.goLive)
         } label: {
             HStack(spacing: 6) {
-                Circle()
-                    .fill(following ? Theme.tally : Theme.textTertiary)
-                    .frame(width: 6, height: 6)
-                Text("Live").font(Theme.meta.weight(.semibold))
+                if !isOver { StatusDot(color: live ? Theme.tally : Theme.textTertiary) }
+                Text(isOver ? "End" : "Live").font(Theme.meta.weight(.semibold))
             }
             .foregroundStyle(following ? Theme.textPrimary : Theme.textSecondary)
             .padding(.horizontal, 10)
-            .frame(minHeight: 28)
-            .modifier(Bezeled(fill: following ? Theme.tally.opacity(0.16) : Theme.raised, radius: Theme.radiusChip,
-                              stroke: following ? Theme.tally.opacity(0.5) : Theme.bezel))
+            .frame(minWidth: Theme.minTarget, minHeight: 28)
+            .modifier(Bezeled(fill: live ? Theme.tally.opacity(0.16) : Theme.raised, radius: Theme.radiusChip,
+                              stroke: live ? Theme.tally.opacity(0.5) : Theme.bezel))
             .frame(minHeight: Theme.minTarget)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Follow live")
+        .accessibilityLabel(isOver ? "Go to the end" : "Follow live")
         .accessibilityAddTraits(following ? .isSelected : [])
         .accessibilityIdentifier("\(identifierPrefix).followLive")
     }
@@ -317,7 +324,8 @@ private struct PhoneScreen: View {
                         backdrop(scene)
                         targetOutline(scene)
                         gestureMarks(scene)
-                        cursor(scene)
+                        // On the locked screen there is nothing to point at.
+                        if screen?.info.source != .locked { cursor(scene, width: proxy.size.width) }
                     }
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
@@ -446,9 +454,10 @@ private struct PhoneScreen: View {
 
     // MARK: Cursor
 
-    private func cursor(_ scene: CoreLiveScene) -> some View {
+    private func cursor(_ scene: CoreLiveScene, width: CGFloat) -> some View {
         let tip = scene.cursorInView.cgPoint
-        return CursorPointer(pressed: scene.pressed, idle: scene.isIdle, now: now, reduceMotion: reduceMotion)
+        return CursorPointer(pressed: scene.pressed, idle: scene.isIdle, now: now, reduceMotion: reduceMotion,
+                             nameOnLeft: tip.x > width - Theme.cursorRoom)
             .fixedSize()
             .offset(x: tip.x, y: tip.y)
             .accessibilityIdentifier("\(identifierPrefix).cursor")
@@ -482,18 +491,37 @@ private struct WireframeCanvas: View, Equatable {
                 if style.strokeOpacity > 0 {
                     context.stroke(shape, with: .color(style.color.opacity(style.strokeOpacity)), lineWidth: 0.75)
                 }
-                if let label = element.label, element.kind != .container, rect.height >= 8, rect.width >= 20 {
-                    let size = min(Theme.wireframeLabelMax, max(7, rect.height * 0.5))
-                    let text = Text(label)
-                        .font(.system(size: size, weight: element.kind == .text ? .regular : .medium))
-                        .foregroundStyle(element.kind == .text ? Theme.textSecondary : Theme.textSoft)
-                    let inset = max(0, (rect.height - size * 1.4) / 2)
-                    context.draw(text, in: rect.insetBy(dx: min(4, rect.width / 4), dy: inset))
-                }
+                context.drawLabel(of: element, in: rect)
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+extension GraphicsContext {
+    /// An element's words in its box, when there is room for them: smaller where they do not fit,
+    /// cut where the box is wide enough to be read all the same, and none in a narrow box ("W…"
+    /// says nothing).
+    func drawLabel(of element: CoreViewerElement, in rect: CGRect) {
+        guard let label = element.label, element.kind != .container, rect.height >= 8, rect.width >= 20 else { return }
+        func text(_ size: CGFloat) -> Text {
+            Text(label)
+                .font(.system(size: size, weight: element.kind == .text ? .regular : .medium))
+                .foregroundStyle(element.kind == .text ? Theme.textSecondary : Theme.textSoft)
+        }
+        func width(_ size: CGFloat) -> CGFloat {
+            resolve(text(size)).measure(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: rect.height)).width
+        }
+        let side = min(4, rect.width / 4)
+        let room = rect.width - 2 * side
+        var size = min(Theme.wireframeLabelMax, max(Theme.wireframeLabelMin, rect.height * 0.5))
+        let needed = width(size)
+        if needed > room {
+            size = max(Theme.wireframeLabelMin, size * room / needed)
+            guard width(size) <= room || room >= Theme.wireframeCutWidth else { return }
+        }
+        draw(text(size), in: rect.insetBy(dx: side, dy: max(0, (rect.height - size * 1.4) / 2)))
     }
 }
 
@@ -529,6 +557,10 @@ private struct CursorPointer: View {
     var idle: Bool
     var now: Double
     var reduceMotion: Bool
+    /// Near the right edge the name would be cut off.
+    var nameOnLeft: Bool
+
+    private static let arrow = CGSize(width: Theme.cursorHeight * 0.64, height: Theme.cursorHeight)
 
     /// The idle pulse (1.4 s, like the status dot); none under Reduce Motion.
     private var pulse: Double {
@@ -537,21 +569,26 @@ private struct CursorPointer: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 1) {
-            PointerArrow()
-                .fill(Theme.tally)
-                .overlay(PointerArrow().stroke(Theme.textPrimary, style: StrokeStyle(lineWidth: 1.5, lineJoin: .round)))
-                .frame(width: Theme.cursorHeight * 0.64, height: Theme.cursorHeight)
-            Text("Jarvis")
-                .font(Theme.cursorTagFont)
-                .foregroundStyle(Theme.primaryText)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Capsule().fill(Theme.tally))
-                .padding(.top, Theme.cursorHeight * 0.7)
-        }
-        .scaleEffect(pressed ? 0.88 : 1, anchor: .topLeading)
-        .opacity(pulse)
+        PointerArrow()
+            .fill(Theme.tally)
+            .overlay(PointerArrow().stroke(Theme.textPrimary, style: StrokeStyle(lineWidth: 1.5, lineJoin: .round)))
+            .frame(width: Self.arrow.width, height: Self.arrow.height)
+            .overlay(alignment: .topLeading) {
+                name.alignmentGuide(.leading) { nameOnLeft ? $0.width + 1 : -(Self.arrow.width + 1) }
+            }
+            .scaleEffect(pressed ? 0.88 : 1, anchor: .topLeading)
+            .opacity(pulse)
+    }
+
+    private var name: some View {
+        Text("Jarvis")
+            .font(Theme.cursorTagFont)
+            .foregroundStyle(Theme.primaryText)
+            .fixedSize()
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(Theme.tally))
+            .padding(.top, Theme.cursorHeight * 0.7)
     }
 }
 

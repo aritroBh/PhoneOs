@@ -153,7 +153,7 @@ use jarvis_safety::{
 };
 
 use crate::act::{Out, TypedState};
-use crate::changes::describe_change;
+use crate::changes::{describe_change, describe_return, place};
 use crate::commands::{
     home_launch, is_widget, launcher_launch, launches, plan, resolve_app, should_change,
     spotlight_launch, type_commands, AppTarget, HomeLaunch, PlanError, MAX_CLEAR_DELETES,
@@ -366,6 +366,42 @@ fn settles(pending: &Pending) -> bool {
         )
 }
 
+/// Whether `summary` only says the question `task` asks once more.
+fn is_echo(task: &str, summary: &str) -> bool {
+    let words = |t: &str| -> Vec<String> {
+        t.split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    };
+    task.trim_end().ends_with('?') && words(task) == words(summary)
+}
+
+/// The number of the field a `type` or `clear` names.
+fn typed_into(action: &Action) -> Option<u32> {
+    match action {
+        Action::Type { element, .. } => *element,
+        Action::Clear { element } => Some(*element),
+        _ => None,
+    }
+}
+
+/// Whether the field a `type` goes into already holds its text and nothing else.
+fn holds_exactly(screen: &CompactScreen, action: &Action) -> bool {
+    let Action::Type { element, text, .. } = action else {
+        return false;
+    };
+    let field = match element {
+        Some(i) => screen.get(*i),
+        None => screen.elements.iter().find(|e| e.focused),
+    };
+    !text.trim().is_empty()
+        && field
+            .filter(|e| e.role.is_text_input() && !e.secure)
+            .and_then(|e| e.value.as_deref())
+            .is_some_and(|v| v.trim() == text.trim())
+}
+
 /// Twenty-third review (R23): one destination of a model-chosen step under Rule T — the
 /// place, the kind of input it receives (the step's own kind for its own destinations, the
 /// observe kind for a place that only sees it) and the sources not yet allowed into it at
@@ -446,6 +482,14 @@ pub struct Session {
     app_denials: u32,
     /// How often each action was chosen on each exact screen.
     tries: BTreeMap<(u64, String), Tries>,
+    /// What the model did on each screen it has left since (by [`screen_hash`]), told when it
+    /// is back on one ([`prompt::back_note`]).
+    left: BTreeMap<u64, Vec<String>>,
+    /// The screens the model has read, the last one of each place (`Settings > Wi-Fi`): a step
+    /// that leads back to one says what is different there ([`describe_return`]).
+    read: BTreeMap<String, Arc<CompactScreen>>,
+    /// The model was told that the question it gave back as its summary is no answer.
+    echo_told: bool,
     stuck_hinted: bool,
     vision_hash: Option<u64>,
     last_request_vision: bool,
@@ -747,6 +791,9 @@ impl Session {
             declined: BTreeSet::new(),
             app_denials: 0,
             tries: BTreeMap::new(),
+            left: BTreeMap::new(),
+            read: BTreeMap::new(),
+            echo_told: false,
             stuck_hinted: false,
             vision_hash: None,
             last_request_vision: false,
@@ -933,8 +980,9 @@ impl Session {
 
     /// The category under which `decided` is asked although nothing else asks: it was sent
     /// before in this task, nobody knows what became of it, and doing it twice matters — a
-    /// step of a risk category, a tool call, text typed into a field that does not show it.
-    /// A harmless press is not asked: the screens since show that nothing came of it.
+    /// step of a risk category, a tool call, a switch (the second press undoes the first), text
+    /// typed into a field that does not show it. A harmless press is not asked: the screens
+    /// since show that nothing came of it.
     fn asked_as_tried(&self, decided: &Action, tool: Option<&ToolSpec>) -> Option<RiskCategory> {
         if !self.evidence.any_tried() {
             return None;
@@ -948,11 +996,16 @@ impl Session {
             return None;
         }
         // Text is asked about only while the field does not show whether it is there.
-        let unseen = || action_target(decided, screen).is_some_and(|e| e.value.is_none());
+        let target = action_target(decided, screen);
         match decided {
             _ if risk != RiskCategory::None => Some(risk),
             Action::CallTool { .. } => Some(RiskCategory::Unverified),
-            Action::Type { .. } if unseen() => Some(RiskCategory::Unverified),
+            Action::Type { .. } if target.is_some_and(|e| e.value.is_none()) => {
+                Some(RiskCategory::Unverified)
+            }
+            Action::Tap { .. } | Action::LongPress { .. } if target.is_some_and(toggles) => {
+                Some(RiskCategory::Unverified)
+            }
             _ => None,
         }
     }
@@ -2706,10 +2759,11 @@ impl Session {
     fn after_focus_tap(&mut self, now: u64, check: FocusCheck) -> Out {
         let FocusCheck {
             queue,
-            pending,
+            mut pending,
             settled,
             retapped,
         } = check;
+        self.follow_field(&mut pending);
         // Review pass 30 (M3): the text (or Deletes, or Return) of a step goes only to the
         // place it was decided and approved on: the field's places on this look must be the
         // step's (`Pending::places`: app, host, frame or page place, picker, top layer).
@@ -2783,6 +2837,40 @@ impl Session {
             self.record_failure(&pending, prompt::RESULT_FOCUS_MOVED);
         }
         self.decide(now)
+    }
+
+    /// The focusing tap brings up the keyboard: the rows under it leave the list, and a field
+    /// below them (a search field or a message composer at the bottom of the screen, where
+    /// iOS 26 has them) is listed under another number. The number is only the line it stands
+    /// on: when exactly one input is the planned one (its fingerprint, from the same raw node),
+    /// `gate` names it by its number on this screen. Anything else stays as it is, for
+    /// [`Self::focus_holds`] to refuse.
+    fn follow_field(&self, pending: &mut Pending) {
+        let Some(planned) = typed_into(&pending.action).and_then(|i| pending.before.get(i)) else {
+            return;
+        };
+        let mut same = self
+            .current
+            .screen
+            .elements
+            .iter()
+            .filter(|e| e.role.is_text_input() && e.fingerprint == planned.fingerprint);
+        let (Some(field), None) = (same.next(), same.next()) else {
+            return;
+        };
+        let mut gate = pending.gate.clone();
+        match &mut gate {
+            Action::Type {
+                element: Some(number),
+                ..
+            }
+            | Action::Clear { element: number } => *number = field.index,
+            Action::Tap { element: number } if pending.only_return => *number = field.index,
+            _ => return,
+        }
+        if self.target_source(&gate) == pending.before_target_source {
+            pending.gate = gate;
+        }
     }
 
     /// Run 147: the typing's field did not take focus: a failed step, nothing typed.
@@ -2887,9 +2975,9 @@ impl Session {
 
     /// Whether the typing of `pending` may go to the focused field of the current screen:
     /// its target (a `type`'s or `clear`'s element) is the same control as planned (the same
-    /// number, identity and raw node), and no other text input has focus. A screen that
-    /// shows no focused input at all (focus not readable) does not refuse: the runner's own
-    /// typing check and the typed-text check after typing stay.
+    /// identity and raw node, see [`Self::follow_field`]), and no other text input has focus.
+    /// A screen that shows no focused input at all (focus not readable) does not refuse: the
+    /// runner's own typing check and the typed-text check after typing stay.
     fn focus_holds(&self, pending: &Pending) -> bool {
         let Some(i) = focus_target(pending) else {
             return true;
@@ -2898,9 +2986,9 @@ impl Session {
         let Some(field) = screen.get(i) else {
             return false;
         };
-        let same = pending
-            .before
-            .get(i)
+        // `action` numbers the field as it was planned, `gate` as this screen lists it.
+        let same = typed_into(&pending.action)
+            .and_then(|planned| pending.before.get(planned))
             .is_some_and(|e| e.fingerprint == field.fingerprint)
             && self.target_source(&pending.gate) == pending.before_target_source;
         same && focus_is(screen, field.fingerprint)
@@ -3470,6 +3558,8 @@ impl Session {
         if let Some(why) = problem(&request) {
             return self.finish(now, OutcomeStatus::Failed, &why);
         }
+        self.read
+            .insert(place(&self.current.safe), self.current.safe.clone());
         self.last_request_vision = vision;
         self.model_calls = self.model_calls.saturating_add(1);
         self.last_request = Some(request.clone());
@@ -3501,6 +3591,10 @@ impl Session {
         }
         if self.own_hidden {
             notes.push(prompt::OWN_APP_STUB.to_owned());
+        } else if jarvis_safety::is_unidentified_app(&cur.safe.app_bundle_id) {
+            notes.push(prompt::UNREADABLE_APP_NOTE.to_owned());
+        } else if let Some(did) = self.left.get(&cur.hash) {
+            notes.push(prompt::back_note(did));
         }
         let vision = screenshot.is_some();
         let parts = PromptParts {
@@ -3578,6 +3672,19 @@ impl Session {
         self.budget.record_step(now);
         self.last_action = Some(action.clone());
         match &action {
+            // The question again is no answer: said once, then taken as it is.
+            Action::Done { summary } if !self.echo_told && is_echo(&self.task.text, summary) => {
+                self.echo_told = true;
+                let described = describe(&action, &self.current.safe);
+                self.history.push(
+                    described,
+                    prompt::RESULT_NO_ANSWER,
+                    source == Source::Replay,
+                );
+                self.budget.record_failure();
+                self.log_step(&action, false);
+                return self.decide(now);
+            }
             Action::Done { summary } => {
                 let s = if summary.trim().is_empty() {
                     "Done."
@@ -3679,11 +3786,13 @@ impl Session {
                 return self.decide(now);
             }
         }
-        // The same text once more, without Return, after a Return that was not carried out: it
-        // is in the field, so typing it would double it.
+        // The same text once more, without Return, after a Return that was not carried out, or
+        // while the field holds exactly this text: typing it would double it. (A small model
+        // that did not notice that a text arrived typed "NadiaNadia", then a third time.)
         if source == Source::Model
             && !matches!(action, Action::Type { submit: true, .. })
-            && self.typed_already(&action).is_some_and(|f| f.unsent)
+            && (self.typed_already(&action).is_some_and(|f| f.unsent)
+                || holds_exactly(&self.current.screen, &action))
         {
             let described = describe(&action, &self.current.safe);
             self.history
@@ -5400,7 +5509,8 @@ impl Session {
     }
 
     /// The field of a `type … submit` of which only the Return is left: its text is empty, or
-    /// Jarvis typed it into this field before and all of it is still there.
+    /// Jarvis typed it into this field before and all of it is still there, or the field holds
+    /// this text and nothing else.
     fn return_alone(&self, action: &Action) -> Option<&Element> {
         let Action::Type {
             element,
@@ -5417,7 +5527,11 @@ impl Session {
         };
         field
             .filter(|e| e.role.is_text_input() && !e.secure)
-            .filter(|_| text.is_empty() || self.typed_already(action).is_some())
+            .filter(|_| {
+                text.is_empty()
+                    || self.typed_already(action).is_some()
+                    || holds_exactly(screen, action)
+            })
     }
 
     /// The text of `action` (a `type`) when it is what Jarvis typed last and its field still
@@ -5867,7 +5981,12 @@ impl Session {
             &pending.before
         };
         let mut changed = diff(base, &self.current.screen).changed;
-        let risky = is_return && self.tried_step(&pending).risk != RiskCategory::None;
+        // A search sends nothing that could be missing. Where the list follows the typing, its
+        // Return only puts the keyboard away.
+        let field = pending.gate.element().and_then(|i| pending.bound.get(i));
+        let searches = field.is_some_and(|e| e.role == jarvis_proto::Role::SearchField)
+            && pending.bound.cues.return_key_type.as_deref() == Some("search");
+        let risky = is_return && !searches && self.tried_step(&pending).risk != RiskCategory::None;
         let left = self.left_by_return(&pending);
         if risky && left == Some(Left::AsItWas) {
             // The whole text is still in its field: only something else on the screen (more
@@ -5918,11 +6037,18 @@ impl Session {
             self.record_failure(&pending, msg);
             return self.decide(now);
         }
+        let is = &self.current.safe;
         let mut result = format!(
             "{}; {}",
             prompt::RESULT_OK,
-            describe_change(&pending.action, &pending.before_safe, &self.current.safe)
+            describe_change(&pending.action, &pending.before_safe, is)
         );
+        let here = place(is);
+        if here != place(&pending.before_safe) && !is_launcher(&is.app_bundle_id) {
+            if let Some(last) = self.read.get(&here) {
+                result.push_str(&describe_return(last, is));
+            }
+        }
         if let Some(note) = pending.note {
             result.push_str("; ");
             result.push_str(note);
@@ -6145,6 +6271,12 @@ impl Session {
             self.budget.record_success();
         }
         self.log_step(&pending.action, true);
+        let from = screen_hash(&pending.before);
+        if pending.source == Source::Model && from != self.current.hash {
+            let did = self.left.entry(from).or_default();
+            did.retain(|d| *d != pending.described);
+            did.push(pending.described.clone());
+        }
         let element = pending.action.element().and_then(|i| pending.before.get(i));
         let place = (!pending.places.is_empty()).then(|| place_key(&pending.places));
         self.recorder.record_at(
@@ -6421,6 +6553,19 @@ fn in_words_for<'a>(pending: &Pending, result: &'a str) -> Cow<'a, str> {
     }
 }
 
+/// Whether pressing `e` a second time puts it back where it was: a switch, or another control
+/// that shows on or off as its value (a checkbox).
+fn toggles(e: &Element) -> bool {
+    let on_or_off = |v: &str| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "0" | "1" | "on" | "off" | "true" | "false" | "checked" | "unchecked"
+        )
+    };
+    e.role == jarvis_proto::Role::Switch
+        || (!e.role.is_text_input() && e.value.as_deref().is_some_and(on_or_off))
+}
+
 /// The field a step taps before it types, deletes or presses Return in it.
 fn focus_target(pending: &Pending) -> Option<u32> {
     match &pending.gate {
@@ -6598,10 +6743,12 @@ fn next_repair(
     let typed = check.typed.chars().count();
     let type_text = |text: String| VecDeque::from(type_commands(&text));
     // Jarvis's own Deletes took more than they were to take: what was there comes back first.
-    if check.keeps.is_some() {
+    // Not when nothing at all is left, or more is gone than they can have taken: then the app
+    // took the text away, and the old words are not to be typed into whatever comes next.
+    if let (Some(_), Some((_, Reverse(sent)))) = (&check.keeps, check.came) {
         if let Some(lost) = prior
             .and_then(|p| p.strip_prefix(reading))
-            .filter(|l| !l.is_empty())
+            .filter(|l| !l.is_empty() && !reading.is_empty() && l.chars().count() <= sent)
         {
             return Some((
                 type_text(format!("{lost}{}", check.typed)),

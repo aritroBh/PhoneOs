@@ -347,6 +347,25 @@ fn a_wrong_autocorrection_happens_once() {
         .unwrap());
 }
 
+/// A search without a match says so, as iOS does; without the words an empty list looks like
+/// one that is still loading, and a model searches again and again.
+#[test]
+fn a_search_without_a_match_says_so() {
+    let mut p = phone();
+    for (app, open) in [("notes", None), ("mail", None), ("food", Some("Search"))] {
+        p.launch(app).unwrap();
+        if let Some(tab) = open {
+            tap(&mut p, Role::Button, "Don");
+            tap(&mut p, Role::Button, tab);
+        }
+        assert!(!text(&mut p).contains("No Results"), "{app}");
+        tap(&mut p, Role::SearchField, "Search");
+        type_text(&mut p, "zeppelin");
+        let t = text(&mut p);
+        assert!(t.contains("\"No Results\""), "{app}: {t}");
+    }
+}
+
 /// A dialog that asks for a rating comes up once, over the restaurant.
 #[test]
 fn a_rating_dialog_interrupts_once() {

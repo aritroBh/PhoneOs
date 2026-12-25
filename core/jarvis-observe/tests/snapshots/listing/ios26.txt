@@ -142,7 +142,7 @@ App: Settings (com.apple.Preferences)
 
 == springboard_home
 App: com.apple.springboard
-Page 1 of 2 (swipe left for the next page)
+Page 1 of 2 (scroll right for the next page)
 [1] Button (disabled) @ 4,92 181x203
 [2] Button (disabled) @ 205,92 181x203
 [3] Button "Calendar" value="Sunday, November 22" @ 7,309 72x95
