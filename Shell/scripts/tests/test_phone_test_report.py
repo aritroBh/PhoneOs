@@ -242,6 +242,7 @@ class Answers(unittest.TestCase):
         self.check(10, reader.CHANGE, "did not see it", steps={"page": {"page_seen": False, "page_asked": True, "read_ms": []}})
         self.check(10, reader.KEEP, "did not load", steps={"page": {"page_seen": False, "page_asked": False, "read_ms": []}})
         self.check(10, reader.CHANGE, "no time limit", "DirectTree", steps={"runner_link": {"lacks_direct_tree": True}})
+        self.check(10, reader.CHANGE, "may not hold", "DirectTree", steps={"runner_link": {"lacks_tree_limit": True}})
         self.check(10, reader.CHANGE, "can take 30 s", steps={"runner_link": {"lacks_answer_limit": True}})
         self.check(10, reader.CHANGE, "Shorten", steps={"settings": {"elements": 1600}})
         self.check(20, reader.CHANGE, "BannerCover.identifier", steps={"banner": {"seen": False}})

@@ -528,6 +528,9 @@ def reading(r):
     if link.get("lacks_direct_tree"):
         said += " The runner asks for every tree as a whole, which has no time limit."
         todo.append("DirectTree: the direct request does not work on this version (a look's notes say why); an app that hangs blocks the runner until it does")
+    if link.get("lacks_tree_limit"):
+        said += " Its time limit for a tree may not hold."
+        todo.append("DirectTree: the time limit has another name on this version (a look's notes say which side has which)")
     if link.get("lacks_answer_limit"):
         todo.append("XCTestHabits: a question about one element can take 30 s; its limit has another name on this version")
     if elements > 1500 or characters > 60000 or cut:

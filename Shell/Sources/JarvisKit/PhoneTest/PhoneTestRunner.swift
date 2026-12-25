@@ -160,6 +160,8 @@ public final class PhoneTestRunner: Sendable {
         case answerLimit = "a question about an element can take 30 s"
         /// A tree is asked for as a whole, and without a time limit.
         case directTree = "the direct request for a tree is not used"
+        /// It is asked for in parts, but an app that hangs may hold the runner for longer.
+        case treeLimit = "the time limit for a tree may not hold"
 
         var word: PhoneTestWord {
             switch self {
@@ -167,6 +169,7 @@ public final class PhoneTestRunner: Sendable {
             case .idleSwitch: "lacks_idle_switch"
             case .answerLimit: "lacks_answer_limit"
             case .directTree: "lacks_direct_tree"
+            case .treeLimit: "lacks_tree_limit"
             }
         }
     }
