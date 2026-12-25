@@ -304,6 +304,6 @@ public enum FirstRunCopy {
         "Jarvis asks whether it may work in Settings. Tap Approve.",
         "Settings opens, and its pages open by themselves: that is Jarvis tapping.",
         "Leave the screen alone meanwhile, or you and Jarvis get in each other's way.",
-        "Come back to Jarvis for the answer. There you can watch every step again.",
+        "Jarvis comes back with the answer. If it does not, open it: it says why, and there you can watch every step again.",
     ]
 }

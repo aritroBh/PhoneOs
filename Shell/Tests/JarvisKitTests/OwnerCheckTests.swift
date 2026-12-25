@@ -227,6 +227,30 @@ struct SettingsChangesTests {
         #expect(screen.owner.asked.count == 1)
     }
 
+    /// The form of a Shortcut closes when `lists` says so (App/Jarvis/Views/ConnectionsView.swift).
+    @Test("a Shortcut is listed once iOS has answered, and after a no it is not")
+    func shortcut() async throws {
+        let screen = Screen()
+        screen.settings.connections = ConnectionSettings(shortcuts: [Touch.lights])
+        var other = ListedShortcut(name: " Log water ", purpose: "A glass")
+        func save(_ shortcut: ListedShortcut) { screen.touch { try? $0.connections.save(shortcut) } }
+        screen.owner.locks(isThere: false)
+        save(other)
+        #expect(!screen.settings.connections.lists(other))
+        try await eventually("the no") { !screen.said.isEmpty }
+        #expect(!screen.settings.connections.lists(other))
+        screen.owner.locks(isThere: true)
+        save(other)
+        #expect(!screen.settings.connections.lists(other), "iOS has not answered yet")
+        try await eventually("the yes") { screen.settings.connections.lists(other) }
+        // Saved as it is, and with a word more for its owner.
+        #expect(screen.settings.connections.lists(Touch.lights))
+        other.purpose = "A large glass"
+        #expect(!screen.settings.connections.lists(other))
+        other.name = ""
+        #expect(!screen.settings.connections.lists(other), "it cannot be saved at all")
+    }
+
     @Test("a limit set higher step by step asks once")
     func stepper() async throws {
         let screen = Screen()
