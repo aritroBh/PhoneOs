@@ -61,6 +61,21 @@ enum MicrophoneError: LocalizedError {
 /// hands it over; from then on it is only read.
 struct MicrophoneSound: @unchecked Sendable {
     let buffer: AVAudioPCMBuffer
+
+    /// The sound without its first `seconds`; whole when it cannot be cut (the hardware's format
+    /// is one row of 32-bit numbers a channel, never anything else so far).
+    func without(first seconds: Double) -> MicrophoneSound {
+        let skip = Int(seconds * buffer.format.sampleRate)
+        let left = Int(buffer.frameLength) - skip
+        guard skip > 0, left > 0, !buffer.format.isInterleaved, let from = buffer.floatChannelData,
+              let rest = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: AVAudioFrameCount(left)),
+              let to = rest.floatChannelData else { return self }
+        rest.frameLength = AVAudioFrameCount(left)
+        for channel in 0..<Int(buffer.format.channelCount) {
+            to[channel].update(from: from[channel] + skip, count: left)
+        }
+        return MicrophoneSound(buffer: rest)
+    }
 }
 
 /// The one microphone tap, for the wake-word engine and the recogniser. They never listen at
@@ -88,7 +103,7 @@ final class Microphone: WakeMicrophone, @unchecked Sendable {
         case recognition(ObjectIdentifier)
     }
 
-    private let route = MicrophoneRoute<MicrophoneSound>()
+    private let route = MicrophoneRoute<MicrophoneSound>(cut: { $0.without(first: $1) })
     /// Every buffer goes through here, one at a time and in order.
     private let sound = DispatchQueue(label: "dev.jarvis.microphone.sound", qos: .userInitiated)
     /// Puts the hardware right after it stopped by itself.

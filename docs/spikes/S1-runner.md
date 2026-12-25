@@ -16,7 +16,7 @@ Question: does Jarvis's own runner start on an iPhone 17 Pro Max with iOS 27 and
 | # | Do | Write down | If it fails |
 |---|---|---|---|
 | 0 | Before the first start: Settings > Developer | Was "Enable UI Automation" on already? | Switch it on |
-| 1 | `Shell/scripts/install-on-iphone.sh --start` | Its last lines | `--start --through-xcode`, then go on |
+| 1 | `~/PhoneOs/Shell/scripts/install-on-iphone.sh --start` | Its last lines | `--start --through-xcode`, then go on |
 | 2 | Tap the runner's icon while it runs | Its title; does Jarvis stay as it was? Then "Open Jarvis" | |
 | 3 | Type a few words into Jarvis without sending them. Close the runner in the app switcher and tap its icon | Are the words still there? (Jarvis must not be started again: both keep the key) | |
 | 4 | Close Jarvis in the app switcher, open it by its icon, look at Jarvis > Apps > Runner and model | Is the runner "Connected" again by itself? | The sentence under it, then Runner > Open Jarvis |
@@ -31,10 +31,10 @@ Once, for safety:
 
 - Note the free space (Settings > General > iPhone Storage) before and after a day with the runner running. Apple's test framework films the screen by default; the runner turns that off with three switches nobody has tried on a phone. Hundreds of MB less would mean that it still films.
 - From a second device on the same Wi-Fi, with the runner running: `nc -vz <the iPhone's address> 47831`. It must be refused (the runner listens on the iPhone itself only).
-- After a run with `--through-xcode`: `find Shell/build/iphone -name '*.xcresult'`. It must find nothing: Xcode's records hold every text that was typed, so the script deletes them. (They hold the key Jarvis was started with too; it is used up at Jarvis's first look.)
+- After a run with `--through-xcode`: `find ~/PhoneOs/Shell/build/iphone -name '*.xcresult'`. It must find nothing: Xcode's records hold every text that was typed, so the script deletes them. (They hold the key Jarvis was started with too; it is used up at Jarvis's first look.)
 
 ## Pass / fail
 
-Pass: the phone test has answers to Q1, Q2 and Q8 to Q10, step 5 works in all three apps, and there is a way back after a restart. If only `--through-xcode` works, Jarvis runs only while a Mac is connected: that is a fail with a clear cause, send the runner's log (`Shell/build/iphone/logs`) and the versions.
+Pass: the phone test has answers to Q1, Q2 and Q8 to Q10, step 5 works in all three apps, and there is a way back after a restart. If only `--through-xcode` works, Jarvis runs only while a Mac is connected: that is a fail with a clear cause, send the runner's log (`~/PhoneOs/Shell/build/iphone/logs`) and the versions.
 
 If nothing works: try LoopCtrl (`docs/RUNNER.md`; choose the text runner in Jarvis under Apps > Endpoints). It tells whether plain UI automation works on this iOS at all. (Its README names LocalDevVPN, which left the App Store in December 2026; WireGuard or Clash Mi replace it, `docs/research/iphone/runner-alone.md`.)

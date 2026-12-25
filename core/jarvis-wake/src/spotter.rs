@@ -19,7 +19,7 @@ const REFRACTORY: u64 = 2 * SAMPLE_RATE as u64;
 
 /// The score often goes on rising for a moment after it passed the threshold: this many steps
 /// (0.24 s) are waited for the network to become sure before it is reported as unsure. On the
-/// development half that decides nearly every phrase it is ever sure of.
+/// development half that is enough for 98 % of the phrases it is ever sure of.
 const RISE: u32 = 3;
 
 /// One detection.
@@ -201,9 +201,9 @@ impl Spotter {
         let open = self.gate.as_mut().is_none_or(|g| g.hear(&self.piece));
         if open {
             if !self.open {
-                // It was quiet: start as after silence, and hear what came just before.
-                self.net.reset();
-                self.ready = 0;
+                // It was quiet. The network goes on from the room it heard last, with what came
+                // just before. (Started afresh it missed more: 2.4 % of the phrases said near
+                // in quiet, and 1.2 % without a gate.)
                 self.at = self
                     .work
                     .heard
@@ -219,6 +219,10 @@ impl Spotter {
             let piece = self.piece;
             self.push(&piece, scored, found);
         } else {
+            // No step follows: what waited for a higher score is told now, not at the next sound.
+            if let Some(r) = self.rising.take() {
+                self.tell(r, found);
+            }
             if let Some(slot) = self.before.get_mut(self.oldest) {
                 *slot = self.piece;
             }
@@ -260,17 +264,18 @@ impl Spotter {
             }),
             None => None,
         };
-        if let Some(r) = self.rising {
-            let sure = r.best >= self.thresholds().strict;
-            if sure || r.left == 0 {
-                self.rising = None;
-                self.silent_until = self.at.saturating_add(REFRACTORY);
-                found(Detection {
-                    score: r.best,
-                    sure,
-                    at: r.at,
-                });
-            }
+        let strict = self.thresholds().strict;
+        if let Some(r) = self.rising.take_if(|r| r.left == 0 || r.best >= strict) {
+            self.tell(r, found);
         }
+    }
+
+    fn tell(&mut self, r: Rising, found: &mut impl FnMut(Detection)) {
+        self.silent_until = self.at.saturating_add(REFRACTORY);
+        found(Detection {
+            score: r.best,
+            sure: r.best >= self.thresholds().strict,
+            at: r.at,
+        });
     }
 }

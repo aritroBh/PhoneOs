@@ -13,7 +13,7 @@ By hand:
 | # | Do | Write down |
 |---|---|---|
 | 1 | Jarvis in front, quiet room. Say "Hey Jarvis" ten times from half a metre, ten times from 3 m, then ten times with music from the iPhone's own speaker | How often it heard you, each time of ten |
-| 2 | "Hey Jarvis, what's the weather tomorrow?" five times in one breath | Is a word of the request ever missing in the text on Ask? |
+| 2 | "Hey Jarvis, what's the weather tomorrow?" five times in one breath | Is a word of the request ever missing in the text on Ask, or one too many in front ("this")? |
 | 3 | "Hey Jarvis", wait for the sound, count to three, then ask | Is the request complete? |
 | 4 | "Listen while I use other apps" on, Safari in front: "Hey Jarvis, turn off Wi-Fi" | Does it? Is the orange dot there the whole time? Does another app's music go on, also in AirPods, as loud and clear as before? |
 | 5 | Behind Safari, one after the other: AirPods in and out, Siri, a timer that rings, a declined call, a call. After each: "Hey Jarvis" | After which of them it no longer listens, and whether it comes back by itself |
@@ -28,6 +28,6 @@ Pass (PLAN.md S4): it hears you over eight hours with other apps in front, and c
 ## What depends on it
 
 - 1 and 9 set the two thresholds (`core/jarvis-wake/train/export.py`, `--default` and `--strict`).
-- 2: when words are missing, `KeywordWakeWord.lead` or the recogniser's start is at fault; the text shows which.
+- 2: a word missing or too many in front means that the recogniser's sound begins too late or too early (`KeywordWakeWord.disarm`, `MicrophoneRoute`).
 - 5: what does not come back by itself needs a notice ("Listening has stopped. Open Jarvis to go on.").
 - 10: above what you accept, listening could stop by itself when the phone is not on a charger.

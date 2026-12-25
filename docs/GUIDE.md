@@ -1,0 +1,79 @@
+# Using Jarvis
+
+For the owner of the iPhone. Installing: [INSTALL.md](INSTALL.md). **Jarvis has not run on a real iPhone yet**; what is marked *(phone test)* is only certain once you have run Control > [Phone test](PHONE-TEST.md).
+
+## Before a task
+
+Two things must be there; Ask says so when one is missing, and Control > Setup shows how to get it.
+
+- **The runner**, the second app: it reads the screen and taps. Open it once by its icon, enter the passcode if asked; it goes to the background by itself. Again after a restart of the iPhone and after about 8 hours *(phone test)*.
+- **A model** (Control > On-device model). It decides what to do. One that runs on the iPhone sends nothing anywhere.
+
+## Giving a task
+
+Type it on **Ask**, or tap the microphone, speak, check the words, tap **Start**. Say what you would tell a person who holds your phone:
+
+- "Turn on Dark Mode"
+- "When is my next appointment?"
+- "Open Messages and write to Sam: \"I am on my way\""
+
+It works better when you name the app and the person, put exact words in quotation marks, and ask for one thing. For several things in a row make a workflow.
+
+Other ways in: Siri ("Ask Jarvis"), the Action Button, a Lock Screen widget, a button in Control Centre, the Shortcuts app, another device you paired. "Hey Jarvis" is off until you switch it on (Control > Voice). Others can say it too, so a task started that way asks before it types anything.
+
+## While it works
+
+Jarvis opens the apps and taps in them like you. **Leave the screen alone meanwhile.** Open Jarvis to see what it sees, where it taps and every step. The lock screen and the Dynamic Island show that a task runs, never what it is about.
+
+**To stop it:** Stop in Jarvis, or on the lock screen. If nothing else works, hold both volume buttons: that ends the runner.
+
+A task ends by itself after 40 steps or 10 minutes (Control > Hard limits).
+
+## When it asks
+
+Before a step that sends, posts, calls, pays, buys, deletes, or changes a setting or an account, Jarvis stops and shows a picture of the screen with the button it wants to press, and what will be sent and to whom.
+
+- **Read what stands there, not what you asked for.** The text on a page comes from others, and a model makes mistakes.
+- Only a touch on this iPhone says yes. A voice never does.
+- **Decline** if anything is wrong. Jarvis then looks for another way or ends.
+- No answer within 10 minutes counts as no.
+- It also asks the first time it works in an app.
+
+Control > **How careful**: "Step by step" asks before every action that changes something. In **Apps** you set it for one app: Trusted, Guarded, Step by step, or Denied. Jarvis never opens a denied app; Wallet starts as denied.
+
+## What it never does
+
+It never enters a password, a passcode, a code from a message or card details, and keeps none. At a sign-in it stops and says so: sign in yourself, with Face ID, a passkey or a saved password, and it goes on.
+
+## When the iPhone is locked
+
+iOS lets no app work on a locked iPhone. A task waits up to 30 minutes for you to unlock and then goes on. For work while you are away from it there is **Away mode**: the screen is black, but **the iPhone stays unlocked, and whoever picks it up has everything on it**. At home or at your desk only, on the charger.
+
+## Skills, learned tasks, workflows
+
+- **Learned tasks.** When a task went well, Jarvis remembers the steps and is faster next time. It still asks at the same points.
+- **Skills** are tasks with a name and a phrase, for example "text {person} {message}". Make one with +, or save a finished task as a skill in Activity.
+- **Workflows** do several tasks in a row and start by hand, with a phrase, at a time or from Shortcuts. **Times only work while Jarvis is open.** For one that always works, make an automation in the Shortcuts app that runs "Run Jarvis workflow".
+
+## Without the screen
+
+Control > **Connections**: Calendar, Reminders, Contacts, alarms, and Shortcuts you name. With these Jarvis needs one step where the screen takes many. All are off until you switch them on.
+
+## From another device
+
+Control > **Remote control**, same Wi-Fi, while Jarvis is open on this iPhone. Pair with a code, compare the six digits on both. You decide per device whether it may start tasks, read what Jarvis writes, or watch a drawing of the screen; never pictures, passwords or the lock screen. Paying, buying, deleting, sign-ins and account changes are always approved on this iPhone.
+
+## What is kept
+
+On this iPhone only: your rules, skills, workflows, learned tasks, and the last 200 tasks with how they ended (Activity). Pictures of the screen are never stored. Control > **Backup** makes one file of it; make one before the 7 days of the signature are over.
+
+## When something goes wrong
+
+| You see | Do |
+|---|---|
+| A task that does not start | The reason stands on Ask. Control > Setup leads you through it. |
+| It taps the wrong thing | Stop. Say the task again, with the app's name and the exact words on the button. |
+| It gives up | It says why. Do that one step yourself, then "go on with …" as a new task. |
+| It asks too often | Apps > the app > Trusted. It still asks before it sends, pays, buys, deletes, posts or calls. |
+| It repeats something wrong | Activity > Learned tasks: delete it there. |
+| The runner | [What the messages mean](INSTALL.md#what-the-messages-mean) |
