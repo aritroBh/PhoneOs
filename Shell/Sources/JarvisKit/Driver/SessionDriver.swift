@@ -499,8 +499,13 @@ public actor SessionDriver {
         } catch let error where isOurCancellation(error) {
             return stop(.cancelled)
         } catch {
+            let message = describe(error)
+            emit(.ioFailed(.confirm, message: message, willRetry: false))
+            // Nobody is there: the run ends, as after a question without an answer. Told as a
+            // decline the history said "the owner declined", and the model went on to its next
+            // question, which held the phone for another ten minutes.
+            if case DriverIOError.timedOut = error { return stop(.noAnswer(message)) }
             // No decision is a decline: a risky action never runs without a yes.
-            emit(.ioFailed(.confirm, message: describe(error), willRetry: false))
             return .userDecision(approved: false, byPhone: false)
         }
     }
