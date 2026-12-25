@@ -580,6 +580,11 @@ enum Reject {
 pub struct Session {
     config: SessionConfig,
     task: TaskSpec,
+    /// The prompt's line about the request before, when this one points back at it ("No, the
+    /// other Anna"). Only the model reads it: the gate, the questions and the log know the new
+    /// request alone. What such a request means changes with the one before it, so no routine is
+    /// used, learned or counted (`crate::follow_up`).
+    before: Option<String>,
     memory: MemoryStore,
     state: State,
     budget: Budget,
@@ -954,6 +959,7 @@ impl Session {
         let budget = Budget::new(&config.policy, 0);
         let apps = named_apps(&config);
         let asked_times = asked_times(&task.text);
+        let before = crate::follow_up::before(&task, &config, &memory.log);
         let guidance = config
             .skill
             .as_ref()
@@ -961,6 +967,7 @@ impl Session {
         Session {
             config,
             task,
+            before,
             memory,
             state: State::Idle,
             budget,
@@ -4478,6 +4485,7 @@ impl Session {
         let address = self.address_to_open();
         let parts = PromptParts {
             task: &self.task.text,
+            before: self.before.as_deref(),
             address: address.as_deref(),
             answers: &self.answers,
             tools,
@@ -7658,16 +7666,25 @@ impl Session {
                 FirstUse::UnreadableSite => false,
             };
         }
+        // Read before the recording is used up below.
+        let private = self.recorder.is_private();
         self.learn_from_run(outcome.status, &outcome.summary);
+        // The clock of the events measures this run and says nothing about another one.
+        let started_ms = match self.task.asked_ms {
+            0 => self.started_ms,
+            asked => asked,
+        };
         let entry = LogEntry {
             task: self.log_text(&self.task.text),
             steps: std::mem::take(&mut self.log_steps),
             outcome: outcome.status,
             summary: self.log_text(&outcome.summary),
-            started_ms: self.started_ms,
-            finished_ms: now.max(self.started_ms),
+            started_ms,
+            finished_ms: started_ms.saturating_add(now.saturating_sub(self.started_ms)),
             lock_waits: self.lock_waits,
             locked_ms: self.locked_total_ms,
+            origin: Some(self.task.origin),
+            plain: self.task.asked_ms > 0 && self.config.skill.is_none() && !private,
         };
         self.memory.log.push(entry);
     }

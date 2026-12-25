@@ -1753,6 +1753,7 @@ impl From<p::TaskSpec> for TaskSpec {
             text,
             origin,
             wants_answer,
+            asked_ms,
         } = v;
         TaskSpec {
             id,
@@ -1760,6 +1761,7 @@ impl From<p::TaskSpec> for TaskSpec {
             remote: origin == p::TaskOrigin::Remote,
             voice: origin == p::TaskOrigin::Voice,
             wants_answer,
+            asked_ms,
         }
     }
 }
@@ -1772,11 +1774,13 @@ impl From<TaskSpec> for p::TaskSpec {
             remote,
             voice,
             wants_answer,
+            asked_ms,
         } = v;
         p::TaskSpec {
             id,
             text,
             wants_answer,
+            asked_ms,
             origin: if remote {
                 p::TaskOrigin::Remote
             } else if voice {

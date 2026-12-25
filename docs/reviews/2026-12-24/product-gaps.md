@@ -24,7 +24,7 @@ One reader compared the plan, the checklist and the owner's requests with the co
 | GAP-18 | medium | Swiping a question down to look something up ends the whole task | open, open: not started |
 | GAP-19 | medium | After an answer Jarvis stays in front and the model spends a step on going back (after an approval it returns by itself) | fixed in `a3ec6b8f`: after an answer and after an approved tool the app comes back by itself |
 | GAP-20 | low | After a failed task the owner types everything again: "Change the words" is missing | fixed in `66df0218` |
-| GAP-21 | low | "No, the other Anna": the next request knows nothing of the run before | open, open |
+| GAP-21 | low | "No, the other Anna": the next request knows nothing of the run before | fixed in `ff471bb9`: it is told what was asked just before and how that ended |
 | GAP-22 | low | A workflow that waits for the unlock says "Doing" instead of "Unlock to continue" | fixed in b181b32d (`workflowNow`, `lockedWorkflow` in `ScreenDecisionTests`; picture `workflow-locked`) |
 | GAP-23 | medium | After a call the owner has to open Jarvis by hand, although the runner could bring it back | fixed (`SuspendedJarvisTests`): after 10 s without a word from a Jarvis at work, once a call is over; whether iOS lets the runner do it is for the phone to show |
 | GAP-24 | low | A skill that stays in its apps cannot answer an iOS alert over them ("Allow notifications?"): the alert counts as the home screen (`confine.rs`), and the second try ends the run as blocked | open, skills (found with GAP-14) |
