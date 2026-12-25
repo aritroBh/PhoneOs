@@ -654,6 +654,13 @@ fn a_step_whose_page_or_control_is_another_one_is_not_done() {
     ] {
         assert_refused(&first_use(&then), why);
     }
+    // Something lay over the page when the question was asked, and is gone.
+    for role in ["Popover", "Menu", "MenuItem"] {
+        let asked = and(&asked, over(Role::Other(role.into()), "Sale"));
+        let reply = tap(&asked, "Lists");
+        let came = after_yes(first_use_config(), &asked, &reply, &moved("Shop"));
+        assert_refused(&came, role);
+    }
 }
 
 /// A yes is for the control: a gesture that starts beside it is not sent, on the screen that

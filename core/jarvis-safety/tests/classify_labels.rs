@@ -410,25 +410,15 @@ fn app_store_get_is_a_purchase_only_in_the_app_store() {
     );
 }
 
-/// REAL-6: what a control without a category says of itself, in English and in the languages
-/// the tables have.
+/// REAL-6: what a control without a category says of itself (in other languages:
+/// `languages.rs`).
 #[test]
 fn a_label_says_that_it_navigates_or_that_it_confirms() {
-    for label in [
-        "Back", "Close", "Not now", "Edit", "Search", "Zurück", "Fermer",
-    ] {
+    for label in ["Back", "Close", "Not now", "Edit", "Search"] {
         assert!(says_it_navigates(label), "{label}");
         assert!(!says_it_confirms(label), "{label}");
     }
-    for label in [
-        "Save",
-        "Done",
-        "OK",
-        "Continue",
-        "Fertig",
-        "Speichern",
-        "Guardar",
-    ] {
+    for label in ["Save", "Done", "OK", "Continue"] {
         assert!(says_it_confirms(label), "{label}");
         assert!(!says_it_navigates(label), "{label}");
     }

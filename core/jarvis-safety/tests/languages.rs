@@ -129,6 +129,20 @@ fn every_language_says_every_category() {
     }
 }
 
+/// REAL-6: what a control without a category says of itself.
+#[test]
+fn a_word_navigates_or_confirms_in_every_language() {
+    use jarvis_safety::{says_it_confirms, says_it_navigates};
+    for label in ["Zurück", "Fermer", "Buscar", "キャンセル", "Отмена"] {
+        assert!(says_it_navigates(label), "{label}");
+        assert!(!says_it_confirms(label), "{label}");
+    }
+    for label in ["Fertig", "Speichern", "Guardar", "Enregistrer", "保存"] {
+        assert!(says_it_confirms(label), "{label}");
+        assert!(!says_it_navigates(label), "{label}");
+    }
+}
+
 /// The same words in capitals, without their accents, with loose marks, with characters that
 /// draw nothing, with a prefix the language joins to them, spelled out, or with look-alike
 /// letters and digits.
