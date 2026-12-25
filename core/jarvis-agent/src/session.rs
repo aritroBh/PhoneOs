@@ -3553,7 +3553,7 @@ impl Session {
             let name = obs.screen.app_name.as_deref().map(|n| clean(n, 60));
             self.front = (app, name.unwrap_or_default());
         }
-        let around = Arc::new(routine::around(&mut view));
+        let around = Arc::new(routine::around(&mut view, &self.places));
         let screen = view.screen;
         // Review pass 30 (M1): a typed tree deeper than the core reads is incomplete: every
         // action on it asks with a warning (none runs while a category is denied), and the
@@ -5402,9 +5402,7 @@ impl Session {
             && self
                 .replay
                 .as_ref()
-                .and_then(|r| r.current_step())
-                .and_then(|s| s.place.as_deref())
-                .is_some_and(|recorded| recorded == place_key(targets))
+                .is_some_and(|r| r.was_recorded_in(&place_key(targets)))
     }
 
     /// The display name of the place `gate`'s input goes to (the screen's own place when it
