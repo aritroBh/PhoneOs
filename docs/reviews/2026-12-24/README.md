@@ -28,5 +28,6 @@ Twelve areas outside the safety gate, each read completely by one reviewer. Each
 | [The first hour with a new phone](first-hour.md) (second wave) | 12 |
 | [Time limits and slow answers](time-limits.md) (second wave) | 12 |
 | [What is kept, masked and sent](privacy.md) (second wave) | 8 |
+| [The surfaces together: six kinds of attacker](together.md) (25 December, after everything had landed) | 18 |
 
-A second reader ran or traced every finding of the twelve areas and added what was missed: `<area>-second-reader.md`. The eight areas of the second wave (what landed on 24 December, looked at across crates and screens) have both readers in one file. `python3 docs/reviews/status.py --open` lists what is left, the serious ones first.
+A second reader ran or traced every finding of the twelve areas and added what was missed: `<area>-second-reader.md`. The eight areas of the second wave (what landed on 24 December, looked at across crates and screens) and the attack on the surfaces together have both readers in one file. `python3 docs/reviews/status.py --open` lists what is left, the serious ones first.
