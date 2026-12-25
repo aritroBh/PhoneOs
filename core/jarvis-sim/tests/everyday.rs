@@ -174,6 +174,55 @@ fn shapes_are_the_captured_ones() {
     assert_eq!(keyboard(&s.root), keyboard(&real));
 }
 
+/// A web form being filled in looks as captured: the address stays in the browser's small bar.
+/// "Next" goes to the next field, "Done" puts the keyboard away.
+#[test]
+fn a_web_form_keeps_its_address_while_the_keyboard_is_up() {
+    let real = fixture("jarvis-observe/tests/fixtures/ios26_extra/safari_form_keyboard.txt");
+    let with_id = |r: &UiNode, id: &str| {
+        let found = r.find(|n| n.identifier.as_deref() == Some(id));
+        shape(found.unwrap_or_else(|| panic!("no {id}")))
+    };
+    let mut p = phone();
+    p.show_screen("safari", "book").unwrap();
+    tap(&mut p, Role::TextField, "Name");
+    let s = screen(&mut p);
+    assert!(s.keyboard_visible);
+    for id in ["CapsuleViewController", "Toolbar"] {
+        assert_eq!(with_id(&s.root, id), with_id(&real, id), "{id}");
+    }
+    // The window with that bar, and the one with the keys (they are compared elsewhere).
+    fn without_keys(n: &mut UiNode) {
+        if n.role == Role::Keyboard {
+            n.children.clear();
+        }
+        n.children.iter_mut().for_each(without_keys);
+    }
+    let windows = |r: &UiNode| -> Vec<String> {
+        let mut last: Vec<UiNode> = r.children.iter().rev().take(2).cloned().collect();
+        last.iter_mut().for_each(without_keys);
+        last.iter().map(shape).collect()
+    };
+    assert_eq!(windows(&s.root), windows(&real));
+    assert_eq!(compact(&s).cues.return_key.as_deref(), Some("go"));
+
+    let button = |p: &mut SimPhone, label: &str| {
+        let s = screen(p).root;
+        node(&s, &Role::Button, label).enabled
+    };
+    assert!(!button(&mut p, "Previous") && button(&mut p, "Next"));
+    tap(&mut p, Role::Button, "Next");
+    tap(&mut p, Role::Button, "Next");
+    type_text(&mut p, "By the window");
+    assert!(button(&mut p, "Previous") && !button(&mut p, "Next"));
+    let wishes = node(&screen(&mut p).root, &Role::TextView, "Wishes").clone();
+    assert!(wishes.focused && wishes.frame.max_y() < 538.0, "{wishes:?}");
+    tap(&mut p, Role::Button, "Done");
+    assert!(!screen(&mut p).keyboard_visible);
+    let held = "safari.wishes == 'By the window'";
+    assert!(p.snapshot().check(held).unwrap());
+}
+
 /// The part of a tree that is the menu: the node that holds the list and its glass.
 fn menu(root: &UiNode) -> &UiNode {
     let list = |n: &UiNode| n.children.iter().any(|c| c.role == Role::CollectionView);
@@ -938,6 +987,25 @@ fn ways() -> Vec<(&'static str, &'static str, Vec<String>)> {
                 says("Told the family"),
             ],
         ),
+        (
+            "book_luigis",
+            "with a wish in the form",
+            vec![
+                opens("Safari"),
+                does("tap", "@Button:Luigi's Trattoria"),
+                does("tap", "@Link:Book a table"),
+                does("tap", "@Button:4 guests"),
+                does("tap", "@Button:Fri 13"),
+                r#"{"thought":"still loading","action":"wait","ms":4000}"#.to_owned(),
+                types("@TextView:Wishes", "A quiet table"),
+                does("tap", "@Button:Done"),
+                does("tap", "@Button:19:30"),
+                r#"{"thought":"look further down","action":"scroll","direction":"down"}"#
+                    .to_owned(),
+                does("tap", "@Button:Confirm booking"),
+                says("Booked for 4 on Friday at 19:30"),
+            ],
+        ),
     ]
 }
 
@@ -959,6 +1027,11 @@ fn other_ways_lead_to_the_same_end() {
             "{id}, {way}: {:?}",
             r.reasons
         );
+        // Every step of it went through at the first try.
+        let told = &r.model_requests.last().unwrap().user;
+        for nothing in ["-> not done", "-> failed"] {
+            assert!(!told.contains(nothing), "{id}, {way}: {told}");
+        }
         for q in &r.requests {
             let summary = serde_json::to_string(&q.summary).unwrap();
             asked.push_str(&format!("{id}, {way}\t{:?}\t{summary}\n", q.category));
