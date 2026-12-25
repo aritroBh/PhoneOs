@@ -91,10 +91,11 @@ jobs:
         timeout-minutes: 45
         run: Shell/scripts/device-build.sh --skip-bootstrap ${{ matrix.options }}
 
-      # The same tests as on Linux, here for the Mac's own bash 3.2 and Python.
+      # The same tests as on Linux, here for the Mac's own bash 3.2 and Python. They start
+      # thousands of small programs, which this Mac does slowly: 6 to 10 minutes.
       - name: Installation and build scripts on this Mac
         if: always()
-        timeout-minutes: 10
+        timeout-minutes: 25
         run: |
           /usr/bin/python3 Shell/scripts/tests/test_install_on_iphone.py
           /usr/bin/python3 Shell/scripts/tests/test_breakit_install.py
