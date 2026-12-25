@@ -13,7 +13,8 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | TAP-7 | low | "Show the real screen when Jarvis asks" never shows a screenshot with Jarvis's own runner, because its observations never say the phone is unlocked | fixed: every look says the lock state (`TouchTests.testPictures`, iOS 26.5, run 51719784390). The core asks for a picture only for a model that reads them, and none does, so the switch is hidden until then |
 | TAP-8 | low | Typing can still start after the runner has already answered that it failed, or after Stop | fixed: a permit is taken directly before every event and given up when the command's time is over or its client is gone; whoever comes first decides (the runner's part is Mac code) |
 | TAP-9 | low | The parts of one look are read one after the other and never compared: a denied app's screen can go to the model under another app's name | built: the text runner reads the tree of the app it named; Jarvis's own runner compares the app before and after a picture and looks again when it changed (its simulator test has not run yet) |
-| RUN-24 | high | On iOS 27.2 the runner never reads through the direct request: its time limit is said not to hold, so every tree comes from `snapshot()`, which fails on deep pages and waits as long as an app hangs | built: both sides of the limit are set, and without one the request is used all the same; its simulator test on iOS 27 has not run yet |
+| RUN-24 | high | On iOS 26.5 and 27.2 the runner never reads through the direct request: its time limit is said not to hold, so every tree comes from `snapshot()`, which fails on deep pages and waits as long as an app hangs | built: both sides of the limit are set, and without one the request is used all the same; its simulator tests have not run yet |
+| RUN-25 | high | Opening an app that is not installed holds the runner for more than three minutes, and every other request waits | built: XCTest's waits end with iOS's answer that the app is not there; its simulator test has not run yet |
 
 ## TAP-1. A command that was carried out is reported as refused when the phone locks right after it, so it runs a second time
 
@@ -191,9 +192,9 @@ The model typing the same text a second time is normally prevented by the fresh 
 
 Touches are protected by `FrontAppGuard` (PhoneRunner.swift:154-181), reading is not; the Known gaps speak only of touches. The window is short: some tens of milliseconds for the tree, up to the length of one tree read for the picture. Traced by reading; LoopCtrl never ran on a device here.
 
-## RUN-24. On iOS 27.2 the runner never reads through the direct request
+## RUN-24. On iOS 26.5 and 27.2 the runner never reads through the direct request
 
-`Shell/App/RunnerXCUITest/DirectTree.swift`, `endRequests(after:)`, high; found by run 51694700935 (`dab82396`, Xcode 27.2)
+`Shell/App/RunnerXCUITest/DirectTree.swift`, `endRequests(after:)`, high; found by run 51694700935 (`dab82396`, Xcode 27.2), the same in run 51719784390 (`5b18e88`, Xcode 26.6)
 
 **What happens.** Every look says "the direct request for a tree is not used (the screen could not be read (no time limit)); snapshot() has no time limit". The names and types of the request are all there, only the check of its time limit says no. With `snapshot()` IPH-3 and IPH-7 are open again on the version the owner's phone runs: a button inside ninety views cannot be read (`kAXErrorIllegalArgument`), and an app that hangs holds the look.
 
@@ -202,6 +203,18 @@ Touches are protected by `FrontAppGuard` (PhoneRunner.swift:154-181), reading is
 **Fix.** Both sides are set, the runner's own only for the length of a tree. A look says once when the limit may not hold: what iOS answered, by the error's domain and codes, and both numbers (`RequestLimit`). The request is used without a limit too, because it reads what `snapshot()` cannot; an app that hangs is then left from outside after 25 s (`RunnerCalls`).
 
 **Test.** `RequestLimitTests`; on a Mac `DirectTreeTests`: the limit holds, ninety views, an app that hangs. It also prints XCTest's own names for time limits.
+
+## RUN-25. Opening an app that is not installed holds the runner
+
+`Shell/App/RunnerXCUITest/XCUITestPhoneRunner.swift`, `notInstalledFailure(activating:)`, high; found by run 51719784390 (`5b18e88`, iOS 26.5), `AppCatalogUITests.testLaunchingAnAppThatIsNotInstalledSaysSo`
+
+**What happens.** iOS answers at once: "Application info provider returned nil" for the app. The runner takes that failure as the answer, but `activate()` does not return with it. It goes on to wait for the app's process, its front and its accessibility, 60 s each in a simulator; after 191 s the test was ended. On a phone the runner shortens that limit to 6 s, which still makes more than the 16 s after which Jarvis gives a command up.
+
+**What should happen.** Jarvis hears within two seconds that the app is not installed, and the runner is free.
+
+**Fix.** When the failure says that the app is not there, the limit of those waits is set to 0.1 s (`_XCTSetApplicationStateTimeout`, which the runner uses already) and set back when `activate()` returns. What XCTest reports after that answer is taken as part of it. iOS is not asked beforehand through its list of apps: an app without Apple's rights may be told "not there" about apps that are, and then nothing could be opened.
+
+**Test.** The same UI test, which now also says how long it took.
 
 ## Suspicions that turned out to be handled
 

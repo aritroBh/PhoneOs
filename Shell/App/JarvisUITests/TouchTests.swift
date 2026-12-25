@@ -97,7 +97,9 @@ final class TouchTests: QATestCase {
         func process(_ x: CGFloat, _ y: CGFloat) -> Int32? { direct.process(atX: Double(size.width * x), y: Double(size.height * y)) }
         let clock = ContinuousClock()
         let began = clock.now
-        XCTAssertEqual(process(0.5, 0.5), mine, "no answer: \(DirectTree.noHit ?? "-")")
+        let hit = process(0.5, 0.5)
+        print("TouchTests: XCTest's own question for a point: \(DirectTree.hitReason ?? "works")")
+        XCTAssertEqual(hit, mine, "no answer: \(DirectTree.noHit ?? "-")")
         print("TouchTests: whose element it is was answered in \(clock.now - began), \(DirectTree.noHit ?? "with an answer")")
         XCTAssertEqual(process(0.5, 0.75), mine)
         print("TouchTests: app \(mine), SpringBoard \(system), status bar \(String(describing: process(0.1, 0.03))), "

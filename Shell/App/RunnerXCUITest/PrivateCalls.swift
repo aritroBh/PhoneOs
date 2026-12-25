@@ -95,11 +95,21 @@ enum PrivateCalls {
     /// The exception a call raised, by its name only: its words can quote the screen.
     struct Raised: Error {
         let name: String
+        #if targetEnvironment(simulator)
+        /// For the simulator's tests only, which look at screens of their own.
+        var reason: String?
+        #endif
     }
 
     static func catching<T>(_ work: () -> T) throws -> T {
         var result: T?
-        if let raised = JarvisCatch({ result = work() }) { throw Raised(name: raised.name.rawValue) }
+        if let exception = JarvisCatch({ result = work() }) {
+            #if targetEnvironment(simulator)
+            throw Raised(name: exception.name.rawValue, reason: exception.reason)
+            #else
+            throw Raised(name: exception.name.rawValue)
+            #endif
+        }
         guard let result else { throw Raised(name: "nothing") }
         return result
     }

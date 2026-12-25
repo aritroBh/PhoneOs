@@ -388,12 +388,15 @@ public final class PhoneTest {
         try Task.checkCancellation()
     }
 
-    /// Waits until `condition` holds, at most for `limit`; whether it did.
+    /// Waits until `condition` holds, at most for `limit`; whether it did. When the first try alone
+    /// took that long there is a second one: a slow look tells of a screen that was there before.
     func wait(_ limit: Duration, every: Duration = .milliseconds(100), until condition: () async throws -> Bool) async throws -> Bool {
         let began = ports.clock.nowMs()
+        var tries = 0
         while true {
             if try await condition() { return true }
-            guard ports.clock.nowMs() &- began < limit.wholeMilliseconds else { return false }
+            tries += 1
+            guard tries == 1 || ports.clock.nowMs() &- began < limit.wholeMilliseconds else { return false }
             try await pause(every)
         }
     }

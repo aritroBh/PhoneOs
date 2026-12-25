@@ -9,9 +9,18 @@ final class AppCatalogUITests: QATestCase {
     func testLaunchingAnAppThatIsNotInstalledSaysSo() async throws {
         executionTimeAllowance = 120
         let runner = XCUITestPhoneRunner()
+        // The first command also starts XCTest's accessibility; only the opening is timed.
+        _ = try await runner.lockState()
+        let clock = ContinuousClock()
+        let began = clock.now
         let result = try await runner.perform(.launchApp(bundleId: "dev.jarvis.no-such-app"))
+        let took = clock.now - began
+        print("AppCatalogUITests: an app that is not installed: \(took)")
         XCTAssertFalse(result.ok)
         XCTAssertEqual(result.failure, .notInstalled, "the runner said: \(result.error ?? "nothing")")
+        // It took three minutes, and everything else waited (RUN-25). On a phone it has to be done
+        // before Jarvis gives a command up, after 16 s.
+        XCTAssertLessThan(took, .seconds(15))
     }
 
     @MainActor

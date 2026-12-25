@@ -1328,18 +1328,32 @@ final class XCUITestPhoneRunner: PhoneRunner {
     /// Activating an app that is not installed records a test failure, which would end a
     /// test or be lost in the runner's log; that one failure is taken here as the answer, and
     /// any other is recorded as before.
+    ///
+    /// iOS says at once that the app is not there. XCTest goes on all the same: it waits for the
+    /// app's process, its front and its accessibility, each time as long as an app may take to
+    /// open. That held the runner for three minutes (RUN-25), so those waits end at that answer.
     private func notInstalledFailure(activating target: XCUIApplication) -> String? {
         final class Box: @unchecked Sendable { var text: String? }
         let box = Box()
+        let usual = Self.openingLimit()?.read()
+        defer { if let usual { Self.openingLimit()?.set(usual) } }
         let options = XCTExpectedFailure.Options()
         options.isStrict = false
         options.issueMatcher = { issue in
+            // What it reports after that is only what follows from it.
+            if box.text != nil { return true }
             guard Self.saysNotInstalled(issue.compactDescription) else { return false }
             box.text = issue.compactDescription
+            Self.openingLimit()?.set(0.1)
             return true
         }
         XCTExpectFailure("the app may not be installed", options: options) { target.activate() }
         return box.text
+    }
+
+    /// So long XCTest waits for an app to change its state.
+    private nonisolated static func openingLimit() -> (read: () -> Double, set: (Double) -> Void)? {
+        PrivateCalls.limit("_XCTApplicationStateTimeout", "_XCTSetApplicationStateTimeout")
     }
 
     /// Whether XCTest's message says the app is not there, not merely that it did not start.
