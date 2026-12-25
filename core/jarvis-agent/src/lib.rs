@@ -54,8 +54,9 @@ pub use schema::{
     action_names, Numbers, Offer,
 };
 pub use session::{
-    Session, APPROVAL_SETTLE_MS, BANNER_IN_THE_WAY, MAX_MODEL_RETRIES, MAX_REPLANS,
-    MAX_STALE_APPROVALS, MAX_STALE_LOOKS, MAX_TYPING_LOOKS, TYPING_LOOK_MS, VERIFY_SETTLE_MS,
+    Session, APPROVAL_SETTLE_MS, BANNER_IN_THE_WAY, FILL_WAIT_MS, MAX_MODEL_RETRIES, MAX_REPLANS,
+    MAX_STALE_APPROVALS, MAX_STALE_LOOKS, MAX_TYPING_LOOKS, TYPING_LOOK_MS, TYPING_REST_MS,
+    VERIFY_SETTLE_MS,
 };
 pub use typing::{
     arrived_inside, check_typed, repair, same_when_formatted, MismatchKind, Repair, TypedVerdict,

@@ -295,6 +295,8 @@ fn session(seed: u64) {
             },
             Effect::CallTool(_) => panic!("seed {seed}: no tools here"),
             Effect::AwaitUnlock { .. } => Event::DeviceUnlocked,
+            // The owner's part of a sign-in: the shell's timer, nothing done.
+            Effect::AwaitOwner { .. } => Event::Tick,
             Effect::Finished(_) => {
                 let p = s.progress();
                 assert!(

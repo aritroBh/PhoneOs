@@ -34,6 +34,7 @@ enum GalleryScreens {
         .then("run-replaying", .tap("run.runAgain"), .wait("run.stop"), .wait("run.step.1")),
         .start("run-stopped", with: [slow], .tap("ask.suggestion.0"), .tap("confirm.approve"), .wait("run.step.1"), .tap("run.stop"), .wait("run.status")),
         .start("run-locked", with: ["-jarvis-demo-locked"], .tap("ask.suggestion.0"), .wait("run.lock.title")),
+        .start("run-needs-you", with: ["-jarvis-demo-owner-step"], .tap("ask.suggestion.0"), .tap("confirm.approve"), .wait("run.owner.title")),
         .start("run-stayed-locked", with: ["-jarvis-demo-stays-locked"], .tap("ask.suggestion.0"), .wait("run.status")),
         .start("run-with-picture", with: ["-jarvis-demo-pictures"], .tap("ask.suggestion.0"), .tap("confirm.approve"), .wait("run.status")),
         .start("run-heard-by-voice", with: ["-jarvis-voice-scripted"], .tap("confirm.decline"), .wait("run.status")),
@@ -43,6 +44,7 @@ enum GalleryScreens {
         .start("approval-delete", .tap("ask.suggestion.1"), .tap("confirm.approve"), .waitText("confirm.category", contains: "Delete"), .ready("confirm.approve")),
         .then("approval-full-screen", .tap("confirm.preview"), .wait("confirm.preview.close")),
         .then("run-declined", .tap("confirm.preview.close"), .tap("confirm.decline"), .wait("run.status")),
+        .start("approval-long", with: ["-jarvis-ask-long-question"], pages: true, .ready("confirm.approve")),
         .start("question", .type("Ask me which network to turn off", into: "ask.composer"), .tap("ask.send"), .wait("question.text")),
         .then("question-typing", .type("The guest network", into: "question.field")),
     ]
@@ -69,6 +71,8 @@ enum GalleryScreens {
         .then("workflow-question", .tap("workflow.detail.run"), .ready("yesno.yes")),
         .then("workflow-approval", .tap("yesno.yes"), .ready("confirm.approve")),
         .then("workflow-done", pages: true, .tap("confirm.approve"), .wait("workflow.run.status")),
+        .start("workflow-locked", with: [examples, "-jarvis-demo-locked"], .tab("Workflows"), .tap("workflows.row.goodnight"), .tap("workflow.detail.run"),
+               .tap("yesno.yes"), .wait("run.lock.title")),
         .start("workflow-long-question", with: [longTexts], .tab("Workflows"), .tapFirst("workflows.row."), .tap("workflow.detail.run"), .ready("yesno.yes")),
         .then("workflow-long-notification", pages: true, .tap("yesno.yes"), .wait("workflow.run.status")),
         .start("workflow-warning", with: [examples], pages: true, .tab("Workflows"), .tap("workflows.row.weekly-review"), .wait("workflow.detail.warnings")),
@@ -138,11 +142,13 @@ enum GalleryScreens {
         .start("backup", with: [examples], pages: true, .tab("Control"), .tap("control.backup"), .wait("backup.contents")),
         .then("backup-weak-passphrase", .type("12345678901", into: "backup.passphrase"), .wait("backup.hint")),
         .start("backup-no-passphrase", with: [examples], .tab("Control"), .tap("control.backup"), .tap("backup.open"), .waitName("Without a passphrase?")),
-        .start("backup-ready", with: [examples], .tab("Control"), .tap("control.backup"), .type(passphrase, into: "backup.passphrase"),
-               .type(passphrase, into: "backup.again"), .tap("backup.make"), .wait("backup.ready")),
+        // Return leads from field to field and makes the file: a small screen has no room for the
+        // button above the keyboard.
+        .start("backup-ready", with: [examples], .tab("Control"), .tap("control.backup"), .type(passphrase + "\n", into: "backup.passphrase"),
+               .type(passphrase + "\n", into: "backup.again"), .wait("backup.ready")),
         .start("restore-passphrase", with: [handedOver], .wait("restore.passphrase")),
         .then("restore-wrong-passphrase", .type("three plain words", into: "restore.passphrase"), .tap("restore.unlock"), .wait("restore.error")),
-        .start("restore-preview", with: [handedOver], pages: true, .type(passphrase, into: "restore.passphrase"), .tap("restore.unlock"), .wait("restore.made")),
+        .start("restore-preview", with: [handedOver], pages: true, .type(passphrase + "\n", into: "restore.passphrase"), .wait("restore.made")),
         .then("restore-list", .tap("restore.list.workflows"), .show("restore.workflows.0")),
         .then("restore-done", pages: true, .tap("restore.restore"), .wait("restore.done")),
         .start("restore-damaged", with: ["-jarvis-open-damaged-backup"], .wait("restore.ended")),
@@ -207,8 +213,8 @@ enum GalleryScreens {
 
     /// What the smallest iPhone pictures too (`ScreenGallerySmallUITests`), by name.
     static let onSmallPhone: Set<String> = [
-        "ask", "ask-heard", "run-done", "approval-delete", "question-typing", "skill-details", "workflow-details", "workflow-editor-steps",
-        "apps-details", "control", "connections-used", "controller-pair", "activity", "away-explained",
+        "ask", "ask-heard", "run-done", "approval-delete", "approval-long", "question-typing", "skill-details", "workflow-details", "workflow-editor-steps",
+        "apps-details", "control", "connections-used", "backup-ready", "restore-preview", "restore-done", "controller-pair", "activity", "away-explained",
     ]
 
     /// Every list, in the order of the contact sheet.

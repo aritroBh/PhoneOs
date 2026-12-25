@@ -101,7 +101,10 @@ private struct ConnectionCard: View {
                 set: { model.setConnection(group, on: $0) }
             )) {
                 HStack(spacing: Theme.gap) {
-                    Image.decorative(group.icon, size: Theme.iconStandard).foregroundStyle(Theme.textSecondary)
+                    // The titles begin at one line, whatever the icons measure.
+                    Image.decorative(group.icon, size: Theme.iconStandard)
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(minWidth: Theme.iconColumn)
                     Text(group.title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
                 }
             }
@@ -258,7 +261,9 @@ private struct ShortcutEditorView: View {
     @State private var draft: ListedShortcut
     /// What the form opened with: as long as nothing was changed, a swipe closes it.
     @State private var initial: ListedShortcut
-    @State private var problem: ListedShortcut.Problem?
+    @State private var refusal: ListedShortcut.Problem?
+    /// What Save refused: the message goes with the first change.
+    @State private var refused: ListedShortcut?
     /// How often Save was refused: each time the form shows where.
     @State private var refusals = 0
     @State private var testText = ""
@@ -270,6 +275,8 @@ private struct ShortcutEditorView: View {
         _draft = State(initialValue: initial)
         _initial = State(initialValue: initial)
     }
+
+    private var problem: ListedShortcut.Problem? { draft == refused ? refusal : nil }
 
     private var isListed: Bool { model.settings.connections.shortcuts.contains { $0.id == draft.id } }
 
@@ -329,6 +336,10 @@ private struct ShortcutEditorView: View {
         }
         .presentationBackground(Theme.ground)
         .interactiveDismissDisabled(draft != initial)
+        // Once Save was refused, the form says what is wrong with it now, until nothing is.
+        .onChange(of: draft) { _, changed in
+            if problem != nil { problem = model.settings.connections.problem(with: changed) }
+        }
     }
 
     private func footnote(_ text: String) -> some View {
@@ -397,7 +408,8 @@ private struct ShortcutEditorView: View {
     }
 
     private func save() {
-        problem = model.saveShortcut(draft)
-        if problem == nil { dismiss() } else { refusals += 1 }
+        refusal = model.saveShortcut(draft)
+        refused = draft
+        if refusal == nil { dismiss() } else { refusals += 1 }
     }
 }

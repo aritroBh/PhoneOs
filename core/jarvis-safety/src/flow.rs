@@ -1114,6 +1114,7 @@ fn with_kids(n: &UiNode, children: Vec<UiNode>) -> UiNode {
         focused: n.focused,
         selected: n.selected,
         secure: n.secure,
+        filled: n.filled,
         children,
     }
 }
@@ -1184,6 +1185,7 @@ fn home_stub(n: &UiNode) -> UiNode {
         focused: false,
         selected: false,
         secure: false,
+        filled: None,
         children: Vec::new(),
     }
 }
@@ -2448,16 +2450,28 @@ fn insert_label(label: &str, menu: bool) -> Option<RiskCategory> {
 }
 
 /// Rule P: the category of pressing an insert-content control with `action` (a tap, long
-/// press or `tap_point` on it), or `None` when `action` presses no such control.
+/// press or `tap_point` on it), or `None` when `action` presses no such control. A suggestion
+/// above the keyboard, or what may be one, counts for a drag that starts on it too: a short
+/// one ends on the button and presses it.
 pub fn insert_control(
     action: &Action,
     screen: &CompactScreen,
     tree: Option<&ScreenTree<'_>>,
 ) -> Option<RiskCategory> {
-    let Actuation::Press(el) = actuation(action, screen) else {
-        return None;
+    let (el, pressed) = match actuation(action, screen) {
+        Actuation::Press(el) => (el, true),
+        Actuation::Drag(el) => (el, false),
+        _ => return None,
     };
-    insert_label(&el.label, menu_item(el, tree))
+    // One of iOS's own suggestions above the keyboard fills in a saved password, a passkey or
+    // a code, whatever account its label names; so may a button that is not known to be one.
+    let cues = &screen.cues;
+    if cues.offer_of(el.index).is_some() || cues.maybe_offers.binary_search(&el.index).is_ok() {
+        return Some(RiskCategory::Credential);
+    }
+    pressed
+        .then(|| insert_label(&el.label, menu_item(el, tree)))
+        .flatten()
 }
 
 /// Seventeenth review (Rule P, items that hand content on): the edit-menu items that act

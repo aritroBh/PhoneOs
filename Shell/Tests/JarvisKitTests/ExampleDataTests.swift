@@ -119,4 +119,17 @@ struct ExampleDataTests {
         #expect(frames.count > 0, "the Live view has pictures of the run")
         #expect(drawn.withLock { $0.allSatisfy { $0 == DemoPhone.screenSize } })
     }
+
+    /// The gallery pictures the approval sheet with it.
+    @Test("the long question is the longest one the core's tests know, word for word")
+    func longQuestion() throws {
+        let core = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("core/jarvis-safety/tests/fixtures/thirteenth_questions.txt")
+        // Name, category, phone only, and the question as Rust prints a text.
+        let questions = try String(contentsOf: core, encoding: .utf8).split(separator: "\n").compactMap { $0.split(separator: "\t").last }
+            .map { $0.dropFirst().dropLast().replacingOccurrences(of: "\\\"", with: "\"") }
+        let longest = try #require(questions.max { $0.count < $1.count })
+        #expect(ExampleData.longQuestion.summary == longest)
+        for row in ExampleData.longQuestion.rows { #expect(longest.contains(row.text), "\(row.text)") }
+    }
 }

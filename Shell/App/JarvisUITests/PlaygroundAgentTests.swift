@@ -16,14 +16,13 @@ final class PlaygroundAgentTests: QATestCase {
         let run = makeRun("playground-login")
         run.runner.noteActivated(Self.appBundleId)
         let password = password
-        let owner = QAOwner(transcript: run.transcript, onQuestion: { question in
-            // The core never types into a password field: it asks the owner, who types it.
-            guard question.lowercased().contains("password") else { return nil }
+        let owner = QAOwner(transcript: run.transcript, onOwnStep: { need in
+            // The core never types into a password field: it puts the cursor there and waits
+            // until the owner has typed it. (Before: it asked, and the owner had to answer.)
+            guard need == .password else { return }
             let field = XCUIApplication(bundleIdentifier: QATestCase.appBundleId).secureTextFields["login.password"]
-            guard field.waitForExistence(timeout: 5) else { return nil }
-            field.tap()
+            guard field.waitForExistence(timeout: 5) else { return }
             field.typeText(password)
-            return "I entered it. Continue."
         })
         let model = ScriptedModel(steps: [
             .tap("Login form"),
@@ -35,7 +34,8 @@ final class PlaygroundAgentTests: QATestCase {
         let outcome = try await run.run(task: "Sign in to the playground as Ada", model: model, owner: owner)
 
         XCTAssertEqual(outcome.result.outcome.status, .success, outcome.explanation)
-        XCTAssertEqual(owner.questions.count, 1, "the password field is handed to the owner exactly once; questions: \(owner.questions)")
+        XCTAssertEqual(owner.ownSteps, [.password], "the password field is left to the owner exactly once")
+        XCTAssertTrue(owner.questions.isEmpty, "nobody has to answer anything: \(owner.questions)")
         XCTAssertEqual(app.staticTexts["login.message"].label, "Welcome, Ada", outcome.explanation)
         XCTAssertEqual(app.textFields["login.username"].value as? String, "Ada")
 

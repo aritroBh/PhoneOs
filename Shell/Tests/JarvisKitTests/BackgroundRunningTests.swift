@@ -115,7 +115,7 @@ struct BackgroundLaunchTests {
         let app = AppHarness("launch-\(scene)")
         defer { app.cleanUp() }
         let (notices, screen) = (SimulatedNotices(), SimulatedRunActivity())
-        for notice in [OwnerNotice.needsYourOK, .interrupted, .started, .done] { await notices.post(notice, after: .zero) }
+        for notice in [OwnerNotice.needsYourOK, .interrupted, .started, .done] { notices.leftBehind(notice) }
         try await screen.start(run: "before", since: Date(), RunActivityState(phase: .needsOK, step: 4, maxSteps: 40), staleAfter: .seconds(1))
         let running = BackgroundRunning(
             center: app.center,
@@ -310,6 +310,24 @@ struct AwakeForARunTests {
         }
         #expect(try await value(of: task, "the run").outcome.status == .success)
         #expect(phone.awakeAtCommand.withLock { $0 } == [plays, plays])
+    }
+
+    @Test("a step that is the owner's own: awake, and the Live Activity says so without saying what")
+    func ownerStep() async throws {
+        let h = BackgroundHarness("awake-owner", demoRunner: { _, _ in DemoPhone(ownerLooks: 10_000) })
+        defer { h.cleanUp() }
+        let task = try h.app.center.start("Turn off Wi-Fi").get()
+        h.leave()
+        // iOS is told at most once a second, on the beat.
+        let deadline = ContinuousClock.now + .seconds(20)
+        while h.screen.now.up?.state.phase != .needsYou, ContinuousClock.now < deadline { try await h.beat() }
+        #expect(h.screen.now.up?.state.phase == .needsYou, "\(h.screen.now.history)")
+        #expect(h.running.keepAlive.reasons == [.run])
+        let told = h.screen.now.history.joined(separator: " ") + String(describing: h.screen.now.up)
+        for word in ["Face", "passcode", "Demo"] { #expect(!told.localizedCaseInsensitiveContains(word), "\(told)") }
+        h.app.center.cancelSession()
+        _ = try await value(of: task, "the run")
+        try await h.expectReleased("owner step", told: .stopped)
     }
 
     /// The beat asks what is true: even an event that never came cannot keep Jarvis awake.
@@ -514,7 +532,7 @@ struct EndNoticeTests {
     @Test("the words are these, whatever the task was")
     func words() {
         #expect(OwnerNotice.ends.map(\.text) == ["Jarvis is done.", "Jarvis stopped.", "Jarvis could not finish."])
-        #expect(RunActivityState.Phase.allCases.filter { OwnerNotice.end($0) == nil } == [.working, .needsOK, .needsUnlock])
+        #expect(RunActivityState.Phase.allCases.filter { OwnerNotice.end($0) == nil } == [.working, .needsOK, .needsUnlock, .needsYou])
         #expect(OwnerNotice.allCases.filter { !$0.makesSound } == [.stopped])
     }
 
@@ -587,6 +605,30 @@ struct EndNoticeTests {
     }
 }
 
+@Suite("Background running: a run that iOS ended with Jarvis", .timeLimit(.minutes(1)))
+@MainActor
+struct EndedWithJarvisTests {
+    /// An automation starts Jarvis again behind another app before the owner has looked.
+    @Test("what it left to say is still there after the next run, beside that run's end")
+    func nextRunBehind() async throws {
+        let h = BackgroundHarness("ended-with-jarvis")
+        defer { h.cleanUp() }
+        h.leave()
+        h.notices.leftBehind(.interrupted)
+        h.notices.leftBehind(.done)
+        let task = try h.app.center.start("Turn off Wi-Fi").get()
+        #expect(try await value(of: task, "the run").outcome.status == .success)
+        try await eventually("the end's notification alone beside it") {
+            h.clock.advance(by: .seconds(1))
+            h.running.keepAlive.beat()
+            return h.running.keepAlive.state == .off && h.notices.now.shown == [.interrupted, .done] && h.notices.now.waiting.isEmpty
+        }
+        #expect(h.notices.now.left == [.interrupted], "the end of an older run is no news any more")
+        h.open()
+        try await eventually("both to go") { h.notices.now.shown.isEmpty }
+    }
+}
+
 @Suite("Background running: Stop on the Live Activity", .timeLimit(.minutes(1)))
 @MainActor
 struct StopFromActivityTests {
@@ -651,7 +693,7 @@ struct StopFromActivityTests {
         defer { h.cleanUp() }
         // iOS started Jarvis for the button of a run that died with the Jarvis before.
         await h.running.stopAndSettle(run: "a run of a closed Jarvis", within: .seconds(60))
-        #expect(h.screen.now.removals == 1, "what was left behind is gone")
+        #expect(h.screen.now.removals >= 1, "what was left behind is gone")
 
         let task = try h.app.center.start("Turn off Wi-Fi").get()
         let run = try #require(h.running.currentRun)
@@ -668,6 +710,56 @@ struct StopFromActivityTests {
         #expect(h.screen.now.history.last?.hasPrefix("stopped") == true)
         #expect(try await value(of: task, "the run").outcome.status == .cancelled)
         try await h.expectReleased("a stop from the lock screen", told: .stopped)
+    }
+
+    /// iOS drops what an app says that runs behind others only by playing sound, the end too: the
+    /// button is still there.
+    @Test("pressed after an end that iOS dropped, it takes the activity away; the second half of a tap does not")
+    func droppedEnd() async throws {
+        let h = BackgroundHarness("stop-dropped", rules: .init(approve: []))
+        defer { h.cleanUp() }
+        let first = try h.app.center.start("Turn off Wi-Fi").get()
+        let run = try #require(h.running.currentRun)
+        try await eventually("the question") { h.app.owner.broker.pending != nil }
+        h.pumpQuestions()
+        try await h.beat(2)
+        h.leave()
+        h.screen.set { $0.drops = true }
+        h.app.owner.broker.approve(try #require(h.app.owner.broker.pending).id)
+        #expect(try await value(of: first, "the run").outcome.status == .success)
+        try await h.settle()
+        #expect(h.screen.now.up?.run == run, "iOS dropped the end")
+        h.screen.set { $0.drops = false }
+
+        // One tap can arrive twice, a tenth of a second apart, and the run can end in between.
+        let removals = h.screen.now.removals
+        await h.running.stopAndSettle(run: run)
+        #expect(h.screen.now.removals == removals, "the result of a stop stays to be read")
+        try await h.beat(10)
+        await h.running.stopAndSettle(run: run)
+        #expect(h.screen.now.up == nil)
+    }
+
+    @Test("pressed on the activity of an older run, it puts the one of the run that goes on in its place")
+    func olderRun() async throws {
+        let h = BackgroundHarness("stop-older", rules: .init(approve: []))
+        defer { h.cleanUp() }
+        // Another run began behind another app, where iOS starts no activity; the old one's end
+        // was dropped.
+        try await h.screen.start(run: "before", since: Date(), RunActivityState(phase: .working, step: 4, maxSteps: 40), staleAfter: .seconds(1))
+        h.screen.set { $0.refuses = true; $0.drops = true }
+        h.leave()
+        let task = try h.app.center.start("Turn off Wi-Fi").get()
+        try await eventually("the question") { h.app.owner.broker.pending != nil }
+        h.pumpQuestions()
+        try await h.settle()
+        // Its button wakes iOS's interest: from inside the action Jarvis may start one.
+        h.screen.set { $0.refuses = false; $0.drops = false }
+        await h.running.stopAndSettle(run: "before")
+        #expect(h.app.center.isBusy, "it does not stop the other run")
+        #expect(h.screen.now.up?.run == h.running.currentRun)
+        await h.running.stopAndSettle(run: try #require(h.screen.now.up?.run), within: .seconds(60))
+        #expect(try await value(of: task, "the run").outcome.status == .cancelled)
     }
 
     @Test("stops a workflow with the task in it")

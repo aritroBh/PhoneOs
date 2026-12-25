@@ -119,6 +119,74 @@ fn two_looks_at_a_home_screen_nobody_touched_are_one_screen() {
     assert_eq!(va.screen.cues.page, Some((1, 2)));
 }
 
+/// Jarvis's own Live Activity in the Home Screen's tree: iPhone 17 Pro Max simulator, iOS 26.5,
+/// 24 December 2026, GitHub run 51686808243, at the second question of a run. At the first one
+/// two lines were different: `"Test 1"`, and no words at `regular.view`. (The views were hidden
+/// from accessibility. The words are those of the large island, which had been open meanwhile.)
+const OWN_ISLAND: &str = r#"observation 1: com.apple.springboard
+Application " " {{0, 0}, {440, 956}}
+  Other(Other) id=jindo-container-view:1,client-identifier:com.apple.chrono.WidgetRenderer-Activities,element-identifier:activity:47177AAC:0x116df0000 {{126.3, 14.0}, {197.3, 36.7}}
+    Other(Other) {{116.3, 10}, {217.3, 52}}
+    Other(Other) {{126.3, 14.0}, {197.3, 36.7}}
+      Other(Other) {{126.3, 14.0}, {197.3, 36.7}}
+        Other(Other) {{126.3, 14.0}, {197.3, 36.7}}
+          Other(Other) {{126.3, 14.0}, {197.3, 36.7}}
+            Other(Other) "Waiting for your OK, Step 1 of at most 40, Stop Jarvis" id=regular.view {{126.3, 14.0}, {197.3, 36.7}}
+              Other(Other) {{126.3, 14.0}, {197.3, 36.7}}
+                Other(Other) {{19, 14.0}, {412, 160}}
+                  Other(Other) {{19, 14.0}, {412, 160}}
+                    Other(Other) {{0, 0}, {412, 160}}
+                      Other(Other) {{0, 0}, {412, 160}}
+                        Other(Other) {{107.3, 0}, {197.3, 36.7}}
+                          Other(Other) {{107.3, 0}, {31, 36.7}}
+                            Other(Other) {{107.3, 0}, {31, 36.7}}
+                              Other(Other) {{107.3, 0}, {31, 36.7}}
+                                Other(Other) {{107.3, -0.0}, {31, 36.7}}
+                                  Image "Block" {{114.3, 6.3}, {24, 24}}
+                          Other(Other) {{263.7, 0}, {41, 36.7}}
+                            Other(Other) {{263.7, 0}, {41, 36.7}}
+                              Other(Other) {{263.7, 0}, {41, 36.7}}
+                                Other(Other) {{263.7, -0.0}, {41, 36.7}}
+                                  StaticText "Test 2" {{263.7, 6.3}, {34, 24}}
+              Other(Other) {{126.3, 14.0}, {31.0, 36.7}}
+                Other(Other) {{126.3, 14.0}, {31.0, 36.7}}
+                  Other(Other) {{126.3, 14.0}, {31.0, 36.7}}
+              Other(Other) {{126.3, 14.0}, {31.0, 36.7}}
+                Other(Other) {{126.3, 14.0}, {31.0, 36.7}}
+                  Other(Other) {{126.3, 14.0}, {31.0, 36.7}}
+              Other(Other) {{282.7, 14.0}, {41, 36.7}}
+                Other(Other) {{282.7, 14.0}, {41, 36.7}}
+                  Other(Other) {{282.7, 14.0}, {41, 36.7}}
+"#;
+
+/// Its step counts on between a question and the look after the answer, on every Home Screen
+/// Jarvis asks something on. Whoever approved something on the first look has approved it on the
+/// second, and nothing of the island reaches the model.
+#[test]
+fn jarviss_own_island_that_counts_on_changes_nothing() {
+    let home = |island: &str| {
+        let parsed = ios::parse_screen(island).unwrap();
+        let island = parsed.root.children.first().unwrap().clone();
+        with(&look(2), id(ISLAND), |n| *n = island)
+    };
+    let second = home(OWN_ISLAND);
+    let first = home(&OWN_ISLAND.replace("\"Test 2\"", "\"Test 1\"").replace(
+        "\"Waiting for your OK, Step 1 of at most 40, Stop Jarvis\" ",
+        "",
+    ));
+    assert_ne!(first, second);
+    assert_eq!(screen_digest(&first), screen_digest(&second));
+    assert_eq!(screen_digest(&look(2)), screen_digest(&second), "no island");
+    let (a, b) = (view(&first), view(&second));
+    assert_eq!(a.screen, b.screen);
+    assert_eq!(a.sources, b.sources);
+    assert_eq!(a.nodes, b.nodes);
+    let shown = compact_text(&b.screen);
+    for word in ["Test 2", "Waiting for your OK", "Stop Jarvis", "Block"] {
+        assert!(!shown.contains(word), "{word}: {shown}");
+    }
+}
+
 /// Each of the four differences on its own, and others of the same kind: no other screen.
 #[test]
 fn what_changes_by_itself_does_not_count() {
@@ -505,6 +573,7 @@ fn drive(looks: Vec<Screen>, model: &[&str]) -> Ran {
                 text: String::new(),
             },
             Effect::AwaitUnlock { .. } => Event::DeviceUnlocked,
+            Effect::AwaitOwner { .. } => panic!("nothing here is the owner's"),
             Effect::CallTool(_) => panic!("no tools here"),
             Effect::Finished(end) => {
                 out.end = format!("{end:?}");

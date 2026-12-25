@@ -529,6 +529,7 @@ fn write_result(w: &mut Writer, result: &RunnerResult) -> Result<(), MessageErro
         Some(RunnerFailure::Other) => 3,
         Some(RunnerFailure::Unanswered) => 4,
         Some(RunnerFailure::BannerStays) => 5,
+        Some(RunnerFailure::NotInstalled) => 6,
     });
     Ok(())
 }
@@ -543,6 +544,7 @@ fn read_result(r: &mut Reader<'_>) -> Result<RunnerResult, MessageError> {
         3 => Some(RunnerFailure::Other),
         4 => Some(RunnerFailure::Unanswered),
         5 => Some(RunnerFailure::BannerStays),
+        6 => Some(RunnerFailure::NotInstalled),
         _ => return Err(MessageError::Unknown("failure")),
     };
     Ok(RunnerResult { ok, error, failure })
@@ -810,8 +812,15 @@ const FLAG_HITTABLE: u8 = 1 << 2;
 const FLAG_FOCUSED: u8 = 1 << 3;
 const FLAG_SELECTED: u8 = 1 << 4;
 const FLAG_SECURE: u8 = 1 << 5;
-const FLAG_ALL: u8 =
-    FLAG_ENABLED | FLAG_VISIBLE | FLAG_HITTABLE | FLAG_FOCUSED | FLAG_SELECTED | FLAG_SECURE;
+/// Version 4: the node's `filled` mark follows the flags (four bytes).
+const FLAG_FILLED: u8 = 1 << 6;
+const FLAG_ALL: u8 = FLAG_ENABLED
+    | FLAG_VISIBLE
+    | FLAG_HITTABLE
+    | FLAG_FOCUSED
+    | FLAG_SELECTED
+    | FLAG_SECURE
+    | FLAG_FILLED;
 
 /// Writes one node without its children, followed by its child count.
 #[cfg(test)]
@@ -841,12 +850,16 @@ fn write_node_with(w: &mut Writer, n: &UiNode, children: usize) -> Result<(), Me
         (n.focused, FLAG_FOCUSED),
         (n.selected, FLAG_SELECTED),
         (n.secure, FLAG_SECURE),
+        (n.filled.is_some(), FLAG_FILLED),
     ] {
         if on {
             flags |= bit;
         }
     }
     w.u8(flags);
+    if let Some(mark) = n.filled {
+        w.u32(mark);
+    }
     w.length(children, "children")
 }
 
@@ -867,6 +880,11 @@ fn read_node(r: &mut Reader<'_>) -> Result<(UiNode, usize), MessageError> {
     if flags & !FLAG_ALL != 0 {
         return Err(MessageError::Unknown("node flags"));
     }
+    let filled = if flags & FLAG_FILLED != 0 {
+        Some(r.u32()?)
+    } else {
+        None
+    };
     // Every child takes at least MIN_NODE_LEN more bytes.
     let children = r.count(MIN_NODE_LEN)?;
     Ok((
@@ -883,6 +901,7 @@ fn read_node(r: &mut Reader<'_>) -> Result<(UiNode, usize), MessageError> {
             focused: flags & FLAG_FOCUSED != 0,
             selected: flags & FLAG_SELECTED != 0,
             secure: flags & FLAG_SECURE != 0,
+            filled,
             // Not reserved: nested claims would multiply; children grow as they are read.
             children: Vec::new(),
         },
@@ -930,7 +949,7 @@ fn node_len(n: &UiNode) -> (usize, bool) {
         cut |= c;
         4 + s.len()
     };
-    let mut len = 1 + 32 + 1 + 4;
+    let mut len = 1 + 32 + 1 + 4 + n.filled.map_or(0, |_| 4);
     if let Role::Other(name) = &n.role {
         len += text(name);
     }
@@ -1057,7 +1076,14 @@ mod tests {
     fn a_nested_tree_round_trips_in_order() {
         let mut root = UiNode::new(Role::Application, Rect::new(0.0, 0.0, 10.0, 10.0));
         let mut mid = UiNode::new(Role::Other("Foo".into()), Rect::new(0.0, 0.0, 5.0, 5.0));
-        mid.children = vec![leaf("a"), leaf("b")];
+        // Version 4: a secure field that holds something, with its mark (0 is a mark too).
+        let mut filled = leaf("a");
+        filled.role = Role::SecureTextField;
+        filled.secure = true;
+        filled.filled = Some(0);
+        let mut other = filled.clone();
+        other.filled = Some(u32::MAX);
+        mid.children = vec![filled, other, leaf("b")];
         root.children = vec![mid, leaf("c")];
         let mut w = Writer::default();
         write_tree(&mut w, &root).unwrap();

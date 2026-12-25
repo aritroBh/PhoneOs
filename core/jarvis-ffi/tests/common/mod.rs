@@ -46,6 +46,7 @@ pub fn ui(
         focused: false,
         selected: false,
         secure: false,
+        filled: None,
         children,
     }
 }
@@ -312,6 +313,7 @@ pub fn drive_with(
             Effect::CallTool { call } => panic!("unexpected tool call {call:?}"),
             Effect::AskUser { question } => panic!("unexpected question {question:?}"),
             Effect::AwaitUnlock { reason, .. } => panic!("unexpected wait for unlock: {reason}"),
+            Effect::AwaitOwner { reason, .. } => panic!("unexpected wait for the owner: {reason}"),
             Effect::Finished { outcome } => {
                 run.outcome = Some(outcome);
                 run.final_page = Some(page);

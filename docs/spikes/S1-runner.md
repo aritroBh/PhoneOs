@@ -16,7 +16,7 @@ Question: does Jarvis's own runner start on an iPhone 17 Pro Max with iOS 27 and
 | # | Do | Write down | If it fails |
 |---|---|---|---|
 | 0 | Before the first start: Settings > Developer | Was "Enable UI Automation" on already? | Switch it on |
-| 1 | `~/PhoneOs/Shell/scripts/install-on-iphone.sh --start` | Its last lines | `--start --through-xcode`, then go on |
+| 1 | `~/PhoneOs/Shell/scripts/install-on-iphone.sh --start` | Its last lines | `--start --through-xcode`, then go on. Send the newest `JarvisRunner-Runner` file from the iPhone's Settings > Privacy & Security > Analytics & Improvements > Analytics Data: it says why the runner ended |
 | 2 | Tap the runner's icon while it runs | Its title; does Jarvis stay as it was? Then "Open Jarvis" | |
 | 3 | Type a few words into Jarvis without sending them. Close the runner in the app switcher and tap its icon | Are the words still there? (Jarvis must not be started again: both keep the key) | |
 | 4 | Close Jarvis in the app switcher, open it by its icon, look at Jarvis > Apps > Runner and model | Is the runner "Connected" again by itself? | The sentence under it, then Runner > Open Jarvis |

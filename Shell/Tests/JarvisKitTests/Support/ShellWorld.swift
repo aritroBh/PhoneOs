@@ -235,6 +235,8 @@ private struct CountingAttention: OwnerAttention {
     let chaos: Chaos
     func awaitUnlock(reason: String, waitedMs: UInt64) async { chaos.unlockWait(1) }
     func unlockWaitEnded() async { chaos.unlockWait(-1) }
+    func awaitOwner(need: OwnerNeed, waitedMs: UInt64) async {}
+    func ownerWaitEnded() async {}
 }
 
 /// One life of the app.

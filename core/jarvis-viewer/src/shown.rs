@@ -12,24 +12,28 @@
 //!   in the owner's words, its steps with whole links, the approval sheet);
 //! - nothing of an app the owner's rules deny (`jarvis_safety::check_app`: a password
 //!   manager, a bank): the session ends at the first look at one, before the model is asked,
-//!   but that look has been taken.
+//!   but that look has been taken;
+//! - nothing of a sheet that is the owner's alone (`signin::owner_sheet`: Face ID, a purchase);
+//! - a field for a password or a code as a secure field that holds nothing, as the session
+//!   reads it (`signin::holds_secret`).
 //!
 //! A step's target is looked up on the list the core makes of that screen, with
 //! `jarvis_safety::control_at`, which is what the core itself asks where a point lands. The
 //! deepest node of the tree under the point is another thing: under a tab bar it is the row
 //! scrolled behind it.
 
-use jarvis_observe::{compact_view, CompactView};
+use jarvis_observe::{compact_view, is_input_assistant, offered, CompactView};
 use jarvis_proto as p;
-use jarvis_safety::{check_app, control_at, home_screen_mode, home_view, ScreenTree};
+use jarvis_safety::{check_app, control_at, home_screen_mode, home_view, signin, ScreenTree};
 
 /// How much of an observed screen the view shows.
 #[derive(Debug, Clone)]
 enum Part {
     /// All of it.
     Whole,
-    /// The Home Screen, its widgets without their words.
-    Home(Box<p::Screen>),
+    /// With something taken out: the words of the Home Screen's widgets, what a field for a
+    /// password or a code holds.
+    Less(Box<p::Screen>),
     /// Nothing.
     Nothing,
 }
@@ -45,6 +49,8 @@ pub(crate) struct CurrentScreen {
     /// A typed tree (else the runner's text, parsed): only a typed tree gives a step its
     /// target.
     pub typed: bool,
+    /// iOS's own suggestions for a sign-in on it (`jarvis_observe::offered`).
+    offers: Vec<(usize, p::OfferKind)>,
     /// The core's list of it, made at the first step on it.
     list: Option<Box<List>>,
 }
@@ -62,20 +68,30 @@ impl CurrentScreen {
         let own = own_apps
             .iter()
             .any(|id| !id.is_empty() && *id == raw.app_bundle_id);
-        let withheld = own || check_app(rules, &raw.app_bundle_id).is_denied();
-        let part = match home_view(&raw) {
+        let withheld = own
+            || check_app(rules, &raw.app_bundle_id).is_denied()
+            || signin::owner_sheet(&raw).is_some();
+        let emptied = without_secrets(&raw);
+        let home = home_view(emptied.as_ref().unwrap_or(&raw));
+        let part = match (home, emptied) {
             _ if withheld => Part::Nothing,
-            Some(_) if home_screen_mode(&raw.root).is_some() => Part::Nothing,
-            Some(home) => Part::Home(Box::new(home)),
-            None => Part::Whole,
+            (Some(_), _) if home_screen_mode(&raw.root).is_some() => Part::Nothing,
+            (Some(less), _) | (None, Some(less)) => Part::Less(Box::new(less)),
+            (None, None) => Part::Whole,
         };
-        CurrentScreen {
+        let mut current = CurrentScreen {
             raw,
             part,
             observation,
             typed,
+            offers: Vec::new(),
             list: None,
-        }
+        };
+        current.offers = current
+            .shown()
+            .filter(|_| typed)
+            .map_or_else(Vec::new, offered);
+        current
     }
 
     /// The screen as observed.
@@ -87,9 +103,15 @@ impl CurrentScreen {
     pub fn shown(&self) -> Option<&p::Screen> {
         match &self.part {
             Part::Whole => Some(&self.raw),
-            Part::Home(home) => Some(home),
+            Part::Less(less) => Some(less),
             Part::Nothing => None,
         }
+    }
+
+    /// iOS's own suggestions for a sign-in among the nodes of [`Self::shown`], by place; none
+    /// on runner text, which cannot vouch for where they are drawn.
+    pub fn offers(&self) -> &[(usize, p::OfferKind)] {
+        &self.offers
     }
 
     /// The control a touch at `point` lands on, on a typed screen.
@@ -135,15 +157,16 @@ struct List {
     /// The list of the same tree without values and identifiers, for the names. The core
     /// names a row without a label by the texts in it, by their values if they have no
     /// label, and a control without any words by its identifier. The Live view keeps no
-    /// value, and an identifier is nothing the screen shows (a folder's holds its name).
-    /// Neither decides how nodes are counted, so a node has the same number in both.
+    /// value, wherever the tree repeats it, and an identifier is nothing the screen shows (a
+    /// folder's holds its name). Neither decides how nodes are counted, so a node has the same
+    /// number in both.
     words: CompactView,
 }
 
 impl List {
     fn of(screen: &p::Screen) -> List {
         let mut bare = screen.clone();
-        without_values(&mut bare.root);
+        only_names(&mut bare.root);
         List {
             seen: compact_view(screen),
             words: compact_view(&bare),
@@ -210,12 +233,43 @@ impl List {
     }
 }
 
-/// Removes every value and identifier. Iterative: a deep tree cannot overflow the stack here.
-fn without_values(root: &mut p::UiNode) {
-    let mut stack = vec![root];
+/// `raw` as the session reads it, with nothing in its fields for a password or a code
+/// (`Session::hide_secrets`); `None` when there is nothing to take out.
+fn without_secrets(raw: &p::Screen) -> Option<p::Screen> {
+    let telling = |n: &p::UiNode| {
+        signin::holds_secret(n) && (!n.secure || n.value.is_some() || !n.children.is_empty())
+    };
+    if !raw.root.iter().any(telling) {
+        return None;
+    }
+    let mut less = raw.clone();
+    let mut stack = vec![&mut less.root];
     while let Some(node) = stack.pop() {
+        if telling(node) {
+            node.secure = true;
+            signin::empty_field(node);
+        }
+        stack.extend(node.children.iter_mut());
+    }
+    Some(less)
+}
+
+/// Removes every value, what a field holds wherever the tree repeats it, the words of a bar
+/// above the keyboard, and every identifier. Iterative: a deep tree cannot overflow the stack
+/// here.
+fn only_names(root: &mut p::UiNode) {
+    // (node, it lies in such a bar)
+    let mut stack = vec![(root, false)];
+    while let Some((node, bar)) = stack.pop() {
+        let bar = bar || is_input_assistant(node);
+        if node.role.is_text_input() {
+            signin::empty_field(node);
+        }
+        if bar {
+            node.label = None;
+        }
         node.value = None;
         node.identifier = None;
-        stack.extend(node.children.iter_mut());
+        stack.extend(node.children.iter_mut().map(|c| (c, bar)));
     }
 }

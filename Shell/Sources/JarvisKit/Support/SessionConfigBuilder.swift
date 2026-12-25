@@ -7,6 +7,7 @@ import JarvisCore
 /// the core's policy types gain fields, and starting from `defaultSessionConfig()` keeps
 /// this code compiling and the new fields at their defaults.
 public enum SessionConfigBuilder {
+    /// `catalog`: further apps `open_app` can name, which appear in no prompt.
     /// The default config with the model profile from `capabilities`, the given tools,
     /// known apps, the agent's own bundle ids (`JarvisOwnBundles.ids(main:)`; matched
     /// exactly by the core, exempt from first-use approval; empty: none), the skill
@@ -19,6 +20,7 @@ public enum SessionConfigBuilder {
         capabilities: ModelCapabilities,
         tools: [ToolSpec] = [],
         knownApps: [AppInfo] = [],
+        catalog: [CatalogApp] = [],
         agentBundleIds: [String] = [],
         skill: SkillContext? = nil,
         driveOwnApp: Bool = false,
@@ -28,6 +30,7 @@ public enum SessionConfigBuilder {
         config.model = try capabilities.modelProfile()
         config.tools = tools
         config.knownApps = knownApps
+        config.catalog = catalog
         config.agentBundleIds = agentBundleIds
         config.driveOwnApp = driveOwnApp
         config.skill = skill

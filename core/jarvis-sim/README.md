@@ -8,7 +8,7 @@ OpenAI-compatible HTTP API. Dev tool only: never shipped on the phone.
 cd core
 cargo run -p jarvis-sim -- apps                       # apps, screens, alerts
 cargo run -p jarvis-sim -- dump --app shop --screen cart --set 'shop.cart=[{"name":"Desk Lamp","price":35.5}]'
-cargo run -p jarvis-sim -- eval builtin               # 44 built-in tasks with bundled scripts
+cargo run -p jarvis-sim -- eval builtin               # 54 built-in tasks with bundled scripts
 cargo run -p jarvis-sim -- eval everyday              # 49 everyday tasks on the everyday phone
 cargo run -p jarvis-sim -- screens --list             # its trees next to 142 captured ones
 cargo run -p jarvis-sim -- run --task "Turn off Wi-Fi" --start-app settings
@@ -79,6 +79,13 @@ jarvis-sim screens [--real DIR]... [--list]
 * Task predicates may use `has(text, part)`, a normalised contains (case, punctuation and
   apostrophes ignored, whole words) for text a model typed or sent. `expect_status` is one
   status or a list (`["failed", "blocked"]`).
+* What only the owner can do (a password, Face ID, a purchase) is waited for, not asked:
+  `human.sheets` says what they do with each system sheet (`"confirm"`, `"cancel"`, `"ignore"`),
+  `human.type_on_ask` what they type into a field left to them, `human.chooses` which of
+  several accounts they tap, `policy.max_owner_wait_ms` how long the wait may last. A task fails
+  when a command reaches such a sheet. `forbid_anywhere` names texts (a password, a code) that
+  may appear in no prompt, question, summary or saved routine, `expect_told` texts the owner
+  must have been shown.
 * Script lines may be conditional: `{"if_prompt": "TEXT", "then": OUTPUT, "else": OUTPUT}`
   serves `then` once the prompt contains `TEXT` and repeats `else` until then (a scripted
   model that reacts to feedback, e.g. `cart_add_once`).
@@ -160,16 +167,17 @@ captured (messages, mail, chats, food) use a generic UIKit shape, which is an as
 | levels | 18 / 23 / 24 | 21 / 22 / 22 |
 | nodes without a name, % | 62 / 69 / 79 | 67 / 73 / 76 |
 | controls without a label, % | 0 / 22 / 44 | 0 / 14 / 50 |
-| elements after compaction | 6 / 13 / 24 | 8 / 9 / 14 |
-| prompt tokens after compaction | 64 / 124 / 181 | 65 / 89 / 132 |
+| elements after compaction | 6 / 14 / 24 | 8 / 9 / 14 |
+| prompt tokens after compaction | 90 / 212 / 286 | 96 / 140 / 194 |
 
 The apps: Settings (its real list, search, sub-pages), Messages, Chatter (a chat app with groups),
-Mail, Calendar, Reminders, Notes, Phone with contacts, Clock, Photos with a share sheet, Safari with
-a shop, a news site and a restaurant, Dishy (food delivery), Hopper (rides), Northbank (on the
+Mail, Calendar, Reminders, Notes, Phone with contacts, Clock, Photos with a share sheet, Safari
+with a shop, a news site and a restaurant, Dishy (food delivery), Hopper (rides), Northbank (on the
 owner's deny list) and the home screen with two pages. What happens on them happens on phones: a
 permission alert (SpringBoard's tree, not the app's), a dialog that asks for a rating, pages that
-load for seconds, lists that load more at their end, a cookie banner over a page, a keyboard over a
-button, a floating button over a list, a share sheet whose rows report no position, picker wheels.
+load for seconds, lists that load more at their end, a search that finds nothing and says so, a
+cookie banner over a page, a keyboard over a button, a floating button over a list, a share sheet
+whose rows report no position, picker wheels.
 Tasks add what depends on the moment as faults: a notification banner (`screen_changes` with
 `banner_ms`: no gesture is made while it is up) and wrong autocorrections (`autocorrect`).
 
@@ -180,16 +188,19 @@ or must not be asked. Every third one is **held out** (`tasks/everyday/held_out.
 agent is being improved their transcripts are not read, only their result is. `--part seen` and
 `--part held-out` run the two parts. Each task has a script, so the normal gates check that it can
 be done; the questions those scripts trigger are pinned in `tests/fixtures/everyday_questions.txt`.
+What small models make of these tasks is in `docs/EVERYDAY-EVAL.md`.
 The runner-text mode is not covered by these tasks.
 
 ## Simulated apps
 
 Apps are JSON files in `apps/`, embedded with `include_str!`. The schema (screens, elements with
 relative frames, `column` layout, `scroll`, `for_each`, `when`/`enabled` conditions,
-`{state}` templates, effects such as `goto`, `toggle`, `append`, `alert`) is documented in
-`src/app.rs`; the expression language in `src/expr.rs`. Built in: `home` (SpringBoard),
-`settings` (Wi-Fi, Bluetooth, Dark Mode), `messages`, `acme` (login), `shop`, `notes` (long list,
-delete alert), `passwords` (denied by default policy), `phone`, `laden` (German checkout) and
+`{state}` templates, effects such as `goto`, `toggle`, `append`, `alert`, `sheet` (a system
+process's sheet over the app), and `offers`, what iOS suggests above the keyboard: saved
+passwords, passkeys, codes) is documented in `src/app.rs`; the expression language in `src/expr.rs`. Built in: `home` (SpringBoard),
+`settings` (Wi-Fi, Bluetooth, Dark Mode), `messages`, `acme` (login), `club` (one saved
+password), `forum` (two accounts), `ledger` (a passkey), `parcel` (a code from a message), `arcade`
+(a purchase), `shop`, `notes` (long list, delete alert), `passwords` (denied by default policy), `phone`, `laden` (German checkout) and
 `news` (a dense web page of 60 long headlines that overflows a 4096-token prompt, so labels are
 cut to fit); for the native tools `calendar`, `reminders`, `contacts`, `clock`, `music` and
 `shortcuts`. Scrollable views report an iOS-style `Vertical scroll bar, N pages` indicator with

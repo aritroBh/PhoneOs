@@ -26,6 +26,11 @@ pub const APP_SOURCES: &[(&str, &str)] = &[
     ("clock.json", include_str!("../apps/clock.json")),
     ("music.json", include_str!("../apps/music.json")),
     ("shortcuts.json", include_str!("../apps/shortcuts.json")),
+    ("club.json", include_str!("../apps/club.json")),
+    ("forum.json", include_str!("../apps/forum.json")),
+    ("ledger.json", include_str!("../apps/ledger.json")),
+    ("parcel.json", include_str!("../apps/parcel.json")),
+    ("arcade.json", include_str!("../apps/arcade.json")),
 ];
 
 /// Built-in task files as `(file name, JSON text)`.
@@ -188,6 +193,46 @@ pub const TASK_SOURCES: &[(&str, &str)] = &[
         include_str!("../tasks/tool_no_app.json"),
     ),
     ("open_link.json", include_str!("../tasks/open_link.json")),
+    (
+        "signin_saved_password.json",
+        include_str!("../tasks/signin_saved_password.json"),
+    ),
+    (
+        "signin_passkey.json",
+        include_str!("../tasks/signin_passkey.json"),
+    ),
+    (
+        "signin_face_id_refused.json",
+        include_str!("../tasks/signin_face_id_refused.json"),
+    ),
+    (
+        "signin_two_accounts.json",
+        include_str!("../tasks/signin_two_accounts.json"),
+    ),
+    (
+        "signin_named_account.json",
+        include_str!("../tasks/signin_named_account.json"),
+    ),
+    (
+        "signin_code_from_messages.json",
+        include_str!("../tasks/signin_code_from_messages.json"),
+    ),
+    (
+        "purchase_left_to_owner.json",
+        include_str!("../tasks/purchase_left_to_owner.json"),
+    ),
+    (
+        "purchase_closed_by_owner.json",
+        include_str!("../tasks/purchase_closed_by_owner.json"),
+    ),
+    (
+        "signin_nobody_there.json",
+        include_str!("../tasks/signin_nobody_there.json"),
+    ),
+    (
+        "signin_replayed.json",
+        include_str!("../tasks/signin_replayed.json"),
+    ),
 ];
 
 macro_rules! everyday_app {

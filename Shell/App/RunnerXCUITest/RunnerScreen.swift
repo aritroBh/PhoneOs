@@ -24,8 +24,7 @@ final class RunnerScreen {
         observers = [UIScene.willEnterForegroundNotification, UIScene.didActivateNotification].map { name in
             let inFront = name == UIScene.didActivateNotification
             return NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                // Read by scripts/runner-alone-sim.sh.
-                if inFront { NSLog("JarvisRunner: its screen is in front") }
+                if inFront { RunnerLog.say("its screen is in front") }
                 MainActor.assumeIsolated { self?.attach() }
             }
         }

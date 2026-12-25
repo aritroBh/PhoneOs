@@ -12,6 +12,8 @@ struct BackupView: View {
     @State private var making: Task<Void, Never>?
     @State private var problem: String?
     @State private var asksAboutOpenFile = false
+    private enum Field { case passphrase, again }
+    @FocusState private var typing: Field?
 
     var body: some View {
         ScrollView {
@@ -85,8 +87,11 @@ struct BackupView: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("backup.isOpen")
         } else {
-            PassphraseField(label: "Passphrase", text: $form.passphrase, identifier: "backup.passphrase")
-            PassphraseField(label: "The same passphrase again", text: $form.again, identifier: "backup.again")
+            // On a small iPhone the second field lies under the keyboard: Return leads to it.
+            PassphraseField(label: "Passphrase", text: $form.passphrase, identifier: "backup.passphrase", returnKey: .next) { typing = .again }
+                .focused($typing, equals: .passphrase)
+            PassphraseField(label: "The same passphrase again", text: $form.again, identifier: "backup.again", returnKey: .go) { makeFile() }
+                .focused($typing, equals: .again)
             Text(BackupText.passphrase.text)
                 .font(Theme.meta)
                 .foregroundStyle(Theme.textSecondary)
@@ -259,8 +264,9 @@ struct PassphraseField: View {
     var label: String
     @Binding var text: String
     var identifier: String
-    /// Return on the keyboard.
-    var submit: () -> Void = {}
+    /// What Return on the keyboard is called and does.
+    var returnKey: SubmitLabel
+    var submit: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -269,6 +275,7 @@ struct PassphraseField: View {
                 .font(Theme.body)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled(true)
+                .submitLabel(returnKey)
                 .onSubmit(submit)
                 .fieldBox()
                 .accessibilityLabel(label)

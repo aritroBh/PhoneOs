@@ -37,14 +37,19 @@ public enum TopLayer {
         /// When a surface is on top over an app: that app (the foreground reading). `nil`
         /// otherwise, and for a surface over SpringBoard.
         public var surfaceOver: String?
+        /// Top layer is a sheet of a system process that only the owner may act on (Face ID, a
+        /// purchase): `bundleId` is that process. The runner reports the application node
+        /// alone, without a screenshot: nothing on the sheet is read.
+        public var ownerSheet: Bool
 
         public init(bundleId: String, alertOver: String? = nil, systemAlert: Bool = false,
-                    surface: SystemSurface? = nil, surfaceOver: String? = nil) {
+                    surface: SystemSurface? = nil, surfaceOver: String? = nil, ownerSheet: Bool = false) {
             self.bundleId = bundleId
             self.alertOver = alertOver
             self.systemAlert = systemAlert
             self.surface = surface
             self.surfaceOver = surfaceOver
+            self.ownerSheet = ownerSheet
         }
 
         /// The observation note that says what the top layer is when it is not the
@@ -58,6 +63,9 @@ public enum TopLayer {
             }
             if let surface {
                 return surface.note(over: surfaceOver)
+            }
+            if ownerSheet {
+                return "a sheet of \(bundleId) is in front: it is the owner's, nothing on it is read"
             }
             if bundleId == TopLayer.spotlight {
                 return "Spotlight (\(TopLayer.spotlight)) is in front: this observation is Spotlight's tree"
@@ -86,11 +94,13 @@ public enum TopLayer {
     ///    `SystemSurface`) → `FrontApp.unidentified` with the surface named, over
     ///    `foreground`: nothing of it is read, every input on it asks, typing is refused,
     ///    Home dismisses it;
-    /// 3. else Spotlight is in front → `com.apple.Spotlight`;
-    /// 4. else, `foreground` being SpringBoard: SpringBoard while it shows its Home Screen or
+    /// 3. else a system process that only the owner may act on shows its sheet
+    ///    (`systemSheet`) → that process, over whatever is below;
+    /// 4. else Spotlight is in front → `com.apple.Spotlight`;
+    /// 5. else, `foreground` being SpringBoard: SpringBoard while it shows its Home Screen or
     ///    the lock screen, else `FrontApp.unidentified` (an app Jarvis cannot identify is in
     ///    front: fail closed, never "the Home Screen");
-    /// 5. else `foreground` (the identified app in front).
+    /// 6. else `foreground` (the identified app in front).
     ///
     /// The order is what is drawn above what: an alert's window is above every other
     /// SpringBoard window (an alert over Control Centre is still an alert, and it is what a
@@ -102,20 +112,25 @@ public enum TopLayer {
     ///   - systemAlertUp: SpringBoard's tree holds an alert (a query on SpringBoard).
     ///   - systemSurface: the system surface SpringBoard's tree shows, if any
     ///     (`SystemSurface.up`).
+    ///   - systemSheet: the system process whose sheet is up, one of the core's list
+    ///     (`systemSheetProcesses()`), if any (`ownerSheet(inFront:)`).
     ///   - spotlightInFront: Spotlight runs in the foreground and shows its search field
     ///     (queries on the Spotlight process).
     ///   - foreground: the runner's foreground reading (never empty; SpringBoard when no
     ///     app in front was identified).
-    ///   - springBoard: what SpringBoard shows; consulted only in case 4. A runner that did
+    ///   - springBoard: what SpringBoard shows; consulted only in case 5. A runner that did
     ///     not read it passes `.other` (fail closed).
-    public static func decide(systemAlertUp: Bool, systemSurface: SystemSurface? = nil, spotlightInFront: Bool,
-                              foreground: String, springBoard shows: SpringBoardShows) -> Decision {
+    public static func decide(systemAlertUp: Bool, systemSurface: SystemSurface? = nil, systemSheet: String? = nil,
+                              spotlightInFront: Bool, foreground: String, springBoard shows: SpringBoardShows) -> Decision {
         let over = isSpringBoard(foreground) ? nil : foreground
         if systemAlertUp {
             return Decision(bundleId: springBoard, alertOver: over, systemAlert: true)
         }
         if let systemSurface {
             return Decision(bundleId: FrontApp.unidentified, surface: systemSurface, surfaceOver: over)
+        }
+        if let systemSheet {
+            return Decision(bundleId: systemSheet, ownerSheet: true)
         }
         if spotlightInFront {
             return Decision(bundleId: spotlight)
@@ -127,6 +142,13 @@ public enum TopLayer {
             }
         }
         return Decision(bundleId: foreground)
+    }
+
+    /// The process of the core's list (`systemSheetProcesses()`) among the processes that are in
+    /// front now, in the list's own spelling; `nil` when none is.
+    public static func ownerSheet(inFront active: [String?]) -> String? {
+        let up = Set(active.compactMap { $0?.lowercased() })
+        return systemSheetProcesses().first { up.contains($0.lowercased()) }
     }
 
     /// Whether `bundleId` is SpringBoard (case and surrounding spaces ignored).

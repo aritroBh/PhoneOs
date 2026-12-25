@@ -100,6 +100,11 @@ pub struct UiNode {
     pub selected: bool,
     pub secure: bool,
     pub children: Vec<UiNode>,
+    /// For a secure field that holds something: a number that changes when the length of its
+    /// content does, made with a key the runner keeps to itself (never the text, never its
+    /// length). `None`: empty, or not told.
+    #[uniffi(default = None)]
+    pub filled: Option<u32>,
 }
 
 /// Interface orientation.
@@ -301,8 +306,10 @@ pub enum RunnerFailure {
     Other,
     /// A notification lies over the app and did not go away while the runner waited for it; it
     /// was refused and nothing happened. A failed step: only the owner can swipe it away.
-    // Last: UniFFI encodes variants by position.
     BannerStays,
+    /// The app to launch is not installed on this phone.
+    // Last: UniFFI encodes variants by position.
+    NotInstalled,
 }
 
 /// The runner's answer to one command.
@@ -537,6 +544,11 @@ pub struct Policy {
     /// (milliseconds; locked time does not count against `maxDurationMs`).
     #[uniffi(default = 1800000)]
     pub max_locked_wait_ms: u64,
+    /// Longest wait for something only the owner can do (Face ID, a purchase, a password)
+    /// before the session finishes `.interrupted` (milliseconds; like locked time it does not
+    /// count against `maxDurationMs`).
+    #[uniffi(default = 600000)]
+    pub max_owner_wait_ms: u64,
     /// Stale-screen guard: the oldest a plan may be (milliseconds since the observation it
     /// was made on) before a screen-touching action looks at the screen again first.
     #[uniffi(default = 1000)]
@@ -771,6 +783,34 @@ pub enum Effect {
         reason: String,
         waited_ms: u64,
     },
+    /// Something only the owner can do is on the phone: show `reason` in the app, and a
+    /// notification in fixed words when Jarvis is not in front (never `place` on the lock
+    /// screen). Answer with `.tick` after a short pause: the session looks, goes on by itself
+    /// when it is done, and emits this again while it is not.
+    AwaitOwner {
+        need: OwnerNeed,
+        /// The app or site, as the phone names it; empty when not known.
+        place: String,
+        reason: String,
+        waited_ms: u64,
+    },
+}
+
+/// What the session waits for the owner to do (proto `OwnerNeed`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum OwnerNeed {
+    Identity,
+    Passkey,
+    Account,
+    Password,
+    Code,
+    NewPassword,
+    SavePassword,
+    AppleAccount,
+    Purchase,
+    ApplePay,
+    Captcha,
+    SystemSheet,
 }
 
 /// Session phase for the UI.
@@ -785,6 +825,8 @@ pub enum Phase {
     WaitingForUser,
     Finished,
     WaitingForUnlock,
+    /// Waiting for something only the owner can do (`SessionProgress.ownerNeed`).
+    WaitingForOwner,
 }
 
 /// Proto `Progress`: what the UI shows while a session runs.
@@ -820,9 +862,16 @@ pub struct SessionProgress {
     #[uniffi(default = false)]
     pub screen_locked: bool,
     /// Seventeenth review: the latest observation was Jarvis's own app while the run does
-    /// not drive it (a stub for the model). Remote control never sends its screen.
+    /// not drive it (a stub for the model), or a screen with a field for a password or a
+    /// code. Remote control never sends its screen.
     #[uniffi(default = false)]
     pub screen_hidden: bool,
+    /// What only the owner can do and the session waits for (its looks in between included).
+    #[uniffi(default = None)]
+    pub owner_need: Option<OwnerNeed>,
+    /// How long the current wait for the owner has lasted (0 when not waiting).
+    #[uniffi(default = 0)]
+    pub owner_wait_ms: u64,
 }
 
 /// The task the owner asked for.
@@ -858,6 +907,15 @@ pub struct AppInfo {
     pub name: String,
 }
 
+/// Proto `CatalogApp`: an app `open_app` can name without it being listed anywhere.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CatalogApp {
+    pub bundle_id: String,
+    pub name: String,
+    #[uniffi(default = [])]
+    pub aliases: Vec<String>,
+}
+
 /// Everything a session is configured with. Start from `defaultSessionConfig()` in Swift.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct SessionConfig {
@@ -880,6 +938,9 @@ pub struct SessionConfig {
     /// so existing Swift initializers keep compiling.
     #[uniffi(default = None)]
     pub skill: Option<SkillContext>,
+    /// Apps `open_app` can name besides `known_apps`; never listed in a prompt.
+    #[uniffi(default = [])]
+    pub catalog: Vec<CatalogApp>,
 }
 
 // ---------------------------------------------------------------------------------------
