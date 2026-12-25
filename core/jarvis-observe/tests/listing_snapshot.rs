@@ -39,6 +39,7 @@ const FOLDERS: &[(&str, &str)] = &[
     ("ios26_probes", "jarvis-agent/tests/fixtures/ios26_probes"),
     ("ios26_probes3", "jarvis-agent/tests/fixtures/ios26_probes3"),
     ("safari_form", "jarvis-agent/tests/fixtures/safari_form"),
+    ("ios27", "jarvis-agent/tests/fixtures/ios27"),
     ("ios27_probes", "jarvis-agent/tests/fixtures/ios27_probes"),
 ];
 

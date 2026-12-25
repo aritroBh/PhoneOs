@@ -203,12 +203,13 @@ fn every_line_of_a_skill_reaches_the_model() {
 #[test]
 fn a_skill_and_a_request_that_do_not_fit_together_are_refused() {
     let line = "Take the cheapest one that is in stock and has at least four stars.".to_owned();
-    // About 400 and 220 tokens; a window of 2,304 has 540 for them.
+    // About 400 and 220 tokens; a window of 2,080 has 540 for them (before: 2,304, when the
+    // fixed part of the prompt was 225 tokens longer).
     let skill = skill(&vec![line; 22]);
     let task = "Order the things on this list. ".repeat(30);
-    assert_eq!(refusal(&task, None, 2_304), None);
-    assert_eq!(refusal("Shop", Some(skill.clone()), 2_304), None);
-    let why = refusal(&task, Some(skill), 2_304).unwrap();
+    assert_eq!(refusal(&task, None, 2_080), None);
+    assert_eq!(refusal("Shop", Some(skill.clone()), 2_080), None);
+    let why = refusal(&task, Some(skill), 2_080).unwrap();
     assert!(why.contains("too long for the model in use"), "{why}");
 }
 
@@ -303,14 +304,14 @@ fn a_reply_has_room_for_the_text_of_the_request() {
         ACTION_MAX_TOKENS
     );
     // At most a quarter of the window, less when the request needs the place; the screen stays.
-    // (The fixed part of the prompt has 909 tokens by the estimate and 755 by Gemma's own
-    // tokenizer.)
+    // (The fixed part of the prompt has 684 tokens by the estimate, before 909: the last window
+    // had 300 to 500 for the reply then.)
     let hindi = "कृपया माँ को संदेश भेजें कि मैं कल शाम सात बजे घर आऊँगा। ";
     for (context, task, first, after_a_cut_off) in [
         (4_096, "Turn on dark mode".to_owned(), 256..257, 768..769),
         (2_560, "Turn on dark mode".to_owned(), 256..257, 640..641),
         (4_096, hindi.repeat(20), 1_024..1_025, 1_024..1_025),
-        (3_072, hindi.repeat(20), 300..500, 300..500),
+        (3_072, hindi.repeat(20), 500..600, 500..600),
     ] {
         let run = common::run(
             with_context(context),

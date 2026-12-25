@@ -152,7 +152,7 @@ struct BackupItemTests {
         func app(_ id: String) -> String { id == "com.apple.Preferences" ? "Settings" : id }
         func step(_ step: Step) -> String {
             switch step {
-            case .runSkill(let id, _): preview.skillName(id) { _ in nil } ?? "?"
+            case .runSkill(let id, _, _): preview.skillName(id) { _ in nil } ?? "?"
             case .notify(let text): text
             default: "?"
             }

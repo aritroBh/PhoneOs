@@ -159,6 +159,7 @@ impl Page {
             banner: jarvis_safety::notification_banner(n),
             grid_cell: jarvis_safety::grid_cell(n),
             yields_to: None,
+            page_end: None,
             symbol: jarvis_safety::identifier_symbol_risk(n),
             in_cell,
             whole: None,

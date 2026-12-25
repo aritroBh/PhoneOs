@@ -8,15 +8,15 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | OBS-2 | high | Photo picker: Cancel, Photos, Collections, Close and Learn More are refused as covered by the picker's own group and its duplicate | fixed in `a2a1f80e`; the same in Safari in landscape is still open |
 | OBS-3 | high | The message of Safari's page dialogs is never listed: OK on "Delete your account?" is tapped without a question | fixed in `32ea579` |
 | OBS-4 | medium | Small controls at the right edge of a scrolling page are always refused, because iOS's invisible scroll indicator counts as content drawn over them | fixed in `a2a1f80e` |
-| OBS-5 | medium | A text that equals a neighbouring button's label is dropped: a keypad's display or the chosen option is invisible, and the tap reads "nothing changed" | reported |
-| OBS-6 | medium | A control that floats over a list is refused because rows scroll under it: Spotlight's field cannot be cleared, a floating Compose button never works | reported |
+| OBS-5 | medium | A text that equals a neighbouring button's label is dropped: a keypad's display or the chosen option is invisible, and the tap reads "nothing changed" | fixed in `6ed77bad` |
+| OBS-6 | medium | A control that floats over a list is refused because rows scroll under it: Spotlight's field cannot be cleared, a floating Compose button never works | fixed in `710352f4` |
 | OBS-7 | medium | Rows outside their own list's visible area are listed as shown and tapped outside the list | reported |
-| OBS-8 | medium | A list row that shows no StaticText, image or control of its own disappears with everything in it | reported |
-| OBS-9 | low | The on/off state of Spotlight's settings rows is lost, and a tap that switched one reads as "nothing changed" | reported |
+| OBS-8 | medium | A list row that shows no StaticText, image or control of its own disappears with everything in it | fixed in `6ed77bad` |
+| OBS-9 | low | The on/off state of Spotlight's settings rows is lost, and a tap that switched one reads as "nothing changed" | fixed in `6ed77bad` |
 | OBS-10 | low | In landscape or full screen, a changed text in the top 54 points is not a change: the model is told nothing happened | reported |
-| OBS-11 | low | The label of a wheel date picker is listed after its own wheels, so with two pickers it reads as the heading of the next one | reported |
-| OBS-12 | low | A wheel picker loses its name: two pickers look the same to the model | reported |
-| OBS-13 | low | With German number formatting the scroll position is part of the approval digest, so a standing approval can be voided without a visible change | reported |
+| OBS-11 | low | The label of a wheel date picker is listed after its own wheels, so with two pickers it reads as the heading of the next one | fixed in `6ed77bad` |
+| OBS-12 | low | A wheel picker loses its name: two pickers look the same to the model | fixed in `6ed77bad` |
+| OBS-13 | low | With German number formatting the scroll position is part of the approval digest, so a standing approval can be voided without a visible change | fixed in `6ed77bad` |
 
 ## OBS-1. Compact date picker: no day can be chosen, because the popover's own dismiss region counts as covering the whole calendar
 

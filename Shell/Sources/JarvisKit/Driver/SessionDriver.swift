@@ -36,6 +36,9 @@ public struct DriverDependencies: Sendable {
     /// Waited for once, before the first thing that can bring another app to the front (a
     /// command or a tool): what keeps Jarvis running there has to be in place.
     public var beforeLeaving: (@Sendable () async -> Void)?
+    /// How the run takes the phone: whether the owner is told first, and whether it begins on
+    /// Jarvis's own page.
+    public var entrance: Entrance
 
     /// Bundles the dependencies; the clock defaults to the system's monotonic clock.
     public init(
@@ -51,7 +54,8 @@ public struct DriverDependencies: Sendable {
         approvalFrames: ApprovalFrameStore? = nil,
         suspension: SuspensionWatch = SuspensionWatch(),
         onUpdate: (@Sendable (DriverUpdate) -> Void)? = nil,
-        beforeLeaving: (@Sendable () async -> Void)? = nil
+        beforeLeaving: (@Sendable () async -> Void)? = nil,
+        entrance: Entrance = Entrance()
     ) {
         self.runner = runner
         self.model = model
@@ -66,6 +70,7 @@ public struct DriverDependencies: Sendable {
         self.suspension = suspension
         self.onUpdate = onUpdate
         self.beforeLeaving = beforeLeaving
+        self.entrance = entrance
     }
 }
 
@@ -156,6 +161,13 @@ public actor SessionDriver {
     /// runner's front app before it is sent.
     private let frontGuard = FrontAppGuard()
 
+    // Taking the phone (`Entrance`).
+    /// Why the owner has to be told before the next look.
+    private var owed: UnaskedRun?
+    /// The core was given a look at an unlocked phone: from here on the app in front is where the
+    /// run has got to, and Jarvis's own page has no business there.
+    private var hasLooked = false
+
     // Suspended in the middle of the run.
     /// The watch's reading when the core last decided: with a later count, what it decided on
     /// is old.
@@ -203,6 +215,7 @@ public actor SessionDriver {
         self.configuration = configuration
         self.maxSuspendedMs = config.policy.maxLockedWaitMs
         self.memoryAtStart = memoryJSON
+        self.owed = dependencies.entrance.unasked
         let (stream, continuation) = AsyncStream.makeStream(
             of: DriverUpdate.self,
             bufferingPolicy: .bufferingNewest(max(1, configuration.updateBufferSize))
@@ -335,7 +348,10 @@ public actor SessionDriver {
     private func perform(_ effect: Effect) async -> Event {
         switch effect {
         case .observe(let screenshot):
-            return await observe(screenshot: screenshot)
+            if let instead = await enter() { return instead }
+            let event = await observe(screenshot: screenshot)
+            if sawUnlockedPhone { hasLooked = true }
+            return event
         case .infer(let request):
             return await infer(request)
         case .act(let command, let expect):
@@ -353,6 +369,85 @@ public actor SessionDriver {
         case .finished:
             return stop(.cancelled) // unreachable: the loop ends on .finished
         }
+    }
+
+    // MARK: - Taking the phone
+
+    /// Before a look: tells the owner when nobody has just touched the phone for this run, and
+    /// brings Jarvis's own page to the front when the run does not mean the app that is there.
+    ///
+    /// What the look finds decides everything after it. When Jarvis could not come to the front,
+    /// the app in front is read and counts as read: leaving it asks as always.
+    ///
+    /// Returns an event only in place of the look: the run was stopped, or the phone locked.
+    private func enter() async -> Event? {
+        guard entersFirst else { return nil }
+        let runner = deps.runner
+        // On a locked phone nobody can be told and no app opens. The look says so to the core,
+        // and after the unlock this comes again.
+        let lock = try? await io(.lockState, configuration.observeTimeout) { try await runner.lockState() }
+        if cancelRequested || Task.isCancelled { return stop(.cancelled) }
+        if lock == .locked { return nil }
+        if let why = owed, let instead = await tell(why) { return instead }
+        return beginsOnOwnPage ? await comeForward() : nil
+    }
+
+    /// Whether something comes before the next look.
+    private var entersFirst: Bool { beginsOnOwnPage || (owed != nil && deps.entrance.tellFirst != nil) }
+
+    private var beginsOnOwnPage: Bool {
+        deps.entrance.startsOnOwnPage && deps.entrance.ownBundleId != nil && !hasLooked
+    }
+
+    /// Asks `Entrance.tellFirst` until the owner was told. Returns an event in place of the look
+    /// when nobody could be told, or when the run was stopped meanwhile.
+    private func tell(_ why: UnaskedRun) async -> Event? {
+        guard let tellFirst = deps.entrance.tellFirst else { return nil }
+        // Jarvis's own page can tell when no notification may be shown. Once, and not over the
+        // screen that the run is about.
+        var mayComeForward = deps.entrance.startsOnOwnPage || hasLooked
+        while true {
+            let answer: Watched<Told>
+            do {
+                answer = try await ioWatchingLock(.attention, nil) { await tellFirst(why) }
+            } catch {
+                return stop(.cancelled) // nothing else ends a wait without a deadline
+            }
+            guard case .value(let told) = answer, told != .notNow else { return lockDetected(.attention) }
+            // With no way left to tell them the run goes on: they allow no notifications.
+            guard told == .needsOwnPage, mayComeForward else { break }
+            mayComeForward = false
+            if let instead = await comeForward() { return instead }
+        }
+        owed = nil
+        return nil
+    }
+
+    /// Opens Jarvis's own app unless it is in front. Not one of the core's steps: it reads
+    /// nothing, and the model did not choose the moment.
+    private func comeForward() async -> Event? {
+        guard let own = deps.entrance.ownBundleId else { return nil }
+        let runner = deps.runner
+        let front = try? await io(.observe, configuration.observeTimeout) { try await runner.frontBundleId() }
+        if cancelRequested || Task.isCancelled { return stop(.cancelled) }
+        guard front.flatMap({ $0 }) != own else { return nil }
+        let answer = await act(.launchApp(bundleId: own), expect: nil)
+        if answer == .cancel { return answer }
+        if case .actResult(let result) = answer, !result.ok, result.failure != .deviceLocked {
+            emit(.note("Jarvis could not come to the front (\(result.error ?? "no reason given")). It begins with the app that is open."))
+        }
+        return nil
+    }
+
+    /// Whether the effect being carried out has read the screen of an unlocked phone.
+    private var sawUnlockedPhone: Bool {
+        guard let last = lastObservation else { return false }
+        return last.number == currentEffectNumber && !last.observation.deviceLocked
+    }
+
+    /// The owner has the phone, or had it: they are told before the run goes on.
+    private func owesWord() {
+        if owed == nil { owed = .goingOn }
     }
 
     private func getReadyToLeave() async {
@@ -557,6 +652,7 @@ public actor SessionDriver {
         emit(.awaitingUnlock(reason: reason, waitedMs: waitedMs))
         if !waitingForUnlock {
             waitingForUnlock = true
+            owesWord()
             let now = wallClock.now
             unlockWaitStartedAt = now
             if let last = lastUnlockWaitEnd, last.length < Self.shortUnlockWait,
@@ -607,7 +703,9 @@ public actor SessionDriver {
         // The runner cannot tell: a fresh observation answers (locked: keep waiting). No
         // Live view frame while the session waits for an unlock.
         case .unknown:
-            return await observe(screenshot: false, forViewer: false)
+            let event = await observe(screenshot: false, forViewer: false)
+            // Unlocked. When something comes before the next look, the core asks for that look.
+            return entersFirst && sawUnlockedPhone ? .deviceUnlocked : event
         }
     }
 
@@ -667,6 +765,7 @@ public actor SessionDriver {
             return answer
         case .observe, .infer, .act, .callTool, .finished:
             excludedMs &+= ms
+            owesWord()
             let step = (try? session.progress().step) ?? fruitless.step
             if step != fruitless.step { fruitless = (0, step) }
             fruitless.suspensions += 1
