@@ -40,6 +40,9 @@ public final class LocalModelRuntime: RunningModel {
 
     private struct State {
         var loaded: Loaded?
+        /// The model that is being opened. Nothing can stop that, so it is there in a moment, also
+        /// when nobody wants it any more.
+        var opening: String?
         /// Who holds a model, and which.
         var leases: [UUID: String] = [:]
         /// The engine call that is running.
@@ -52,6 +55,9 @@ public final class LocalModelRuntime: RunningModel {
         var inFront = false
         var heat = PhoneHeat.nominal
         var microphoneIsOpen = false
+
+        /// The model that is in memory or will be.
+        var present: String? { opening ?? loaded?.entry.id }
 
         /// Tells the loaded model how much it may work. The engine only takes note, and refuses
         /// nothing `ModelPace` asks for.
@@ -187,6 +193,8 @@ public final class LocalModelRuntime: RunningModel {
             // apps do not change this number, Jarvis's own use does.
             throw ModelUnavailable("Jarvis has too little memory left for \(entry.name): it needs \(ModelSize.words(entry.memoryBytes)), and iOS leaves \(ModelSize.words(available)). Close Jarvis in the app switcher and open it again, or choose a smaller model in Control, On-device model.")
         }
+        state.withLock { $0.opening = entry.id }
+        defer { state.withLock { $0.opening = nil } }
         let stamp = try model.check(stop: stop)
         let opened = try engine.open(path: model.file.path, options: entry.engineOptions)
         guard model.isStill(stamp) else { throw WrongModelFile() }
@@ -249,7 +257,7 @@ public final class LocalModelRuntime: RunningModel {
     /// kept it awake, and ends the sooner a suspended app that holds much. The next task loads the
     /// model again.
     public func rest() {
-        guard loadedID != nil else { return }
+        guard state.withLock({ $0.present }) != nil else { return }
         releaseIfIdle()
     }
 
@@ -257,17 +265,17 @@ public final class LocalModelRuntime: RunningModel {
     /// at the latest when the task that uses it has ended.
     public func chosen(_ id: String?) {
         let other = state.withLock { s -> Bool in
-            let other = s.loaded.map { $0.entry.id != id } ?? false
+            let other = s.present.map { $0 != id } ?? false
             s.releaseAtOnce = other && !s.leases.isEmpty
             return other
         }
         if other { releaseIfIdle() }
     }
 
-    /// Gives the model `id` back if it is loaded and nobody uses it, and waits until that is
-    /// done.
+    /// Gives the model `id` back if it is loaded, or about to be, and nobody uses it, and waits
+    /// until that is done.
     public func letGo(_ id: String) async {
-        guard loadedID == id else { return }
+        guard state.withLock({ $0.present }) == id else { return }
         try? await worker.run { [self] _ in if state.withLock({ $0.leases.isEmpty }) { unload() } }
     }
 

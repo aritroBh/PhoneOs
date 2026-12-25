@@ -76,7 +76,8 @@ extension AppModel {
                 let page = try FormCaptureServer(formHTML: PhoneTestPage.html)
                 parts?.page = page
                 return page.baseURL
-            }
+            },
+            pageAsked: { [weak parts] in parts?.page?.log.contains { $0.hasPrefix("GET / ") } }
         )
         // The report is in the app's Documents folder, where a Mac can fetch it
         // (Shell/scripts/phone-test-report.sh).

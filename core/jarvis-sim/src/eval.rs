@@ -11,7 +11,7 @@ use crate::expr::{eval_bool, Env};
 use crate::faults::Faults;
 use crate::harness::{run_task, PhoneSet, RunSetup};
 use crate::human::Human;
-use crate::model::{Choice, Model, ModelUsage};
+use crate::model::{Choice, Model, ModelUsage, ScriptedModel};
 
 /// Which final status a task expects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -224,6 +224,9 @@ pub struct TaskDef {
     /// Scripted model outputs used when no real model is given (see `ScriptedModel`).
     #[serde(default)]
     pub script: Vec<String>,
+    /// What the scripted model does instead when the native tools it takes are on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub with_tools: Option<WithTools>,
     /// Faults injected into the judged run (locks, failing observations, dropped
     /// characters).
     #[serde(default)]
@@ -251,7 +254,24 @@ pub struct TaskDef {
     pub runner_text: Option<RunnerTextExpect>,
 }
 
+/// The way a task goes with native tools (`tasks/everyday/with_tools.json`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithTools {
+    /// The groups it takes.
+    pub tools: Vec<String>,
+    /// The scripted model's replies.
+    pub script: Vec<String>,
+}
+
 impl TaskDef {
+    /// The scripted model of this task on a phone with these groups of tools on.
+    pub fn scripted(&self, tools: &[String]) -> ScriptedModel {
+        let with = self.with_tools.as_ref();
+        let with = with.filter(|w| w.tools.iter().all(|g| tools.contains(g)));
+        ScriptedModel::new(with.map_or(&self.script, |w| &w.script).clone())
+    }
+
     /// The task as judged in `mode`: in runner-text mode with its `runner_text` overrides.
     pub fn for_mode(&self, mode: crate::phone::ObserveMode) -> TaskDef {
         let mut t = self.clone();
