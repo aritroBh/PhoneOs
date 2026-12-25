@@ -9,9 +9,11 @@ use crate::commands::{
 };
 use crate::dates;
 use crate::history::describe;
+use crate::owner::OwnerWords;
 use crate::parser::{open_text, OpenText};
 use crate::profile::substitute;
-use crate::rounds::step_key;
+use crate::prompt;
+use crate::rounds::{step_key, Rounds, Step};
 use crate::schema::{action_gbnf_for, Numbers, Offer};
 use crate::tools::{check_call, relevant, tells_today, ToolError};
 use jarvis_memory::Profile;
@@ -21,6 +23,7 @@ use jarvis_proto::{
 };
 use jarvis_safety::ScreenTree;
 use serde_json::{json, Value};
+use std::sync::Arc;
 
 const HOME: &str = "com.apple.springboard";
 const SPOTLIGHT: &str = "com.apple.Spotlight";
@@ -610,4 +613,194 @@ fn a_narrow_field_is_tapped_inside_its_edge() {
     };
     assert_eq!(tapped(200.0), 292.0);
     assert_eq!(tapped(20.0), 115.0);
+}
+
+// --- The owner's words, steps that come again ---------------------------------------------
+
+/// A copy is the owner's only as whole words; the next part of a long text is what follows
+/// there, without a space the owner did not write, and only the first letter may differ.
+#[test]
+fn a_copy_is_whole_words_and_the_next_part_follows() {
+    let words = |text: &str| OwnerWords::new([text]);
+    let note = words("[17] applesauce");
+    assert_eq!(note.as_written("(17) applesauce", None), "[17] applesauce");
+    assert_eq!(note.as_written("(17) apples", None), "(17) apples");
+
+    let phone = words("Say that my number is 0170-1234567 now");
+    let held = Some("Say that my number is 0170-");
+    assert_eq!(phone.as_written("1234567", held), "1234567");
+    let call = words("Write: The main valve is worn out. He can order a new one.");
+    let held = Some("The main valve is worn out.");
+    let next = |copy: &str| call.as_written(copy, held);
+    assert_eq!(next("he can order a new one."), " He can order a new one.");
+    assert_eq!(next("he can order a new ONE."), "he can order a new ONE.");
+    assert_eq!(next("we can order a new one."), "we can order a new one.");
+}
+
+/// A control as it stands on two looks, with this number of its own.
+fn button(index: u32, label: &str, fingerprint: u64) -> Element {
+    Element {
+        fingerprint,
+        ..el(index, Role::Button, label, 60.0 * f64::from(index))
+    }
+}
+
+/// Two controls nothing tells apart are two steps by their place; the same one again is the
+/// same step.
+#[test]
+fn equal_controls_are_told_apart_by_their_place() {
+    let list = [
+        button(1, "Add", 7),
+        button(2, "Add", 7),
+        button(3, "Add", 7),
+    ];
+    let page = screen(SHOP, list.to_vec());
+    let step = |element: u32| Step::of(&Action::Tap { element }, &page, &[]);
+    for first in 1..=3 {
+        let mut rounds = Rounds::default();
+        let Some(taken) = step(first) else {
+            panic!("a tap is a step");
+        };
+        assert!(!rounds.knows(&taken));
+        rounds.took(taken, "tap".into(), Arc::new(page.clone()), &page);
+        for next in 1..=3 {
+            let known = step(next).is_some_and(|s| rounds.knows(&s));
+            assert_eq!(known, next == first, "{first} then {next}");
+        }
+    }
+}
+
+/// Which controls are there to be pressed again: a keypad's keys and steppers, not every
+/// button with a number on it.
+#[test]
+fn a_keypads_keys_are_pressed_again_on_purpose() {
+    let again = |label: &str| {
+        let page = screen(SHOP, vec![button(1, label, 7)]);
+        Step::of(&Action::Tap { element: 1 }, &page, &[]).is_some_and(|s| s.again)
+    };
+    for label in ["5", "#", "*", "+", "Next month", "Volume up"] {
+        assert!(again(label), "{label}");
+    }
+    for label in ["25", "A", "Buy", "2024", "Text"] {
+        assert!(!again(label), "{label}");
+    }
+}
+
+/// "Next song", said four times, is four songs: a call that hands over nothing but choices
+/// is no step that repeats. One with a text of its own is.
+#[test]
+fn a_call_that_only_chooses_may_come_again() {
+    let param = |name: &str, kind: ParamKind| ToolParam {
+        name: name.into(),
+        description: String::new(),
+        kind,
+        required: false,
+    };
+    let does = ParamKind::Choice(vec!["next".into(), "pause".into()]);
+    let mut music = tool(ParamKind::String);
+    music.name = "music".into();
+    music.params = vec![param("do", does), param("title", ParamKind::String)];
+    let mut clock = tool(ParamKind::String);
+    clock.name = "clock".into();
+    clock.params.clear();
+    let tools = [clock, music];
+    let page = screen(SHOP, vec![]);
+    let counts = |name: &str, args: Value| {
+        let call = Action::CallTool {
+            name: name.into(),
+            args,
+        };
+        Step::of(&call, &page, &tools).is_some()
+    };
+    assert!(!counts("music", json!({"do": "next"})));
+    assert!(counts("music", json!({"do": "next", "title": "Help"})));
+    assert!(counts("music", json!({"title": "Help"})));
+    assert!(counts("music", json!({"what": "next"})));
+    assert!(counts("music", json!({})) && counts("clock", json!({})));
+    assert!(counts("lamp", json!({"do": "next"})), "a tool nobody knows");
+}
+
+/// How far something has come is news ("3 of 10", "4 of 10"); a number by itself is not.
+#[test]
+fn how_far_something_has_come_is_news() {
+    let news = |before: &str, after: &str| {
+        let look = |text: &str| {
+            let button = button(1, "Again", 7);
+            screen(SHOP, vec![button, el(2, Role::StaticText, text, 200.0)])
+        };
+        let tap = Action::Tap { element: 1 };
+        let mut rounds = Rounds::default();
+        let mut went_on = false;
+        for (hash, (from, to)) in [(before, before), (before, after)].into_iter().enumerate() {
+            let (from, to) = (look(from), look(to));
+            let hash = u64::try_from(hash).unwrap_or(0);
+            rounds.saw(&from, 1);
+            let Some(step) = Step::of(&tap, &from, &[]) else {
+                panic!("a tap is a step");
+            };
+            rounds.saw(&to, 1 + hash);
+            went_on = rounds.took(step, "tap".into(), Arc::new(from), &to);
+        }
+        went_on
+    };
+    assert!(news("3 of 10", "4 of 10") && news("Page 3 of 10", "Page 4 of 10"));
+    assert!(news("3/10", "4/10"));
+    assert!(!news("3 minutes", "4 minutes") && !news("10 of 3", "11 of 3"));
+    assert!(news("Wait", "Done"));
+}
+
+/// The tap before a clear lands in the text view, behind its text, also when something lies
+/// over its lower edge.
+#[test]
+fn a_clear_taps_inside_the_field_when_its_end_is_covered() {
+    let field = |height: f64| Element {
+        value: Some("two lines\nof text".into()),
+        frame: Rect::new(16.0, 100.0, 361.0, height),
+        focused: true,
+        ..el(1, Role::TextView, "Notes", 100.0)
+    };
+    let tapped = |bar: Option<Rect>| {
+        let mut shown = vec![field(200.0)];
+        shown.extend(bar.map(|frame| Element {
+            frame,
+            ..button(2, "Bold", 9)
+        }));
+        let page = screen(SHOP, shown);
+        let queue = plan(&Action::Clear { element: 1 }, &page, None).ok()?;
+        queue.iter().find_map(|c| match c {
+            RunnerCommand::Tap { x, y, .. } => Some((*x, *y)),
+            _ => None,
+        })
+    };
+    let inside = |(x, y): (f64, f64)| (16.0..377.0).contains(&x) && (100.0..300.0).contains(&y);
+    let Some(free) = tapped(None) else {
+        panic!("a tap comes first");
+    };
+    assert!(inside(free) && free.1 > 250.0, "{free:?}");
+    let bar = Rect::new(0.0, 270.0, 393.0, 40.0);
+    let Some(beside) = tapped(Some(bar)) else {
+        panic!("a tap comes first");
+    };
+    assert!(inside(beside) && beside.1 < 270.0, "{beside:?}");
+}
+
+/// What the model is told of a step that did not work names what is left or what happened.
+#[test]
+fn a_failed_step_is_told_with_its_reason() {
+    assert!(
+        prompt::clear_failed(5).contains('5'),
+        "{}",
+        prompt::clear_failed(5)
+    );
+    assert!(prompt::clear_unanswered(7).contains('7'));
+    let why = "another app is in front";
+    assert!(prompt::screen_changed_failed(why).contains(why));
+    // Return alone typed nothing, so nothing is said about a text.
+    for told in [prompt::RESULT_RETURN_HELD, prompt::RESULT_RETURN_LOCKED] {
+        let alone = prompt::of_return_alone(told);
+        assert!(
+            !alone.is_empty() && !alone.contains("the text was typed"),
+            "{alone}"
+        );
+    }
 }
