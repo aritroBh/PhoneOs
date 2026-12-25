@@ -229,8 +229,9 @@ struct Taken {
     step: Step,
     /// As described to the model.
     what: String,
-    /// The prompt-safe screen it was chosen on.
-    before: Arc<CompactScreen>,
+    /// The prompt-safe screen it was chosen on, as long as a note can ask for it
+    /// ([`Rounds::forget`]).
+    before: Option<Arc<CompactScreen>>,
     /// What the screen after it showed, and how often ([`facts`]).
     left: BTreeMap<u64, u32>,
     /// It was taken before, and nothing came of it this time.
@@ -259,9 +260,15 @@ pub(crate) struct Circle<'a> {
     pub steps: Vec<&'a str>,
     /// How often they were taken in a row.
     pub times: usize,
-    /// The prompt-safe screen the first of them was chosen on.
+    /// The prompt-safe screen the first of them was chosen on (in a round of more than
+    /// [`KEPT_SCREENS`] steps the oldest one still kept).
     pub since: &'a CompactScreen,
 }
+
+/// How many screens from before the first repetition are kept, to say what changed since the
+/// first round. A screen can have thousands of elements and a task takes dozens of steps;
+/// rounds of more than a few steps are rare.
+const KEPT_SCREENS: usize = 8;
 
 impl Rounds {
     /// A look at the phone (`hash`: its `screen_hash`).
@@ -303,18 +310,36 @@ impl Rounds {
         self.steps.push(Taken {
             step,
             what,
-            before,
+            before: Some(before),
             left,
             repeats: !went_on,
         });
+        self.forget();
         went_on
+    }
+
+    /// Lets go of the screens no circle can begin with any more. It begins with the first of
+    /// the repetitions at the end, or up to one round before them ([`Self::last_circle`]).
+    fn forget(&mut self) {
+        let first = self.steps.len().saturating_sub(self.repetitions());
+        let oldest = first.saturating_sub(KEPT_SCREENS);
+        for (i, taken) in self.steps.iter_mut().enumerate() {
+            if !(oldest..=first).contains(&i) {
+                taken.before = None;
+            }
+        }
+    }
+
+    /// How many repetitions there are at the end, in a row.
+    fn repetitions(&self) -> usize {
+        self.steps.iter().rev().take_while(|t| t.repeats).count()
     }
 
     /// The circle the last steps are in, if they are repetitions.
     pub(crate) fn circle(&self) -> Option<Circle<'_>> {
         let circle = self.last_circle();
         let distinct = keys(circle);
-        let since = &circle.first()?.before;
+        let since = circle.iter().find_map(|t| t.before.as_deref())?;
         // Each of them once, as they came in the last round.
         let mut last = BTreeSet::new();
         let mut steps: Vec<&str> = circle
@@ -334,10 +359,9 @@ impl Rounds {
     /// The repetitions at the end, and the round before them: that one was still new when it
     /// was taken.
     fn last_circle(&self) -> &[Taken] {
-        let repeats = self.steps.iter().rev().take_while(|t| t.repeats).count();
         let (before, repeated) = self
             .steps
-            .split_at(self.steps.len().saturating_sub(repeats));
+            .split_at(self.steps.len().saturating_sub(self.repetitions()));
         let round = keys(repeated);
         let first = before
             .iter()
@@ -620,6 +644,24 @@ mod tests {
         let step = |s: &CompactScreen, label| Step::of(&tap(s, label, 0), s, &[]).unwrap();
         assert!(r.again(&step(&shop(5), "Add to Cart")));
         assert!(!r.again(&step(&list(5), "Filter")));
+    }
+
+    /// A long task holds on to a handful of screens, not to all of them. A round of more steps
+    /// than that is described from the oldest screen that is left.
+    #[test]
+    fn only_screens_a_circle_can_begin_with_are_kept() {
+        let kept = |r: &Rounds| r.steps.iter().filter(|t| t.before.is_some()).count();
+        let buttons = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"];
+        let menu = |n: usize| page("app", &["Menu", &format!("Points {n}")], &buttons);
+        let mut r = Rounds::default();
+        for (n, label) in buttons.iter().cycle().take(4 * buttons.len()).enumerate() {
+            go(&mut r, &menu(n), &tap(&menu(n), label, 0), &menu(n + 1));
+            assert!(kept(&r) <= KEPT_SCREENS + 1, "{n}");
+        }
+        let circle = r.circle().unwrap();
+        assert_eq!((circle.steps.len(), circle.times), (buttons.len(), 4));
+        let oldest = format!("Points {}", buttons.len() - KEPT_SCREENS);
+        assert!(circle.since.elements.iter().any(|e| e.label == oldest));
     }
 
     #[test]

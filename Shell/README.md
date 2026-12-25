@@ -413,19 +413,19 @@ apps, so the cursor is shown inside Jarvis, not over the app being driven.
 
 ### Approval preview
 
-The confirmation sheet shows a screenshot taken when Jarvis asked (or the layout of that
-screen) with the control the action names outlined (docs/ARCHITECTURE.md, *Approval preview*,
+The confirmation sheet shows the layout of the screen Jarvis asks about (or a picture of it)
+with the control the action names outlined (docs/ARCHITECTURE.md, *Approval preview*,
 which lists exactly what is checked: the outline comes from the tree the core used; pixels are
 not checked by the core, and content outside the accessibility tree can differ). The core's
 viewer computes the picture (`LiveViewModel.approvalTarget`: the evaluated observation's
 `ViewerFrameKey`, its screen id, the target in unit coordinates, caption, VoiceOver label).
 With "Show the real screen when Jarvis asks" on (`JarvisSettings.approvalScreenshots`, default
-on → `DriverConfiguration.approvalScreenshots`, driver default off), `SessionDriver` makes one
-best-effort capture of that observation before it asks (`viewerScreenshotTimeout`; the core's
-own pixels, taken with the tree, are reused as is; the Live view's frame of it or a fresh
-capture is kept only when a tree read after it shows the very screen evaluated, phone
-unlocked), whichever app is in front, into an `ApprovalFrameStore` (one frame, memory only),
-and removes it as soon as the question is resolved or the phone locks.
+on → `DriverConfiguration.approvalScreenshots`, driver default off), `SessionDriver` keeps the
+picture that this very observation carried because the core had asked for one, phone unlocked,
+in an `ApprovalFrameStore` (one frame, memory only), and removes it as soon as the question is
+resolved or the phone locks. It takes none for the question. The core asks for pictures only
+for a model that reads them, and no model does yet (`ModelBackendFactory.modelReadsPictures`):
+until then the switch is not shown and the sheet shows the drawing.
 `ApprovalPreview.make(prompt:target:frames:appActive:)` binds the picture to the pending
 confirmation and the open question, and shows the screenshot ("Screen when Jarvis asked") only
 under exactly the evaluated key, with the screen's aspect ratio (±2%) and the app active; else
@@ -512,7 +512,8 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   view section with its two settings, then the rules (identifiers `rules.*` kept). The
   settings beyond the rules: "Show real screen in Live view" (`liveViewScreenshots`,
   `live_view_screenshots`, off by default) and "Show the real screen when Jarvis asks"
-  (`approvalScreenshots`, `approval_screenshots`, on by default; see *Approval preview*). Workflows: list (trigger, steps, on/off, next run,
+  (`approvalScreenshots`, `approval_screenshots`, on by default; shown once a model reads
+  pictures, see *Approval preview*). Workflows: list (trigger, steps, on/off, next run,
   load-issue banner, schedule note), detail as a node chain, editor (trigger kinds, ordered
   steps with add/remove/reorder, on-failure, the core's messages inline, skill warnings), Run
   now with the workflow run view (step states, the session inside, Stop, outcome). Ask runs a

@@ -6,7 +6,8 @@
 )]
 //! Random days in a room (a fixed-seed generator, so every run plays the same ones), with every
 //! kind of recogniser: people speak to Jarvis and to each other, the owner taps, tasks start,
-//! ask and end, calls come in, Jarvis is locked, covered and left, the recogniser fails.
+//! ask and end, calls and music come in, Jarvis is locked, covered and left, the recogniser
+//! fails, once or for a while.
 //!
 //! What `property.rs` checks on random events, this checks on what was said: every word that
 //! somebody says is said only once, so a request shows when each of its words was said, and by
@@ -30,7 +31,9 @@ mod common;
 
 use std::collections::HashSet;
 
-use common::phone::{Phone, Recognizer, Sound, LATE_FINALS, RECOGNIZERS, RESULT_MS, WORD_MS};
+use common::phone::{
+    Phone, Recognizer, Sound, LATE_FINALS, NO_SPEECH, RECOGNIZERS, RESULT_MS, WORD_MS,
+};
 use common::wake_on;
 use jarvis_proto::TaskOrigin;
 use jarvis_voice::{
@@ -277,8 +280,10 @@ impl Day {
                     self.rng
                         .pick(&['b', 'd', 'k', 'l', 'm', 'n', 'p', 'r', 's', 't']),
                 );
-                // (Words with a number in them are written in digits in the end.)
-                if !word.contains("five") && self.used.insert(word.clone()) {
+                // (Words with a number in them are written in digits in the end. A word like
+                // one before but for a letter would be taken for its correction.)
+                let new = !self.used.iter().any(|w| differ_in_a_letter(w, &word));
+                if new && !word.contains("five") && self.used.insert(word.clone()) {
                     break word;
                 }
             };
@@ -346,6 +351,8 @@ impl Day {
             && !self.p.speaks()
             && !self.p.start_hangs
             && self.p.refuses.is_none()
+            // (The owner's song goes on: iOS refused the audio session when Jarvis came back.)
+            && !self.p.music
     }
 
     /// "Hey Jarvis, …" after some quiet starts its request.
@@ -395,6 +402,18 @@ impl Day {
         if runs && whole {
             assert!(!self.p.task_runs(), "Jarvis, stop was not heard");
             self.reached.stops += 1;
+        }
+    }
+
+    /// iOS does not always say that a call is over, and sometimes says it too early.
+    fn call_ends(&mut self) {
+        match self.rng.below(5) {
+            0 => self.p.in_a_call = false,
+            1 => {
+                self.p.refused_until = self.p.now + 50 * self.rng.below(60);
+                self.p.call_ends(true);
+            }
+            n => self.p.call_ends(n < 4),
         }
     }
 
@@ -478,8 +497,9 @@ impl Day {
             }
             34 => {
                 if self.p.in_a_call {
-                    let resume = self.rng.once_in(2);
-                    self.p.call_ends(resume);
+                    self.call_ends();
+                } else if self.rng.once_in(4) {
+                    self.p.music_begins();
                 } else {
                     self.p.call_begins();
                 }
@@ -488,6 +508,12 @@ impl Day {
                 if self.p.listens() {
                     self.p.listening_fails();
                 }
+                self.p.fails = self.rng.pick(&[
+                    None,
+                    None,
+                    Some((200, "The recogniser is not available.")),
+                    Some((6_000, NO_SPEECH)),
+                ]);
             }
             36 => {
                 let settings = self.settings();
@@ -508,8 +534,9 @@ impl Day {
                 // The owner takes the phone up again.
                 self.p.lock(false);
                 if self.p.in_a_call {
-                    self.p.call_ends(true);
+                    self.call_ends();
                 }
+                self.p.fails = None;
                 self.p.scene(AppScene::Active);
                 self.p.refuses = None;
                 self.p.start_hangs = false;
@@ -591,4 +618,8 @@ fn random_days_keep_every_rule() {
             && r.answers_read as u64 * 5 >= days,
         "too little happened: {reached:?}"
     );
+}
+
+fn differ_in_a_letter(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).filter(|(a, b)| a != b).count() == 1
 }

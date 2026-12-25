@@ -154,6 +154,8 @@ actor RunnerCalls {
                 return .performed(result: try await runner.perform(command, expect: expect))
             case .lockState:
                 return .lockState(state: RunnerWireLockState(try await runner.lockState()))
+            case .stayAwake:
+                return .lockState(state: RunnerWireLockState(try await runner.stayAwake()))
             case .viewerScreenshot:
                 return .viewerScreenshot(screenshot: try await runner.viewerScreenshot().map(RunnerWireScreenshot.init))
             case .frontBundleId:
