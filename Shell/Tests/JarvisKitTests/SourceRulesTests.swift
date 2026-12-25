@@ -37,8 +37,7 @@ struct SourceRulesTests {
 
     @Test("a font of a fixed size is only in the drawings of a phone, and in the icons, which scale themselves")
     func fontsGrow() throws {
-        let drawings = ["Jarvis/Design/Theme.swift", "Jarvis/Design/JarvisIcon.swift",
-                        "Jarvis/Views/ApprovalPreviewView.swift", "Jarvis/Views/LiveScreenView.swift"]
+        let drawings = ["Jarvis/Design/Theme.swift", "Jarvis/Design/JarvisIcon.swift", "Jarvis/Views/LiveScreenView.swift"]
         let fixed = try lines(matching: #"\.system\(size:|\.custom\("#).filter { !drawings.contains($0.file) }
         #expect(fixed.isEmpty, "these stay small when the owner chose large text: \(fixed)")
     }

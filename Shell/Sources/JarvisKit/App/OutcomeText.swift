@@ -9,6 +9,8 @@ import Foundation
 extension OwnerText {
     public static func outcome(_ summary: String, appName: (String) -> String = { $0 }) -> String {
         if let known = whole[summary] { return known }
+        // A workflow's result; "Done" stands above it already.
+        if let result = after(summary, "Done. "), !result.isEmpty { return result }
         if let steps = middle(of: summary, "Step budget used up (", " steps).") {
             return "Jarvis took \(steps) steps, the most for one task, and was not finished."
         }
@@ -54,7 +56,7 @@ extension OwnerText {
     /// How the core begins the other sentences that are reworded. `OutcomeTextTests` checks
     /// that the core still writes them.
     static let cores = [
-        "Step budget used up (", "Gave up after ", " is on the deny list, so Jarvis will not operate it.",
+        "Done. ", "Step budget used up (", "Gave up after ", " is on the deny list, so Jarvis will not operate it.",
         "Blocked: the owner already declined a ", "Not done: the owner declined ", "Not confirmed: ", "(The agent said: ",
         "Model error: ", "The model's reply could not be understood: ", " was chosen again after ", " steps were chosen again after ",
         "Stopped at step ", " did not hold.",
