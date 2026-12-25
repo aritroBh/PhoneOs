@@ -514,6 +514,156 @@ struct RunnerHostTests {
     }
 }
 
+/// GAP-23. A call, an alarm or another app takes the sound that keeps Jarvis running, and iOS stops
+/// it in the middle of a task. The owner had to open it by hand, although the runner goes on.
+@Suite("A Jarvis that iOS stopped in the middle of its work is opened by the runner", .timeLimit(.minutes(1)))
+struct SuspendedJarvisTests {
+    private final class Phone: PhoneRunner {
+        struct State {
+            var isLocked = false
+            var front = "com.apple.MobileSMS"
+            var isInCall = false
+        }
+        let state = Mutex(State())
+        let look = Latch()
+        func set(_ change: (inout State) -> Void) { state.withLock { change(&$0) } }
+        var now: State { state.withLock { $0 } }
+
+        func snapshot(includeScreenshot: Bool) async throws -> RunnerObservation {
+            await look.hang()
+            throw JarvisRunnerError.runnerFailed("no screen here")
+        }
+        func perform(_ command: RunnerCommand) async throws -> RunnerResult { RunnerResult(ok: true, error: nil) }
+        func lockState() async throws -> DeviceLockState { now.isLocked ? .locked : .unlocked }
+        func frontBundleId() async throws -> String? { now.front }
+    }
+
+    /// The runner, and a Jarvis that is connected to it.
+    private struct Rig {
+        let journal = Journal()
+        let time = SleepingClock()
+        let phone = Phone()
+        let port: FakePort
+        let host: RunnerHost
+        let client: JarvisRunnerClient
+        let serving: Task<Void, Never>
+
+        init(knowsOfCalls: Bool = true) async throws {
+            port = FakePort(journal)
+            let (journal, time, phone) = (journal, time, phone)
+            let opener = FakeOpener(journal, inFront: { phone.set { $0.front = "org.example.helper" } })
+            let isInCall: @Sendable () async -> Bool = { phone.now.isInCall }
+            let host = RunnerHost(
+                ids: ids, runningAs: "x", runner: phone, port: port, opener: opener, secrets: nil, random: GeneratorRandomSource(),
+                onState: { journal.add("\($0)") }, clock: time.clock, isInCall: knowsOfCalls ? isInCall : nil, sleep: time.sleep
+            )
+            self.host = host
+            serving = Task { await host.run() }
+            try await eventually("the runner serves") { await host.state == .serving }
+            let app = AppSide()
+            try app.keys.adopt(environment: opener.environments.withLock { $0[0] })
+            client = app.client(port, time)
+        }
+
+        var opened: Int { journal.count("activate org.example.helper") }
+
+        /// So many seconds pass without a word from Jarvis, and the runner looks.
+        func silence(_ seconds: UInt64) async {
+            time.now.withLock { $0 += seconds * 1_000 }
+            await host.bringBackSuspendedJarvis()
+        }
+
+        func end() async {
+            phone.look.release()
+            serving.cancel()
+            await serving.value
+        }
+    }
+
+    @Test("after ten seconds without a word, as it is, and once for each silence")
+    func opened() async throws {
+        let rig = try await Rig()
+        // The model computes for a step: that is what Jarvis asks meanwhile.
+        #expect(try await rig.client.stayAwake() == .unlocked)
+        await rig.silence(9)
+        #expect(rig.opened == 0)
+        await rig.silence(1)
+        #expect(rig.opened == 1)
+        #expect(rig.journal.all.suffix(3) == ["openingJarvis", "activate org.example.helper", "serving"])
+        #expect(rig.journal.count("launch org.example.helper") == 1, "started anew, with its task lost")
+        // The owner has gone on to something else, and Jarvis still says nothing.
+        rig.phone.set { $0.front = "com.apple.MobileSMS" }
+        await rig.silence(60)
+        #expect(rig.opened == 1, "the owner cannot get away from Jarvis")
+        // It is back at work, and is stopped once more.
+        _ = try await rig.client.stayAwake()
+        await rig.silence(10)
+        #expect(rig.opened == 2)
+        await rig.end()
+    }
+
+    @Test("never during a call, on a locked phone, or over Jarvis itself; but once that is over", arguments: ["call", "lock", "front"])
+    func waits(for what: String) async throws {
+        let rig = try await Rig()
+        _ = try await rig.client.stayAwake()
+        rig.phone.set { s in
+            switch what {
+            case "call": s.isInCall = true
+            case "lock": s.isLocked = true
+            default: s.front = "org.example.helper"
+            }
+        }
+        await rig.silence(300)
+        #expect(rig.opened == 0)
+        rig.phone.set { $0 = .init() }
+        await rig.silence(2)
+        #expect(rig.opened == 1)
+        await rig.end()
+    }
+
+    @Test("a silence that means nothing: the run has ended or waits for the owner, Jarvis was closed, nothing runs, or it waits for the runner",
+          arguments: ["rests", "asks", "closed", "idle", "busy"])
+    func meansNothing(why: String) async throws {
+        let rig = try await Rig()
+        if why != "idle" { _ = try await rig.client.stayAwake() }
+        switch why {
+        case "rests": await rig.client.jarvisRests()
+        case "asks": _ = try await rig.client.lockState()
+        case "closed": await rig.client.disconnect()
+        case "idle": _ = try await rig.client.frontBundleId()
+        default:
+            let client = rig.client
+            Task { _ = try? await client.snapshot(includeScreenshot: false) }
+            try await eventually("the look") { rig.phone.look.entered == 1 }
+        }
+        if why == "closed" {
+            let host = rig.host
+            try await eventually("the runner to notice") { await host.silentSinceMs == nil }
+        }
+        await rig.silence(12)
+        #expect(rig.opened == 0)
+        await rig.end()
+    }
+
+    @Test("a runner that cannot tell whether a call goes on opens nothing")
+    func knowsNothingOfCalls() async throws {
+        let rig = try await Rig(knowsOfCalls: false)
+        _ = try await rig.client.stayAwake()
+        await rig.silence(300)
+        #expect(rig.opened == 0)
+        await rig.end()
+    }
+
+    @Test("it looks by itself")
+    func byItself() async throws {
+        let rig = try await Rig()
+        _ = try await rig.client.stayAwake()
+        rig.time.now.withLock { $0 += 10_000 }
+        try await eventually("Jarvis to be opened") { rig.opened == 1 }
+        await rig.end()
+    }
+}
+
 /// A key handed over in a launch environment may stand in a record of that launch. So it is good
 /// for one handshake, and either app may be ended at any moment of it.
 @Suite("The key of one start of Jarvis", .timeLimit(.minutes(1)))

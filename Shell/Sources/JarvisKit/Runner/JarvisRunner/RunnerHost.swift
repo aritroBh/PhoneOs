@@ -38,6 +38,11 @@ public protocol JarvisOpener: Sendable {
 ///   do, does nothing to Jarvis.
 /// - **It goes on by itself.** A port another app holds, or one the system closed, is tried
 ///   again for as long as the process lives (`ListenerRestartPolicy`).
+/// - **It brings a suspended Jarvis back.** A call, an alarm or another app can take the sound
+///   that keeps Jarvis running, and iOS then stops it in the middle of a task. The runner is not
+///   stopped. When it hears nothing for `silence` from a Jarvis that was at work
+///   (`RunnerServer.silentSinceMs`), it opens Jarvis as it is, and the task goes on from a fresh
+///   look. Once for each silence; never during a call, on a locked phone, or over Jarvis itself.
 public actor RunnerHost {
     public enum State: Sendable, Equatable {
         case starting
@@ -119,6 +124,12 @@ public actor RunnerHost {
     /// no key: it looks for its runner every `RunnerWatch.whileMissing`, and one try to connect
     /// takes at most the client's connect timeout.
     static var answerWait: Duration { RunnerWatch.whileMissing + JarvisRunnerClient.Configuration().connectTimeout }
+    /// How long a Jarvis at work may be silent: it asks something every 3 s
+    /// (`DriverConfiguration.lockWatchInterval`), and after a gap this long it takes itself for
+    /// suspended.
+    static let silence = SuspensionWatch.threshold
+    /// Between two looks for such a silence.
+    static let silencePoll: Duration = .seconds(2)
     /// How often the runner looks whether Jarvis used it, while it waits for that.
     static let answerPoll: Duration = .milliseconds(250)
 
@@ -135,6 +146,7 @@ public actor RunnerHost {
     private let processorSeconds: @Sendable () -> Double
     private let processorLimit: @Sendable () -> (percent: Int, seconds: Int)?
     private let freeMemory: @Sendable () -> UInt64?
+    private let isInCall: (@Sendable () async -> Bool)?
     private let sleep: @Sendable (Duration) async -> Void
     private let onState: @Sendable (State) -> Void
     private let onEvent: @Sendable (RunnerServer.Event) -> Void
@@ -145,6 +157,8 @@ public actor RunnerHost {
     private var opening = false
     private var didNotOpen = false
     private var crowdedOut = false
+    /// The silence that Jarvis was opened for.
+    private var broughtBackMs: UInt64?
     /// Between the start and the end of `run`, once there is something to serve.
     private var running = false
     public private(set) var state = State.starting
@@ -155,6 +169,8 @@ public actor RunnerHost {
     /// one `runner` reports to. `onState`: every change, in order. `onEvent`: the server's events
     /// (kinds only, never a key or a tree). `startedMs`: when the runner's process was started;
     /// with `processorSeconds`, `processorLimit` and `freeMemory` it goes into `RunnerFacts`.
+    /// `isInCall`: whether a call goes on; a runner that cannot tell (`nil`) never opens a Jarvis
+    /// that went silent.
     public init(
         ids: JarvisBundleIds?,
         runningAs: String,
@@ -171,6 +187,7 @@ public actor RunnerHost {
         processorSeconds: @escaping @Sendable () -> Double = ProcessorTime.used,
         processorLimit: @escaping @Sendable () -> (percent: Int, seconds: Int)? = ProcessorTime.limit,
         freeMemory: @escaping @Sendable () -> UInt64? = ProcessorTime.freeMemory,
+        isInCall: (@Sendable () async -> Bool)? = nil,
         sleep: (@Sendable (Duration) async -> Void)? = nil
     ) {
         self.ids = ids
@@ -188,6 +205,7 @@ public actor RunnerHost {
         self.processorSeconds = processorSeconds
         self.processorLimit = processorLimit
         self.freeMemory = freeMemory
+        self.isInCall = isInCall
         self.sleep = sleep ?? { try? await Task.sleep(for: $0) }
     }
 
@@ -211,6 +229,14 @@ public actor RunnerHost {
         self.server = server
         running = true
         permission.onChange { [weak self] in Task { await self?.refresh() } }
+
+        let lookout = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.silencePoll)
+                await self?.bringBackSuspendedJarvis()
+            }
+        }
+        defer { lookout.cancel() }
 
         var retry = Self.portRetry
         var opened = false
@@ -280,6 +306,26 @@ public actor RunnerHost {
         }
         opening = false
         didNotOpen = !front && !crowdedOut
+        refresh()
+    }
+
+    /// Since when Jarvis has been silent in the middle of its work (`RunnerServer`).
+    var silentSinceMs: UInt64? { get async { await server?.silentSinceMs } }
+
+    /// Opens Jarvis as it is when iOS has stopped it in the middle of its work.
+    func bringBackSuspendedJarvis() async {
+        guard !opening, let app = ids?.app, let isInCall, let since = await silentSinceMs, since != broughtBackMs,
+              clock() >= since &+ Self.silence.wholeMilliseconds, await !isInCall(),
+              (try? await runner.lockState()) == .unlocked,
+              let front = try? await runner.frontBundleId(), front != app,
+              // Jarvis may have said something in between, or the owner touched "Open Jarvis".
+              !opening, await silentSinceMs == since
+        else { return }
+        broughtBackMs = since
+        opening = true
+        refresh()
+        if await opener.activate(app) { facts?.opened(atMs: clock(), afresh: false) }
+        opening = false
         refresh()
     }
 
