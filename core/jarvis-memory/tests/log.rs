@@ -6,7 +6,7 @@
 )]
 use jarvis_memory::log::*;
 use jarvis_memory::*;
-use jarvis_proto::OutcomeStatus;
+use jarvis_proto::{OutcomeStatus, TaskOrigin};
 
 fn entry(task: &str) -> LogEntry {
     LogEntry {
@@ -22,6 +22,8 @@ fn entry(task: &str) -> LogEntry {
         finished_ms: 2,
         lock_waits: 0,
         locked_ms: 0,
+        origin: Some(TaskOrigin::Phone),
+        plain: true,
     }
 }
 
@@ -85,4 +87,62 @@ fn loading_applies_caps_to_oversized_files() {
     let store = MemoryStore::from_json(&json).unwrap();
     assert_eq!(store.log.len(), MAX_ENTRIES);
     assert_eq!(store.log.entries()[0].task, "t20");
+}
+
+/// The one request that "No, the other Anna" can mean, or none.
+#[test]
+fn just_before_is_the_owners_last_plain_request_of_ten_minutes() {
+    const ENDED: u64 = 1_798_189_200_000;
+    type Change = fn(&mut LogEntry);
+    let log = |change: Change| {
+        let mut log = TaskLog::new();
+        log.push(entry("an earlier one"));
+        let mut last = entry("text Anna");
+        last.finished_ms = ENDED;
+        change(&mut last);
+        log.push(last);
+        log
+    };
+    let said = |log: &TaskLog, at| log.just_before(at).map(|e| e.task.clone());
+    let plain = log(|_| {});
+    for (at, found) in [
+        (ENDED, true),
+        (ENDED + JUST_BEFORE_MS, true),
+        (ENDED + JUST_BEFORE_MS + 1, false),
+        // The clock was set back, or nobody told the time.
+        (ENDED - 1, false),
+        (0, false),
+    ] {
+        assert_eq!(said(&plain, at).is_some(), found, "{at}");
+    }
+    assert_eq!(said(&plain, ENDED).as_deref(), Some("text Anna"));
+    let changes: [(&str, Change); 5] = [
+        ("not known", |e| e.origin = None),
+        ("a device", |e| e.origin = Some(TaskOrigin::Remote)),
+        ("the microphone", |e| e.origin = Some(TaskOrigin::Voice)),
+        ("not plain", |e| e.plain = false),
+        ("cut", |e| e.task = "a".repeat(MAX_TEXT_CHARS)),
+    ];
+    for (what, change) in changes {
+        assert_eq!(said(&log(change), ENDED), None, "{what}");
+    }
+    assert_eq!(said(&TaskLog::new(), ENDED), None);
+}
+
+/// Entries from before the origin was kept load as before and say that it is not known; new
+/// ones come back as they were.
+#[test]
+fn old_entries_say_that_their_origin_is_not_known() {
+    let old = r#"{"task":"t","outcome":"success","finished_ms":5}"#;
+    let read: LogEntry = serde_json::from_str(old).unwrap();
+    assert_eq!((read.origin, read.plain), (None, false));
+    let json = serde_json::to_string(&read).unwrap();
+    assert!(
+        !json.contains("origin") && !json.contains("plain"),
+        "{json}"
+    );
+    let new = entry("t");
+    let json = serde_json::to_string(&new).unwrap();
+    assert!(json.contains(r#""origin":"phone","plain":true"#), "{json}");
+    assert_eq!(serde_json::from_str::<LogEntry>(&json).unwrap(), new);
 }

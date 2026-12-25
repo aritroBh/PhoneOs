@@ -173,6 +173,7 @@ pub fn task() -> TaskSpec {
         remote: false,
         voice: false,
         wants_answer: false,
+        asked_ms: 0,
     }
 }
 

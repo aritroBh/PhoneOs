@@ -189,6 +189,8 @@ fn a_loaded_log_and_store_go_on_keeping_entries() {
         finished_ms: n,
         lock_waits: 0,
         locked_ms: 0,
+        origin: None,
+        plain: false,
     };
     let mut log: TaskLog = serde_json::from_str(r#"{"entries":[]}"#).unwrap();
     assert!(log.is_empty());

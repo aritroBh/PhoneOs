@@ -314,6 +314,8 @@ pub fn phone(seed: u64) -> Phone {
         finished_ms: 2,
         lock_waits: 0,
         locked_ms: 0,
+        origin: None,
+        plain: false,
     });
     Phone {
         skills,

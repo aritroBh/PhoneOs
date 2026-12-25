@@ -565,8 +565,9 @@ impl Recorder {
             .or(self.end.as_ref().map(|(look, _)| look))
     }
 
-    /// Whether the request, or what was typed for it, is private.
-    fn is_private(&self) -> bool {
+    /// Whether the request, or what was typed for it, is private: nothing is learned from it,
+    /// and no later request is told of it.
+    pub fn is_private(&self) -> bool {
         self.request
             .owner_texts()
             .any(|t| is_private(t) || holds_value(t, &self.sensitive_values))

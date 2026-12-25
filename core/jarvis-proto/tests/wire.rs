@@ -558,6 +558,7 @@ fn session_config_and_progress_round_trip() {
     assert_eq!(empty, SessionConfig::default());
 
     round_trip(&TaskSpec::new("t-1", "Turn on airplane mode"));
+    round_trip(&TaskSpec::new("t-1", "Call her").asked_at(1_798_189_200_000));
     round_trip(&Progress {
         step: 3,
         phase: Phase::Acting,

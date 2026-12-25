@@ -7,7 +7,7 @@
 mod common;
 use common::*;
 use jarvis_memory::*;
-use jarvis_proto::OutcomeStatus;
+use jarvis_proto::{OutcomeStatus, TaskOrigin};
 
 fn populated() -> MemoryStore {
     let mut m = MemoryStore::new();
@@ -29,6 +29,8 @@ fn populated() -> MemoryStore {
         finished_ms: 9,
         lock_waits: 1,
         locked_ms: 60_000,
+        origin: Some(TaskOrigin::Phone),
+        plain: true,
     });
     m
 }

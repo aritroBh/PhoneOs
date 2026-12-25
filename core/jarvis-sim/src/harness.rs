@@ -72,6 +72,8 @@ pub struct RunSetup {
     pub approved_apps: Vec<String>,
     /// Overrides the policy's limit on waiting for an unlock (simulated milliseconds).
     pub max_locked_wait_ms: Option<u64>,
+    /// When the owner asks for the task (`TaskSpec::asked_ms`); 0: not told.
+    pub asked_ms: u64,
     /// Faults injected into the phone (locks, failing observations, dropped characters).
     pub faults: Faults,
     /// Tool groups that are on (`calendar`); none by default, as in the app.
@@ -97,6 +99,7 @@ impl Default for RunSetup {
             app_rules: Vec::new(),
             approved_apps: Vec::new(),
             max_locked_wait_ms: None,
+            asked_ms: 0,
             faults: Faults::default(),
             tools: Vec::new(),
             deny_categories: Vec::new(),
@@ -184,7 +187,7 @@ impl RunSetup {
         }
         self.talk(Session::new(
             self.session_config(phone),
-            TaskSpec::new(id, task),
+            TaskSpec::new(id, task).asked_at(self.asked_ms),
             memory,
         ))
     }
