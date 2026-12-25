@@ -54,6 +54,8 @@ public final class PhoneTest {
     var isInFront: Bool { scene == .front }
     /// The model could not be opened: the fixed load does its work.
     var modelFailed = false
+    /// What worked last.
+    var load: (any PhoneTestLoad)?
     /// The owner touched the instruction's "leave out" button.
     private var leftOut = false
     /// What the test last opened in front of Jarvis, to keep the iPhone awake there.
@@ -192,6 +194,7 @@ public final class PhoneTest {
         (scene, sceneSinceMs) = (new, now)
         // Covered, Jarvis is still the app in front.
         pulse.set(behind: new == .background)
+        load?.setInFront(new != .background)
     }
 
     public func memoryWarning() {
@@ -268,7 +271,7 @@ public final class PhoneTest {
         } catch let problem as PhoneTestProblem {
             why = problem
             state = switch problem {
-            case .noRunner, .permissionGone, .notInThisBuild, .notAllowed, .notNeeded, .stopped, .leftOut: .skipped
+            case .noRunner, .permissionGone, .noModel, .notInThisBuild, .notAllowed, .notNeeded, .stopped, .leftOut: .skipped
             case .tookTooLong, .notThere, .refused, .fellAsleep, .tooLittleMemory, .failed: .failed
             }
         } catch is CancellationError {

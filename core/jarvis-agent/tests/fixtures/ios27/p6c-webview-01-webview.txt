@@ -1,0 +1,132 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+Q: The probe page in a WKWebView under the host's own chrome: is there a WebView node; can host chrome and page content be told apart; is the cross-origin iframe there?
+capture 01 (webview): the raw tree of dev.jarvis.app by XCUITest's snapshot (this probe's own capture, not the runner's choice of process)
+
+observation 1: dev.jarvis.app
+screen 440x956 pt, keyboard hidden
+nodes 120, XCUITest snapshot 199 ms
+types without a core role: Other×75
+note: probe round 3 p6c-webview, capture 01: webview
+note: app state 4, device orientation 1
+
+== typed tree (what the core receives) ==
+Application "Jarvis" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                    Other(Other) {{0, 0}, {440, 956}}
+                      Other(Other) {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                          NavigationBar id=Web view {{0, 62}, {440, 106}}
+                            Button "Fact probes 3" id=BackButton {{20, 62}, {44, 44}}
+                            StaticText "Web view" {{20, 119.7}, {151.7, 40.7}}
+                          Other(Other) {{0, 0}, {440, 956}}
+                            Other(Other) {{0, 0}, {440, 956}}
+                              Other(Other) {{0, 0}, {440, 956}}
+                                Other(Other) {{0, 0}, {440, 956}}
+                                  StaticText "Host chrome" id=probe3.web.chrome {{16, 168}, {102.3, 20.3}}
+                                  Button "Host button 0" id=probe3.web.hostbutton {{319, 168}, {105, 20.3}}
+                                  WebView {{0, 196.3}, {440, 676.7}}
+                                    WebView {{0, 196.3}, {440, 676.7}}
+                                      Other(Other) {{0, 196.3}, {440, 676.7}}
+                                        Other(Other) {{0, 823}, {440, 50.0}}
+                                      WebView {{0, 196.3}, {440, 676.7}}
+                                        Other(Other) {{0, 0}, {440, 676}}
+                                          Other(Other) {{0, 0}, {440, 676}}
+                                            Other(Other) {{0, 196}, {440, 676}}
+                                              Other(Other) "Probe3 web" {{0, 196}, {440, 677.7}}
+                                                Other(Other) "Web probe" value="1" {{10, 206.0}, {420, 27.0}}
+                                                  StaticText "Web probe" value="Web probe" {{10, 206.0}, {111, 27.0}}
+                                                Other(Other) {{10, 238.0}, {420, 35.0}}
+                                                  Button "Probe tap target" {{10, 241.0}, {152, 29.0}}
+                                                  StaticText "taps:0" value="taps:0" {{166, 245.0}, {46, 21.0}}
+                                                Other(Other) {{10, 278.1}, {420, 37.0}}
+                                                  TextField "Probe mirror" placeholder="Probe mirror" {{10, 281.1}, {216, 31.0}}
+                                                  StaticText "typed:" value="typed:" {{229, 286.1}, {47, 21.0}}
+                                                Other(Other) {{10, 319.1}, {420, 21.0}}
+                                                  Link "Probe plain link" {{10, 319.1}, {111, 21.0}}
+                                                    StaticText "Probe plain link" value="Probe plain link" {{10, 319.1}, {111, 21.0}}
+                                                  StaticText "and" value=" and " {{120, 319.1}, {36, 21.0}}
+                                                  Link "Probe external link" {{155, 319.1}, {135, 21.0}}
+                                                    StaticText "Probe external link" value="Probe external link" {{155, 319.1}, {135, 21.0}}
+                                                Other(Other) "Probe frame" {{10, 344.1}, {302, 113.1}}
+                                                  Other(Other) {{11, 345}, {300, 110}}
+                                                    Other(Other) "Probe frame" {{11, 345}, {300, 119.2}}
+                                                      Other(Other) {{17, 360.0}, {288, 19.0}}
+                                                        StaticText "Probe frame text" value="Probe frame text" {{17, 360.0}, {115, 19.0}}
+                                                      Button "Probe frame button" {{17, 395.1}, {126, 20.0}}
+                                                      TextField "Probe frame field" placeholder="Probe frame field" {{147, 395.1}, {154, 20.0}}
+                                                      Other(Other) {{17, 430.2}, {288, 19.0}}
+                                                        StaticText "frame idle" value="frame idle" {{17, 430.2}, {69, 19.0}}
+                                                Other(Other) {{10, 465.3}, {420, 71.1}}
+                                                  Button "Probe alert" {{10, 468.3}, {114, 30.0}}
+                                                  Button "Probe confirm" {{127, 468.3}, {138, 30.0}}
+                                                  Button "Probe prompt" {{268, 468.3}, {135, 30.0}}
+                                                  Button "Probe dialog" {{10, 503.3}, {125, 30.0}}
+                                                Other(Other) {{10, 540.3}, {420, 21.0}}
+                                                  StaticText "result:none" value="result:none" {{10, 540.3}, {82, 21.0}}
+                                                Other(Other) {{10, 565.4}, {420, 38.0}}
+                                                  Other(Other) "Probe select" value="Beta" {{10, 569.4}, {91, 30.0}}
+                                                    Other(Other) {{0, 0}, {0, 0}} [hidden]
+                                                  Other(Other) "Probe date" value="Nov 25, 2026" {{105, 568.4}, {121, 32.0}}
+                                                    Other(Other) {{114, 573.4}, {103, 21.0}}
+                                                      StaticText "Nov 25, 2026" value="Nov 25, 2026" {{116, 573.4}, {99, 21.0}}
+                                                Other(Other) {{10, 607.4}, {420, 29.0}}
+                                                  Button "Probe file" value="no file selected" {{10, 610.4}, {372, 23.0}}
+                                                Other(Other) "form" {{10, 640.4}, {420, 37.0}}
+                                                  TextField "Probe name" placeholder="Probe name" {{10, 643.4}, {216, 31.0}}
+                                                  Button "Probe submit" {{229, 643.4}, {131, 30.0}}
+                                      Other(Other) {{0, 196.3}, {440, 676.7}}
+                                        Other(Other) {{0, 823}, {440, 50.0}}
+                                      Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 196.3}, {30, 676.7}}
+                                        Other(Other) {{434, 199.3}, {3, 670.3}}
+                                      Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{0, 840}, {440, 30}}
+                                        Other(Other) {{3, 867}, {434, 3}}
+                                      Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 196.3}, {30, 676.7}}
+                                        Other(Other) {{434, 199.3}, {3, 670.3}}
+                                      Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{0, 840}, {440, 30}}
+                                        Other(Other) {{3, 867}, {434, 3}}
+                          Toolbar "Toolbar" id=Toolbar {{0, 0}, {440, 956}}
+                            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 873}, {440, 83}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                    TabBar "Tab Bar" {{0, 873}, {440, 83}}
+                      Other(Other) {{21, 873}, {398, 62}}
+                        Other(Other) {{21, 873}, {89.7, 54}}
+                        Other(Other) {{21, 873}, {398, 62}}
+                          Button "Playground" id=hand.tap {{25, 877}, {89.7, 54}} [selected]
+                            Image "Hand tapping, filled" id=hand.tap.fill {{56.7, 880.3}, {26.3, 30}}
+                          Button "Ask" id=message {{100.1, 877}, {89.7, 54}}
+                            Image "message" id=message.fill {{129.4, 883}, {30.7, 26}}
+                          Button "Skills" id=sparkles {{175.2, 877}, {89.7, 54}}
+                            Image "sparkle" id=sparkles {{206.8, 881}, {26, 30}}
+                          Button "Apps" id=square.grid.2x2 {{250.3, 877}, {89.7, 54}}
+                            Image "grid 2x2" id=square.grid.2x2.fill {{281.6, 884.3}, {27, 25}}
+                          Button "Control" id=slider.horizontal.3 {{325.3, 877}, {89.7, 54}}
+                            Image "edit" id=slider.horizontal.3 {{355.7, 885}, {29.3, 23.7}}
+                        Other(Other) {{21, 873}, {398, 62}}
+                        Other(Other) {{25, 877}, {89.7, 54}}
+                          Other(Other) {{25, 877}, {89.7, 54}}
+                            Other(Other) {{25, 877}, {89.7, 54}}
+                            Other(Other) {{25, 877}, {89.7, 54}}
+                              Other(Other) {{25, 877}, {89.7, 54}}
+                                Other(Other) {{25, 877}, {89.7, 54}}
+                                  Other(Other) {{25, 877}, {89.7, 54}}
+                                Other(Other) {{25, 877}, {89.7, 54}}
+                              Other(Other) {{25, 877}, {89.7, 54}}
+                  Other(Other) {{0, 873}, {440, 83}}
+                    Other(Other) {{0, 873}, {440, 83}}
+                      Other(Other) {{0, 873}, {440, 83}}
+                        Other(Other) {{0, 873}, {440, 83}}
+                          Other(Other) {{0, 873}, {440, 83}}
+                            Other(Other) {{0, 873}, {440, 83}}
+                        Other(Other) {{0, 873}, {440, 83}}
+                          Other(Other) {{0, 873}, {440, 83}}

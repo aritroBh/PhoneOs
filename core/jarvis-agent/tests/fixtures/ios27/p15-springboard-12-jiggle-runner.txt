@@ -1,0 +1,13 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+Q: What does Jarvis's runner (XCUITestPhoneRunner, the code the agent runs) report: SpringBoard showing jiggle mode (after a long press on empty wallpaper)? Compare with the raw captures next to it.
+capture 12: the runner's own observation 1, of unknown.front.app (the process it chose as the top layer), 1 nodes
+
+observation 1: unknown.front.app
+screen 440x956 pt, keyboard hidden
+nodes 1, XCUITest snapshot 0 ms
+note: front app: private path (XCUIDevice.accessibilityInterface.activeApplications -> processIdentifier -> applicationProcessTracker -> monitoredApplicationWithProcessIdentifier: -> bundleID): active applications: com.apple.springboard (no app over SpringBoard) -> com.apple.springboard
+note: the Home Screen is in edit mode (its icons can be deleted or moved): this observation holds no screen content, only the application node (nothing of it is read; Home leaves it)
+note: lock signals: notify(com.apple.springboard.lockstate)=false, lock screen=false, front=SpringBoard -> unlocked
+
+== typed tree (what the core receives) ==
+Application {{0, 0}, {440, 956}}

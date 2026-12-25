@@ -117,7 +117,9 @@ final class AppHarness {
          modelProblem: @escaping @MainActor () -> String? = { nil },
          gate: StartGate? = nil,
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
-         configuration: DriverConfiguration = DriverConfiguration(),
+         demoModel: (@Sendable (String) -> any ModelProvider)? = nil,
+         configuration: DriverConfiguration = DriverConfiguration(), maxLockedWaitMs: UInt64? = nil,
+         attention: any OwnerAttention = NoOwnerAttention(),
          relaunchOf dead: AppHarness? = nil, files: FaultyFiles? = nil) {
         // A relaunch: new objects over what the dead process left on the disk.
         dir = dead?.dir ?? scratchDirectory(name)
@@ -128,12 +130,12 @@ final class AppHarness {
         if dead != nil { paths.removeLeftovers() }
         coordinator = JarvisCoordinator(
             paths: paths, selection: .demo, agentBundleIds: JarvisOwnBundles.ids(main: "dev.jarvis.app"), tools: nil, configuration: configuration,
-            demoDelay: .zero, demoLockedPolls: 0, maxLockedWaitOverrideMs: nil, viewerFrames: ViewerFrameStore(),
-            approvalFrames: ApprovalFrameStore(), demoRunner: demoRunner, files: self.files
+            demoDelay: .zero, demoLockedPolls: 0, maxLockedWaitOverrideMs: maxLockedWaitMs, viewerFrames: ViewerFrameStore(),
+            approvalFrames: ApprovalFrameStore(), demoRunner: demoRunner, demoModel: demoModel, files: self.files
         )
         var missing: (@MainActor (TaskOrigin) async -> ReadinessBlock?)?
         if let gate { missing = { await gate.look($0) } }
-        center = TaskCenter(coordinator: coordinator, broker: owner.broker, settings: { JarvisSettings() },
+        center = TaskCenter(coordinator: coordinator, broker: owner.broker, attention: attention, settings: { JarvisSettings() },
                             settingsProblem: settingsProblem, modelProblem: modelProblem, missing: missing)
         skills = SkillLibrary(fileURL: paths.skills, files: self.files)
         library = WorkflowLibrary(fileURL: paths.workflows, skills: skills, files: self.files, now: libraryNow)
@@ -184,26 +186,48 @@ final class IOLog: Sendable {
 
 final class RecordingSecretStore: SecretStore {
     let log: IOLog
-    let inner = InMemorySecretStore()
+    let inner: InMemorySecretStore
     let failReads = Mutex(false)
     let failWrites = Mutex(false)
     let writes = Mutex(0)
+    /// The process ends at write number `at` (a deletion counts too), before or after it is made.
+    struct End { var at: Int, afterwards: Bool }
+    let end = Mutex<End?>(nil)
+    private let dead = Mutex(false)
 
-    init(log: IOLog) { self.log = log }
+    /// `inner`: what an earlier launch left in the Keychain.
+    init(log: IOLog, inner: InMemorySecretStore = InMemorySecretStore()) {
+        self.log = log
+        self.inner = inner
+    }
+
+    /// The process has ended: nothing is read or written any more.
+    var isDead: Bool { dead.withLock { $0 } }
+    func kill() { dead.withLock { $0 = true } }
 
     func read(_ key: String) throws -> String? {
+        if isDead { throw FaultyFiles.ProcessEnded() }
         if failReads.withLock({ $0 }) { throw InjectedError(message: "the keychain is unavailable") }
         return try inner.read(key)
     }
 
     func write(_ key: String, _ value: String) throws {
         if failWrites.withLock({ $0 }) { throw InjectedError(message: "the keychain is unavailable") }
-        log.add(.write)
-        writes.withLock { $0 += 1 }
-        try inner.write(key, value)
+        try change { try inner.write(key, value) }
     }
 
-    func delete(_ key: String) throws { try inner.delete(key) }
+    func delete(_ key: String) throws { try change { try inner.delete(key) } }
+
+    private func change(_ make: () throws -> Void) throws {
+        if isDead { throw FaultyFiles.ProcessEnded() }
+        let number = writes.withLock { n -> Int in defer { n += 1 }; return n }
+        let end = end.withLock { $0 }
+        let ends = end?.at == number
+        if ends, end?.afterwards == false { kill(); throw FaultyFiles.ProcessEnded() }
+        log.add(.write)
+        try make()
+        if ends { kill(); throw FaultyFiles.ProcessEnded() }
+    }
 }
 
 final class RecordingTransport: RemoteTransport {
@@ -376,10 +400,11 @@ final class RemoteHarness {
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
          configuration: DriverConfiguration = DriverConfiguration(),
          network: (HomeNetwork, host: String)? = nil,
-         clock: (@Sendable () -> UInt64)? = nil) {
+         clock: (@Sendable () -> UInt64)? = nil,
+         relaunchOf dead: RemoteHarness? = nil) {
         base = AppHarness(name, rules: rules, settingsProblem: settingsProblem, gate: gate, demoRunner: demoRunner,
-                          configuration: configuration)
-        secrets = RecordingSecretStore(log: log)
+                          configuration: configuration, relaunchOf: dead?.base)
+        secrets = RecordingSecretStore(log: log, inner: dead?.secrets.inner ?? InMemorySecretStore())
         let recording = RecordingTransport(self.transport, log: log)
         // Every phone has the name iOS gives it, so two on one network are called the same.
         network?.0.join(self.transport, host: network?.host ?? "", name: "iPhone")
@@ -423,6 +448,14 @@ final class RemoteHarness {
         // just after the client says it is connected.
         try await eventually("the device to be kept") { service.devices.count > before }
         return remote
+    }
+
+    /// The phone's process ends now: neither files nor the Keychain change any more, and every
+    /// connection goes.
+    func kill() {
+        secrets.kill()
+        base.kill()
+        service.setEnabled(false)
     }
 
     func cleanUp() {

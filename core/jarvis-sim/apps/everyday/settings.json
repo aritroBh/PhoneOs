@@ -80,7 +80,7 @@
           { "kind": "row", "when": "query == ''", "id": "com.apple.settings.wallet", "icon": "wallet", "label": "Wallet & Apple Pay", "on_tap": [{ "do": "goto", "screen": "other" }] },
           { "kind": "header", "when": "query == ''", "h": 35 },
           { "kind": "row", "when": "query == ''", "id": "com.apple.settings.apps", "icon": "square.grid.2x2", "label": "Apps", "on_tap": [{ "do": "goto", "screen": "other" }] },
-          { "kind": "cell", "h": 60, "for_each": "index", "item": "i", "when": "query != '' && finds(i.keys, query)", "id": "result-{index}", "icon": "gear", "label": "{i.title}", "subtitle": "{i.path}", "on_tap": [{ "do": "goto", "screen": "{i.screen}" }] },
+          { "kind": "cell", "h": 60, "for_each": "index", "item": "i", "empty": "{query == '' ? '' : 'No Results'}", "when": "query != '' && finds(i.keys, query)", "id": "result-{index}", "icon": "gear", "label": "{i.title}", "subtitle": "{i.path}", "on_tap": [{ "do": "goto", "screen": "{i.screen}" }] },
           { "kind": "note", "when": "query != ''", "label": "Suggestions are based on the settings on this iPhone." }
         ] }
       ]

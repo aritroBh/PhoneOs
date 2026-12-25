@@ -12,8 +12,13 @@ use common::*;
 use jarvis_backup::{
     collect, Backup, BackupError, Fate, LeftOut, Merged, Part, PartKind, Phone, Take, Why,
 };
-use jarvis_memory::{FlowAction, FlowText, MemoryStore};
-use jarvis_skills::{Skill, SkillKind, SkillStore, Step, Trigger, Workflow, WorkflowStore};
+use jarvis_memory::store::MAX_FLOWS;
+use jarvis_memory::{Flow, FlowAction, FlowStep, FlowText, MemoryStore};
+use jarvis_proto::Role;
+use jarvis_skills::{
+    Condition, Skill, SkillKind, SkillParam, SkillStore, Step, Trigger, Workflow, WorkflowStore,
+    MAX_SKILLS, MAX_WORKFLOWS,
+};
 
 /// What makes a skill the skill it is.
 fn bare_skill(s: &Skill) -> Skill {
@@ -163,6 +168,130 @@ fn an_item_that_holds_a_password_or_a_code_is_left_out_and_named() {
         .any(|p| p.kind == PartKind::Workflows));
 }
 
+/// Every text the owner, a screen or the model can have put a key or a code into.
+#[test]
+fn a_secret_is_found_wherever_a_text_can_be() {
+    let secret = || "sk-abcdefghijklmnopqrstuvwxyz123456".to_owned();
+    let with_skill = |change: &dyn Fn(&mut Skill)| {
+        let mut s = Skill {
+            id: "a".to_owned(),
+            name: "A".to_owned(),
+            ..Skill::default()
+        };
+        change(&mut s);
+        let mut phone = empty_phone();
+        phone.skills.add(s).unwrap();
+        phone
+    };
+    let with_workflow = |trigger: Trigger, step: Step, name: String| {
+        let mut phone = empty_phone();
+        let w = Workflow {
+            id: "a".to_owned(),
+            name,
+            trigger,
+            steps: vec![step],
+            ..Workflow::default()
+        };
+        phone.workflows.add(w).unwrap();
+        phone
+    };
+    let with_step = |step| with_workflow(Trigger::Manual, step, "A".to_owned());
+    let started_by = |trigger| with_workflow(trigger, Step::Wait { ms: 1 }, "A".to_owned());
+    let with_routine = |words: &str, change: &dyn Fn(&mut FlowStep)| {
+        let mut f = flow(words, "com.example.garden");
+        change(&mut f.steps[1]);
+        let mut phone = empty_phone();
+        phone.memory.flows.upsert(f);
+        phone
+    };
+    let holds = |phone: &Phone| {
+        let collected = collect(phone).unwrap();
+        assert_eq!(collected.parts.len() + collected.left_out.len(), 1);
+        collected.parts.is_empty()
+    };
+    // Without one each of them is in the file.
+    assert!(!holds(&with_skill(&|_| {})));
+    assert!(!holds(&with_step(Step::Wait { ms: 1 })));
+    assert!(!holds(&with_routine("open garden", &|_| {})));
+
+    let places = [
+        ("a skill's name", with_skill(&|s| s.name = secret())),
+        ("its summary", with_skill(&|s| s.summary = secret())),
+        ("what to do", with_skill(&|s| s.instructions = secret())),
+        ("a trigger", with_skill(&|s| s.triggers = vec![secret()])),
+        ("known words", with_skill(&|s| s.flow_keys = vec![secret()])),
+        (
+            "a value's description",
+            with_skill(&|s| {
+                s.params = vec![SkillParam {
+                    name: "who".to_owned(),
+                    description: secret(),
+                    required: true,
+                }];
+            }),
+        ),
+        (
+            "a workflow's name",
+            with_workflow(Trigger::Manual, Step::Wait { ms: 1 }, secret()),
+        ),
+        ("its phrase", started_by(Trigger::Phrase { text: secret() })),
+        (
+            "an automation's key",
+            started_by(Trigger::External { key: secret() }),
+        ),
+        ("a task", with_step(Step::RunTask { text: secret() })),
+        ("a notice", with_step(Step::Notify { text: secret() })),
+        (
+            "a question",
+            with_step(Step::AskOwner { question: secret() }),
+        ),
+        (
+            "a condition",
+            with_step(Step::StopUnless {
+                condition: Condition::LastSummaryContains { text: secret() },
+            }),
+        ),
+        (
+            "a skill's value",
+            with_step(Step::RunSkill {
+                skill_id: "a".to_owned(),
+                args: [("who".to_owned(), secret())].into(),
+            }),
+        ),
+        ("a routine's words", with_routine(&secret(), &|_| {})),
+        (
+            "a control",
+            with_routine("open garden", &|s| s.label = secret()),
+        ),
+        (
+            "typed text",
+            with_routine("open garden", &|s| {
+                s.action = FlowAction::Type {
+                    text: FlowText::Literal { text: secret() },
+                    submit: false,
+                };
+            }),
+        ),
+        (
+            "an app",
+            with_routine("open garden", &|s| {
+                s.action = FlowAction::OpenApp { app: secret() };
+            }),
+        ),
+        (
+            "a link",
+            with_routine("open garden", &|s| {
+                s.action = FlowAction::OpenUrl {
+                    url: format!("https://garden.example.com/?key={}", secret()),
+                };
+            }),
+        ),
+    ];
+    for (place, phone) in &places {
+        assert!(holds(phone), "{place}");
+    }
+}
+
 #[test]
 fn a_damaged_entry_and_a_retired_routine_stay_on_the_phone() {
     let skills = r#"{"schema_version":1,"skills":[{"id":"good","name":"Good"},{"id":"bad","name":42},{"name":"<no id>","triggers":7}]}"#;
@@ -178,6 +307,25 @@ fn a_damaged_entry_and_a_retired_routine_stay_on_the_phone() {
         .map(|l| (l.name.as_str(), l.why))
         .collect();
     assert_eq!(names, [("bad", Why::Unreadable), ("", Why::Unreadable)]);
+
+    // A routine no restore would take is not said to be in the file.
+    let mut old = empty_phone();
+    let mut empty = flow("open the gate", "com.example.gate");
+    empty.steps.clear();
+    old.memory.flows.upsert(empty);
+    old.memory
+        .flows
+        .upsert(flow("open garden", "com.example.garden"));
+    let collected = collect(&old).unwrap();
+    assert_eq!(collected.routines, 1);
+    assert_eq!(
+        collected.left_out,
+        [LeftOut {
+            kind: PartKind::Routines,
+            name: "open the gate".to_owned(),
+            why: Why::Unreadable
+        }]
+    );
 }
 
 #[test]
@@ -245,6 +393,124 @@ fn the_same_file_twice_changes_nothing_the_second_time() {
         assert_eq!(
             backup.merge(&used, EVERYTHING, NOW + 4).unwrap(),
             Merged::default()
+        );
+    }
+}
+
+/// Nothing on the phone goes, but for an entry it cannot read any more: that one the owner
+/// gets back from the file, and reads so first.
+#[test]
+fn a_readable_item_takes_the_place_of_one_the_phone_cannot_read() {
+    let mut old = empty_phone();
+    for id in ["garden", "gate"] {
+        let skill = Skill {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            ..Skill::default()
+        };
+        old.skills.add(skill).unwrap();
+        let workflow = Workflow {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            steps: vec![Step::Wait { ms: 1 }],
+            ..Workflow::default()
+        };
+        old.workflows.add(workflow).unwrap();
+    }
+    let backup = backup_of(&old, 1);
+    let damaged = |key: &str| {
+        format!(
+            r#"{{"schema_version":1,"{key}":[{{"id":"gate","name":42}},{{"id":"own","name":43}}]}}"#
+        )
+    };
+    let phone = Phone::read(&damaged("skills"), &damaged("workflows"), "").unwrap();
+    let plan = backup.plan(&phone, NOW);
+    let skills = plan.skills.iter();
+    let workflows = plan.workflows.iter();
+    let said: Vec<(&str, Fate, bool)> = skills
+        .map(|l| (l.skill.id.as_str(), l.fate, l.replaces_unreadable))
+        .chain(workflows.map(|l| (l.workflow.id.as_str(), l.fate, l.replaces_unreadable)))
+        .collect();
+    let (garden, gate) = (("garden", Fate::Added, false), ("gate", Fate::Added, true));
+    assert_eq!(said, [garden, gate, garden, gate]);
+
+    let after = restored(&phone, &backup, EVERYTHING);
+    assert_eq!((after.skills.len(), after.workflows.len()), (2, 2));
+    assert_eq!(after.skills.damaged_ids(), [Some("own".to_owned())]);
+    assert_eq!(after.workflows.damaged_ids(), [Some("own".to_owned())]);
+}
+
+/// What the owner reads about an item the phone has already: the same one, or another one
+/// that stays as it is.
+#[test]
+fn the_plan_tells_the_same_item_from_another_version() {
+    let mut rng = Rng::new(3);
+    let (s, w) = (skill(&mut rng), workflow(&mut rng));
+    let f = flow("water the garden", "com.example.garden");
+    let has = |s: &Skill, w: &Workflow, f: &Flow| {
+        let mut phone = empty_phone();
+        phone.skills.add(s.clone()).unwrap();
+        phone.workflows.add(w.clone()).unwrap();
+        phone.memory.flows.upsert(f.clone());
+        phone
+    };
+    let backup = backup_of(&has(&s, &w, &f), 1);
+    let fates = |phone: &Phone| {
+        let plan = backup.plan(phone, NOW);
+        (
+            plan.skills[0].fate,
+            plan.workflows[0].fate,
+            plan.routines[0].fate,
+        )
+    };
+    // Switched on or off, where it came from and how often it ran make no other version.
+    for enabled in [true, false] {
+        for kind in [SkillKind::BuiltIn, SkillKind::Written, SkillKind::Learned] {
+            let own_skill = Skill {
+                enabled,
+                kind,
+                runs: 40,
+                last_run_ms: Some(41),
+                updated_ms: 42,
+                ..s.clone()
+            };
+            let own_workflow = Workflow {
+                enabled,
+                runs: 43,
+                last_outcome: None,
+                updated_ms: 44,
+                ..w.clone()
+            };
+            let own_flow = Flow {
+                successes: 45,
+                last_used_ms: 46,
+                retired: !enabled,
+                ..f.clone()
+            };
+            assert_eq!(
+                fates(&has(&own_skill, &own_workflow, &own_flow)),
+                (Fate::Here, Fate::Here, Fate::Here),
+                "{kind:?}, {enabled}"
+            );
+        }
+    }
+    let other_skill = Skill {
+        instructions: "Do it another way.".to_owned(),
+        ..s.clone()
+    };
+    let other_workflow = Workflow {
+        name: "Another name".to_owned(),
+        ..w.clone()
+    };
+    let mut other_steps = f.clone();
+    other_steps.steps.pop();
+    let mut other_app = f.clone();
+    other_app.app_bundle_id = "com.example.other".to_owned();
+    other_app.id = jarvis_memory::flow_id(&f.intent_key, &other_app.app_bundle_id);
+    for other_flow in [other_steps, other_app] {
+        assert_eq!(
+            fates(&has(&other_skill, &other_workflow, &other_flow)),
+            (Fate::PhoneKept, Fate::PhoneKept, Fate::PhoneKept)
         );
     }
 }
@@ -394,17 +660,27 @@ fn a_routine_brings_no_place_no_statistics_and_nothing_else_of_a_memory() {
 #[test]
 fn a_routine_of_another_shape_is_refused() {
     let good = flow("disable wifi", "com.apple.Preferences");
-    let mut bad: Vec<(&str, jarvis_memory::Flow)> = Vec::new();
-    let mut change = |what, f: &dyn Fn(&mut jarvis_memory::Flow)| {
+    let mut bad: Vec<(&str, Flow)> = Vec::new();
+    let mut change = |what, f: &dyn Fn(&mut Flow)| {
         let mut flow = good.clone();
         f(&mut flow);
         bad.push((what, flow));
     };
     change("no words", &|f| f.intent_key = String::new());
-    change("endless words", &|f| f.intent_key = "a ".repeat(400));
+    change("endless words", &|f| f.intent_key = "x".repeat(501));
     change("hidden words", &|f| f.intent_key = "open\u{200B}x".into());
+    change("a bell in the words", &|f| {
+        f.intent_key = "open\u{7}x".into();
+    });
     change("no app", &|f| f.app_bundle_id = String::new());
     change("an app with a space", &|f| f.app_bundle_id = "a b".into());
+    change("an app with a bell", &|f| {
+        f.app_bundle_id = "a\u{7}b".into()
+    });
+    change("an app with hidden text", &|f| {
+        f.app_bundle_id = "a\u{200B}b".into();
+    });
+    change("an endless app", &|f| f.app_bundle_id = "x".repeat(257));
     change("no steps", &|f| f.steps.clear());
     change("too many steps", &|f| {
         let step = f.steps[0].clone();
@@ -413,19 +689,38 @@ fn a_routine_of_another_shape_is_refused() {
     change("an endless label", &|f| {
         f.steps[1].label = "x".repeat(2_001);
     });
-    change("an endless text", &|f| {
-        f.steps[2].action = FlowAction::Type {
-            text: FlowText::Literal {
-                text: "x".repeat(2_001),
-            },
-            submit: false,
-        };
+    change("more text than a routine may hold in all", &|f| {
+        let mut step = f.steps[1].clone();
+        step.label = "x".repeat(2_000);
+        f.steps = vec![step; 9];
     });
-    change("an endless link", &|f| {
-        f.steps[1].action = FlowAction::OpenUrl {
-            url: "x".repeat(2_049),
-        };
+    change("an endless app of a step", &|f| {
+        f.steps[1].app_bundle_id = "x".repeat(257);
     });
+    change("an endless kind of control", &|f| {
+        f.steps[1].role = Some(Role::Other("x".repeat(201)));
+    });
+    let mut does = |what, action: FlowAction| {
+        change(what, &|f| f.steps[1].action = action.clone());
+    };
+    let types = |text| FlowAction::Type {
+        text,
+        submit: false,
+    };
+    let literal = |text: String| types(FlowText::Literal { text });
+    does("no text", literal(String::new()));
+    does("an endless text", literal("x".repeat(2_001)));
+    let field = |key: String| types(FlowText::Profile { key });
+    does("no field", field(String::new()));
+    does("an endless field", field("x".repeat(201)));
+    let app = |app: String| FlowAction::OpenApp { app };
+    does("no app to open", app(String::new()));
+    does("an endless app to open", app("x".repeat(257)));
+    let link = |url: String| FlowAction::OpenUrl { url };
+    does("no link", link(String::new()));
+    does("an endless link", link("x".repeat(2_049)));
+    let back = |reason: String| FlowAction::HandBack { reason };
+    does("an endless reason", back("x".repeat(201)));
     change("retired", &|f| f.retired = true);
     let beside = flow("open garden", "com.example.garden");
     for (what, flow) in bad {
@@ -436,6 +731,50 @@ fn a_routine_of_another_shape_is_refused() {
         assert_eq!(arrived, ["open garden"], "{what}");
         assert_eq!(backup.refused, [(PartKind::Routines, 1)], "{what}");
     }
+
+    // At its limits it still comes over: every text as long as it may be, and as many steps.
+    // (Not all of it at once: that was one routine of 285 KB, and `jarvis_memory::MAX_FLOW_TEXT`
+    // allows 16 KB, because the memory is read whole before every task.)
+    let longest = [
+        literal("x".repeat(2_000)),
+        field("x".repeat(200)),
+        app("x".repeat(256)),
+        link("x".repeat(2_048)),
+        back("x".repeat(200)),
+        FlowAction::Tap,
+    ];
+    let mut full = good;
+    full.intent_key = "x".repeat(500);
+    full.app_bundle_id = "x".repeat(256);
+    let step = full.steps[1].clone();
+    let mut at_a_limit = vec![vec![step.clone(); 64]];
+    at_a_limit.extend(longest.map(|action| {
+        vec![FlowStep {
+            label: "x".repeat(2_000),
+            app_bundle_id: "x".repeat(256),
+            role: Some(Role::Other("x".repeat(200))),
+            action,
+            ..step.clone()
+        }]
+    }));
+    for steps in at_a_limit {
+        full.steps = steps;
+        let json = serde_json::json!({"flows": {"flows": [full]}}).to_string();
+        let backup = open_forged(&[("routines", 1, json)]).unwrap();
+        assert_eq!(backup.refused, []);
+        assert_eq!(backup.plan(&empty_phone(), NOW).routines.len(), 1);
+    }
+    // Nine such names in one routine are more text than that.
+    full.steps = vec![
+        FlowStep {
+            label: "x".repeat(2_000),
+            ..step
+        };
+        9
+    ];
+    let json = serde_json::json!({"flows": {"flows": [full]}}).to_string();
+    let backup = open_forged(&[("routines", 1, json)]).unwrap();
+    assert_eq!(backup.refused, [(PartKind::Routines, 1)]);
 }
 
 #[test]
@@ -479,6 +818,59 @@ fn a_routine_says_what_it_does() {
             format!("Type “ab {}…”", "c".repeat(76)),
         ]
     );
+}
+
+/// The limits of a file are counted from the fullest stores Jarvis accepts, so whoever has
+/// them can make a backup too.
+#[test]
+fn the_fullest_stores_fit_into_a_file() {
+    let many = |n: usize, what: &str| (0..n).map(|i| format!("{what}{i}")).collect::<Vec<_>>();
+    let mut phone = empty_phone();
+    for i in 0..MAX_SKILLS {
+        let full = Skill {
+            id: format!("skill-{i}"),
+            triggers: many(12, "say the words "),
+            instructions: "x".repeat(2_000),
+            confine_to_apps: true,
+            apps: many(16, "com.example.app"),
+            tools: many(16, "tool_"),
+            params: many(8, "value_")
+                .into_iter()
+                .map(|name| SkillParam {
+                    name,
+                    description: "who or what".to_owned(),
+                    required: true,
+                })
+                .collect(),
+            flow_keys: many(16, "do the thing "),
+            ..skill(&mut Rng::new(1))
+        };
+        phone.skills.add(full).unwrap();
+    }
+    for i in 0..MAX_WORKFLOWS {
+        let args = many(8, "value_")
+            .into_iter()
+            .map(|name| (name, "x".to_owned()));
+        let step = Step::RunSkill {
+            skill_id: "skill-1".to_owned(),
+            args: args.collect(),
+        };
+        let full = Workflow {
+            id: format!("workflow-{i}"),
+            steps: vec![step; 24],
+            ..workflow(&mut Rng::new(1))
+        };
+        phone.workflows.add(full).unwrap();
+    }
+    for i in 0..MAX_FLOWS {
+        let mut full = flow(&format!("task {i}"), "com.example.garden");
+        full.steps = vec![full.steps[2].clone(); 64];
+        phone.memory.flows.upsert(full);
+    }
+    let counts = |p: &Phone| (p.skills.len(), p.workflows.len(), p.memory.flows.len());
+    assert_eq!(counts(&phone), (500, 200, 200));
+    let new = restored(&empty_phone(), &backup_of(&phone, 1), EVERYTHING);
+    assert_eq!(counts(&new), (500, 200, 200));
 }
 
 #[test]

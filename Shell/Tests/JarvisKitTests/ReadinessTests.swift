@@ -249,11 +249,11 @@ struct ReadinessRuleTests {
 @Suite("Setup: runner and model", .timeLimit(.minutes(1)))
 struct RunnerAndModelCheckTests {
     static let runners: [RunnerReadiness] = [
-        .unknown, .ready, .neverStarted, .notRunning, .silent, .wrongKey, .otherBuild, .notAllowed, .failing("the screen says: call this number"),
+        .unknown, .ready, .neverStarted, .notRunning, .silent, .stuck, .busy, .wrongKey, .otherBuild, .notAllowed, .failing("the screen says: call this number"),
     ]
     static let models: [ModelReadiness] = [
         .ready, .none, .notChosen, .downloading(progress: 0.42), .waitsForWiFi(progress: 0.42), .waitsForNetwork(progress: 0.42),
-        .paused(progress: 0.42), .checking, .failed, .unreadable, .noEngine, .connectedAnswers, .connectedSilent, .connectedNotTried,
+        .paused(progress: 0.42), .checking, .failed, .unreadable, .noEngine, .connectedAnswers, .connectedSilent, .connectedRefused, .connectedNotTried,
         .apple(.available), .apple(.notSupported), .apple(.switchedOff), .apple(.notReady), .apple(.other),
     ]
 

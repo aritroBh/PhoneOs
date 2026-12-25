@@ -256,6 +256,8 @@ private struct ShortcutEditorView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var draft: ListedShortcut
+    /// What the form opened with: as long as nothing was changed, a swipe closes it.
+    @State private var initial: ListedShortcut
     @State private var problem: ListedShortcut.Problem?
     /// How often Save was refused: each time the form shows where.
     @State private var refusals = 0
@@ -266,6 +268,7 @@ private struct ShortcutEditorView: View {
 
     init(initial: ListedShortcut) {
         _draft = State(initialValue: initial)
+        _initial = State(initialValue: initial)
     }
 
     private var isListed: Bool { model.settings.connections.shortcuts.contains { $0.id == draft.id } }
@@ -314,7 +317,7 @@ private struct ShortcutEditorView: View {
                         .accessibilityIdentifier("shortcut.edit.save")
                 }
             }
-            .confirmationDialog("Take it off the list?", isPresented: $confirmingRemoval, titleVisibility: .visible) {
+            .alert("Take it off the list?", isPresented: $confirmingRemoval) {
                 Button("Take off the list", role: .destructive) {
                     model.removeShortcut(draft.id)
                     dismiss()
@@ -325,6 +328,7 @@ private struct ShortcutEditorView: View {
             }
         }
         .presentationBackground(Theme.ground)
+        .interactiveDismissDisabled(draft != initial)
     }
 
     private func footnote(_ text: String) -> some View {

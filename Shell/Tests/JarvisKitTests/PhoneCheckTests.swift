@@ -12,7 +12,8 @@ struct PhoneCheckTests {
 
     @Test("room: said before the download and before a task, with the numbers")
     func room() {
-        let needs = ModelNeeds.file(storage: 3_310_000_000, memory: 3_600_000_000)
+        // (Before: 3.6 GB of memory. No iPhone leaves a model that much, see `ModelMemory`.)
+        let needs = ModelNeeds.file(storage: 3_310_000_000, memory: 1_300_000_000)
         func state(_ model: ModelNeeds, storage: Int64?, memory: Int64?) -> ReadinessState {
             let state = RoomCheck.state(model: model, room: PhoneRoom(freeStorage: storage, memoryLimit: memory))
             Words.expectWellFormed(state)
@@ -27,7 +28,7 @@ struct PhoneCheckTests {
         #expect(state(needs, storage: 3_310_000_000, memory: nil).isReady)
         // The memory iOS leaves a model (`ModelMemory.room`; before, all of the limit was given
         // away, and the sentence said "gives Jarvis only 3.5 GB"): another model may do with less.
-        let tight = state(needs, storage: 41 * Self.gb, memory: 3_540_000_000)
+        let tight = state(.file(storage: 3_310_000_000, memory: 3_600_000_000), storage: 41 * Self.gb, memory: 3_540_000_000)
         #expect(tight.sentence == "The model needs 3.6 GB of memory, and iOS leaves Jarvis only 2.6 GB for one.")
         #expect(tight.action?.kind == .page(.model))
         // On the phone already: only the memory still counts.
@@ -53,9 +54,35 @@ struct PhoneCheckTests {
         for voice in VoiceReadiness.allCases { Words.expectWellFormed(VoiceCheck.state(voice)) }
     }
 
+    /// The switch is Jarvis's and the permission is iOS's: either can change without the other.
+    @Test("connections: only what is switched on counts, and the button leads where it can be changed")
+    func connections() {
+        func state(_ on: [ConnectionGroup: ConnectionPermission]) -> ReadinessState {
+            let state = ConnectionsCheck.state(on)
+            Words.expectWellFormed(state)
+            return state
+        }
+        #expect(state([:]).isReady)
+        #expect(state([.calendar: .allowed, .contacts: .partly, .device: .notNeeded, .shortcuts: .notNeeded]).isReady)
+
+        let refused = state([.calendar: .denied, .contacts: .denied, .music: .allowed])
+        #expect(refused.sentence == "This iPhone does not let Jarvis use your calendar and your contacts.")
+        #expect(refused.action?.kind == .systemSettings)
+        // Only the switch on the page makes iOS ask again.
+        #expect(state([.location: .notAsked]).action?.kind == .page(.connections))
+        #expect(state([.location: .notAsked, .calendar: .denied]).action?.kind == .page(.connections))
+        // The owner cannot allow it, so there is nothing to tap.
+        #expect(state([.contacts: .restricted, .calendar: .allowed]) == .unavailable("Screen Time or a profile does not let Jarvis use your contacts."))
+        #expect(state([.contacts: .restricted, .calendar: .denied]).action?.kind == .systemSettings)
+        for group in ConnectionGroup.allCases {
+            for permission in ConnectionPermission.allCases { #expect(state([group: permission]).isReady == permission.allows, "\(group) \(permission)") }
+        }
+    }
+
     @Test("the network, the background and Away mode")
     func others() {
         for network in LocalNetworkReadiness.allCases { Words.expectWellFormed(LocalNetworkCheck.state(network)) }
+        #expect(!LocalNetworkCheck.state(.modelSilent).isReady && LocalNetworkCheck.state(.modelAnswers).isReady)
         #expect(LocalNetworkCheck.state(.notUsed).isReady && LocalNetworkCheck.state(.working).isReady)
         #expect(LocalNetworkCheck.state(.refused).action?.kind == .systemSettings)
         for background in BackgroundReadiness.allCases { Words.expectWellFormed(BackgroundCheck.state(background)) }
@@ -73,8 +100,24 @@ struct PhoneCheckTests {
         }
     }
 
+    /// iOS asks about these, and a refusal looks like a phone without a network.
+    @Test("which addresses lead into the owner's own network, and what is said when nothing gets there")
+    func localNetwork() {
+        for there in ["http://192.168.1.20:8080", " http://10.0.0.4 ", "http://172.16.0.9:1", "http://169.254.3.4", "http://mac.local:8080", "http://MAC:8080",
+                      "http://nas.lan", "http://[fe80::1]:8080", "http://[fd12:3456::1]"] { #expect(LocalNetwork.has(there), "\(there)") }
+        for elsewhere in ["http://127.0.0.1:8080", "http://localhost:8080", "http://[::1]:8080", "https://api.example.com", "http://8.8.8.8", "http://172.32.0.1",
+                          "http://192.168.1.20.example.com", "http://[2001:db8::1]", "", "nonsense"] {
+            #expect(!LocalNetwork.has(elsewhere), "\(elsewhere)")
+        }
+        func words(_ address: String) -> String { URLSessionTransport.words(for: URLError(.notConnectedToInternet), at: address) }
+        #expect(words("192.168.1.20:8080").contains("Local Network"))
+        #expect(words("api.example.com") == "this phone has no network")
+        let refused = ModelCheck.state(.connectedRefused)
+        #expect(refused.action?.kind == .systemSettings && LocalNetworkCheck.state(.refused).action?.kind == .systemSettings)
+    }
+
     /// The table of what needs what, for the checks as they are.
-    @Test("which checks hold back a task, the voice and remote control")
+    @Test("which checks hold back a task, the voice, a tool and remote control")
     func rule() async {
         let list = await ReadinessList(checks: [
             RunnerCheck(read: { .ready }, start: {}),
@@ -84,15 +127,17 @@ struct PhoneCheckTests {
             NotificationsCheck(read: { .allowed }, ask: {}),
             BackgroundCheck(read: { .possible }),
             VoiceCheck(read: { .ready }, ask: {}),
+            ConnectionsCheck(read: { [:] }),
             LocalNetworkCheck(read: { .notUsed }),
             AwayCheck(explained: { true }),
         ])
         let report = await list.report
         #expect(report.required(for: .task).map(\.id) == [.runner, .room, .model])
         #expect(report.required(for: .voice).map(\.id) == [.runner, .room, .model, .voice])
+        #expect(report.required(for: .tool("connections")).map(\.id) == [.connections])
         #expect(report.required(for: .remoteControl).map(\.id) == [.localNetwork])
         #expect(report.rows(in: .better).map(\.id) == [.installation, .notifications, .background])
-        #expect(report.rows(in: .onlyWhenUsed).map(\.id) == [.voice, .localNetwork, .away])
+        #expect(report.rows(in: .onlyWhenUsed).map(\.id) == [.voice, .connections, .localNetwork, .away])
         for row in report.rows {
             #expect(row.purpose.text.hasSuffix("."))
             #expect(!row.purpose.text.dropLast().contains(". "), "the purpose is one sentence: \(row.purpose)")
@@ -194,6 +239,7 @@ struct SetupServiceTests {
         let runner = FakeCheck(.runner, noun: "the runner", RunnerCheck.state(.notRunning))
         let model = FakeCheck(.model, noun: "a model", ModelCheck.state(.none))
         let installation = FakeCheck(.installation, .ready("Jarvis runs for 6 more days."), needs: ReadinessNeeds(helpful: [.task]))
+        let notifications = FakeCheck(.notifications, NotificationsCheck.state(.allowed), needs: ReadinessNeeds(helpful: [.task]))
         let voice = FakeCheck(.voice, noun: "the microphone", VoiceCheck.state(.notAsked), needs: ReadinessNeeds(required: [.voice]))
         var saved: [SetupProgress] = []
         var busy = false
@@ -202,7 +248,7 @@ struct SetupServiceTests {
         private(set) var setup: SetupService!
 
         init(_ progress: SetupProgress = SetupProgress(phase: .finished)) {
-            setup = SetupService(checks: [runner, model, installation, voice], progress: progress, phone: PhoneVersion([27, 0, 1]),
+            setup = SetupService(checks: [runner, model, installation, notifications, voice], progress: progress, phone: PhoneVersion([27, 0, 1]),
                                  isBusy: { [unowned self] in
                                      busyAsked += 1
                                      return busy
@@ -298,6 +344,27 @@ struct SetupServiceTests {
         rig.installation.answer(.ready("Jarvis runs for 7 more days."))
         await rig.setup.list.look()
         #expect(rig.setup.notice?.kind == .unfinished)
+
+        // No notifications: said before the first task is offered, and put away for good.
+        rig.notifications.answer(NotificationsCheck.state(.denied))
+        await rig.setup.list.look()
+        #expect(rig.setup.notice?.kind == .quiet)
+        #expect(rig.setup.notice?.sentence.text.contains("a question") == true)
+        #expect(rig.setup.notice?.action.kind == .systemSettings)
+        #expect(rig.setup.notice?.putAway != nil)
+        rig.setup.leaveNotificationsOff()
+        #expect(rig.setup.notice?.kind == .unfinished)
+        #expect(rig.saved.last == SetupProgress(phase: .left, step: .tryIt, leavesNotificationsOff: true))
+        // Allowed, and taken away again: that is news.
+        rig.notifications.answer(NotificationsCheck.state(.allowed))
+        await rig.setup.list.look()
+        #expect(rig.saved.last?.leavesNotificationsOff == false)
+        rig.notifications.answer(NotificationsCheck.state(.denied))
+        await rig.setup.list.look()
+        #expect(rig.setup.notice?.kind == .quiet)
+        rig.notifications.answer(NotificationsCheck.state(.allowed))
+        await rig.setup.list.look()
+
         rig.setup.finish()
         #expect(rig.setup.notice == nil)
     }

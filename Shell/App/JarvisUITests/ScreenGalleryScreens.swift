@@ -50,6 +50,7 @@ enum GalleryScreens {
     static let skills: [GalleryScreen] = [
         .start("skills-none", .tab("Skills"), .wait("skills.empty")),
         .start("skills-problems", with: ["-jarvis-seed-damaged-skills"], .tab("Skills"), .wait("skills.issues")),
+        .then("skills-problems-details", .tap("skills.issues.details"), .wait("skills.issue.0")),
         .start("skills", with: [examples], pages: true, .tab("Skills"), .wait("skills.row.leaving-work")),
         .then("skill-details", pages: true, .tap("skills.row.send-the-shopping-list"), .wait("skill.detail.name")),
         .then("skill-delete", .tap("skill.detail.delete"), .waitName("Delete this skill?")),
@@ -89,6 +90,7 @@ enum GalleryScreens {
 
     static let control: [GalleryScreen] = [
         .start("control", pages: true, .tab("Control"), .wait("control.title")),
+        .start("control-voice-on", with: ["-jarvis-voice-scripted-long"], .tab("Control"), .turnOn("voice.wakeWord"), .show("voice.listenInBackground")),
         .start("control-not-saved", with: ["-jarvis-seed-unreadable-rules"], .tab("Control"), .tapSwitch("rules.firstUse"), .show("rules.unsaved")),
         .start("about", .tab("Control"), .tap("control.about"), .wait("about.title")),
         .then("about-licence", .tap("about.part.aead"), .wait("about.licence.text")),
@@ -187,6 +189,7 @@ enum GalleryScreens {
         .start("ask-not-ready", with: setup("fresh"), .wait("ask.setup.text")),
         .then("ask-task-refused", .tap("ask.suggestion.0"), .waitText("ask.setup.text", contains: "did not start")),
         .start("ask-downloading", with: setup("downloading"), .wait("ask.setup.text")),
+        .start("ask-no-notifications", with: setup("quiet"), .wait("ask.setup.text")),
         .start("ask-ending", with: setup("ending"), .wait("ask.setup.text")),
         .then("setup-installation", pages: true, .tap("ask.setup.fix"), .wait("setup.guide.title")),
     ]
@@ -198,6 +201,13 @@ enum GalleryScreens {
         .then("setup-room", pages: true, .tap("setup.page.done"), .gone("setup.guide.title"), .tap("setup.fix.room"), .wait("setup.guide.title")),
         .then("setup-model", .tap("setup.page.done"), .gone("setup.guide.title"), .tap("setup.fix.model"), .wait("model.title")),
         .then("setup-away", pages: true, .tap("setup.page.done"), .gone("model.title"), .tap("setup.fix.away"), .wait("setup.away.title")),
+        .start("setup-runner-again", with: setup("states-3"), pages: true, .tab("Control"), .tap("control.setup"), .tap("setup.fix.runner"), .wait("setup.guide.title")),
+    ]
+
+    /// What the smallest iPhone pictures too (`ScreenGallerySmallUITests`), by name.
+    static let onSmallPhone: Set<String> = [
+        "ask", "ask-heard", "run-done", "approval-delete", "question-typing", "skill-details", "workflow-details", "workflow-editor-steps",
+        "apps-details", "control", "connections-used", "controller-pair", "activity", "away-explained",
     ]
 
     /// Every list, in the order of the contact sheet.

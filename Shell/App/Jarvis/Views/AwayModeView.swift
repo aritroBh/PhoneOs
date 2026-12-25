@@ -94,6 +94,7 @@ private struct AwayExplanation: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
             }
+            .fadesAtEnd()
 
             Button(AwayModeCopy.acknowledgement) {
                 model.acknowledgeAway()
@@ -101,9 +102,10 @@ private struct AwayExplanation: View {
             .buttonStyle(PrimaryButtonStyle())
             .accessibilityIdentifier("away.acknowledge")
             .padding(.horizontal, Theme.gutter)
+            .padding(.top, Theme.gapSmall)
             .padding(.bottom, 12)
         }
-        .screenBackground()
+        .screenBackground(underBars: false)
     }
 }
 

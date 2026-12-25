@@ -193,6 +193,6 @@ struct ModelFaultTests {
         #expect(result.modelCalls == 3)
         #expect(order.withLock { $0 } == Array(repeating: ["asked", "prompt", "reply", "answered"], count: 3).flatMap(\.self))
         // The labels come from the screen the step was chosen on.
-        #expect(live.withLock { $0.steps.map(\.label) } == [#"Tap "Wi-Fi""#, #"Tap "Wi-Fi""#])
+        #expect(live.withLock { $0.steps.map(\.label) } == ["Tap \u{201C}Wi-Fi\u{201D}", "Tap \u{201C}Wi-Fi\u{201D}"])
     }
 }

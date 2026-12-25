@@ -51,6 +51,8 @@ struct SetupPageView: View {
             switch page {
             case .model: ModelView()
             case .away: SetupAwayView()
+            case .connections: ConnectionsView()
+            case .backup: BackupView()
             case .remoteControl: RemoteControlView()
             default: SetupView()
             }
@@ -66,7 +68,7 @@ struct SetupGuideView: View {
     var page: SetupPage
 
     /// The check this page is about.
-    private var row: ReadinessRow? { model.setup.report[ReadinessCheckID(rawValue: page.rawValue)] }
+    private var row: ReadinessRow? { model.setup.report[page.check] }
 
     var body: some View {
         ScrollView {
@@ -105,7 +107,8 @@ struct SetupGuideParts: View {
     }
 }
 
-/// One action: its number, the words, the note, and a command to copy.
+/// One action: its number, the words, the note, a command to copy, and the button for what is
+/// done in Jarvis.
 private struct SetupGuideStep: View {
     var number: Int?
     var step: SetupGuide.Step
@@ -116,6 +119,14 @@ private struct SetupGuideStep: View {
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: Theme.gap) {
+            words
+            if let action = step.action { SetupActionButton(action: action, check: nil, identifier: "\(identifier).action") }
+        }
+        .padding(Theme.gutter)
+    }
+
+    private var words: some View {
         AdaptiveStack(alignment: .firstTextBaseline) {
             Group {
                 if let number {
@@ -143,7 +154,6 @@ private struct SetupGuideStep: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(Theme.gutter)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)

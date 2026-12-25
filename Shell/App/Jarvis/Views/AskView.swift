@@ -6,8 +6,9 @@ import JarvisKit
 struct AskView: View {
     @EnvironmentObject private var model: AppModel
     @State private var showingActivity = false
-    /// Brings the setup's card into view when a start came to nothing.
+    /// Brings the setup's card, or the reason, into view when a start came to nothing.
     @State private var scroll = ScrollPosition(idType: String.self)
+    private static let errorPlace = "ask.setupError"
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
@@ -48,6 +49,8 @@ struct AskView: View {
                                 Image.decorative(.warning, size: Theme.iconStandard)
                             }
                             .foregroundStyle(Theme.textPrimary)
+                            // Not on the card: the button in it would get this name instead of its own.
+                            .accessibilityIdentifier("ask.settingsProblem")
                             if model.settingsNeedReview {
                                 Button("I have checked my rules") { model.acknowledgeRulesReview() }
                                     .buttonStyle(SecondaryButtonStyle())
@@ -57,7 +60,6 @@ struct AskView: View {
                         .padding(Theme.gap)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .card(fill: Theme.warningFill, radius: Theme.radiusElement)
-                        .accessibilityIdentifier("ask.settingsProblem")
                     }
                     if let error = model.setupError, error != model.settingsProblem {
                         Label {
@@ -67,8 +69,10 @@ struct AskView: View {
                         }
                         .foregroundStyle(Theme.errorText)
                         .padding(Theme.gap)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .card(fill: Theme.errorFill, radius: Theme.radiusElement)
                         .accessibilityIdentifier("ask.setupError")
+                        .id(Self.errorPlace)
                     }
                     StorageCard()
                     SetupCard().id(SetupCard.place)
@@ -87,6 +91,12 @@ struct AskView: View {
                 .padding(.bottom, 24)
             }
             .scrollPosition($scroll)
+            .fadesAtEnd()
+            // With large text the reason a task did not start is below the page's end.
+            .onChange(of: model.setupError) { _, error in
+                guard error != nil else { return }
+                withMotion(Theme.medium) { scroll.scrollTo(id: Self.errorPlace, anchor: .top) }
+            }
             .onChange(of: model.setup.refusedStarts) { _, _ in
                 showingActivity = false
                 withMotion(Theme.medium) { scroll.scrollTo(id: SetupCard.place, anchor: .top) }
@@ -95,10 +105,13 @@ struct AskView: View {
                 VoiceTranscriptRow(transcript: transcript)
                     .padding(.horizontal, Theme.gutter)
                     .padding(.bottom, Theme.gapSmall)
+                    // All that was heard is shown before the page above gets any room: on a small
+                    // phone they shared it, and the end of a long request was out of sight.
+                    .layoutPriority(1)
             }
             Composer(showingActivity: $showingActivity)
         }
-        .screenBackground()
+        .screenBackground(underBars: false)
     }
 
     private var header: some View {
@@ -155,7 +168,7 @@ struct AskView: View {
 private struct RunStatusPill: View {
     @EnvironmentObject private var model: AppModel
 
-    var body: some View { StatusPill(status: model.live.status) }
+    var body: some View { StatusPill(status: model.live.status, isStarting: model.isStarting) }
 }
 
 /// Where the task is typed. A view of its own: a key typed draws this line again and nothing of
@@ -187,13 +200,14 @@ private struct Composer: View {
             HStack(spacing: Theme.gapSmall) {
                 if model.voiceAvailable {
                     // Push to talk: tap to listen, tap again to end the request. The transcript
-                    // then waits on the row above for Start.
+                    // then waits on the row above for Start. A task that starts meanwhile (a
+                    // workflow, a paired device) leaves the second tap to the owner.
                     let listening = model.voicePhase == .listening
                     Button { model.toggleTalk() } label: {
                         RoundIconLabel(icon: listening ? .stop : .microphone, filled: listening)
                     }
                     .buttonStyle(.plain)
-                    .disabled(model.isRunning)
+                    .disabled(model.isRunning && !listening)
                     .accessibilityLabel(listening ? "Stop listening" : "Speak a task")
                     .accessibilityIdentifier("ask.mic")
                 }

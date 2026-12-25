@@ -17,9 +17,10 @@ public enum MemoryStoreError: Error, Equatable, Sendable, CustomStringConvertibl
 /// The session memory JSON in one file.
 ///
 /// - Saves follow `StoredFile.write`: a crash leaves the old or the new memory, never half a file.
-/// - A file that is not a JSON object is renamed aside (`<name>.corrupt-<timestamp>`) and
-///   `load()` returns `""` (fresh memory) instead of failing; call `quarantine()` yourself
-///   when the core rejects bytes that are valid JSON (an incompatible schema).
+/// - A file that is not a JSON object, or holds more than reading it could end the app for
+///   (`maxValues`), is renamed aside (`<name>.corrupt-<timestamp>`) and `load()` returns `""`
+///   (fresh memory) instead of failing; call `quarantine()` yourself when the core rejects
+///   bytes that are valid JSON (an incompatible schema).
 /// - On Apple platforms the file gets complete-until-first-user-authentication data
 ///   protection, so the background agent can read it while the phone is locked after the
 ///   first unlock.
@@ -55,7 +56,8 @@ public final class FileMemoryStore: MemoryPersisting {
 
     /// The saved memory JSON with which case the file was in: `missing`, `loaded`,
     /// `unreadable` (the file is there but could not be read; it is left untouched) or
-    /// `damaged` (not a JSON object; renamed aside, `setAside` says where). Never throws.
+    /// `damaged` (not a JSON object, or too much in it; renamed aside, `setAside` says where).
+    /// Never throws.
     public func read() async -> StoredFileRead<String> {
         do {
             return try await onQueue { self.readSync() }
@@ -81,9 +83,9 @@ public final class FileMemoryStore: MemoryPersisting {
         switch readSync() {
         case .loaded(let text): return text
         case .missing: return ""
-        case .unreadable(let reason): throw MemoryStoreError.io("cannot read \(fileURL.path): \(reason)")
+        case .unreadable(let reason): throw MemoryStoreError.io("cannot read \(fileURL.lastPathComponent): \(reason)")
         case .damaged(let reason, let setAside):
-            if setAside == nil { throw MemoryStoreError.io("cannot quarantine \(fileURL.path): \(reason)") }
+            if setAside == nil { throw MemoryStoreError.io("cannot quarantine \(fileURL.lastPathComponent): \(reason)") }
             return ""
         }
     }
@@ -96,22 +98,61 @@ public final class FileMemoryStore: MemoryPersisting {
         case .damaged(let reason, let setAside): return .damaged(reason: reason, setAside: setAside)
         case .loaded(let bytes): data = bytes
         }
-        let isObject = (try? JSONSerialization.jsonObject(with: data)) is [String: Any]
-        guard isObject, let text = String(data: data, encoding: .utf8) else {
-            do {
-                return .damaged(reason: "not a JSON object", setAside: try quarantineSync())
-            } catch {
-                return .damaged(reason: "not a JSON object; \(error)", setAside: nil)
-            }
+        let reason: String
+        if Self.holdsMoreValues(than: Self.maxValues, data) {
+            reason = "far more in it than Jarvis can have learned"
+        } else if (try? JSONSerialization.jsonObject(with: data)) is [String: Any], let text = String(data: data, encoding: .utf8) {
+            return .loaded(text)
+        } else {
+            reason = "not a JSON object"
         }
-        return .loaded(text)
+        do {
+            return .damaged(reason: reason, setAside: try quarantineSync())
+        } catch {
+            return .damaged(reason: "\(reason); \(error)", setAside: nil)
+        }
+    }
+
+    /// Most values (texts, numbers, lists, …) a memory file is read with. The most Jarvis can
+    /// have learned, 200 routines of 64 steps and a log of 100 tasks, is about 170,000.
+    /// Reading one takes some hundred bytes of the app's memory, so a file with millions,
+    /// whatever made it, would end the app at every task; it counts as damaged.
+    static let maxValues = 500_000
+
+    /// Whether `json` holds more than `limit` values, told without reading them into memory:
+    /// each follows a comma or an opening bracket that is not inside a text.
+    static func holdsMoreValues(than limit: Int, _ json: Data) -> Bool {
+        json.withUnsafeBytes { bytes in
+            var values = 0
+            var inText = false, escaped = false
+            for byte in bytes {
+                if inText {
+                    if escaped {
+                        escaped = false
+                    } else if byte == UInt8(ascii: "\\") {
+                        escaped = true
+                    } else if byte == UInt8(ascii: "\"") {
+                        inText = false
+                    }
+                    continue
+                }
+                switch byte {
+                case UInt8(ascii: "\""): inText = true
+                case UInt8(ascii: ","), UInt8(ascii: "["), UInt8(ascii: "{"):
+                    values += 1
+                    if values > limit { return true }
+                default: break
+                }
+            }
+            return false
+        }
     }
 
     private func saveSync(_ memoryJSON: String) throws {
         do {
             try StoredFile.write(Data(memoryJSON.utf8), to: fileURL, files: files)
         } catch {
-            throw MemoryStoreError.io("cannot write \(fileURL.path): \(error)")
+            throw MemoryStoreError.io("cannot write \(fileURL.lastPathComponent): \(StoredFile.describe(error))")
         }
     }
 
@@ -120,7 +161,7 @@ public final class FileMemoryStore: MemoryPersisting {
         do {
             return try StoredFile.setAside(fileURL, files: files, now: now)
         } catch {
-            throw MemoryStoreError.io("cannot quarantine \(fileURL.path): \(error)")
+            throw MemoryStoreError.io("cannot quarantine \(fileURL.lastPathComponent): \(StoredFile.describe(error))")
         }
     }
 

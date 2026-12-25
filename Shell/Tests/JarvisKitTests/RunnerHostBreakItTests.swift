@@ -62,6 +62,10 @@ private final class PhonePort: RunnerPort, RunnerConnector {
     private let state = Mutex(State())
     /// Runs when the runner has just opened the port, before it does anything else.
     let afterOpen = Mutex<(@Sendable () async -> Void)?>(nil)
+    /// Another app connects so often that every connection of Jarvis has to make room.
+    let crowded = Mutex(false)
+    /// The next connections of Jarvis that find nobody.
+    let missed = Mutex(0)
 
     var server: RunnerServer? { state.withLock { $0.server } }
     var opened: Int { state.withLock { $0.opened } }
@@ -111,7 +115,19 @@ private final class PhonePort: RunnerPort, RunnerConnector {
         }
     }
 
-    func connect() async throws -> any RunnerByteStream { try await raw() }
+    /// Jarvis connects.
+    func connect() async throws -> any RunnerByteStream {
+        let miss = missed.withLock { n -> Bool in
+            defer { n = max(0, n - 1) }
+            return n > 0
+        }
+        if miss { throw Refused() }
+        let mine = try await raw()
+        if crowded.withLock({ $0 }) {
+            for _ in 0..<RunnerServer.maxUnproven { _ = try await raw() }
+        }
+        return mine
+    }
 
     /// A connection as any program on the phone can make one: bytes, no protocol.
     func raw() async throws -> InMemoryRunnerStream {
@@ -192,7 +208,7 @@ private final class JarvisApp: Sendable {
         }
         let keys = ProvisionedRunnerKeySource(store: keychain)
         _ = try? keys.adopt(environment: environment)
-        let new = JarvisRunnerClient(connector: port, keySource: keys, random: GeneratorRandomSource(), clock: time.clock)
+        let new = JarvisRunnerClient(connector: port, keySource: keys, random: GeneratorRandomSource(), clock: time.clock, sleep: time.sleep)
         process.withLock { $0 = new }
         await comeToFront()
     }
@@ -331,7 +347,7 @@ private func holdTheConnection(_ port: PhonePort) async throws -> Task<Void, Nev
 private func client(_ port: PhonePort, _ time: FakeTime, launchedWith environment: [String: String]) throws -> JarvisRunnerClient {
     let keys = ProvisionedRunnerKeySource(store: InMemorySecretStore())
     try keys.adopt(environment: environment)
-    return JarvisRunnerClient(connector: port, keySource: keys, random: GeneratorRandomSource(), clock: time.clock)
+    return JarvisRunnerClient(connector: port, keySource: keys, random: GeneratorRandomSource(), clock: time.clock, sleep: time.sleep)
 }
 
 // MARK: - The key
@@ -410,8 +426,13 @@ struct RunnerKeyBreakItTests {
         await phone.app.launch([:])
         #expect(await phone.app.look() == .ready, "the new key was not kept")
 
-        // Jarvis is opened with the environment of the runner that is gone. The runner that is
-        // there serves nothing for it, and a touch on "Open Jarvis" puts it right.
+        // Jarvis is opened with the environment of the runner that is gone. It goes on with the key
+        // it has (that environment took it away while a launch key was the lasting one). Without
+        // one, the runner that is there serves nothing for it, and a touch on "Open Jarvis" puts
+        // it right.
+        await phone.app.launch(phone.springboard.launches.withLock { $0[0] })
+        #expect(await phone.app.look() == .ready)
+        try phone.app.keychain.delete(ProvisionedRunnerKeySource.secretKey)
         await phone.app.launch(phone.springboard.launches.withLock { $0[0] })
         let served = again.runner.count
         #expect(await phone.app.look() == .wrongKey)
@@ -422,7 +443,8 @@ struct RunnerKeyBreakItTests {
         await stop(second)
     }
 
-    @Test("a run by Xcode in between: the runner with its kept key gives it to Jarvis again, and the key of that run opens nothing")
+    /// A new launch key each time (before: the kept key itself was handed over again).
+    @Test("a run in between by a runner without a Keychain: the one with a kept key starts Jarvis again with a new launch key, and the key of that run opens nothing")
     func runByXcodeInBetween() async throws {
         let phone = Phone()
         await stop(try await phone.start())
@@ -432,7 +454,13 @@ struct RunnerKeyBreakItTests {
 
         let again = Phone(after: phone)
         let life = try await again.start()
-        #expect(again.springboard.launches.withLock { $0 } == phone.springboard.launches.withLock { $0 })
+        #expect(again.launches == 1)
+        // In steps: as one expression the compiler gives up on a slow machine.
+        let before: [[String: String]] = phone.springboard.launches.withLock { $0 }
+        let after: [[String: String]] = again.springboard.launches.withLock { $0 }
+        var keys = Set<String>()
+        for launch in before + after + [recorded] { keys.formUnion(launch.values) }
+        #expect(keys.count == 3)
         #expect(await phone.app.look() == .ready)
         await phone.app.client?.disconnect()
         try await soon { await phone.port.server?.isServing == false }
@@ -462,6 +490,7 @@ struct RunnerKeyBreakItTests {
         let phone = Phone()
         let life = try await phone.start()
         let key = try #require(Data(base64Encoded: phone.springboard.launches.withLock { $0[0].values.first! }))
+        let lasting = try #require(try phone.app.keychain.read(ProvisionedRunnerKeySource.secretKey).flatMap { Data(base64Encoded: $0) })
         var said: [String] = []
         func note(_ status: RunnerReadiness) { said.append("\(status) \(status.title) \(status.explanation)") }
         note(await phone.app.look())
@@ -480,11 +509,13 @@ struct RunnerKeyBreakItTests {
         said += phone.said.lines.withLock { $0 }
         said.append(String(reflecting: ProvisionedRunnerKeySource(store: InMemorySecretStore())))
 
-        let hex = key.map { String(format: "%02x", $0) }.joined()
         #expect(said.count > 10)
-        for line in said {
-            for form in [key.base64EncodedString().prefix(8), hex.prefix(8), hex.uppercased().prefix(8)] {
-                #expect(!line.contains(form), "\(line)")
+        for key in [key, lasting] {
+            let hex = key.map { String(format: "%02x", $0) }.joined()
+            for line in said {
+                for form in [key.base64EncodedString().prefix(8), hex.prefix(8), hex.uppercased().prefix(8)] {
+                    #expect(!line.contains(form), "\(line)")
+                }
             }
         }
     }
@@ -510,13 +541,11 @@ struct RunnerKeyBreakItTests {
         await phone.app.client?.disconnect()
         try await soon { await phone.port.server?.isServing == false }
         let reader = try client(phone.port, phone.time, launchedWith: recorded)
-        await withKnownIssue("the key in a launch environment is the lasting one: whoever finds that launch in a record can read the screen and tap until one side loses its key") {
-            await #expect(throws: JarvisRunnerError.self) { try await reader.snapshot(includeScreenshot: true) }
-        }
+        await #expect(throws: JarvisRunnerError.unauthenticated) { try await reader.snapshot(includeScreenshot: true) }
+        #expect(await phone.app.look() == .ready)
         await stop(life)
     }
 
-    /// docs/JARVIS-RUNNER.md, 4b: "a key for that one run is worth nothing afterwards".
     @Test("whoever reads the launch of a run by Xcode cannot play the runner to Jarvis afterwards")
     func recordedLaunchFoolsNobody() async throws {
         let phone = Phone(byXcode: true)
@@ -525,12 +554,15 @@ struct RunnerKeyBreakItTests {
         let recorded = try #require(phone.springboard.launches.withLock { $0.first?.values.first })
         await stop(life)
 
+        // Played as the lasting key and as what it was.
         let forged = DemoRunner()
-        let server = RunnerServer(runner: forged, key: Redacted(try #require(Data(base64Encoded: recorded))), random: GeneratorRandomSource(),
-                                  clock: phone.time.clock)
+        let key = Redacted(try #require(Data(base64Encoded: recorded)))
+        let server = RunnerServer(runner: forged, key: key, random: GeneratorRandomSource(), clock: phone.time.clock)
+        await server.expect(launchKey: key)
         phone.port.lose(to: server)
-        await withKnownIssue("Jarvis goes on trusting the key of a run that is over, for whoever knows it, until a runner gives it another one") {
-            await #expect(throws: JarvisRunnerError.self) { try await phone.app.client?.snapshot(includeScreenshot: false) }
+        for byItsIcon in [false, true] {
+            if byItsIcon { await phone.app.launch([:]) }
+            await #expect(throws: JarvisRunnerError.unauthenticated) { try await phone.app.client?.snapshot(includeScreenshot: false) }
             #expect(forged.count == 0)
         }
     }
@@ -623,7 +655,8 @@ struct RunnerSwapBreakItTests {
         await stop(life)
     }
 
-    /// Jarvis looks once when it comes to the front, and then not again while something runs in it.
+    /// Jarvis looks when it comes to the front, and after a look that found the runner not again
+    /// while something runs in it. It was: after any look.
     @Test("one look that fails does not cost a workflow its life", arguments: [false, true])
     func oneMissedLook(busy: Bool) async throws {
         let phone = Phone()
@@ -631,23 +664,14 @@ struct RunnerSwapBreakItTests {
         let h = busy ? try workflow(StepDraft(kind: .wait, waitSeconds: 600), in: phone.app) : nil
         defer { h?.cleanUp() }
         await phone.app.client?.disconnect()
-        try await soon { await phone.port.server?.isServing == false }
-        // Another app has the connection for a moment. The runner is free again before Jarvis's
-        // next look is due.
-        let stranger = try await holdTheConnection(phone.port)
-        phone.app.afterFirstLook.withLock {
-            $0 = { [port = phone.port] in
-                await stop(stranger)
-                try? await soon { await port.server?.isServing == false }
-            }
-        }
+        // The system closed the runner's port, and it is open again before the next look is due.
+        phone.port.missed.withLock { $0 = 1 }
         phone.time.pass(.seconds(20))
 
         await phone.host.openJarvis()
-        withKnownIssue("while something runs in Jarvis it looks only once, so one refused look makes the runner start Jarvis again and end it") {
-            #expect(phone.launches == 1)
-            #expect(phone.app.cutOff.withLock { $0 } == 0, "the workflow was cut off")
-        } when: { busy }
+        #expect(phone.port.missed.withLock { $0 } == 0)
+        #expect(phone.launches == 1)
+        #expect(phone.app.cutOff.withLock { $0 } == 0, "the workflow was cut off")
         await stop(life)
     }
 
@@ -663,10 +687,40 @@ struct RunnerSwapBreakItTests {
         phone.time.pass(.seconds(20))
 
         await phone.host.openJarvis()
-        withKnownIssue("Jarvis has the key and cannot show it while a stranger holds the connection, so it is started again") {
-            #expect(phone.launches == 1)
-        }
+        #expect(phone.launches == 1)
+        #expect(await phone.host.state == .serving)
         await stop(stranger)
+        await stop(life)
+    }
+
+    /// The strangest case left: so many connections that Jarvis's own is closed for the next one
+    /// before it has proved the key. Nobody can tell then whether Jarvis has the key.
+    @Test("an app that crowds Jarvis out cannot have it started again; the owner can, once the screen has said what it costs")
+    func openWhileCrowdedOut() async throws {
+        let phone = Phone()
+        let life = try await phone.start()
+        let h = try workflow(StepDraft(kind: .wait, waitSeconds: 600), in: phone.app)
+        defer { h.cleanUp() }
+        await phone.app.client?.disconnect()
+        phone.port.crowded.withLock { $0 = true }
+        phone.time.pass(.seconds(20))
+
+        await phone.host.openJarvis()
+        #expect(phone.launches == 1)
+        #expect(phone.app.cutOff.withLock { $0 } == 0, "the workflow was cut off")
+        #expect(await phone.host.state == .jarvisCrowdedOut)
+        #expect(await phone.app.look() == .busy)
+
+        await phone.host.openJarvis()
+        #expect(phone.launches == 2)
+        #expect(await phone.host.state == .serving)
+        // The other app stops, and Jarvis is there again.
+        phone.port.crowded.withLock { $0 = false }
+        #expect(await phone.app.look() == .ready)
+        phone.time.pass(.seconds(20))
+        await phone.host.openJarvis()
+        #expect(phone.launches == 2)
+        #expect(await phone.host.state == .serving)
         await stop(life)
     }
 
@@ -687,24 +741,21 @@ struct RunnerSwapBreakItTests {
             }
         }
         let life = try await again.start()
-        withKnownIssue("both sides have the key, and an app that takes the one connection first still gets Jarvis started again, with whatever runs in it") {
-            #expect(again.launches == 0)
-        }
+        #expect(again.launches == 0)
+        #expect(await phone.app.look() == .ready)
         if let holder = stranger.withLock({ $0 }) { await stop(holder) }
         await stop(life)
     }
 
-    @Test("a port whose one connection is taken is not called \"not running\"")
+    /// It was "Not running", and opening the runner again did not help.
+    @Test("a program that connects first does not keep Jarvis from its runner")
     func takenIsNotAbsent() async throws {
         let phone = Phone()
         let life = try await phone.start()
         await phone.app.client?.disconnect()
         try await soon { await phone.port.server?.isServing == false }
         let stranger = try await holdTheConnection(phone.port)
-        let status = await phone.app.look()
-        withKnownIssue("a runner that is there and busy with somebody else is shown as \"Not running\", and opening it again does not help") {
-            #expect(status != .notRunning)
-        }
+        #expect(await phone.app.look() == .ready)
         await stop(stranger)
         await stop(life)
     }
@@ -793,10 +844,11 @@ struct BundleIdBreakItTests {
         let config = try String(contentsOf: shell.appendingPathComponent("Config/Jarvis.xcconfig"), encoding: .utf8)
         let line = try #require(config.split(separator: "\n").first { $0.hasPrefix("JARVIS_BUNDLE_ID = ") })
         let everybodys = String(line.dropFirst("JARVIS_BUNDLE_ID = ".count))
-        let runner = JarvisBundleIds(facts(everybodys + ".runner.xctrunner", built: everybodys), runningAs: .runner)
-        withKnownIssue("nothing says that the app under the id in the source belongs to whoever signed the runner, and it gets the key") {
-            #expect(runner == nil)
-        }
+        #expect(JarvisBundleIds(facts(everybodys + ".runner.xctrunner", built: everybodys), runningAs: .runner) == nil)
+        // The two ways of the guide, and the simulator, whose packages nobody signed.
+        #expect(JarvisBundleIds(facts(everybodys + ".runner.xctrunner." + team, built: everybodys), runningAs: .runner)?.app == everybodys + "." + team)
+        #expect(JarvisBundleIds(facts("dev.jarvis.a1b2c3d4e5.runner.xctrunner", built: "dev.jarvis.a1b2c3d4e5"), runningAs: .runner)?.app == "dev.jarvis.a1b2c3d4e5")
+        #expect(JarvisBundleIds(facts(everybodys + ".runner.xctrunner", built: everybodys, team: nil), runningAs: .runner)?.app == everybodys)
     }
 
     @Test("the guide has a line for every title that asks the owner for something")
@@ -804,12 +856,10 @@ struct BundleIdBreakItTests {
         let repo = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let guide = try String(contentsOf: repo.appendingPathComponent("docs/INSTALL.md"), encoding: .utf8)
-        let runner: [RunnerHost.State] = [.unknownInstallation(runningAs: "a.b"), .noPort("x"), .jarvisDidNotOpen(id: "a.b"), .failed("x")]
-        let app: [RunnerReadiness] = [.neverStarted, .notRunning, .silent, .wrongKey, .otherBuild, .failing("x")]
+        let runner: [RunnerHost.State] = [.unknownInstallation(runningAs: "a.b"), .noPort("x"), .jarvisDidNotOpen(id: "a.b"), .jarvisCrowdedOut, .failed("x")]
+        let app: [RunnerReadiness] = [.neverStarted, .notRunning, .silent, .stuck, .busy, .wrongKey, .otherBuild, .notAllowed, .failing("x")]
         let titles = runner.map { $0.title.replacingOccurrences(of: "This runner ", with: "") } + app.map(\.title)
         let missing = titles.filter { guide.range(of: $0, options: .caseInsensitive) == nil }
-        withKnownIssue("docs/INSTALL.md, \"What the messages mean\", leaves out what the runner says when the two apps were signed by different tools, and more") {
-            #expect(missing.isEmpty, "\(missing)")
-        }
+        #expect(missing.isEmpty, "\(missing)")
     }
 }

@@ -135,27 +135,14 @@ struct SkillsView: View {
     }
 
     @ViewBuilder private var emptyState: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if model.skillList.isEmpty {
-                Text("No skills yet")
-                    .font(Theme.rowTitle)
-                    .foregroundStyle(Theme.textPrimary)
-                Text("A skill is a task you give a name, so you can start it again with a few words. Make one with +, or save a finished task as a skill in Activity.")
-                    .font(Theme.body)
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text("No skill found").font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
-                Text(search.isEmpty ? "There is no skill of this kind yet." : "Try other words, or All.")
-                    .font(Theme.body)
-                    .foregroundStyle(Theme.textSecondary)
-            }
+        if model.skillList.isEmpty {
+            EmptyCard(title: "No skills yet",
+                      text: "A skill is a task you give a name, so you can start it again with a few words. Make one with +, or save a finished task as a skill in Activity.",
+                      identifier: "skills.empty")
+        } else {
+            EmptyCard(title: "No skill found", text: search.isEmpty ? "There is no skill of this kind yet." : "Try other words, or All.",
+                      identifier: "skills.empty")
         }
-        .padding(Theme.gutter)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("skills.empty")
     }
 }
 
@@ -170,6 +157,8 @@ struct LoadIssuesBanner: View {
     var issues: [String]
     /// What was loaded ("skills", "workflows"); also the identifier prefix.
     var what = "skills"
+    /// The file's own words for what is wrong: for whoever helps, not for a first look.
+    @State private var showsDetails = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gapSmall) {
@@ -181,17 +170,34 @@ struct LoadIssuesBanner: View {
                     .foregroundStyle(Theme.textPrimary)
                     .accessibilityIdentifier("\(what).issues.title")
             }
-            ForEach(Array(issues.enumerated()), id: \.offset) { index, issue in
-                Text(issue)
-                    .font(Theme.monoSmall)
-                    .foregroundStyle(Theme.textSoft)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("\(what).issue.\(index)")
-            }
             Text("What could not be read is kept as it is. Nothing was deleted.")
                 .font(Theme.meta)
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(Theme.textSoft)
                 .fixedSize(horizontal: false, vertical: true)
+            Button {
+                withMotion(Theme.fast) { showsDetails.toggle() }
+            } label: {
+                HStack(spacing: Theme.gapSmall) {
+                    Text("Details")
+                    Image.decorative(showsDetails ? .chevronDown : .chevronRight, size: Theme.iconCompact)
+                }
+                .font(Theme.meta.weight(.semibold))
+                .foregroundStyle(Theme.textPrimary)
+                .frame(maxWidth: .infinity, minHeight: Theme.minTarget, alignment: .leading)
+                .contentShape([.interaction, .accessibility], Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(showsDetails ? "open" : "closed")
+            .accessibilityIdentifier("\(what).issues.details")
+            if showsDetails {
+                ForEach(Array(issues.enumerated()), id: \.offset) { index, issue in
+                    Text(issue)
+                        .font(Theme.monoSmall)
+                        .foregroundStyle(Theme.textSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("\(what).issue.\(index)")
+                }
+            }
         }
         .padding(Theme.gutter)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -378,7 +384,9 @@ struct SkillDetailView: View {
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
         }
-        .confirmationDialog("Delete this skill?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+        // An alert, not a dialog: iOS hangs a dialog beside its button, without Cancel, and cuts
+        // its text off when the text is large.
+        .alert("Delete this skill?", isPresented: $confirmingDelete) {
             Button("Delete", role: .destructive) {
                 if let message = model.deleteSkill(id: skillID) {
                     error = message
@@ -665,20 +673,7 @@ struct SkillEditorView: View {
                             }
                         }
                     }
-                    Button {
-                        draft.triggers.append("")
-                    } label: {
-                        Label {
-                            Text("Add a phrase")
-                        } icon: {
-                            Image.decorative(.plus, size: Theme.iconCompact)
-                        }
-                        .font(Theme.meta.weight(.semibold))
-                        .foregroundStyle(Theme.textSoft)
-                        .frame(minHeight: Theme.minTarget)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("skill.edit.addTrigger")
+                    AddRowButton(title: "Add a phrase", identifier: "skill.edit.addTrigger") { draft.triggers.append("") }
                     Text("Put what changes in braces: “text {person} {message}”. Jarvis takes it from your words, or asks.")
                         .font(Theme.meta)
                         .foregroundStyle(Theme.textTertiary)
@@ -698,6 +693,19 @@ struct SkillEditorView: View {
                         .scrollContentBackground(.hidden)
                         .frame(minHeight: 110)
                         .padding(8)
+                        .overlay(alignment: .topLeading) {
+                            // `TextEditor` has no placeholder. 13 and 16 pt are where its own first
+                            // word stands: this field's 8 pt, and what iOS adds around the text.
+                            if draft.instructions.isEmpty {
+                                Text("Open Messages. Write to Sam that I am on my way.")
+                                    .font(Theme.body)
+                                    .foregroundStyle(Theme.textTertiary)
+                                    .padding(.horizontal, 13)
+                                    .padding(.vertical, 16)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
+                        }
                         .modifier(Bezeled(fill: Theme.well, radius: Theme.radiusElement, stroke: Theme.fieldBezel))
                         .accessibilityLabel("How to do it")
                         .accessibilityIdentifier("skill.edit.instructions")
@@ -804,6 +812,9 @@ struct EditorPage<Content: View>: View {
                     .padding(.horizontal, Theme.gutter)
                     .padding(.vertical, 20)
             }
+            // What was just added can be under the keyboard: dragging the form down puts it away,
+            // while scrolling to another field keeps it.
+            .scrollDismissesKeyboard(.interactively)
             .onChange(of: refusals) { _, _ in
                 withMotion(Theme.fast) { page.scrollTo(InlineError.scrollID, anchor: .center) }
                 if let problem { announce(problem) }

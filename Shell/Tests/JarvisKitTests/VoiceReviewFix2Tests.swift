@@ -61,7 +61,7 @@ struct VoiceReviewFix2Tests {
         await h.service.start()
         try await eventually("armed again") { h.wake.armed != nil && h.wake.armed != old && h.service.isSettled }
         h.wake.hear("Hey Jarvis, turn off Wi-Fi", id: old)
-        let started = await waitUntil(seconds: 0.5) { !h.specs.isEmpty }
+        let started = await turnsTrue(within: 0.5) { !h.specs.isEmpty }
         #expect(!started, "an old arming's transcript started \(h.specs)")
         // The current arming still works.
         h.wake.hear("Hey Jarvis, turn off Wi-Fi")
@@ -90,7 +90,7 @@ struct VoiceReviewFix2Tests {
         h.service.stop()
         await pending.value
         await h.service.waitForCleanup()
-        let armed = await waitUntil(seconds: 0.5) { h.wake.arms.withLock { $0.count } > 2 }
+        let armed = await turnsTrue(within: 0.5) { h.wake.arms.withLock { $0.count } > 2 }
         #expect(!armed, "a start cancelled by stop() armed the wake word")
         await h.service.start()
         try await eventually("armed after the next start") { h.wake.arms.withLock { $0.count } == 3 }
@@ -105,7 +105,7 @@ struct VoiceReviewFix2Tests {
         try await eventually("armed") { h.wake.armed != nil && h.service.isSettled }
         h.service.setScene(.inactive)
         h.wake.hear("Hey Jarvis, turn off Wi-Fi")
-        let started = await waitUntil(seconds: 0.5) { !h.specs.isEmpty || !h.synth.texts.isEmpty }
+        let started = await turnsTrue(within: 0.5) { !h.specs.isEmpty || !h.synth.texts.isEmpty }
         #expect(!started, "\(h.specs) \(h.synth.texts)")
         #expect(h.wake.armed != nil, "the microphone went off while covered")
         // Kept while stopped.
@@ -114,7 +114,7 @@ struct VoiceReviewFix2Tests {
         try await eventually("armed again") { h.wake.arms.withLock { $0.count } == 2 && h.service.isSettled }
         #expect(h.service.currentScene == .inactive)
         h.wake.hear("Hey Jarvis, turn off Wi-Fi")
-        let startedAfterRestart = await waitUntil(seconds: 0.5) { !h.specs.isEmpty }
+        let startedAfterRestart = await turnsTrue(within: 0.5) { !h.specs.isEmpty }
         #expect(!startedAfterRestart)
         h.service.setScene(.active)
         h.wake.hear("Hey Jarvis, turn off Wi-Fi")

@@ -26,6 +26,8 @@ struct AboutJarvisTests {
     func parts() throws {
         let parts = try shipped()
         #expect(parts.contains { $0.name == "Rust standard library" })
+        // The network behind "Hey Jarvis" is no Rust package: it is listed by hand.
+        #expect(parts.contains { $0.name == "LiveKit WakeWord" && $0.licence == "Apache-2.0" })
         #expect(Set(parts.map(\.id)).count == parts.count)
         for part in parts {
             #expect(!part.version.isEmpty && !part.licence.isEmpty, "\(part.id)")

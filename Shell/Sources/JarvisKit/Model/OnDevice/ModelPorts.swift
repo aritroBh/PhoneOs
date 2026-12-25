@@ -202,9 +202,10 @@ public enum ModelMemory {
     /// What Jarvis takes beside a model: its screens, pictures and lists. Reckoned, not
     /// measured on a phone (docs/research/iphone/memory.md).
     static let ofJarvis: Int64 = 150_000_000
-    /// 6,144 MB, the limit with the entitlement. iOS says more to some apps; that this holds
-    /// behind another app was never shown (same place).
-    static let mostCounted: Int64 = 6_144 << 20
+    /// The most of a limit that is planned with: 3,376 MB, the normal one. The entitlement
+    /// raises it to 6,144 MB, but an iPhone 17 Pro ended an app that held 4.6 GB of those (same
+    /// place). What it adds is room to spare, not a larger model.
+    static let mostCounted: Int64 = 3_376 << 20
 
     /// The room for a model when iOS gives Jarvis `limit`: four fifths of that, less what
     /// Jarvis takes itself.

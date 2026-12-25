@@ -20,6 +20,7 @@ struct BackupSettings: Codable, Equatable, Sendable {
     var liveViewScreenshots: Bool?
     var approvalScreenshots: Bool?
     var voiceWakeWord: Bool?
+    var voiceListenInBackground: Bool?
     var voiceSpeakAnswers: SpeakAnswersOption?
     var liveActivity: Bool?
     var liveActivityAppName: Bool?
@@ -41,6 +42,7 @@ struct BackupSettings: Codable, Equatable, Sendable {
         case liveViewScreenshots = "live_view_screenshots"
         case approvalScreenshots = "approval_screenshots"
         case voiceWakeWord = "voice_wake_word"
+        case voiceListenInBackground = "voice_listen_in_background"
         case voiceSpeakAnswers = "voice_speak_answers"
         case liveActivity = "live_activity"
         case liveActivityAppName = "live_activity_app_name"
@@ -71,11 +73,12 @@ struct BackupSettings: Codable, Equatable, Sendable {
         maxSteps = settings.maxSteps
         maxMinutes = settings.maxMinutes
         maxLockedWaitMinutes = settings.maxLockedWaitMinutes
-        appTrust = settings.appTrust
+        appTrust = Self.levels(settings.appTrust)
         awayProximity = settings.awayProximity
         liveViewScreenshots = settings.liveViewScreenshots
         approvalScreenshots = settings.approvalScreenshots
         voiceWakeWord = settings.voiceWakeWord
+        voiceListenInBackground = settings.voiceListenInBackground
         voiceSpeakAnswers = settings.voiceSpeakAnswers
         liveActivity = settings.liveActivity
         liveActivityAppName = settings.liveActivityAppName
@@ -83,6 +86,8 @@ struct BackupSettings: Codable, Equatable, Sendable {
     }
 
     func json() throws -> String {
+        // What is written here can be read again.
+        guard (appTrust ?? []).count <= Self.maxApps else { throw BackupFileError.PartTooLarge(kind: .settings) }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         return String(decoding: try encoder.encode(self), as: UTF8.self)
@@ -90,17 +95,40 @@ struct BackupSettings: Codable, Equatable, Sendable {
 
     /// The part as a file holds it, or `nil` when this build cannot use it.
     init?(json: String) {
-        guard let read = try? JSONDecoder().decode(BackupSettings.self, from: Data(json.utf8)) else { return nil }
+        guard var read = try? JSONDecoder().decode(BackupSettings.self, from: Data(json.utf8)) else { return nil }
+        guard (read.appTrust ?? []).count <= Self.maxApps else { return nil }
+        read.appTrust = read.appTrust.map(Self.levels)
         self = read
-        let ids = (appTrust ?? []).map(\.bundleIdPrefix)
-        guard ids.count <= Self.maxApps, Set(ids).count == ids.count, ids.allSatisfy(Self.isApp) else { return nil }
     }
 
     /// Most apps with a level of their own.
     static let maxApps = 500
 
+    /// The levels for apps, each under its id as the core reads it. The owner can type anything
+    /// for an id, and all of it counts: `com.bank.*` stands for `com.bank`, and what no app's
+    /// id can be still keeps Jarvis out of an app with that name. As in the core, the first of
+    /// two levels for one id counts, and one without an id does not.
+    static func levels(_ all: [AppTrust]) -> [AppTrust] {
+        var ids: Set<String> = [""]
+        return all.compactMap { level in
+            var level = level
+            level.bundleIdPrefix = id(level.bundleIdPrefix)
+            return ids.insert(level.bundleIdPrefix.lowercased()).inserted ? level : nil
+        }
+    }
+
+    /// An app's id as the core reads it (`rule_prefix` in `jarvis_safety`): without spaces
+    /// around it and a `*` or `.` at its end; also without hidden characters, so what is shown
+    /// is what is there.
+    static func id(_ text: String) -> String {
+        var id = BackupText.oneLine(text, most: 256)[...]
+        while id.last == "*" { id = id.dropLast() }
+        while id.last == "." { id = id.dropLast() }
+        return id.trimmingCharacters(in: .whitespaces)
+    }
+
     /// A bundle id, or the beginning of several: letters, digits, `.`, `-` and `_`, as Apple
-    /// allows them, so what is shown is what is there.
+    /// allows them.
     static func isApp(_ id: String) -> Bool {
         (1...256).contains(id.utf8.count) && id.utf8.allSatisfy { c in
             (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(c) || (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(c)
@@ -137,6 +165,7 @@ public struct SettingsChange: Sendable, Equatable, Identifiable {
         case liveViewScreenshots(Bool)
         case approvalScreenshots(Bool)
         case voiceWakeWord(Bool)
+        case voiceListenInBackground(Bool)
         case voiceSpeakAnswers(SpeakAnswersOption)
         case liveActivity(Bool)
         case liveActivityAppName(Bool)
@@ -164,6 +193,7 @@ public struct SettingsChange: Sendable, Equatable, Identifiable {
         case .liveViewScreenshots(let on): settings.liveViewScreenshots = on
         case .approvalScreenshots(let on): settings.approvalScreenshots = on
         case .voiceWakeWord(let on): settings.voiceWakeWord = on
+        case .voiceListenInBackground(let on): settings.voiceListenInBackground = on
         case .voiceSpeakAnswers(let option): settings.voiceSpeakAnswers = option
         case .liveActivity(let on): settings.liveActivity = on
         case .liveActivityAppName(let on): settings.liveActivityAppName = on
@@ -223,18 +253,22 @@ extension BackupSettings {
         add("max_locked_wait_minutes", "Wait for you to unlock", now: settings.maxLockedWaitMinutes, then: maxLockedWaitMinutes,
             1...240, minutes) { .maxLockedWaitMinutes($0) }
 
-        for trust in appTrust ?? [] {
+        let levels = appTrust ?? []
+        let own = Dictionary(settings.appTrust.map { (Self.id($0.bundleIdPrefix).lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+        for (trust, counts) in zip(levels, Self.counting(levels.map(\.bundleIdPrefix), under: settings)) {
             let id = trust.bundleIdPrefix
-            let level = settings.trust(for: id)
-            let own = settings.appTrust.first { $0.bundleIdPrefix == id }
-            guard level != trust.level else { continue }
-            let name = own?.name ?? Self.name(of: trust)
+            let mine = own[id.lowercased()]
+            // Only the phone's own level for this very id makes the file's one superfluous: one
+            // that says the same for more apps, or by an app's name, may change with this file.
+            if mine?.level == trust.level { continue }
+            let name = mine?.name ?? Self.name(of: trust)
             // What the level covers: the id itself and every id that goes on after a dot.
-            let covers = id.split(separator: ".").count < 3 ? "every app whose id begins with \(id)." : id
+            let covers = Self.isApp(id) && id.split(separator: ".").count < 3 ? "every app whose id begins with \(id)." : id
+            let now = mine != nil ? counts.level.title
+                : counts.byRule || counts.level != .guarded ? "Not set (\(counts.level.title))" : "Not set"
             add("app_trust.\(id)", name == id ? covers : "\(name) (\(covers))",
-                now: level?.title ?? "Not set", then: trust.level.title,
-                loosens: trust.level.freedom > (level?.freedom ?? TrustLevelOption.guarded.freedom),
-                .trust(AppTrust(bundleIdPrefix: id, name: name, level: trust.level)))
+                now: now, then: trust.level.title, loosens: trust.level.freedom > counts.level.freedom,
+                .trust(AppTrust(bundleIdPrefix: mine?.bundleIdPrefix ?? id, name: name, level: trust.level)))
         }
 
         if let on = liveViewScreenshots {
@@ -249,17 +283,21 @@ extension BackupSettings {
             add("voice_wake_word", "Listen for \u{201C}Hey Jarvis\u{201D}", now: settings.voiceWakeWord, then: on,
                 loosens: on, .voiceWakeWord(on))
         }
+        if let on = voiceListenInBackground {
+            add("voice_listen_in_background", "Listen while I use other apps", now: settings.voiceListenInBackground, then: on,
+                loosens: on, .voiceListenInBackground(on))
+        }
         if let option = voiceSpeakAnswers, option != settings.voiceSpeakAnswers {
             add("voice_speak_answers", "Read answers aloud", now: settings.voiceSpeakAnswers.title, then: option.title,
                 loosens: option != .never, .voiceSpeakAnswers(option))
         }
         // On, the lock screen shows more to whoever looks at it.
         if let on = liveActivity {
-            add("live_activity", "Live Activity", now: settings.liveActivity, then: on,
+            add("live_activity", "Show tasks on the lock screen", now: settings.liveActivity, then: on,
                 loosens: on, .liveActivity(on))
         }
         if let on = liveActivityAppName {
-            add("live_activity_app_name", "Show the app\u{2019}s name in the Live Activity", now: settings.liveActivityAppName, then: on,
+            add("live_activity_app_name", "Show the app\u{2019}s name on the lock screen", now: settings.liveActivityAppName, then: on,
                 loosens: on, .liveActivityAppName(on))
         }
         if let on = awayProximity {
@@ -281,6 +319,20 @@ extension BackupSettings {
         return out
     }
 
+    /// The level that counts now for each of `ids`, as the core finds it, and whether a level
+    /// the owner set says so (else the rule for all apps does). When the core cannot say, an
+    /// app counts as denied: every level of the file then waits for a switch of its own.
+    private static func counting(_ ids: [String], under settings: JarvisSettings) -> [(level: TrustLevelOption, byRule: Bool)] {
+        guard !ids.isEmpty, var policy = try? defaultPolicy() else { return ids.map { _ in (.denied, true) } }
+        settings.apply(to: &policy)
+        guard let levels = try? backupAppLevels(policy: policy, apps: ids), levels.count == ids.count else {
+            return ids.map { _ in (.denied, true) }
+        }
+        return levels.map { counts in
+            (TrustLevelOption.allCases.first { $0.core == counts.level } ?? .denied, counts.byRule)
+        }
+    }
+
     /// What an app in the file is called: the phone's own name for an id it knows; else the
     /// file's, unless that is the name of another app the phone knows; else the id.
     static func name(of trust: AppTrust) -> String {
@@ -292,8 +344,7 @@ extension BackupSettings {
 }
 
 extension TrustLevelOption {
-    /// How much Jarvis may do in an app without asking, least first. An app without a level
-    /// counts as guarded.
+    /// How much Jarvis may do in an app without asking, least first.
     var freedom: Int {
         switch self {
         case .denied: 0

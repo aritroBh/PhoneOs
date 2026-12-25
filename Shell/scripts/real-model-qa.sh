@@ -20,8 +20,8 @@
 #   --name NAME         name of this run in the results (default: tasks)
 #   --video             record a film of every test (costs processor time the model then lacks)
 #   --model NAME        qwen3.5-4b (default) or qwen3.5-2b, see `model_facts`
-#   --backend B         where the model runs: cpu, metal, or auto (default): on Apple silicon
-#                       `prepare` times both and `run` takes the faster one; Intel has only cpu
+#   --backend B         where the model runs: cpu-N (N threads), metal, or auto (default):
+#                       `prepare` times what this machine offers and `run` takes the fastest
 #   --measure-only      `prepare` without the build: only what the machine does with the model
 #   --skip-bootstrap    reuse the Rust core built before
 #   --device NAME       simulator device to use instead of sim-qa.sh's pick
@@ -84,7 +84,7 @@ while [ "$#" -gt 0 ]; do
     --device) [ "$#" -ge 2 ] || die "--device needs a name"; pass+=(--device "$2"); shift 2 ;;
     --out) [ "$#" -ge 2 ] || die "--out needs a directory"; out="$2"; shift 2 ;;
     --model) [ "$#" -ge 2 ] || die "--model needs a name"; model="$2"; shift 2 ;;
-    --backend) [ "$#" -ge 2 ] || die "--backend needs cpu, metal or auto"; backend="$2"; shift 2 ;;
+    --backend) [ "$#" -ge 2 ] || die "--backend needs cpu-N, metal or auto"; backend="$2"; shift 2 ;;
     --measure-only) measure_only=1; do_run=0; shift ;;
     --part) [ "$#" -ge 2 ] || die "--part needs get, build or measure"; part="$2"; do_run=0; shift 2 ;;
     -h|--help) awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; exit 0 ;;
@@ -92,7 +92,7 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 case "$part" in all|get|build|measure) ;; *) die "--part takes get, build or measure, not '$part'" ;; esac
-case "$backend" in cpu|metal|auto) ;; *) die "--backend takes cpu, metal or auto, not '$backend'" ;; esac
+case "$backend" in cpu-[1-9]|cpu-[1-9][0-9]|metal|auto) ;; *) die "--backend takes cpu-N, metal or auto, not '$backend'" ;; esac
 case "$name" in ''|*[!a-z0-9-]*) die "--name takes small letters, digits and hyphens, not '$name'" ;; esac
 [ "${#only[@]}" -gt 0 ] || only=(--only-testing JarvisUITests/RealModelAgentTests)
 
@@ -120,9 +120,10 @@ release_sha=c22fa36c7808c080f6a859d7e4d532b1fa032f364b22249d04e04ff60c015d71
 # Intel: 1.2.0, the commit Homebrew's formula pins. A commit id proves its content.
 commit=7b923e60af99239b876f33c192b736623ab573cf
 
+# The path of the pinned server; nothing while it is not there.
 pinned_server() {
   if [ "$(uname -m)" = arm64 ]; then
-    find "$cache/llama-$release" -name llama-server -type f 2>/dev/null | head -n 1
+    if [ -d "$cache/llama-$release" ]; then find "$cache/llama-$release" -name llama-server -type f; fi
   elif [ -x "$cache/llama-server-$commit-x86_64" ]; then
     echo "$cache/llama-server-$commit-x86_64"
   fi
@@ -197,6 +198,10 @@ sampler_pid=""
 stop_server() {
   [ -n "$server_pid" ] || return 0
   kill "$server_pid" 2>/dev/null || true
+  # In the middle of a long evaluation the server ends only after it. Nothing is lost with it.
+  local waited=0
+  while [ "$waited" -lt 5 ] && kill -0 "$server_pid" 2>/dev/null; do sleep 1; waited=$((waited + 1)); done
+  kill -KILL "$server_pid" 2>/dev/null || true
   wait "$server_pid" 2>/dev/null || true
   server_pid=""
 }
@@ -206,17 +211,21 @@ finish() {
 }
 trap finish EXIT
 
-# start_server cpu|metal LOGFILE. 127.0.0.1 only; one slot, so every request finds the evaluated
-# system prompt; no thinking: the reply is one JSON object, and a thought before it is lost time.
+# start_server KIND LOGFILE; KIND is cpu-N (N threads) or metal. 127.0.0.1 only; one slot, so every
+# request finds the evaluated system prompt; no thinking: the reply is one JSON object, and a
+# thought before it is lost time.
 # --cache-ram 0: by default the server keeps up to 8 GB of old prompts; with it the process grew
 # to 7.4 GB in five requests, without it to 3.3 GB (Linux, 1.2.0). The system prompt is still
 # reused: the slot's own checkpoints do that, and four are enough for one conversation.
 start_server() {
-  local where=()
-  if [ "$1" = metal ]; then where=(--gpu-layers 999); elif [ "$(uname -m)" = arm64 ]; then where=(--device none); fi
+  local where=(--gpu-layers 999)
+  if [ "$1" != metal ]; then
+    where=(--threads "${1#cpu-}" --threads-batch "${1#cpu-}")
+    if [ "$(uname -m)" = arm64 ]; then where+=(--device none); fi
+  fi
   "$server_program" --model "$model_path" --alias "$model" --host 127.0.0.1 --port "$port" \
     --ctx-size "$context" --parallel 1 --cache-ram 0 --ctx-checkpoints 4 \
-    --reasoning off --no-ui --offline ${where[@]+"${where[@]}"} > "$2" 2>&1 &
+    --reasoning off --no-ui --offline "${where[@]}" > "$2" 2>&1 &
   server_pid=$!
   local waited=0
   # Reading 2.7 GB from a cold disk and the warm-up run take most of this; 180 s is generous.
@@ -243,6 +252,7 @@ start_server() {
 if [ "$do_prepare" -eq 1 ] && [ "$measure_only" -eq 0 ] && { [ "$part" = all ] || [ "$part" = build ]; }; then
   "$here/sim-qa.sh" --build-only --out "$out/build" ${pass[@]+"${pass[@]}"}
   udid="$(cut -d'|' -f3 "$out/build/device.txt")"
+  git -C "$here" log -1 --format='commit %H of %ci' 2>/dev/null | tee "$out/tested.txt" || true
 
   # The tests judge a task by what iOS holds (contacts, calendars, reminders), read with Apple's
   # own frameworks from the test process. Permission is given to that process only, never to
@@ -282,7 +292,13 @@ if [ "$do_prepare" -eq 1 ] && { [ "$part" = all ] || [ "$part" = measure ]; }; t
   python3 -I "$here/real-model-host.py" machine | tee "$out/machine.txt"
   kinds="$backend"
   if [ "$backend" = auto ]; then
-    if [ "$(uname -m)" = arm64 ]; then kinds="cpu metal"; else kinds=cpu; fi
+    # Never every processor: the simulator needs one, and all threads of the model wait for the
+    # slowest. With all four of the Intel Mac a prompt was read at 2 tokens per second, and the
+    # first reply was not there after 10 minutes (run 51680391342).
+    cores="$(sysctl -n hw.ncpu)"
+    kinds="cpu-$((cores - 1))"
+    if [ "$cores" -gt 3 ]; then kinds="cpu-$((cores / 2)) $kinds"; fi
+    if [ "$(uname -m)" = arm64 ]; then kinds="$kinds metal"; fi
   fi
   : > "$out/measure.txt"
   for kind in $kinds; do
@@ -293,7 +309,7 @@ if [ "$do_prepare" -eq 1 ] && { [ "$part" = all ] || [ "$part" = measure ]; }; t
     fi
     stop_server
   done
-  backend="$(sed -n 's/^\([a-z]*\): typical step \([0-9.]*\) s.*/\2 \1/p' "$out/measure.txt" | sort -n | head -n 1 | cut -d' ' -f2)"
+  backend="$(sed -n 's/^\([a-z0-9-]*\): typical step \([0-9.]*\) s.*/\2 \1/p' "$out/measure.txt" | sort -n | head -n 1 | cut -d' ' -f2)"
   [ -n "$backend" ] || die "the model could not be run on this machine, see $out/measure.txt and the llama-measure logs"
   log "the model runs on: $backend"
   echo "$backend" > "$out/backend.txt"

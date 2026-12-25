@@ -23,16 +23,19 @@ public protocol JarvisOpener: Sendable {
 /// Jarvis's own runner from the start of its process to the end: takes its key, opens the port,
 /// opens Jarvis, and keeps the port open.
 ///
-/// - **The key** is made here and leaves this process one way: in the launch environment of the
-///   one app `ids` names. No app named, no key handed out, nothing served. It is kept for the
-///   next start in `secrets` (the runner app's own Keychain), because of the third point.
+/// - **The key** both apps keep never leaves either of them. They come to it through a launch
+///   key (`LaunchKey`): made here for one start of the one app `ids` names, handed over in the
+///   environment of that start, good for one handshake. No app named, no key handed out,
+///   nothing served. The lasting key is kept for the next start in `secrets` (the runner app's
+///   own Keychain), because of the third point.
 /// - **The port comes before the app**: Jarvis looks for its runner as soon as it is in front.
-/// - **Jarvis is started again only when it needs the key.** Handing it over ends a Jarvis that
+/// - **Jarvis is started again only when it needs a key.** Handing one over ends a Jarvis that
 ///   is running, with its model in memory and whatever it was doing. So a runner that has a key
 ///   from before, and a touch on "Open Jarvis" (the runner's screen), first bring Jarvis to the
-///   front as it is; only when it then does not prove the key is it started again with it.
-///   Bringing the runner app to the front, which another app may be able to do, does nothing to
-///   Jarvis.
+///   front as it is; only when it then does not prove the key is it started again. Not
+///   when other apps crowd the port: Jarvis may have the key and not get through, so that is
+///   left to the owner. Bringing the runner app to the front, which another app may be able to
+///   do, does nothing to Jarvis.
 /// - **It goes on by itself.** A port another app holds, or one the system closed, is tried
 ///   again for as long as the process lives (`ListenerRestartPolicy`).
 public actor RunnerHost {
@@ -46,6 +49,9 @@ public actor RunnerHost {
         case openingJarvis
         /// Serving, but the app did not come to the front.
         case jarvisDidNotOpen(id: String)
+        /// Serving, and Jarvis is in front, but others called so often that it may not have got
+        /// through (`RunnerServer.crowdedOutMs`).
+        case jarvisCrowdedOut
         case serving
         /// iOS has taken the permission to see the screen and tap away (`AutomationPermission`).
         /// The port still answers, so that Jarvis can tell the owner.
@@ -61,6 +67,7 @@ public actor RunnerHost {
             case .noPort: "The runner cannot listen"
             case .openingJarvis: "Opening Jarvis…"
             case .jarvisDidNotOpen: "Jarvis did not open"
+            case .jarvisCrowdedOut: "The runner is kept busy"
             case .serving: "The runner is running"
             case .notAllowed: "iOS has stopped the runner"
             case .failed: "The runner could not start"
@@ -74,13 +81,15 @@ public actor RunnerHost {
             case .starting:
                 "This app goes to the background by itself, then Jarvis opens. If your iPhone asks for the passcode, enter it: it allows this app to see the screen and tap for Jarvis."
             case .unknownInstallation(let id):
-                "It is installed as \(id.isEmpty ? "an app without an id" : id). Install Jarvis and the runner again with the same tool, and leave both bundle ids as the tool suggests."
+                "It is installed as \(id.isEmpty ? "an app without an id" : id). Install Jarvis and the runner again, both with iloader or both from a Mac (docs/INSTALL.md), and leave the bundle ids as they come."
             case .noPort(let why):
                 "Another app may be using port \(JarvisRunnerDefaults.port) on this iPhone. The runner keeps trying. (\(why))"
             case .openingJarvis:
                 "If Jarvis does not have the key for this runner yet, it starts again and gets it."
             case .jarvisDidNotOpen(let id):
                 "Is Jarvis installed on this iPhone, as \(id)? Install both apps with the same tool, then tap Open Jarvis."
+            case .jarvisCrowdedOut:
+                "Another app on this iPhone keeps calling the runner. Close apps you do not know in the app switcher. If Jarvis does not recognise the runner, tap Open Jarvis: Jarvis then starts again with the key, and what runs in it ends."
             case .serving:
                 "Tap Open Jarvis to go back to Jarvis. Leave this app open in the background: closing it stops the runner."
             case .notAllowed:
@@ -95,7 +104,7 @@ public actor RunnerHost {
         /// Whether "Open Jarvis" does something now.
         public var canOpenJarvis: Bool {
             switch self {
-            case .serving, .jarvisDidNotOpen: true
+            case .serving, .jarvisDidNotOpen, .jarvisCrowdedOut: true
             case .starting, .unknownInstallation, .noPort, .openingJarvis, .notAllowed, .failed, .stopped: false
             }
         }
@@ -124,26 +133,27 @@ public actor RunnerHost {
     private let clock: @Sendable () -> UInt64
     private let startedMs: UInt64?
     private let processorSeconds: @Sendable () -> Double
+    private let processorLimit: @Sendable () -> (percent: Int, seconds: Int)?
     private let sleep: @Sendable (Duration) async -> Void
     private let onState: @Sendable (State) -> Void
     private let onEvent: @Sendable (RunnerServer.Event) -> Void
 
-    private var key: Redacted<Data>?
     private var server: RunnerServer?
     private var facts: RunnerFactsBook?
     private var portProblem: String?
     private var opening = false
     private var didNotOpen = false
+    private var crowdedOut = false
     /// Between the start and the end of `run`, once there is something to serve.
     private var running = false
     public private(set) var state = State.starting
 
     /// `ids`: worked out in this process from its own package; `runningAs`: its own id, for the
-    /// owner's eyes. `secrets`: where the key is kept between two starts; without one, or when it
-    /// does not answer, every start has a new key. `permission`: the one `runner` reports to.
-    /// `onState`: every change, in order. `onEvent`: the server's events (kinds only, never a key
-    /// or a tree). `startedMs`: when the runner's process was started; with `processorSeconds` it
-    /// goes into `RunnerFacts`.
+    /// owner's eyes. `secrets`: where the lasting key is kept between two starts; without one, or
+    /// when it does not answer, every start of the runner starts Jarvis again. `permission`: the
+    /// one `runner` reports to. `onState`: every change, in order. `onEvent`: the server's events
+    /// (kinds only, never a key or a tree). `startedMs`: when the runner's process was started;
+    /// with `processorSeconds` and `processorLimit` it goes into `RunnerFacts`.
     public init(
         ids: JarvisBundleIds?,
         runningAs: String,
@@ -158,6 +168,7 @@ public actor RunnerHost {
         clock: @escaping @Sendable () -> UInt64 = RunnerUptimeClock.nowMs,
         startedMs: UInt64? = nil,
         processorSeconds: @escaping @Sendable () -> Double = ProcessorTime.used,
+        processorLimit: @escaping @Sendable () -> (percent: Int, seconds: Int)? = ProcessorTime.limit,
         sleep: (@Sendable (Duration) async -> Void)? = nil
     ) {
         self.ids = ids
@@ -173,30 +184,27 @@ public actor RunnerHost {
         self.clock = clock
         self.startedMs = startedMs
         self.processorSeconds = processorSeconds
+        self.processorLimit = processorLimit
         self.sleep = sleep ?? { try? await Task.sleep(for: $0) }
     }
 
-    /// Serves until the task is cancelled. Without an app to serve, or without a key, it
-    /// returns at once and the state says why.
+    /// Serves until the task is cancelled. Without an app to serve, or without random numbers for
+    /// a key, it returns at once and the state says why.
     public func run() async {
         report(.starting)
         guard ids != nil else { return report(.unknownInstallation(runningAs: runningAs)) }
-        let key: Redacted<Data>
-        // Jarvis can have only a key of an earlier start.
-        let jarvisMayHaveIt: Bool
         do {
-            if let kept = keptKey() {
-                (key, jarvisMayHaveIt) = (kept, true)
-            } else {
-                (key, jarvisMayHaveIt) = (try newKey(), false)
-            }
+            _ = try RunnerKey.generate(random)
         } catch {
             return report(.failed(String(describing: error)))
         }
-        let facts = RunnerFactsBook(RunnerFacts(startedMs: startedMs, begunMs: clock()), processorSeconds: processorSeconds)
-        let server = RunnerServer(runner: runner, key: key, random: random, onEvent: onEvent, clock: clock, facts: { facts.now })
+        let keys = secrets.map { ProvisionedRunnerKeySource(store: $0) }
+        // From an earlier start. Jarvis has it too, unless it lost it since.
+        let kept = keys?.runnerKeys()?.lasting
+        let facts = RunnerFactsBook(RunnerFacts(startedMs: startedMs, begunMs: clock()), processorSeconds: processorSeconds,
+                                     processorLimit: processorLimit)
+        let server = RunnerServer(runner: runner, key: kept, random: random, onNewKey: { keys?.keep($0) }, onEvent: onEvent, clock: clock, facts: { facts.now })
         self.facts = facts
-        self.key = key
         self.server = server
         running = true
         permission.onChange { [weak self] in Task { await self?.refresh() } }
@@ -222,7 +230,7 @@ public actor RunnerHost {
                 refresh()
             } else {
                 opened = true
-                await openJarvis(asItIs: jarvisMayHaveIt)
+                await openJarvis(asItIs: kept != nil)
             }
             // Ends with the reason, or without one when the task is cancelled.
             var reason: String?
@@ -241,41 +249,34 @@ public actor RunnerHost {
 
     /// "Open Jarvis" on the runner's screen. Jarvis comes to the front as it is, so a task or
     /// a workflow in it goes on. When it then does not use this runner (it was installed again
-    /// and lost its key, for example), it is started again with the key.
+    /// and lost its key, for example), it is started again with a launch key. So it is when the
+    /// screen has said what that costs.
     public func openJarvis() async {
         guard state.canOpenJarvis else { return }
-        await openJarvis(asItIs: true)
+        await openJarvis(asItIs: state != .jarvisCrowdedOut)
     }
 
-    private func keptKey() -> Redacted<Data>? {
-        guard let secrets else { return nil }
-        return try? ProvisionedRunnerKeySource(store: secrets).runnerKey()
-    }
-
-    private func newKey() throws -> Redacted<Data> {
-        let key = try RunnerKey.generate(random)
-        try? secrets?.write(ProvisionedRunnerKeySource.secretKey, key.reveal().base64EncodedString())
-        return key
-    }
-
-    /// `asItIs`: first without starting it again; when it then does not use this runner, and
-    /// always when `asItIs` is false, it is started with the key.
+    /// `asItIs`: first without starting it again; when it then does not use this runner though
+    /// it could have, and always when `asItIs` is false, it is started with a launch key.
     private func openJarvis(asItIs: Bool) async {
-        guard !opening, let app = ids?.app, let key else { return }
+        guard !opening, let app = ids?.app, let server else { return }
         opening = true
         refresh()
         let sinceMs = clock()
         var front = false
+        crowdedOut = false
         if asItIs, await opener.activate(app) {
             facts?.opened(atMs: clock(), afresh: false)
             front = await jarvisUsesRunner(sinceMs: sinceMs)
+            if !front, let crowded = await server.crowdedOutMs { crowdedOut = crowded >= sinceMs }
         }
-        if !front {
+        if !front, !crowdedOut, let key = try? RunnerKey.generate(random) {
+            await server.expect(launchKey: key)
             front = await opener.launch(app, environment: ProvisionedRunnerKeySource.environment(for: key))
             if front { facts?.opened(atMs: clock(), afresh: true) }
         }
         opening = false
-        didNotOpen = !front
+        didNotOpen = !front && !crowdedOut
         refresh()
     }
 
@@ -301,6 +302,8 @@ public actor RunnerHost {
             report(.openingJarvis)
         } else if didNotOpen {
             report(.jarvisDidNotOpen(id: ids?.app ?? ""))
+        } else if crowdedOut {
+            report(.jarvisCrowdedOut)
         } else {
             report(.serving)
         }

@@ -15,6 +15,8 @@ struct PhoneTestState: Equatable {
     var pad = PhoneTestPad.Mode.hidden
     /// Goes up when the field has to be empty.
     var emptied = 0
+    /// An alert of the test's own page.
+    var alert = PhoneTestPad.Alert.none
     /// The test has ended and the owner has not closed its result yet.
     var showsResult = false
 
@@ -112,6 +114,7 @@ extension AppModel {
         state.problem = phoneTest.problem
         state.pad = phoneTest.pad.mode
         state.emptied = phoneTest.pad.emptied
+        state.alert = phoneTest.pad.alert
         if wasRunning, !state.isRunning { state.showsResult = true }
         if state.isRunning { state.showsResult = false }
         // Only a change redraws the screen, which costs the processor time that is measured.
@@ -132,10 +135,18 @@ extension AppModel {
         }
     }
 
-    /// The model tasks run on, for the test: `nil` when there is none, or it is a server or Apple's.
-    private func phoneTestModel() async -> (any PhoneTestLoad)? {
+    /// The model tasks run on: `nil` when there is none on this iPhone, or it is a server or Apple's.
+    private var phoneTestModelInUse: (id: String, model: UsableModel)? {
         guard !launch.playground, localModelsBuiltIn(), settings.modelBackend == .onDevice, let id = settings.onDeviceModel,
               let model = phoneModels.library.usable(id) else { return nil }
+        return (id, model)
+    }
+
+    /// Whether the test can measure how fast Jarvis thinks.
+    var phoneTestHasModel: Bool { phoneTestModelInUse != nil }
+
+    private func phoneTestModel() async -> (any PhoneTestLoad)? {
+        guard let (id, model) = phoneTestModelInUse else { return nil }
         // Two copies of it do not fit into the memory.
         await phoneModels.runtime.letGo(id)
         if let load = phoneTestParts.model, load.id == id { return load }
@@ -173,7 +184,7 @@ private struct MissingRunner: PhoneRunner {
 
 private struct MissingAppleModel: AppleModelSource {
     func availability() -> AppleModelAvailability { .notSupported }
-    func makeProvider() -> any ModelProvider { AppleModelProvider() }
+    func makeProvider() -> any ModelProvider { AppleModel().makeProvider() }
 }
 
 /// What RootView passes on: where Jarvis is, and the test's own screen over everything while it

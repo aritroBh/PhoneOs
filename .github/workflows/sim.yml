@@ -105,6 +105,7 @@ jobs:
 
       # About 4 minutes on Apple silicon; 19 on an Intel Mac that had nothing in its cache.
       - name: Bootstrap (Rust core, bindings, xcframework)
+        id: bootstrap
         timeout-minutes: 45
         run: Shell/scripts/bootstrap.sh
 
@@ -116,12 +117,17 @@ jobs:
         # and prints the newest crash report, so the log names the suite and the frames.
         run: scripts/host-test.sh
 
+      # A failed host test makes the job red but does not cost the UI tests: Macs are scarce, and
+      # the two say different things.
       - name: Install xcodegen
+        id: xcodegen
+        if: ${{ !cancelled() && steps.bootstrap.outcome == 'success' }}
         run: Shell/scripts/install-xcodegen.sh
 
       # Generates the project, builds for testing, runs the UI tests on a runtime-picked
       # simulator, exports attachments/summary to Shell/build/qa and writes the job summary.
       - name: Simulator QA (xcodegen, build-for-testing, test)
+        if: ${{ !cancelled() && steps.xcodegen.outcome == 'success' }}
         timeout-minutes: 90
         run: Shell/scripts/sim-qa.sh --skip-bootstrap ${{ inputs.tests }}
 
@@ -131,7 +137,9 @@ jobs:
         if: always() && inputs.shard == 'app'
         timeout-minutes: 12
         continue-on-error: true
-        run: Shell/scripts/runner-alone-sim.sh
+        run: |
+          mkdir -p Shell/build/qa
+          Shell/scripts/runner-alone-sim.sh 2>&1 | tee Shell/build/qa/runner-alone.txt
 
       # Failures in the log itself: the planner reads job logs, not artifacts.
       - name: Failure details

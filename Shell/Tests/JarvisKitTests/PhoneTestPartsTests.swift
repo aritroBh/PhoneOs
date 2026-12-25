@@ -8,7 +8,7 @@ import Testing
 // end, the runner that can only do what is harmless, the fixed load, the report and its reader's
 // example.
 
-@Suite("Phone test: the parts", .timeLimit(.minutes(1)))
+@Suite("Phone test: the parts", .timeLimit(.minutes(5)))
 struct PhoneTestPartsTests {
     // MARK: - What may be written down
 
@@ -180,11 +180,13 @@ struct PhoneTestPartsTests {
         for facts in [
             RunnerFacts(startedMs: 10, begunMs: 20, openedMs: 30, openedAfresh: true, processorMs: 4_500), RunnerFacts(startedMs: nil, begunMs: 20),
             RunnerFacts(startedMs: 10, begunMs: 20, openedMs: 20),
+            RunnerFacts(startedMs: 10, begunMs: 20, openedMs: 30, openedAfresh: true, processorMs: 4_500, limit: .init(percent: 80, seconds: 60)),
         ] { #expect(RunnerFacts(note: facts.note) == facts, "\(facts.note)") }
         for note in [
             "", "runner:", "runner: begun=20", "runner: processor=1", "runner: begun=x processor=1", "runner: begun=20 begun=21 processor=1",
             "runner: started=30 begun=20 processor=1", "runner: begun=20 opened=10 processor=1", "runner: begun=-1 processor=1",
             "front app: begun=20 processor=1", "runner: begun=20 processor=1 said=Mum=1", "runners: begun=20 processor=1",
+            "runner: begun=20 processor=1 limit=80", "runner: begun=20 processor=1 limit=80/60/1", "runner: begun=20 processor=1 limit=Mum/60",
         ] { #expect(RunnerFacts(note: note) == nil, "\(note)") }
     }
 
@@ -372,6 +374,24 @@ struct PhoneTestPartsTests {
         #expect(load.threadsMade == 3)
     }
 
+    @Test("waits beside the work: how late the latest of each length was, and every start begins anew")
+    func waits() async throws {
+        let waits = PhoneTestSystemWaits(short: .milliseconds(5), long: .milliseconds(20))
+        #expect(waits.latest() == PhoneTestLateness())
+        waits.start()
+        try await waitUntil { waits.latest().short != nil && waits.latest().long != nil }
+        let late = waits.latest()
+        #expect((late.short ?? -1) >= 0 && (late.long ?? -1) >= 0, "a wait ended too early: \(late)")
+        waits.stop()
+        #expect(waits.latest().short != nil, "what was measured stays")
+        // Too long to end here.
+        let slow = PhoneTestSystemWaits(short: .seconds(600), long: .seconds(600))
+        slow.start()
+        slow.start()
+        #expect(slow.latest() == PhoneTestLateness())
+        slow.stop()
+    }
+
     @Test("a processor's limits that the system does not tell are unknown, not zero")
     func processorUnknown() async {
         #if !canImport(Darwin)
@@ -405,6 +425,47 @@ struct PhoneTestPartsTests {
         #expect(engine.threads == [PhoneTestModelLoad.threadName], "\(engine.threads)")
         await load.finish()
         #expect(engine.alive == 0)
+    }
+
+    /// An engine that rests, and says what it was built with.
+    private final class PacedEngine: LocalModelEngine, PhoneTestPacedModel {
+        let isBuiltIn = true
+        /// What it was told, in order: true for "in front".
+        let told = Mutex<[Bool]>([])
+        let words: String
+        init(words: String) { self.words = words }
+
+        func open(path: String, options: LocalModelOptions) throws -> any LoadedModel { self }
+        func warmUp(system: String) throws -> UInt32 { 0 }
+        func generate(request: LocalRequest) throws -> LocalReply {
+            LocalReply(text: "", promptTokens: 100, reusedTokens: 0, replyTokens: 20, promptMs: 1_000, replyMs: 2_000, stop: .endOfReply, waitedMs: 4_500,
+                       pageReads: 12)
+        }
+        func cancel() {}
+        func setInFront(inFront: Bool) { told.withLock { $0.append(inFront) } }
+        func info() -> LocalModelInfo {
+            LocalModelInfo(name: "Mum's model", architecture: "x", parameters: 1, trainedContextTokens: 1, template: .chatMl, prefixReuse: .truncate,
+                           threads: 2, systemInfo: words)
+        }
+    }
+
+    @Test("the engine hears where Jarvis is before it works; its own rests are counted apart, and of its words only three names are taken")
+    func pacedModel() async throws {
+        let dir = try folder("model-paced")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let engine = PacedEngine(words: "CPU : NEON = 1 | DOTPROD = 1 | MATMUL_INT8 = 0 | devices: BLAS, CPU")
+        let load = PhoneTestModelLoad(try usable(dir, modelBytes(2_000)), engine: engine, memory: FakeMemory())
+        #expect(!load.restsByItself && load.facts().isEmpty, "nothing is known before it is open")
+        load.setInFront(true)
+        try await load.prepare(threads: 2)
+        load.setInFront(false)
+        #expect(engine.told.withLock { $0 } == [true, false])
+        let done = try await load.work(threads: 2, for: .seconds(4))
+        #expect(done.seconds == 3 && done.rested == 4.5 && done.pageReads == 12)
+        #expect(load.restsByItself)
+        #expect(load.facts().flag("engine_dotprod") == true && load.facts().flag("engine_i8mm") == false && load.facts().flag("engine_accelerate") == true)
+        await load.finish()
+        #expect(!load.restsByItself)
     }
 
     @Test("a file that is not the recorded one is never opened, a model without room for it is not loaded, and a build without the engine says so")

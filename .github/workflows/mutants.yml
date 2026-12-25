@@ -23,6 +23,7 @@ on:
           - jarvis-memory
           - jarvis-observe
           - jarvis-skills
+          - jarvis-backup
           - jarvis-viewer
           - jarvis-proto
           - jarvis-ffi

@@ -43,13 +43,21 @@ struct PhoneTestView: View {
             .padding(Theme.gutter)
             .frame(maxWidth: .infinity, alignment: .leading)
             .card()
-            Text("The test touches only the search field of Settings, a page of its own and an empty page in Safari. It opens no messages, photos or accounts. The report has numbers, times and versions in it, and nothing that was on your screen.")
-                .font(Theme.meta)
-                .foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 4)
+            if !model.phoneTestHasModel {
+                note("There is no model on this iPhone yet. With one (Control, On-device model) the test also says how fast Jarvis thinks here. It works without.")
+                    .accessibilityIdentifier("phoneTest.noModel")
+            }
+            note("The test touches only the search field of Settings, a page of its own and an empty page in Safari. It opens no messages, photos or accounts. The report has numbers, times and versions in it, and nothing that was on your screen.")
                 .accessibilityIdentifier("phoneTest.promise")
         }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(Theme.meta)
+            .foregroundStyle(Theme.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 4)
     }
 
     private func numbered(_ number: Int, _ text: String) -> some View {
@@ -155,6 +163,7 @@ struct PhoneTestRunView: View {
             .screenBackground()
             if state.pad != .hidden { PhoneTestPadView(pad: model.phoneTest.pad, mode: state.pad, emptied: state.emptied) }
         }
+        .modifier(PhoneTestAlert(pad: model.phoneTest.pad, alert: state.alert))
     }
 
     @ViewBuilder private var page: some View {

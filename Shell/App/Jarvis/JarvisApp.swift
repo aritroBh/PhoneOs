@@ -56,6 +56,8 @@ struct RootView: View {
                 .tabItem { Label("Control", systemImage: JarvisIcon.rules.rawValue) }
                 .tag(AppTab.control)
         }
+        // On every page: the keyboard covers the tab bar, and a drag on the page puts it away.
+        .scrollDismissesKeyboard(.immediately)
         // Which skill, or the values a skill needs (from Ask or a skill's Run now). The run
         // starts once the sheet is gone: a full-screen cover cannot start while a sheet is
         // still being dismissed.
@@ -65,23 +67,14 @@ struct RootView: View {
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
         }
-        // The run view covers the tabs (the tab bar is hidden while Jarvis acts). The first run
-        // has its own: nothing can come up here under it.
+        // The run view covers the tabs (the tab bar is hidden while Jarvis acts), and so does the
+        // Away screen. The first run has its own: nothing can come up here under it.
         .runCover(active: !model.setup.isFirstRunOpen)
-        .ownerPrompts(active: model.covers.shown == nil && model.awayPhase == .off && !model.setup.isFirstRunOpen)
-        // Away mode: the explanation the first time, then the black screen.
-        .fullScreenCover(isPresented: Binding(
-            get: { model.awayPhase != .off && !model.showingRun },
-            set: { presented in if !presented { model.exitAway() } }
-        )) {
-            AwayModeView()
-                .environmentObject(model)
-                .preferredColorScheme(.dark)
-        }
+        .ownerPrompts(active: model.covers.shown == nil && !model.setup.isFirstRunOpen)
         .onChange(of: scenePhase) { _, phase in
             model.sceneBecameActive(phase == .active)
         }
-        .onAppear { model.launch.gallery.applyTraits() }
+        .onAppear { if model.launch.gallery.isPictured { GalleryRemote.listen() } }
         // Voice's scene, from the first phase on: active, covered (inactive) or background.
         .onChange(of: scenePhase, initial: true) { _, phase in
             model.voiceSceneChanged(phase)
@@ -92,7 +85,6 @@ struct RootView: View {
         .setupScreens(tab: $tab)
         .modifier(OpenedBackupScene(active: !model.showingRun && !model.showingWorkflowRun && model.awayPhase == .off
             && !model.setup.isFirstRunOpen))
-        // [voice background] scene
         .task {
             await model.refresh()
             model.startSchedulerLoop()
@@ -101,29 +93,67 @@ struct RootView: View {
     }
 }
 
-/// The run view over what is open: a task's, or a workflow's (the step chain, with the session
-/// inside). One cover for both: where a workflow starts over a task's open result only its
-/// content changes, while a second cover could not come up as long as the first is being
-/// dismissed. Applied to the root and to the first run; only one of them is active at a time.
+/// What lies over everything else: the run view of a task, or of a workflow (the step chain, with
+/// the session inside), or the Away screen (the explanation the first time, then the black
+/// screen). One cover for all of them: where a workflow starts over a task's open result, or in
+/// Away mode, only its content changes, while a second cover could not come up as long as the
+/// first is being dismissed.
 struct RunCover: ViewModifier {
     @EnvironmentObject private var model: AppModel
     var active: Bool
+    /// How many covers there are below it.
+    var above = 0
+    /// Not asked for, for a moment, so that it can be asked for anew.
+    @State private var paused = false
+
+    private var wanted: Bool { active && model.covers.shown != nil }
 
     func body(content: Content) -> some View {
-        content.fullScreenCover(isPresented: Binding(
-            get: { active && model.covers.shown != nil },
-            set: { presented in if !presented, active { model.dismissCover() } }
-        )) {
-            Group {
-                switch model.covers.last {
-                case .task: RunView()
-                case .workflow: WorkflowRunView()
+        content
+            .fullScreenCover(isPresented: Binding(
+                get: { wanted && !paused },
+                set: { presented in if !presented, wanted, !paused { model.dismissCover() } }
+            )) {
+                Group {
+                    switch model.covers.last {
+                    case .task: RunView()
+                    case .workflow: WorkflowRunView()
+                    case .away: AwayModeView()
+                    }
+                }
+                .environmentObject(model)
+                .preferredColorScheme(.dark)
+            }
+            // iOS drops a cover that is asked for while something else is up (a sheet, "Delete?",
+            // the file picker) and does not come back to it: the run would go on with no view, no
+            // question and no Stop, and so would every later one. So it is asked for again once
+            // nothing is up.
+            .task(id: wanted && model.appIsActive) {
+                while wanted, model.appIsActive, !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1))
+                    guard !Task.isCancelled, wanted, Presented.count == above else { continue }
+                    paused = true
+                    try? await Task.sleep(for: .milliseconds(50))
+                    paused = false
                 }
             }
-            .environmentObject(model)
-            .preferredColorScheme(.dark)
-        }
     }
+}
+
+/// What lies over the window's own screen now, whoever put it there: sheets and covers of
+/// SwiftUI, questions and pickers of iOS.
+@MainActor
+enum Presented {
+    private static var stack: [UIViewController] {
+        let roots = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).compactMap(\.rootViewController)
+        return roots.map { root in Array(sequence(first: root, next: \.presentedViewController).dropFirst()) }
+            .max { $0.count < $1.count } ?? []
+    }
+
+    static var count: Int { stack.count }
+
+    /// A question like "Delete this workflow?" is in front.
+    static var isQuestion: Bool { stack.last is UIAlertController }
 }
 
 /// Presents the pending confirmation or question as a bottom sheet. Applied to the root
@@ -158,8 +188,8 @@ struct OwnerPrompts: ViewModifier {
 }
 
 extension View {
-    func runCover(active: Bool) -> some View {
-        modifier(RunCover(active: active))
+    func runCover(active: Bool, above: Int = 0) -> some View {
+        modifier(RunCover(active: active, above: above))
     }
 
     func ownerPrompts(active: Bool) -> some View {

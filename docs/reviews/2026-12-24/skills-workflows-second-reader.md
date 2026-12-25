@@ -6,14 +6,14 @@ Somebody who did not write `skills-workflows.md` ran or traced each of its findi
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| WF-17 | medium | "Only continue if" below "Ask you" is preset to the last task, not to the answer: the owner says No and the task runs | reported |
+| WF-17 | medium | "Only continue if" below "Ask you" is preset to the last task, not to the answer: the owner says No and the task runs | fixed in a862136d (`ConditionPresetTests`, `a_question_whose_answer_nothing_looks_at_is_warned_about`) |
 | WF-18 | high | A single character is never part of a learned routine's key: "offset to -5" replays "offset to 5", "Search for C++" replays "Search for C" | reported |
 | WF-19 | medium | Symbols at the edge of a value are lost without a question: 5% becomes 5, @sam becomes sam, €15 becomes 15 | reported |
 | WF-20 | medium | An emoji is not in the key: the request with another emoji replays the first one | reported |
 | WF-21 | medium | Phrases that differ only in a sign are the same phrase: "volume +" also runs for "volume -" | reported |
-| WF-22 | low | With the proposed fix alone a clock that was ahead by exactly the time to the next run still loses that run | reported |
-| WF-23 | low | A workflow saved while the clock was ahead never runs until that date, while the list says "Next run tomorrow" | reported |
-| WF-24 | medium | A run that starts while an editor is open is probably invisible, and so is its question (needs a check on the Mac) | reported |
+| WF-22 | low | With the proposed fix alone a clock that was ahead by exactly the time to the next run still loses that run | fixed in 83967fbc (`aheadByOneRun`, `firstCheckInTheMinute`, `damagedOneDayAhead`) |
+| WF-23 | low | A workflow saved while the clock was ahead never runs until that date, while the list says "Next run tomorrow" | fixed in 1be5a9d (`savedAhead`) |
+| WF-24 | medium | A run that starts while an editor is open is probably invisible, and so is its question (needs a check on the Mac) | fixed in 8ee18aa (a bar in open sheets shows the run and its question) and 4a3b39c (the cover comes up once the sheet is closed); UI tests `testWorkflowBehindAnOpenFormComesUpAfterIt`, `testWorkflowUnderAQuestionComesUpAfterIt` |
 
 **WF-17.** Shell/Sources/JarvisKit/Workflows/WorkflowDraft.swift:202 (form: Shell/App/Jarvis/Views/WorkflowsView.swift:577 and 807-815), medium: a new "Only continue if" step is preset to "That worked", also directly below an "Ask you" step, where it reads as if it meant the answer. It means the last task (core/jarvis-skills/src/run.rs:353-356 and 535). Steps [Task "Check the weather", Ask you "Text Sam that I walk?", Only continue if (preset), Task "Text Sam I'm walking"]: the owner taps No and the last task starts anyway (a send still asks). With the question as the first step the owner taps Yes and the run stops with "the last step succeeded" did not hold. Ran both in the core; warnings are empty. Fix: preset "You said yes" when the step before is Ask you, and warn about a result condition with no task or skill step before it and a yes condition with no question before it.
 

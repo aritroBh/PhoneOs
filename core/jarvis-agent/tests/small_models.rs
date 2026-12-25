@@ -17,7 +17,7 @@ use std::rc::Rc;
 
 use common::*;
 use jarvis_memory::MemoryStore;
-use jarvis_proto::fixtures::{node, rect, screen, text, IPHONE_SIZE};
+use jarvis_proto::fixtures::{node, rect, screen, settings_screen, text, IPHONE_SIZE};
 use jarvis_proto::{
     Action, OutcomeStatus, RiskCategory, Role, RunnerCommand, Screen, SessionConfig, SkillContext,
     UiNode,
@@ -276,7 +276,9 @@ fn an_unknown_icon_asks_first_with_its_label() {
         first_use_config(),
         "Search for weather",
         MemoryStore::new(),
-        Phone::still(search),
+        // The search field shows what is typed (it stayed empty before: that a search field
+        // shows no text now means that nothing arrived, and Return is not pressed).
+        Phone::typing(search),
         Script::model(&[submit, "{\"action\":\"fail\"}"]).decisions(&[true, false]),
     );
     // Eighteenth review (E6, rule changed): the Spotlight screen is a read and a search's
@@ -479,7 +481,9 @@ fn a_loop_on_a_changing_screen_is_warned_twice_then_stopped() {
 
 /// The eval's other loop: the same message typed again and again into the same field.
 /// Typed-text verification accepts each (the text is appended after the prior text), so
-/// it is the repeat rule that sees it.
+/// it is the repeat rule that sees it. The field starts with a greeting: a field that holds
+/// exactly the text is refused at the second try already (`typing_feedback.rs`), before the
+/// repeat rule has anything to count.
 #[test]
 fn typing_the_same_text_into_the_same_field_again_is_a_loop() {
     let compose = |value: &str| {
@@ -503,7 +507,7 @@ fn typing_the_same_text_into_the_same_field_again_is_a_loop() {
             true,
         )
     };
-    let phone = Phone::new(compose(""), move |cmd, s: &Screen| match cmd {
+    let phone = Phone::new(compose("Hi! "), move |cmd, s: &Screen| match cmd {
         RunnerCommand::TypeText { text, .. } => {
             let prior = jarvis_observe::compact(s).elements[0]
                 .value
@@ -523,7 +527,7 @@ fn typing_the_same_text_into_the_same_field_again_is_a_loop() {
     );
     let third = &run.requests[3].user;
     assert!(
-        third.contains("field now \"running laterunning laterunning"),
+        third.contains("field now \"Hi!running laterunning laterunn"),
         "{third}"
     );
     assert!(third.contains("3 times in a row"), "{third}");
@@ -814,4 +818,124 @@ fn done_right_after_a_failed_step_is_failed() {
     );
     // Not the session's business: whether a summary is true when the last step worked.
     let _ = Action::Look;
+}
+
+/// Back and forth between two screens: each tap works, so nothing counted as stuck until the
+/// third round. Back on a screen it has left, the model reads what it did there; a screen it has
+/// not left says nothing of the kind.
+#[test]
+fn a_screen_seen_before_says_what_was_done_there() {
+    let phone = Phone::new(settings_screen(), |cmd, s: &Screen| {
+        if taps(cmd, s, "Wi-Fi, HomeNet") {
+            Transition::Go(wifi_screen(true))
+        } else if taps(cmd, s, "Settings") {
+            Transition::Go(settings_screen())
+        } else {
+            Transition::Stay
+        }
+    });
+    let wifi = tap("Wi-Fi, HomeNet", &settings_screen());
+    let back = tap("Settings", &wifi_screen(true));
+    let run = run(
+        config(),
+        "Which network is this phone on?",
+        MemoryStore::new(),
+        phone,
+        Script::model(&[
+            &wifi,
+            &back,
+            &wifi,
+            r#"{"action":"done","summary":"HomeNet"}"#,
+        ])
+        .decisions(&[true, true]),
+    );
+    let notes: Vec<bool> = run
+        .requests
+        .iter()
+        .map(|r| r.user.contains("You were on this same screen before"))
+        .collect();
+    assert_eq!(notes, [false, false, true, true]);
+    let third = &run.requests[2].user;
+    assert!(
+        third.contains("did there: tap [4] \"Wi-Fi, HomeNet\". Do something else now"),
+        "{third}"
+    );
+}
+
+/// "Trash" in an open mail deletes it and leads back to the list. Told only "now in Mail >
+/// Inbox", a model looked for the mail again, found an older one of the same sender and deleted
+/// that too. The step says what went from the list.
+#[test]
+fn a_step_back_says_what_changed_there() {
+    let inbox = |rows: &[&str]| {
+        let mut kids = vec![text("Inbox", rect(16.0, 70.0, 200.0, 30.0))];
+        for (row, y) in rows.iter().zip((0..).map(|i| 140.0 + 60.0 * f64::from(i))) {
+            kids.push(node(Role::Cell, row, rect(0.0, y, 393.0, 60.0)));
+        }
+        screen("com.apple.mobilemail", "Mail", root("Mail", kids), false)
+    };
+    let mail = || {
+        let kids = vec![
+            text("Trail weekly", rect(16.0, 70.0, 200.0, 30.0)),
+            text("12 ridge walks", rect(16.0, 200.0, 300.0, 30.0)),
+            node(Role::Button, "Archive", rect(20.0, 780.0, 44.0, 44.0)),
+            node(Role::Button, "Move", rect(120.0, 780.0, 44.0, 44.0)),
+        ];
+        screen("com.apple.mobilemail", "Mail", root("Mail", kids), false)
+    };
+    let all = ["Hannah", "Trail weekly, 12 ridge walks", "Power company"];
+    let phone = Phone::new(inbox(&all), move |cmd, s: &Screen| {
+        if taps(cmd, s, all[1]) {
+            Transition::Go(mail())
+        } else if taps(cmd, s, "Archive") {
+            Transition::Go(inbox(&[all[0], all[2]]))
+        } else {
+            Transition::Stay
+        }
+    });
+    let run = run(
+        config(),
+        "Archive the Trail weekly mail",
+        MemoryStore::new(),
+        phone,
+        Script::model(&[&tap(all[1], &inbox(&all)), &tap("Archive", &mail()), DONE])
+            .decisions(&[true; 4]),
+    );
+    let u = run.last_user();
+    assert!(
+        u.contains(
+            "-> ok; now in Mail > Inbox; since last time there: gone Cell \"Trail weekly, 12 ridge walks\""
+        ),
+        "{u}"
+    );
+}
+
+/// A model that did not find the answer gave the owner's question back as the summary of `done`,
+/// which was reported as a success. It is told once; an answer ends the task, and so does the
+/// same summary given again.
+#[test]
+fn the_question_itself_is_no_answer() {
+    let ends = |replies: &[&str]| {
+        run(
+            config(),
+            "Jonas wrote something, what does he want?",
+            MemoryStore::new(),
+            Phone::still(settings_screen()),
+            Script::model(replies),
+        )
+    };
+    let done = |s: &str| format!(r#"{{"thought":"x","action":"done","summary":"{s}"}}"#);
+    let echo = done("Jonas wrote something. What does he want?");
+    let answer = done("He wants to borrow the drill");
+    let r = ends(&[&echo, &answer]);
+    assert!(
+        r.last_user()
+            .contains("not done: this is the owner's question, not its answer"),
+        "{}",
+        r.last_user()
+    );
+    assert_eq!(r.outcome.status, OutcomeStatus::Success);
+    assert_eq!(r.outcome.summary, "He wants to borrow the drill");
+    assert_eq!(ends(&[&answer]).infers(), 1);
+    assert_eq!(ends(&[&echo, &echo]).infers(), 2);
 }

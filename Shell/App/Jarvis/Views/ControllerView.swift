@@ -85,7 +85,7 @@ struct ControllerView: View {
             host = known
             port = String(knownPort)
         }
-        .confirmationDialog("Forget this phone?", isPresented: $confirmingForget, titleVisibility: .visible) {
+        .alert("Forget this phone?", isPresented: $confirmingForget) {
             Button("Forget", role: .destructive) { model.controllerForget() }
                 .accessibilityIdentifier("controller.confirmForget")
             Button("Cancel", role: .cancel) {}
@@ -355,7 +355,7 @@ struct ControllerView: View {
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityIdentifier("controller.noStart")
             }
-            if state.isBusy {
+            if state.hasTask {
                 Button {
                     error = model.controllerStop()
                 } label: {
@@ -445,7 +445,7 @@ struct ControllerView: View {
                 .padding(Theme.gutter)
                 .card()
             }
-            Text("You see outlines of the screen, where Jarvis taps, and what it does. Never pictures, passwords or the lock screen.")
+            Text("You see a drawing of the screen, where Jarvis taps, and each step in words. Never pictures, passwords or the lock screen.")
                 .font(Theme.meta)
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)

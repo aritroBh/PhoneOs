@@ -24,9 +24,9 @@ final class AudioEvents: Sendable {
 struct AudioSessionCoordinatorTests {
     typealias Configuration = AudioSessionConfiguration
 
-    private func make() async -> (AudioSessionCoordinator, SimulatedAudioSession) {
+    private func make(clock: any MonotonicClock = SystemMonotonicClock()) async -> (AudioSessionCoordinator, SimulatedAudioSession) {
         let phone = SimulatedAudioSession()
-        let coordinator = AudioSessionCoordinator(port: phone)
+        let coordinator = AudioSessionCoordinator(port: phone, clock: clock)
         await coordinator.start()
         return (coordinator, phone)
     }
@@ -243,6 +243,42 @@ struct AudioSessionCoordinatorTests {
         #expect(!phone.now.log.contains("silence on"), "\(phone.now.log)")
     }
 
+    /// The same without any report: only the place in the sound tells it.
+    @Test("silence that stands still between two looks starts anew; two looks at the same moment say nothing")
+    func standsStill() async throws {
+        let clock = ManualClock()
+        let (coordinator, phone) = await make(clock: clock)
+        try await coordinator.claim(.stayingAwake)
+        func starts() -> Int { phone.now.log.filter { $0 == "silence on" }.count }
+        await coordinator.check()
+        phone.set { $0.playerIsDeaf = true }
+        // A player moves on in steps: the same place a moment later is no news.
+        clock.advance(by: .milliseconds(100))
+        await coordinator.check()
+        #expect(starts() == 1)
+        clock.advance(by: .seconds(1))
+        await coordinator.check()
+        clock.advance(by: .seconds(1))
+        await coordinator.check()
+        #expect(starts() == 2)
+        #expect(phone.now.keepsRunning)
+        for _ in 0..<10 {
+            clock.advance(by: .seconds(1))
+            await coordinator.check()
+        }
+        #expect(starts() == 2, "one that moves on is left alone")
+
+        // Voice alone plays no silence: nothing to look at.
+        await coordinator.release(.stayingAwake)
+        try await coordinator.claim(.voiceSpeaking)
+        phone.set { $0.playerIsDeaf = true }
+        for _ in 0..<3 {
+            clock.advance(by: .seconds(1))
+            await coordinator.check()
+        }
+        #expect(starts() == 2)
+    }
+
     @Test("a restart of the audio service reads as an interruption that is over")
     func servicesReset() async throws {
         let (coordinator, phone) = await make()
@@ -293,7 +329,7 @@ struct AudioSessionCoordinatorTests {
             #expect(now.playsSilence == claims.contains(.stayingAwake), "seed \(seed), step \(step)")
             if now.isActive { #expect(now.category == applied.category && now.options == applied.options) }
         }
-        await coordinator.release(.stayingAwake, .voiceListening, .voiceSpeaking)
+        for claim in AudioClaim.allCases { await coordinator.release(claim) }
         #expect(!phone.now.isActive && !phone.now.playsSilence)
         #expect(!phone.now.otherAppWaits && !phone.now.otherAppIsLowered, "seed \(seed): other apps were never told to go on")
     }

@@ -1202,7 +1202,9 @@ fn spotlight_rules_leave_unrelated_apps_alone() {
             // typed unasked; this test is about what follows the typing).
             &task,
             MemoryStore::new(),
-            Phone::still(spotlight(None, &[])),
+            // The search field shows what is typed (it stayed empty before: that a search
+            // field shows no text now means that nothing arrived, and Return is not pressed).
+            Phone::typing(spotlight(None, &[])),
             Script::model(&[
                 &format!(r#"{{"action":"type","text":"{text}","submit":true}}"#),
                 r#"{"action":"done","summary":"searched"}"#,
@@ -1238,7 +1240,7 @@ fn spotlight_rules_leave_unrelated_apps_alone() {
         c,
         "Open Mail",
         MemoryStore::new(),
-        Phone::still(spotlight(None, &[])),
+        Phone::typing(spotlight(None, &[])),
         Script::model(&[
             r#"{"action":"type","text":"Mail","submit":true}"#,
             r#"{"action":"fail","reason":"x"}"#,

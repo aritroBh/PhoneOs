@@ -68,6 +68,8 @@ public final class PhoneTestRunner: Sendable {
     struct Look: Sendable, Equatable {
         var place: Place
         var milliseconds: Double
+        /// Counts the looks.
+        var number = 0
         var elements = 0
         var depth = 0
         /// Of every label, value and placeholder.
@@ -88,8 +90,17 @@ public final class PhoneTestRunner: Sendable {
         var typed: Typed?
         /// The highest number of the test's Live Activity on the screen.
         var activityNumber: Int?
+        /// The deepest level of the test's own deep page that was read.
+        var level: Int?
         /// What the runner says about itself.
         var facts: RunnerFacts?
+
+        /// The milliseconds of processor time one look has cost the runner since `earlier`, with
+        /// what it did in between. iOS limits them like Jarvis's.
+        func cost(since earlier: Look) -> Double? {
+            guard number > earlier.number, let before = earlier.facts?.processorMs, let after = facts?.processorMs, after >= before else { return nil }
+            return Double(after - before) / Double(number - earlier.number)
+        }
     }
 
     /// The two signals the runner judges the lock by (`LockSignals`).
@@ -149,6 +160,7 @@ public final class PhoneTestRunner: Sendable {
 
     private struct State {
         var contact = Contact()
+        var looks = 0
         var answersNow = false
         /// Where the search field of Settings was in the last look.
         var searchField: Rect?
@@ -217,10 +229,14 @@ public final class PhoneTestRunner: Sendable {
 
     func look() async throws(PhoneTestProblem) -> Look {
         let (seen, milliseconds) = try await timed { try await $0.snapshot(includeScreenshot: false) }
-        state.withLock { $0.contact.permissionGone = false }
+        let number = state.withLock { s in
+            s.contact.permissionGone = false
+            s.looks += 1
+            return s.looks
+        }
         guard let root = seen.root else { throw .failed }
         let place = place(of: seen, root)
-        var look = Look(place: place, milliseconds: milliseconds)
+        var look = Look(place: place, milliseconds: milliseconds, number: number)
         look.width = seen.screenSize.width
         look.height = seen.screenSize.height
         look.keyboard = seen.keyboardVisible
@@ -236,6 +252,9 @@ public final class PhoneTestRunner: Sendable {
             for text in [node.label, node.value, node.placeholder] { look.characters += text?.count ?? 0 }
             if case .searchField = node.role { fields.append(node) }
             if case .webView = node.role { pages.append(node.frame) }
+            if place == .jarvis, let level = PhoneTestPad.namedLevels.last(where: { PhoneTestPad.levelText($0) == node.label }) {
+                look.level = max(look.level ?? level, level)
+            }
             if place == .home, let number = Self.activityNumber(in: node.label) ?? Self.activityNumber(in: node.value) {
                 look.activityNumber = max(look.activityNumber ?? number, number)
             }
@@ -374,8 +393,8 @@ public final class PhoneTestRunner: Sendable {
         if error is CancellationError { return .stopped }
         // A command that never left Jarvis says so around the reason.
         return switch ((error as? CommandNotSent)?.underlying ?? error) as? JarvisRunnerError {
-        case .notProvisioned, .unreachable, .unauthenticated: .noRunner
-        case .timedOut: .tookTooLong
+        case .notProvisioned, .unreachable, .turnedAway, .unauthenticated: .noRunner
+        case .timedOut, .busy: .tookTooLong
         case .runnerFailed(let why): why == gone ? .permissionGone : .refused
         case .protocolError, nil: .failed
         }

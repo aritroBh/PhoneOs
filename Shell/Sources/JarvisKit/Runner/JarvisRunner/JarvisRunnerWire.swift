@@ -9,11 +9,17 @@ public enum JarvisRunnerError: Error, Equatable, Sendable, CustomStringConvertib
     case notProvisioned
     /// Nothing answered, or the connection broke.
     case unreachable(String)
+    /// The runner's port took the connection and closed it before the runner had proved the
+    /// key and answered the hello, again and again. Nothing of a request was sent.
+    case turnedAway
     /// Something answered on the runner's port but could not prove the key: another app
     /// may hold the port. Treated as no runner at all; nothing it said is used.
     case unauthenticated
     /// The runner did not answer within the deadline (the connection is dropped).
     case timedOut(operation: String, after: Duration)
+    /// The phone has not come back from a call (`operation`, on `app` when it is one app's
+    /// matter), this one or an earlier one it had to wait for. Nothing was changed by it.
+    case busy(operation: String, app: String?, since: Duration)
     /// The runner answered that it could not do it (its own call threw).
     case runnerFailed(String)
     /// The runner's answer broke the protocol (the connection is dropped).
@@ -25,10 +31,14 @@ public enum JarvisRunnerError: Error, Equatable, Sendable, CustomStringConvertib
             "Jarvis's runner has no key on this phone yet (start the Jarvis runner once)"
         case .unreachable(let why):
             "Jarvis's runner is unreachable: \(why)"
+        case .turnedAway:
+            "Jarvis's runner does not get to answer: its port closes every connection at once"
         case .unauthenticated:
             "the program on the runner's port could not prove it is Jarvis's runner; it was ignored"
         case .timedOut(let operation, let after):
             "Jarvis's runner did not answer \(operation) within \(after)"
+        case .busy(let operation, let app, let since):
+            "\(app ?? "the phone") has not answered Jarvis's runner for \(since.components.seconds) s (\(operation))"
         case .runnerFailed(let why):
             "Jarvis's runner could not do it: \(why)"
         case .protocolError(let why):

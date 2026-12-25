@@ -8,7 +8,9 @@
     clippy::indexing_slicing
 )]
 
-use jarvis_agent::{parse_model_output, ParseError};
+use jarvis_agent::{action_gbnf_for, parse_model_output, Offer, ParseError};
+use jarvis_llm::{LocalModel, ModelOptions, Request, Stop, Template};
+use jarvis_proto::Action;
 use jarvis_sim::cli::main_with;
 use serde_json::Value;
 
@@ -145,4 +147,67 @@ fn three_tasks_through_the_engine() {
             "{model}: only {later_steps} steps after a first"
         );
     }
+}
+
+/// llama.cpp's own reading of the core's grammar against the core's parser: a model that
+/// chooses almost at random goes into every corner of the grammar. Each reply that comes to
+/// its end is an action on an element the screen has, and none is refused.
+#[test]
+#[ignore = "needs llama.cpp and a model file: .github/workflows/llm.yml"]
+fn whatever_the_grammar_lets_a_model_write_is_read() {
+    let dir = std::env::var("JARVIS_LLM_MODELS").expect("JARVIS_LLM_MODELS names the models");
+    let options = ModelOptions {
+        context_tokens: 512,
+        threads: 0,
+        template: Template::ChatMlNoThink,
+        repack_weights: false,
+        accelerate_spreads: false,
+    };
+    let file = std::path::Path::new(&dir).join("Qwen3-0.6B-Q4_K_M.gguf");
+    let model = LocalModel::open(&file, &options).unwrap();
+    // Not held to what iOS allows an app in the background: with its rests this takes minutes.
+    model.set_in_front(true);
+    let mut finished = 0;
+    for (elements, seeds) in [(3, 0..12), (150, 12..24)] {
+        let offer = Offer {
+            elements,
+            tools: true,
+            vision: true,
+            picture: true,
+        };
+        for seed in seeds {
+            let request = Request {
+                system: "You operate a phone.".to_owned(),
+                user: "What next?".to_owned(),
+                grammar: Some(action_gbnf_for(offer)),
+                max_reply_tokens: 120,
+                temperature: 2.5,
+                seed,
+            };
+            let reply = model.generate(&request).unwrap();
+            println!("{elements} {seed} {:?} {}", reply.stop, reply.text);
+            if reply.stop != Stop::EndOfReply {
+                continue;
+            }
+            finished += 1;
+            let action = parse_model_output(&reply.text)
+                .unwrap_or_else(|e| panic!("{e}: {}", reply.text))
+                .action;
+            let element = match action {
+                Action::Tap { element }
+                | Action::LongPress { element, .. }
+                | Action::Clear { element } => Some(element),
+                Action::Type { element, .. }
+                | Action::Scroll { element, .. }
+                | Action::Swipe { element, .. } => element,
+                _ => None,
+            };
+            assert!(
+                element.is_none_or(|n| (1..=elements).contains(&n)),
+                "{}",
+                reply.text
+            );
+        }
+    }
+    assert!(finished >= 12, "only {finished} replies came to their end");
 }

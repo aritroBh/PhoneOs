@@ -33,7 +33,8 @@
 //! `switch`), `role` (any runner type name, default `other`), `label`, `value`,
 //! `placeholder`, `frame`, `h`, `when` (visible if the expression is true), `enabled`,
 //! `selected`, `on_tap`, `on_submit`, `bind` (state variable edited by typing; makes the
-//! element a text input that takes focus when tapped), `secure`, `layout`, `gap`, `scroll`,
+//! element a text input that takes focus when tapped), `input` (how that input treats what is
+//! typed: `format`, `max`, `on_full`, `shows`, see [`crate::input`]), `secure`, `layout`, `gap`, `scroll`,
 //! `for_each`, `item`, `switch` (state variable shown as an on/off switch inside a row),
 //! `opaque` (swallows taps that reach it), `reveal`, `actions` and `on_full_swipe` (a row's
 //! swipe actions, see [`ElementDef::reveal`]) and `children`.
@@ -56,6 +57,7 @@
 //! | `alert` | `id` | show an alert from `alerts` |
 //! | `dismiss` | | close the alert |
 //! | `launch` | `app` | bring another app to the front |
+//! | `focus` | `id` | the keyboard goes to the input with this id (code boxes) |
 //! | `if` | `cond`, `then`, `else` | conditional effects |
 //! | `after` | `ms`, `then` | effects after a delay |
 //! | `banner` | `ms` | a notification banner over the app |
@@ -78,6 +80,13 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+use crate::input::InputDef;
+
+/// Whether an input has no manners of its own (then it is not written out).
+fn is_plain(input: &InputDef) -> bool {
+    *input == InputDef::default()
+}
 
 /// How an app's screens are drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -194,6 +203,10 @@ pub struct ElementDef {
     pub on_submit: Vec<Effect>,
     /// State variable edited by typing.
     pub bind: Option<String>,
+    /// How the input edited so treats what is typed (its own way to write numbers, a length
+    /// limit, what it tells about its text).
+    #[serde(skip_serializing_if = "is_plain")]
+    pub input: InputDef,
     /// A secure (password) input.
     pub secure: bool,
     /// `"column"` stacks frameless children.
@@ -206,6 +219,9 @@ pub struct ElementDef {
     pub for_each: Option<String>,
     /// Name the item is bound to (default `item`).
     pub item: Option<String>,
+    /// iOS 26 look, with `for_each`: what stands in the list while it shows no item (template;
+    /// nothing when it renders empty): the "No Results" of a search.
+    pub empty: Option<String>,
     /// Row only: a state variable shown as an on/off switch.
     pub switch: Option<String>,
     /// Swallows taps that reach it even without effects.
@@ -341,6 +357,11 @@ pub enum Effect {
     Launch {
         /// App id.
         app: String,
+    },
+    /// The keyboard goes to another input of the screen.
+    Focus {
+        /// Its id (template).
+        id: String,
     },
     /// Effects once this much simulated time has passed.
     After {

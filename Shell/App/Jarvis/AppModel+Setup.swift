@@ -96,9 +96,9 @@ extension AppModel {
                                ask: { [weak self] in await self?.askForNotifications() }),
             BackgroundCheck(read: { PhoneReadings.background() }),
             VoiceCheck(read: { VoiceAdapters.readiness() }, ask: { _ = await VoiceAdapters.authorize() }),
+            ConnectionsCheck(read: { [weak self] in await self?.connectionPermissions() ?? [:] }),
             LocalNetworkCheck(read: { [weak self] in await self?.localNetwork() ?? .notUsed }),
             AwayCheck(explained: { [weak self] in await self?.settings.awayAcknowledged ?? false }),
-            // [native tools] checks
         ]
     }
 
@@ -118,9 +118,14 @@ extension AppModel {
     private func lookAtModel() async -> ModelReadiness {
         if let readiness = phoneModels.readiness(for: settings) { return readiness }
         switch await lookAtModelStatus() {
-        case .reachable: return .connectedAnswers
-        case .unreachable: return .connectedSilent
-        case .unknown: return .connectedNotTried
+        case .reachable:
+            modelNetworkIsRefused = false
+            return .connectedAnswers
+        case .unreachable:
+            modelNetworkIsRefused = await PhoneReadings.isLocalNetworkRefused(at: settings.modelBaseURL)
+            return modelNetworkIsRefused ? .connectedRefused : .connectedSilent
+        case .unknown:
+            return .connectedNotTried
         }
     }
 
@@ -147,8 +152,27 @@ extension AppModel {
         setup.list.note(ModelCheck.state(readiness), for: .model)
     }
 
+    /// iOS's permission for every connection the owner switched on.
+    private func connectionPermissions() async -> [ConnectionGroup: ConnectionPermission] {
+        var found: [ConnectionGroup: ConnectionPermission] = [:]
+        for group in ConnectionGroup.allCases where settings.connections.isOn(group) {
+            found[group] = await native.ports.permissions.state(of: group)
+        }
+        return found
+    }
+
+    /// What the model on the owner's network says about it, then what Remote control does.
     private func localNetwork() -> LocalNetworkReadiness {
-        guard settings.remoteControlEnabled else { return .notUsed }
+        let hasModelThere = settings.modelBackend == .openAICompatible && LocalNetwork.has(settings.modelBaseURL)
+        if hasModelThere, modelNetworkIsRefused { return .refused }
+        guard settings.remoteControlEnabled else {
+            guard hasModelThere else { return .notUsed }
+            return switch modelStatus {
+            case .reachable: .modelAnswers
+            case .unreachable: .modelSilent
+            case .unknown: .modelNotTried
+            }
+        }
         switch remote.status {
         case .off: return .notUsed
         case .starting: return .starting

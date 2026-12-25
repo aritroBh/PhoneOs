@@ -47,10 +47,10 @@ struct ModelView: View {
         } message: { question in
             Text("\(question.name): \(ModelSize.words(question.bytes)) to download. This iPhone is on mobile data, on a hotspot or in Low Data Mode.")
         }
-        .confirmationDialog(
+        .alert(
             "Delete \(deleting?.entry.name ?? "this model")?",
             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-            titleVisibility: .visible, presenting: deleting
+            presenting: deleting
         ) { item in
             Button("Delete", role: .destructive) { model.deleteModel(item.id) }
             Button("Cancel", role: .cancel) {}

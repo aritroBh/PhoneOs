@@ -1,0 +1,170 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+Q: With Notification Centre (pulled from the top-left edge) up over Settings: what holds SpringBoard's tree?
+capture 04 (notification-centre): the raw tree of com.apple.springboard by XCUITest's snapshot (this probe's own capture, not the runner's choice of process)
+
+observation 4: com.apple.springboard
+screen 440x956 pt, keyboard hidden
+nodes 158, XCUITest snapshot 252 ms
+types without a core role: Other×133, StatusBar×1
+note: probe round 3 p12a-surfaces, capture 04: notification-centre
+note: app state 4, device orientation 1
+
+== typed tree (what the core receives) ==
+Application " " {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+          Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+              Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{173.7, 15.0}, {92.7, 34.7}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+          Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{173.3, 14.7}, {93.3, 35.3}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) id=jindo-container-view:1 {{172.7, 14.0}, {94.7, 36.7}}
+            Other(Other) {{162.7, 10}, {114.7, 52}}
+            Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+              Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+                Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+              Other(Other) {{172.7, 14.0}, {94.7, 36.7}}
+        Other(Other) {{221.7, 28}, {9, 9}}
+  Window {{0, 0}, {1320, 2868}}
+    Other(Other) {{0, 0}, {1320, 2868}}
+      Other(Other) {{0, 0}, {1320, 2868}}
+      Other(Other) {{0, 0}, {1320, 2868}}
+      Other(Other) {{0, 0}, {1320, 2868}}
+  Window {{0, 0}, {1320, 2868}}
+    Other(Other) {{0, 0}, {1320, 2868}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 636}, {440, 320}}
+        Other(Other) id=inputView {{0, 636}, {440, 320}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 636}, {440, 320}}
+        Other(Other) id=inputView {{0, 636}, {440, 320}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 636}, {440, 320}}
+        Other(Other) id=inputView {{0, 636}, {440, 320}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {1320, 2868}}
+    Other(Other) {{1603, -300}, {17, 17}} [hidden]
+    Other(Other) {{1603, -300}, {17, 17}} [hidden]
+    Other(Other) {{518, 42.0}, {284, 110.0}} [hidden]
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {0, 0}} [hidden]
+  Window id=SBCoverSheetWindow {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 956}, {440, 956}} [hidden]
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 1912}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 100}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                    Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                ScrollView {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                    Other(Other) id=combined-list-view {{0, 0}, {440, 956}}
+                      Other(Other) {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                          ScrollView {{0, 0}, {440, 956}}
+                            ScrollView {{14, 0}, {412, 226.3}}
+                              ScrollView {{14, 0}, {412, 226.3}}
+                                Button id=ListCell {{14, 0}, {412, 226}}
+                                  Other(Other) id=ListCell.ContentView {{14, 0}, {412, 226}}
+                                    Other(Other) {{14, 0}, {412, 226}}
+                                      Other(Other) {{14, 0}, {412, 226}}
+                                        Other(Other) {{14, 0}, {412, 226}}
+                                        Other(Other) {{14, 0}, {412, 226}}
+                                        Other(Other) {{14, 0}, {412, 226}}
+                                          Other(Other) {{14, 0}, {412, 226.0}}
+                                Other(Other) "Vertical scroll bar, 1 page" value="0%" {{393, 48}, {30, 178.3}}
+                                  Other(Other) {{420, 51.3}, {3, 172}}
+                                Other(Other) "Vertical scroll bar, 1 page" value="0%" {{393, 48}, {30, 178.3}}
+                                  Other(Other) {{420, 51.3}, {3, 172}}
+                              Other(Other) "Vertical scroll bar, 1 page" value="0%" {{393, 48}, {30, 178.3}}
+                                Other(Other) {{420, 51.0}, {3, 172.3}}
+                              Other(Other) "Vertical scroll bar, 1 page" value="0%" {{393, 48}, {30, 178.3}}
+                                Other(Other) {{420, 51.0}, {3, 172.3}}
+                          Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 62}, {30, 832}}
+                    Other(Other) {{434, 65}, {3, 888}}
+                  Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 62}, {30, 832}}
+                    Other(Other) {{434, 65}, {3, 888}}
+                Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 1912}}
+                  Other(Other) id=lockscreen-date-view {{0, 0}, {440, 956}}
+                    StaticText "Thu Dec 24" {{35, 77}, {370, 36}}
+                    StaticText "8:38 PM" {{69.3, 86.7}, {303.3, 149.7}}
+                    Other(Other) {{35, 218}, {370, 76}}
+                      Other(Other) {{35, 218}, {370, 76}}
+                        Other(Other) {{35, 218}, {370, 76}}
+                          Other(Other) {{15, 198}, {410, 116}}
+                            Other(Other) {{15, 198}, {410, 116}}
+              Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                    Other(Other) {{321.3, 47.7}, {53.3, 2.3}}
+                      Other(Other) {{321.3, 47.7}, {53.3, 2.3}}
+                    Other(Other) {{321.3, 76.2}, {53.3, 2.3}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                    Other(Other) {{0, 0}, {440, 956}}
+                      Other(Other) {{0, 0}, {440, 956}}
+                        Other(Other) "Home indicator" {{141.7, 943}, {157.0, 5}} [disabled]
+                          Other(Other) {{141.7, 943}, {157.0, 5}}
+                            Other(Other) {{141.7, 943}, {157.0, 5}}
+                              Other(Other) {{141.7, 943}, {157.0, 5}}
+                                Other(Other) {{141.7, 943}, {157.0, 5}}
+                  Other(Other) {{160, 894.7}, {120, 17.3}}
+              Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 1912}}
+  Window {{0, 0}, {440, 956}}
+    Other(StatusBar) {{0, 0}, {440, 54}}
+      Other(Other) {{0, 0}, {440, 54}}
+        Other(Other) {{0, 0}, {440, 54}}
+          Other(Other) "Cellular" value="No signal" {{302, 24}, {22.3, 15}}
+          Other(Other) value="SSID, 3 of 3 Wi-Fi bars" id=3 of 3 Wi-Fi bars {{332.7, 26}, {20.7, 13}}
+            Image "Wi-Fi" id=wifi {{330.3, 23.3}, {25, 18.3}}
+          Other(Other) "100% battery power" value="Not charging" {{361.7, 24.7}, {32.3, 15}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}

@@ -204,7 +204,7 @@ final class WorkflowRemoteUITests: QATestCase {
     /// back to the tabs. Before, the result was replaced by an empty view with only Stop.
     @MainActor
     func testWorkflowOverAnOpenResultCanBeLeft() {
-        let app = launch(["-jarvis-playground", "-jarvis-reset", "-jarvis-seed-scheduled-workflow", "-jarvis-workflow-after-task"])
+        let app = launch(["-jarvis-playground", "-jarvis-reset", "-jarvis-seed-scheduled-workflow", "-jarvis-workflow-when", "task-ended"])
         tab("Ask", in: app).tap()
         type("Turn off Wi-Fi", into: "ask.composer", in: app)
         app.buttons["ask.send"].tap()
@@ -220,6 +220,75 @@ final class WorkflowRemoteUITests: QATestCase {
         require(app.textFields["ask.composer"], "Ask after the workflow's view was left", in: app)
         XCTAssertTrue(app.buttons["run.stop"].waitForNonExistence(timeout: 5), "an empty run view is still there")
         XCTAssertTrue(tab("Skills", in: app).isHittable, "the tabs are still covered")
+    }
+
+    /// Away mode is on and a schedule starts a workflow: its run view takes the place of the
+    /// black screen, and Away mode does not come back when it is left.
+    @MainActor
+    func testWorkflowInAwayModeTakesItsPlace() {
+        let app = launch(["-jarvis-playground", "-jarvis-reset", "-jarvis-seed-scheduled-workflow", "-jarvis-workflow-when", "away"])
+        tab("Ask", in: app).tap()
+        require(app.buttons["ask.away"], "the Away button on Ask", in: app)
+        app.buttons["ask.away"].tap()
+        require(app.buttons["away.acknowledge"], "the explanation of Away mode", in: app)
+        app.buttons["away.acknowledge"].tap()
+
+        let done = app.buttons["workflow.run.done"]
+        require(done, "the workflow's outcome in place of the black screen", timeout: 30, in: app)
+        XCTAssertEqual(app.staticTexts["workflow.run.title"].label, "Morning note")
+        XCTAssertFalse(app.descendants(matching: .any)["away.screen"].firstMatch.exists, "the black screen is still there")
+        done.tap()
+        require(app.textFields["ask.composer"], "Ask after the workflow's view was left", in: app)
+        XCTAssertFalse(app.descendants(matching: .any)["away.screen"].firstMatch.exists, "Away mode came back")
+        XCTAssertTrue(tab("Skills", in: app).isHittable, "the tabs are still covered")
+    }
+
+    /// The owner fills in a form and a schedule starts a workflow: the bar in the form tells of it,
+    /// and its run view comes up once the form has gone.
+    @MainActor
+    func testWorkflowBehindAnOpenFormComesUpAfterIt() {
+        let app = launch(["-jarvis-playground", "-jarvis-reset", "-jarvis-seed-scheduled-workflow", "-jarvis-workflow-when", "field-filled"])
+        openWorkflows(in: app)
+        app.buttons["workflows.new"].tap()
+        type("Evening", into: "workflow.edit.name", endEditing: true, in: app)
+        let bar = app.descendants(matching: .any)["run.bar"].firstMatch
+        require(bar, "the bar about the workflow", timeout: 30, in: app)
+        XCTAssertTrue(bar.label.contains("Morning note"), bar.label)
+        XCTAssertEqual(app.textFields["workflow.edit.name"].value as? String, "Evening", "what was typed is gone")
+        toolbarButton("workflow.edit.cancel", label: "Cancel", in: app).tap()
+
+        let done = app.buttons["workflow.run.done"]
+        require(done, "the workflow's outcome once the form has gone", timeout: 20, in: app)
+        XCTAssertEqual(app.staticTexts["workflow.run.title"].label, "Morning note")
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5), "the run view cannot be left")
+        require(app.staticTexts["workflows.title"], "the workflows afterwards", in: app)
+    }
+
+    /// "Delete this workflow?" is open and a schedule starts the workflow. iOS shows nothing over
+    /// its own question; the run view comes up once the question is gone.
+    @MainActor
+    func testWorkflowUnderAQuestionComesUpAfterIt() {
+        let app = launch(["-jarvis-playground", "-jarvis-reset", "-jarvis-seed-scheduled-workflow", "-jarvis-workflow-when", "question-open"])
+        openWorkflows(in: app)
+        app.buttons["workflows.row.morning-note"].tap()
+        let delete = app.buttons["workflow.detail.delete"]
+        require(delete, "Delete on the workflow's page", in: app)
+        if !delete.isHittable { app.swipeUp() }
+        delete.tap()
+        require(app.buttons["workflow.detail.confirmDelete"].firstMatch, "the question", in: app)
+        // The workflow starts a second later.
+        RunLoop.current.run(until: Date().addingTimeInterval(3))
+        // On an iPhone with iOS 26 the question may have no Cancel: a tap beside it closes it.
+        let cancel = app.buttons["Cancel"].firstMatch
+        if cancel.exists { cancel.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap() }
+
+        let done = app.buttons["workflow.run.done"]
+        require(done, "the workflow's outcome once the question is gone", timeout: 20, in: app)
+        XCTAssertEqual(app.staticTexts["workflow.run.title"].label, "Morning note")
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5), "the run view cannot be left")
+        require(app.buttons["workflow.detail.run"], "the workflow's page afterwards", in: app)
     }
 
     /// A scheduled workflow shows its next run and the note that schedules need Jarvis open.
@@ -316,7 +385,7 @@ final class WorkflowRemoteUITests: QATestCase {
         let note = app.staticTexts["remote.device.0.watchScreenNote"]
         if !note.isHittable { app.swipeUp() }
         require(note, "the Watch the screen layout footnote", in: app)
-        XCTAssertTrue(note.label.contains("outlines of the screen, where it taps, and step captions"), "footnote: \(note.label)")
+        XCTAssertTrue(note.label.contains("a drawing of the screen, where it taps, and each step in words"), "footnote: \(note.label)")
         XCTAssertTrue(note.label.contains("Never pictures of the screen, passwords or the lock screen"), "footnote: \(note.label)")
         watch.tap()
         if (watch.value as? String) == "0" {

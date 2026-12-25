@@ -1034,3 +1034,192 @@ fn conditions_that_can_never_hold_are_warned_about() {
         assert_eq!(warned(steps), Vec::<String>::new());
     }
 }
+
+/// WF-17: the owner says No and the next task runs all the same, when no condition looks at the
+/// answer; a condition on the last task's result does not. Such a question is named.
+#[test]
+fn a_question_whose_answer_nothing_looks_at_is_warned_about() {
+    let skills = store_with(vec![wifi_skill()]);
+    let only_if = |condition: Condition| Step::StopUnless { condition };
+    let ask = || Step::AskOwner {
+        question: "Text Sam that I walk?".into(),
+    };
+    let task = |text: &str| Step::RunTask { text: text.into() };
+    let skill = Step::RunSkill {
+        skill_id: "wifi-off".into(),
+        args: BTreeMap::new(),
+    };
+    let note = || Step::Notify { text: "hi".into() };
+    let flow = |steps: Vec<Step>| {
+        let w = Workflow {
+            id: "w".into(),
+            name: "W".into(),
+            steps,
+            ..Workflow::default()
+        };
+        assert_eq!(w.validate(), Ok(()));
+        w
+    };
+    let wrong = flow(vec![
+        task("Check the weather"),
+        ask(),
+        only_if(Condition::LastSucceeded),
+        task("Text Sam I'm walking"),
+    ]);
+    // What the owner would meet: No, and the text is on its way.
+    let mut run = R::new(wrong.clone(), &skills, RunLimits::default());
+    ok(&mut run, 0, WorkflowEvent::Start);
+    ok(
+        &mut run,
+        1_000,
+        WorkflowEvent::SessionFinished {
+            status: OutcomeStatus::Success,
+            summary: "Sunny".into(),
+        },
+    );
+    let after = ok(
+        &mut run,
+        2_000,
+        WorkflowEvent::OwnerAnswered {
+            yes: false,
+            text: "no".into(),
+        },
+    );
+    assert!(
+        matches!(&after, WorkflowEffect::StartSession { task, .. } if task.contains("walking")),
+        "{after:?}"
+    );
+
+    for (steps, n) in [
+        (wrong.steps.clone(), 2),
+        (vec![ask(), task("Go")], 1),
+        (
+            vec![
+                note(),
+                ask(),
+                note(),
+                Step::Wait { ms: 1_000 },
+                skill.clone(),
+            ],
+            2,
+        ),
+        // The condition stands behind the task, or belongs to the next question.
+        (vec![ask(), task("Go"), only_if(Condition::OwnerSaidYes)], 1),
+        (
+            vec![
+                ask(),
+                task("Go"),
+                ask(),
+                only_if(Condition::OwnerSaidYes),
+                task("On"),
+            ],
+            1,
+        ),
+    ] {
+        let found = WorkflowStore::warnings(&flow(steps.clone()), &skills);
+        assert_eq!(found.len(), 1, "{steps:?}: {found:?}");
+        assert_eq!(
+            found[0],
+            format!("step {n}: no condition looks at the answer before the next task"),
+        );
+    }
+    // The answer to the second question is the one the condition looks at.
+    assert_eq!(
+        WorkflowStore::warnings(
+            &flow(vec![
+                ask(),
+                ask(),
+                only_if(Condition::OwnerSaidYes),
+                task("Go")
+            ]),
+            &skills
+        ),
+        ["step 1: no condition looks at the answer before the next question"]
+    );
+    for steps in [
+        vec![ask(), only_if(Condition::OwnerSaidYes), task("Go")],
+        vec![
+            task("Check"),
+            ask(),
+            note(),
+            only_if(Condition::OwnerSaidYes),
+            only_if(Condition::LastSucceeded),
+            task("Go"),
+        ],
+        // Nothing is done after it.
+        vec![task("Check"), ask()],
+        vec![ask(), note()],
+        vec![ask(), ask()],
+    ] {
+        assert_eq!(
+            WorkflowStore::warnings(&flow(steps.clone()), &skills),
+            Vec::<String>::new(),
+            "{steps:?}"
+        );
+    }
+}
+
+/// WF-9, second reader: waits that stay below the hour but leave the tasks no time end the run
+/// all the same, at a wait that no longer fits or with "ran out of time".
+#[test]
+fn waits_that_leave_no_time_for_the_tasks_are_warned_about() {
+    let skills = store_with(vec![]);
+    let wait = |minutes: u64| Step::Wait {
+        ms: minutes * 60_000,
+    };
+    let task = || Step::RunTask {
+        text: "Check the oven".into(),
+    };
+    let flow = |steps: Vec<Step>| {
+        let w = Workflow {
+            id: "w".into(),
+            name: "W".into(),
+            steps,
+            ..Workflow::default()
+        };
+        assert_eq!(w.validate(), Ok(()));
+        w
+    };
+    // The run that the second reader tried: a task of three minutes between two waits.
+    let w = flow(vec![wait(29), task(), wait(29)]);
+    let mut run = R::new(w.clone(), &skills, RunLimits::default());
+    ok(&mut run, 0, WorkflowEvent::Start);
+    ok(&mut run, 29 * 60_000, WorkflowEvent::WaitElapsed);
+    let end = ok(
+        &mut run,
+        32 * 60_000,
+        WorkflowEvent::SessionFinished {
+            status: OutcomeStatus::Success,
+            summary: "Done".into(),
+        },
+    );
+    assert_eq!(finished(&end).failed_step, Some(2), "{end:?}");
+
+    for (steps, n, waits) in [
+        (w.steps.clone(), 3, 58),
+        (vec![wait(30), wait(28), task()], 2, 58),
+        (vec![task(), wait(30), task(), wait(22), task()], 4, 52),
+    ] {
+        let found = WorkflowStore::warnings(&flow(steps.clone()), &skills);
+        assert_eq!(found.len(), 1, "{steps:?}: {found:?}");
+        assert_eq!(
+            found[0],
+            format!(
+                "step {n}: the waits take {waits} of the 60 minutes a workflow has, \
+                 too much for its other steps"
+            ),
+        );
+    }
+    for steps in [
+        vec![wait(30), task(), wait(20)],
+        vec![wait(30), wait(29)],
+        // Many tasks and a short wait: nothing speaks against it.
+        [vec![wait(1)], vec![task(); 20]].concat(),
+    ] {
+        assert_eq!(
+            WorkflowStore::warnings(&flow(steps.clone()), &skills),
+            Vec::<String>::new(),
+            "{steps:?}"
+        );
+    }
+}

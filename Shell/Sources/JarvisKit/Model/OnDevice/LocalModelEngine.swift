@@ -9,6 +9,11 @@ public protocol LocalModelEngine: Sendable {
     /// Whether this phone's processor can run the engine. Asked before anything is
     /// downloaded; the engine checks again when it opens a file.
     var suitsProcessor: Bool { get }
+    /// The memory iOS would count for the file at `path` if it were opened with `options`, in
+    /// bytes. Reads what the file says about itself, not its weights; blocks for up to a
+    /// second. Throws what `open` would, and trusts the file as much. `NotBuiltIn` also from
+    /// an engine that cannot say it.
+    func memoryNeed(path: String, options: LocalModelOptions) throws -> Int64
     /// Loads the model file at `path`. Blocks for as long as that takes (seconds). The file
     /// must stay as it is while the model lives.
     func open(path: String, options: LocalModelOptions) throws -> any LoadedModel
@@ -16,15 +21,21 @@ public protocol LocalModelEngine: Sendable {
 
 extension LocalModelEngine {
     public var suitsProcessor: Bool { true }
+    public func memoryNeed(path: String, options: LocalModelOptions) throws -> Int64 { throw LocalModelError.NotBuiltIn }
 }
 
-/// One loaded model. Every call except `cancel` blocks its thread until it is done. The
+/// One loaded model. `warmUp` and `generate` block their thread until they are done. The
 /// model's memory is given back when the last reference goes.
 public protocol LoadedModel: Sendable {
     /// Evaluates the fixed system prompt ahead of the first request; returns how many tokens
     /// that took.
     func warmUp(system: String) throws -> UInt32
     func generate(request: LocalRequest) throws -> LocalReply
+    /// Whether Jarvis is on the screen; at once, from any thread, also while a call runs. A
+    /// model begins as if it were not. Behind another app every call rests now and then,
+    /// because iOS ends an app there that computes without a pause
+    /// (docs/research/iphone/cpu-limit.md).
+    func setInFront(inFront: Bool)
     /// Ends the call that is running, from any thread: it throws `LocalModelError.Cancelled`.
     /// A call made afterwards is not affected.
     func cancel()
@@ -51,6 +62,10 @@ public struct CoreLocalEngine: LocalModelEngine {
         #endif
     }
 
+    public func memoryNeed(path: String, options: LocalModelOptions) throws -> Int64 {
+        Int64(clamping: try localModelMemory(path: path, options: options).countedBytes)
+    }
+
     public func open(path: String, options: LocalModelOptions) throws -> any LoadedModel {
         try LocalModel.open(path: path, options: options)
     }
@@ -69,7 +84,7 @@ extension LocalModelError {
         case .BadFile:
             "The file of \(name) cannot be loaded. Delete it and get it again in Control, On-device model."
         case .Unsupported(let reason):
-            "Jarvis cannot run \(name): \(reason). Choose another way in Control, On-device model."
+            "Jarvis cannot run \(name): \(Self.plain(reason)). Choose another way in Control, On-device model."
         case .TooLong:
             "This screen is longer than \(name) can read at once."
         case .BadGrammar:
@@ -79,5 +94,23 @@ extension LocalModelError {
         case .Failed(let reason):
             "\(name) stopped with an error: \(reason)."
         }
+    }
+
+    /// Why a file the owner brought is not taken.
+    var wordsAboutNewFile: String {
+        switch self {
+        case .Unsupported(let reason): "Jarvis cannot run this file: \(Self.plain(reason))."
+        case .BadFile(let reason): "This file is damaged, or it is not a model Jarvis can read (\(Self.plain(reason)))."
+        case .Failed(let reason): "Jarvis could not look into this file (\(reason))."
+        default: "Jarvis could not look into this file."
+        }
+    }
+
+    /// llama.cpp names its functions around what it has to say about a file: "llama_model_load:
+    /// error loading model: <why> llama_model_load_from_file_impl: failed to load model".
+    private static func plain(_ reason: String) -> String {
+        guard let start = reason.range(of: "error loading model: ") else { return reason }
+        let why = reason[start.upperBound...]
+        return String(why[..<(why.range(of: " llama_")?.lowerBound ?? why.endIndex)])
     }
 }

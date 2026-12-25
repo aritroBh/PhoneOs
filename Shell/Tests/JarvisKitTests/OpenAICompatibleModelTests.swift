@@ -1,7 +1,11 @@
 import Foundation
 import JarvisCore
+import Synchronization
 import Testing
 @testable import JarvisKit
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 private func completion(_ content: JSONValue) -> StubHTTPServer.Response {
     .json(["id": "x", "object": "chat.completion",
@@ -25,15 +29,33 @@ private func model(
     vision: Bool = false,
     decoding: ConstrainedDecoding = .jsonSchema,
     timeout: TimeInterval = 5,
-    apiKey: String? = nil
+    apiKey: String? = nil,
+    pauses: Pauses = Pauses()
 ) -> OpenAICompatibleModel {
     OpenAICompatibleModel(
         configuration: .init(
             baseURL: server.baseURL, model: "gemma-test", apiKey: apiKey, timeout: timeout,
             capabilities: ModelCapabilities(contextTokens: 8_192, supportsVision: vision, constrainedDecoding: decoding)
         ),
-        screenshots: store
+        screenshots: store,
+        pause: { try pauses.add($0) }
     )
+}
+
+/// The pauses a client would have made; none of them is waited for.
+private final class Pauses: Sendable {
+    private let all = Mutex<[Duration]>([])
+    private let stopAt: Int?
+
+    /// `stopAt`: the task is stopped during this pause (counted from 1).
+    init(stopAt: Int? = nil) { self.stopAt = stopAt }
+
+    var seconds: [Int64] { all.withLock { $0.map(\.components.seconds) } }
+
+    func add(_ pause: Duration) throws {
+        let count = all.withLock { $0.append(pause); return $0.count }
+        if count == stopAt { throw CancellationError() }
+    }
 }
 
 @Suite("OpenAICompatibleModel against a stub server", .timeLimit(.minutes(1)))
@@ -241,7 +263,7 @@ struct OpenAICompatibleModelTests {
         #expect(server.requests.count == 3)
     }
 
-    @Test("a server that only says there are extra fields gets neither cache_prompt nor the grammar")
+    @Test("a server that only says there are extra fields gets none that is not in the OpenAI API, one less each time")
     func fallsBackFromUnnamedExtraFields() async throws {
         let server = try StubHTTPServer { r in
             let body = try? r.json()
@@ -249,8 +271,16 @@ struct OpenAICompatibleModelTests {
                 ? completion("reply") : .text("Extra fields not permitted", status: 422)
         }
         defer { server.stop() }
-        #expect(try await model(server, decoding: .gbnfGrammar).generate(request(grammar: "root ::= x")) == "reply")
-        #expect(server.requests.count == 3)
+        let client = model(server, decoding: .gbnfGrammar)
+        #expect(try await client.generate(request(grammar: "root ::= x")) == "reply")
+        let sent = try server.requests.map { r in
+            let body = try r.json()
+            return ["cache_prompt", "chat_template_kwargs", "grammar"].filter { body[$0] != nil }
+        }
+        #expect(sent == [["cache_prompt", "chat_template_kwargs", "grammar"], ["chat_template_kwargs", "grammar"], ["grammar"], []])
+        // What was learned holds for the next request.
+        #expect(try await client.generate(request(grammar: "root ::= x")) == "reply")
+        #expect(server.requests.count == 5)
     }
 
     @Test("a server that knows neither cache_prompt nor json_schema is asked without both")
@@ -266,12 +296,111 @@ struct OpenAICompatibleModelTests {
 
     @Test("an error that does not name the format is reported at once")
     func unrelatedErrorIsNotRetried() async throws {
-        let server = try StubHTTPServer { _ in .text("the model is still loading", status: 503) }
+        let server = try StubHTTPServer { _ in .text("out of memory", status: 500) }
         defer { server.stop() }
-        await #expect(throws: ModelError.httpStatus(503, body: "the model is still loading")) {
-            _ = try await model(server).generate(request(schema: "{}"))
+        let pauses = Pauses()
+        await #expect(throws: ModelError.httpStatus(500, body: "out of memory")) {
+            _ = try await model(server, pauses: pauses).generate(request(schema: "{}"))
         }
-        #expect(server.requests.count == 1)
+        #expect(server.requests.count == 1 && pauses.seconds.isEmpty)
+    }
+
+    /// MODEL-15 (review of 2026-12-24): the core's two repeats came at once, so a server that
+    /// was loading its model ended the task within a second.
+    @Test("a server that is loading its model is asked again, for a while")
+    func loadingServer() async throws {
+        let left = Mutex(5)
+        let server = try StubHTTPServer { _ in
+            let ready = left.withLock { n in n -= 1; return n < 0 }
+            return ready ? completion("reply") : .text("Loading model", status: 503)
+        }
+        defer { server.stop() }
+        let pauses = Pauses()
+        #expect(try await model(server, pauses: pauses).generate(request()) == "reply")
+        #expect(pauses.seconds == [2, 2, 2, 4, 4])
+
+        left.withLock { $0 = .max }
+        let long = Pauses()
+        await #expect(throws: ModelError.httpStatus(503, body: "Loading model")) {
+            _ = try await model(server, pauses: long).generate(request())
+        }
+        #expect((150..<180).contains(long.seconds.reduce(0, +)), "the driver ends a call after 180 s")
+
+        // Stop during a pause ends the call.
+        await #expect(throws: CancellationError.self) {
+            _ = try await model(server, pauses: Pauses(stopAt: 2)).generate(request())
+        }
+    }
+
+    @Test("a server that starts again is asked twice more, then reported")
+    func restartedServer() async throws {
+        /// Refuses the first `refused` requests like an address with nobody at it.
+        final class Restarting: HTTPTransport {
+            let left: Mutex<Int>
+            init(refused: Int) { left = Mutex(refused) }
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                if left.withLock({ n in n -= 1; return n >= 0 }) { throw HTTPTransportError.gone("nothing answers at 127.0.0.1:8080") }
+                let url = try #require(request.url)
+                let response = try #require(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+                return (completion("reply").body, response)
+            }
+        }
+        for (refused, waited) in [(1, [1]), (2, [1, 3]), (3, [1, 3])] as [(Int, [Int64])] {
+            let pauses = Pauses()
+            let url = try #require(URL(string: "http://127.0.0.1:8080"))
+            let client = OpenAICompatibleModel(configuration: .init(baseURL: url, model: "m"), screenshots: ScreenshotStore(),
+                                               transport: Restarting(refused: refused), pause: { try pauses.add($0) })
+            if refused < 3 {
+                #expect(try await client.generate(request()) == "reply")
+            } else {
+                await #expect(throws: ModelError.transport("nothing answers at 127.0.0.1:8080")) { _ = try await client.generate(request()) }
+            }
+            #expect(pauses.seconds == waited)
+        }
+    }
+
+    /// MODEL-11 (review of 2026-12-24): llama.cpp lets a model think whenever its template can;
+    /// the thinking used up the reply's tokens, the answer was empty, and every task failed.
+    @Test("a model is asked not to think; a server that does not know the field is asked without it")
+    func noThinking() async throws {
+        let field: JSONValue = ["enable_thinking": false]
+        let knows = try StubHTTPServer { _ in completion("reply") }
+        defer { knows.stop() }
+        let client = model(knows)
+        _ = try await client.generate(request())
+        await client.warmUp(system: "SYSTEM")
+        #expect(try knows.requests.map { try $0.json()["chat_template_kwargs"] } == [field, field])
+
+        let refuses = try StubHTTPServer { r in
+            (try? r.json())?["chat_template_kwargs"] == nil
+                ? completion("reply") : .text("Unrecognized request argument supplied: chat_template_kwargs", status: 400)
+        }
+        defer { refuses.stop() }
+        let other = model(refuses)
+        #expect(try await other.generate(request()) == "reply")
+        #expect(try await other.generate(request()) == "reply")
+        #expect(refuses.requests.count == 3, "refused once, not asked for again")
+    }
+
+    @Test("thinking that used up the reply is told from an answer that is empty")
+    func thinkingOnly() async throws {
+        func answer(_ message: JSONValue, _ finish: String) -> StubHTTPServer.Response {
+            .json(["choices": [["index": 0, "message": message, "finish_reason": .string(finish)]]])
+        }
+        let thinking = "The owner wants Wi-Fi off, so I could tap(3) and"
+        let cases: [(StubHTTPServer.Response, String)] = [
+            (answer(["content": "", "reasoning_content": .string(thinking)], "length"), "<think>" + thinking),
+            (answer(["content": .null, "reasoning_content": .string(thinking)], "length"), "<think>" + thinking),
+            (answer(["content": .null, "reasoning": .string(thinking)], "stop"), "<think>" + thinking + "</think>"),
+            (answer(["content": .null], "length"), "<think>"),
+            (answer(["content": ""], "stop"), ""),
+            (answer(["content": "{\"a\":1}", "reasoning_content": .string(thinking)], "stop"), "{\"a\":1}"),
+        ]
+        for (response, expected) in cases {
+            let server = try StubHTTPServer { _ in response }
+            #expect(try await model(server).generate(request()) == expected)
+            server.stop()
+        }
     }
 
     @Test("a base URL is the same server with and without /v1", arguments: [

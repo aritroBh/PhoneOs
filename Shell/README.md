@@ -118,6 +118,11 @@ with the code before the crashing call. It also refuses one source pattern befor
   (`freed pointer was not the last allocation`). Linux (Swift 6.4) does not show it. Take an
   optional and do the default in the body, as `WorkflowRunner`'s `sleep` does.
 
+`scripts/sanitize.py thread` and `scripts/sanitize.py address` run the same tests on Linux
+under a sanitizer (ten minutes; `fuzz.yml` does it once a week). Every report is a bug: a data
+race, or memory used after it was freed. The script says why it builds a copy of the package
+for the thread sanitizer.
+
 ## Bootstrap and test on a Mac
 
 ```sh
@@ -230,7 +235,9 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   rejected memory cannot be set aside, because the run's save would replace the learned
   flows and first-use approvals. Only the core's `InvalidMemory` error sets the memory aside;
   any other driver init error ends the run as not started and leaves the file alone. Stores
-  of the same path share one serial queue, so saves land in the order they were asked for.
+  of the same path share one serial queue, so saves land in the order they were asked for. A
+  file with more than 500,000 values (a full memory has about 170,000) counts as damaged
+  before it is read: reading millions of them takes gigabytes and ended the app at every task.
 - **`ModelLibrary`** (`Models/models.json`): while unreadable no task starts on a model file
   and nothing is downloaded; `reloadIfBlocked()` reads it again. A damaged list is set aside
   and the model files are recognised by reading them (`docs/ARCHITECTURE.md`, On-device model).
@@ -270,7 +277,11 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   `JarvisSettings.awayAcknowledged`), dims to 0 after saving the brightness and the idle-timer
   setting, restores them on exit, on leaving the foreground and on terminate, re-dims on return;
   double exits never write 0. `AwayModeCopy` holds the owner-facing costs (PLAN §3.1).
-  No wake word is built and nothing claims one.
+- **Voice** (`Voice/`): `VoiceService` runs the core's `JarvisVoice`; `KeywordWakeWord` gives the
+  microphone's sound to the core's keyword engine and the speech recogniser what follows a
+  detection; `MicrophoneRoute` decides who gets which piece of sound (one tap, one owner). All
+  three run on Linux with recorded sound (`WakeWordRecordingTests`); the rules are in
+  `docs/ARCHITECTURE.md`, "Voice".
 - **`AppAccessCatalog.make`** (`App/AppAccess.swift`): one row per app from the trust list, the
   known apps and the tools that declare an app. Screen = not denied (by the owner or the core's
   `deniedApps`); app actions = registered `.shortcut` tools for the app; direct = registered
@@ -310,15 +321,17 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   `workflow-schedule.json`, so a relaunch catches up once); per workflow the latest fired UTC
   minute and the latest fired local slot (local date + minute, `LocalTime.localDay`) are kept,
   never pruned by age (only workflows that no longer exist are dropped): a fire whose local
-  slot already fired is refused (01:30 on the night the clocks go back, flying west), and a
-  clock that ran ahead and was set back cannot re-fire a minute. The window is real time: when
+  slot already fired is refused (01:30 on the night the clocks go back, flying west), and an
+  ordinary correction of the clock cannot re-fire a minute. A recorded minute more than an hour
+  ahead of now comes from a clock that was set wrong: it counts as fired up to now, and the
+  next run is not lost. The window is real time: when
   the clocks go forward inside it, it is widened on the wall clock by the skipped minutes, so a
   02:30 schedule on the spring-forward night fires once at the first check after the gap
   (03:00…03:14), never twice; minutes that ended before the
   workflow was saved are skipped; while something runs it waits for the next check. A workflow
   that something else starts in its minute (`heard` gets every start: an automation, a
   phrase, Run now, a paired device) has had that minute's run, and an automation that comes
-  just after the schedule started it is told so (`externalRefusal`). iOS does
+  within two minutes after the schedule started it is told so (`externalRefusal`). iOS does
   not wake the app: schedules run while Jarvis is open (the UI says so); exact times come from
   a Shortcuts automation calling `RunJarvisWorkflowIntent`.
 - **`RemoteControlService`** (main actor) over `JarvisRemoteHub`: every hub call goes through
@@ -408,7 +421,7 @@ and removes it as soon as the question is resolved or the phone locks.
 `ApprovalPreview.make(prompt:target:frames:appActive:)` binds the picture to the pending
 confirmation and the open question, and shows the screenshot ("Screen when Jarvis asked") only
 under exactly the evaluated key, with the screen's aspect ratio (±2%) and the app active; else
-the wireframe ("Outline of the screen" / "Outline, less certain") or "No picture
+the wireframe ("Drawing of the screen" / "Drawing, less certain") or "No picture
 of this screen". Nothing of it reaches the encoded timeline, the history or a paired device
 (tested in `ApprovalPreviewTests`).
 
@@ -532,7 +545,10 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   row in Control. Also: the run view (what Jarvis sees, step timeline, Stop, "Using skill"),
   confirmation and question sheets (`HumanPromptBroker`; the confirmation sheet shows the
   approval preview above the question), Away mode (explanation, then a black
-  full-screen cover; leave by a 2 s touch and hold; `UIKitAwayDisplay` is the thin adapter),
+  full-screen cover; leave by a 2 s touch and hold; `UIKitAwayDisplay` is the thin adapter).
+  The two run views and the Away screen are one cover (`RunCovers`, `runCover`): iOS brings up no
+  second one while the first leaves. It drops one that is asked for while a sheet, a question or
+  a picker is up; `runCover` asks for it again once nothing is. Also the
   App Intent `AskJarvisIntent` + `JarvisShortcuts`. Tokens in
   `App/Jarvis/Design/Theme.swift`, icons in `JarvisIcon`. Launch arguments:
   `-jarvis-playground` (Playground fixture tab + demo backend: `DemoPhone` and a scripted
@@ -540,6 +556,9 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   `-jarvis-seed-damaged-skills` / `-jarvis-seed-ambiguous-skills` (write `SkillSeeds.damaged`
   / `.ambiguous` as the skills file, for the banner and chooser tests),
   `-jarvis-seed-scheduled-workflow` (saves `WorkflowSeeds.scheduled`),
+  `-jarvis-workflow-when <moment>` (playground, with a seeded workflow: it starts by itself a second
+  after a task ended, Away mode came on, a field was filled in or a "Delete?" question opened, as a
+  schedule may at any time),
   `-jarvis-seed-remote-device` (playground: remote control on, "Test Mac" paired in-process),
   `-jarvis-seed-connections` (playground: Connections as after some use,
   `NativeToolsDemo.connections`), `-jarvis-real-connections` (playground: the native tools reach
@@ -566,10 +585,12 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   so a stale notify state cannot hold a run in its unlock wait. Every change of the readings
   goes into the notes and `lockSignalHistory` (every reading with
   `noteLockSignalsEveryObservation`, on in the lock test). After every command the runner
-  reads the notify state again (cheap, no snapshot): a command that "succeeded" while the
-  phone locked under it is reported as `RunnerFailure.deviceLocked`
-  (`RunnerResult.checkedAfterCommand`), so the core does not trust it and looks again after
-  the unlock; live runs wrap `LoopCtrlRunner` in `LockCheckingRunner` for the same check over
+  reads the notify state again (cheap, no snapshot): a command that failed on a phone that is
+  locked now is reported as `RunnerFailure.deviceLocked` (`RunnerResult.checkedAfterCommand`),
+  so the core waits for the unlock and decides again. One that was carried out stays carried
+  out (until 2026-12-24 it was reported as refused too, and was sent a second time after the
+  unlock): the look after it meets the lock, and the model is told that the result could not
+  be checked. Live runs wrap `LoopCtrlRunner` in `LockCheckingRunner` for the same check over
   `device_info`, which also reads the lock state *before* each command (not waits): model
   inference sits between the observation and the command, so when the phone locked meanwhile
   the command is not sent and the result is the runner's locked refusal
@@ -602,15 +623,20 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
     typing on the simulator ("Measured" in the summary).
 - Pictures of every screen: `ScreenGalleryUITests` walks through the lists in
   `ScreenGalleryScreens.swift` (one line per screen, sheet or state; `GalleryStep` explains the
-  steps) three times, at the normal text size, at the largest one, and with Bold Text and
-  Increase Contrast, and checks what is on each: Xcode's accessibility audit and the rules in
-  `ScreenChecks` (a name, 44 points, nothing past the edge or on top of something else).
-  Launch arguments put the app into states that are hard to reach (`GalleryStates`). The
-  `ios27` workflow runs it on a large iPhone with iOS 27 (artifact `gallery-<run>-large`), the
-  `gallery` workflow at the normal text size on an iPhone SE with iOS 26 (`gallery-<run>-small`).
-  Each artifact holds `contact-sheet.html` (all pictures on one page, opens anywhere),
-  `gallery/<screen>.<page>.<look>.png`, `gallery-checks.txt` and `gallery-reading.txt` (what
-  VoiceOver says on each screen, in its order).
+  steps) and pictures each in three looks: at the normal text size, at the largest one, and with
+  Bold Text and Increase Contrast. Test and app are two processes; they agree by signals
+  (`GallerySignal`, `GalleryRemote`), so the app changes its look and scrolls while it runs and
+  is started once per line, not once per look. Launch arguments put the app into states that are
+  hard to reach (`GalleryStates`).
+  What is on each picture is checked: Xcode's accessibility audit and the rules in
+  `ScreenChecks` (a name, 44 points, nothing past the edge, on something else or behind the tab
+  bar). A finding fails the test; `ScreenChecks.accepted` lists the few that are right as they
+  are, with the reason.
+  The `ios27` workflow runs it on a large iPhone with iOS 27 (artifact `gallery-<run>-large`), the
+  `gallery` workflow a short list (`onSmallPhone`) on an iPhone SE with iOS 26
+  (`gallery-<run>-small`). Each artifact holds `contact-sheet.html` (all pictures on one page,
+  opens anywhere), `gallery/<screen>.<page>.<look>.png`, `gallery-checks.txt` and
+  `gallery-reading.txt` (what VoiceOver says on each screen, in its order).
 - A run that starts while a sheet is open (a schedule, a paired device, Siri, "Hey Jarvis"): iOS
   shows the run view only when the sheet is gone. `.runBehindSheet()` on the sheet's content puts a
   bar with Stop at its foot and brings Jarvis's questions up over it.
@@ -620,7 +646,8 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   tested in `ScreenDecisionTests` and `ListsForScreensTests`.
 - Colours, their contrast and the text sizes: `Palette` (JarvisKit; `PaletteTests` computes
   4.5:1 for text and 3:1 for icons and edges) and `Theme` (text styles only, so all text
-  follows the phone's setting). The app icon is drawn by `design/icon.py`.
+  follows the phone's setting; `SourceRulesTests` finds a font or a colour of its own in a
+  screen). The app icon is drawn by `design/icon.py`.
 - Texts for the owner: `OwnerText` (counts, durations, how a run ended), `FormProblem` (why a
   form was refused) and `RemoteAuditText`. The core and the libraries keep their own words for
   logs and paired devices; these turn them into sentences for the person holding the phone.

@@ -188,7 +188,9 @@ enum StoredFile {
     /// Whether somebody uses `url` or waits for it now.
     static func isInUse(_ url: URL) -> Bool { locks.withLock { $0[url.standardizedFileURL.path] != nil } }
 
-    /// Owner-facing one-line text of a read or decode error.
+    /// Why a read, a decode or a save failed, in one line for the owner: an error of Jarvis's
+    /// own in its own words, one of the system in the words it has for people. Never the
+    /// system's dump of an error, which has its domain, its code and the file's whole path.
     static func describe(_ error: any Error) -> String {
         if let decoding = error as? DecodingError {
             switch decoding {
@@ -199,10 +201,23 @@ enum StoredFile {
             }
         }
         let ns = error as NSError
-        if ns.domain == NSCocoaErrorDomain, let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError {
+        let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError
+        if isNoSpace(ns) || underlying.map(isNoSpace) == true { return "No space left on this phone" }
+        // What a system error says when it is printed is the dump.
+        let isOfTheSystem = type(of: error) is NSError.Type || error is CocoaError || error is POSIXError
+        if !isOfTheSystem { return String(describing: error) }
+        if ns.domain == NSCocoaErrorDomain, let underlying {
             return "\(ns.localizedDescription) (\(underlying.domain) \(underlying.code))"
         }
         return ns.localizedDescription
+    }
+
+    private static func isNoSpace(_ error: NSError) -> Bool {
+        switch error.domain {
+        case NSCocoaErrorDomain: error.code == CocoaError.fileWriteOutOfSpace.rawValue
+        case NSPOSIXErrorDomain: error.code == Int(ENOSPC) || error.code == Int(EDQUOT)
+        default: false
+        }
     }
 
     private static func isNoSuchFile(_ error: any Error) -> Bool {

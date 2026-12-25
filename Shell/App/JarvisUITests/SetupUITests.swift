@@ -58,7 +58,7 @@ final class SetupUITests: QATestCase {
 
         app.buttons["firstRun.next"].tap()
         expect("setup.state.runner", says: "has not been started", in: app)
-        XCTAssertTrue(element("setup.guide.0.0", in: app).label.contains(RunnerReadiness.appName), "no word on what to open")
+        XCTAssertTrue(element("setup.guide.1.0", in: app).label.contains(RunnerReadiness.appName), "no word on what to open")
 
         // Closed in the middle: Ask says what is missing and leads back to the same page.
         app.buttons["firstRun.later"].tap()
@@ -201,6 +201,10 @@ final class SetupUITests: QATestCase {
             app.buttons["setup.page.done"].tap()
             XCTAssertTrue(app.staticTexts["setup.guide.title"].waitForNonExistence(timeout: 10), "the page about \(check) stayed")
         }
+        reach("setup.fix.connections", in: app)
+        require(app.staticTexts["connections.title"], "the page with the connections", in: app)
+        app.buttons["setup.page.done"].tap()
+        XCTAssertTrue(app.staticTexts["connections.title"].waitForNonExistence(timeout: 10), "the page with the connections stayed")
         reach("setup.fix.away", in: app)
         require(app.staticTexts["setup.away.title"], "the page about Away mode", in: app)
         reach("setup.away.read", in: app)
@@ -234,6 +238,17 @@ final class SetupUITests: QATestCase {
         require(app.staticTexts["setup.title"], "the Setup page", in: app)
         reach("setup.fix.runner", in: app)
         expect("setup.guide.title", says: SetupGuide.runner.title.text, in: app)
+    }
+
+    /// The same for a skill started on its own page: the reason and its button are on Ask.
+    @MainActor
+    func testASkillWithSomethingMissingSaysSo() {
+        let app = launch(SetupFixture.fresh, extra: ["-jarvis-seed-examples"])
+        openTab("Skills", in: app)
+        reach("skills.row.send-the-shopping-list", in: app)
+        reach("skill.detail.run", in: app)
+        expect("ask.setup.text", says: "Your task did not start. Two things are missing: the runner and a model.", in: app)
+        XCTAssertFalse(app.staticTexts["skill.args.title"].exists, "values were asked for a task that cannot start")
     }
 
     /// At the largest text size a suggested task is far below the card: a start that came to
@@ -278,10 +293,24 @@ final class SetupUITests: QATestCase {
         expect("ask.setup.text", says: "Jarvis stops tomorrow at 18:40", in: app)
         app.buttons["ask.setup.fix"].tap()
         expect("setup.guide.title", says: SetupGuide.installation.title.text, in: app)
+        // The backup comes first, and its page opens on top with the way back.
+        reach("setup.guide.0.0.action", in: app)
+        require(app.staticTexts["backup.title"], "the Backup page", in: app)
         app.buttons["setup.page.done"].tap()
         // It is a notice, not a wall: a task still starts.
         app.buttons["ask.suggestion.0"].tap()
         require(app.buttons["confirm.approve"], "the task that was started", timeout: 20, in: app)
+    }
+
+    /// Without notifications a question behind another app goes unseen: Ask says so, and the owner
+    /// may leave it at that.
+    @MainActor
+    func testRefusedNotificationsAreSaidOnAskAndCanBeLeftOff() {
+        let app = launch(SetupFixture.quiet)
+        expect("ask.setup.text", says: "nothing tells you when Jarvis has a question", in: app)
+        XCTAssertEqual(app.buttons["ask.setup.fix"].label, "Open Settings")
+        reach("ask.setup.putAway", in: app)
+        XCTAssertTrue(element("ask.setup.text", in: app).waitForNonExistence(timeout: 10), "the card stayed")
     }
 
     // MARK: - Permissions (F2)

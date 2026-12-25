@@ -46,6 +46,7 @@ use crate::engine::{
     get_path, reveal_shift, AppRuntime, Hit, HitAction, Rendered, ScrollRegion, SwipeRow, Wheel,
 };
 use crate::expr::{display, eval, eval_bool, render_string, truthy, Env};
+use crate::input::{reported, InputDef};
 
 /// Screen width in points (iPhone 17 Pro Max, portrait).
 pub const SCREEN_W: f64 = 440.0;
@@ -195,10 +196,6 @@ fn flag_off_screen(node: &mut UiNode) {
     }
 }
 
-fn bullets(s: &str) -> String {
-    "\u{2022}".repeat(s.chars().count())
-}
-
 fn empty_scope() -> Value {
     Value::Object(serde_json::Map::new())
 }
@@ -277,6 +274,7 @@ impl<'a> Builder<'a> {
             on_tap: Vec::new(),
             on_submit: Vec::new(),
             bind: None,
+            input: InputDef::default(),
             enabled: true,
             scope: Value::Null,
         });
@@ -292,6 +290,7 @@ impl<'a> Builder<'a> {
             on_tap,
             on_submit: Vec::new(),
             bind: None,
+            input: InputDef::default(),
             enabled: true,
             scope: scope.clone(),
         });
@@ -325,6 +324,8 @@ impl<'a> Builder<'a> {
     ) -> Vec<UiNode> {
         let mut out = Vec::new();
         let mut slot = 0usize;
+        // Repeated rows drawn so far: a list may be made of several `for_each`.
+        let mut items = 0usize;
         for def in defs {
             for sc in self.instances(def, scope) {
                 if let Some(w) = &def.when {
@@ -332,6 +333,7 @@ impl<'a> Builder<'a> {
                         continue;
                     }
                 }
+                items += usize::from(def.for_each.is_some());
                 let frame = match def.frame {
                     Some([x, y, w, h]) => rect(area.x + x, area.y + y, w, h),
                     None if columns > 1 => {
@@ -360,6 +362,18 @@ impl<'a> Builder<'a> {
                 } else {
                     out.extend(self.element(def, frame, &sc));
                 }
+            }
+            let empty = def.empty.as_ref().filter(|_| items == 0);
+            if let Some(words) = empty.map(|t| self.text(t, scope)).filter(|t| !t.is_empty()) {
+                let note = ElementDef {
+                    kind: Some("note".to_owned()),
+                    label: Some(words),
+                    ..ElementDef::default()
+                };
+                let h = self.default_h(&note, scope, area.width);
+                let frame = rect(area.x, area.y + *cursor, area.width, h);
+                *cursor += h + gap;
+                out.extend(self.element(&note, frame, scope));
             }
         }
         if columns > 1 && !slot.is_multiple_of(columns) {
@@ -496,14 +510,8 @@ impl<'a> Builder<'a> {
         }
         let value = match &def.bind {
             Some(b) => {
-                let v = display(&get_path(&self.rt.state, &self.text(b, scope)));
-                if v.is_empty() {
-                    None
-                } else if def.secure || role == Role::SecureTextField {
-                    Some(bullets(&v))
-                } else {
-                    Some(v)
-                }
+                let held = display(&get_path(&self.rt.state, &self.text(b, scope)));
+                reported(def, &role, &held)
             }
             // A web page's text carries its text as its value too.
             None if self.web && role == Role::StaticText => Some(label.clone()),
@@ -526,6 +534,7 @@ impl<'a> Builder<'a> {
                 on_tap: def.on_tap.clone(),
                 on_submit: def.on_submit.clone(),
                 bind: def.bind.as_deref().map(|b| self.text(b, scope)),
+                input: def.input.clone(),
                 enabled,
                 scope: scope.clone(),
             });
@@ -667,6 +676,7 @@ impl<'a> Builder<'a> {
                 on_tap: def.on_tap.clone(),
                 on_submit: Vec::new(),
                 bind: None,
+                input: InputDef::default(),
                 enabled,
                 scope: scope.clone(),
             });
@@ -1338,6 +1348,7 @@ impl<'a> Builder<'a> {
             on_tap: Vec::new(),
             on_submit: Vec::new(),
             bind: None,
+            input: InputDef::default(),
             enabled: true,
             scope: Value::Null,
         });

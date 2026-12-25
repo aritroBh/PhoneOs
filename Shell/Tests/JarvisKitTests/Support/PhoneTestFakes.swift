@@ -67,6 +67,8 @@ struct PhoneTraits: Sendable {
     var soundComesBack = true
     /// There is less free memory than the model needs.
     var model = Model.none
+    /// The engine stays under the limit by itself behind another app.
+    var engineRests = true
     /// Calls of Apple's model behind another app before iOS says no.
     var appleCalls = 7
     /// The silent sound keeps Jarvis running.
@@ -84,6 +86,12 @@ struct PhoneTraits: Sendable {
     var blinds: Blinding?
     /// The owner goes to the Home Screen when asked to.
     var ownerGoesHome = true
+    /// The test framework answers an alert that is in the way of a touch.
+    var answersAlerts = false
+    /// A screen with more levels than this cannot be read; `nil`: every one can.
+    var readsLevels: Int?
+    /// Megabytes iOS goes on counting for a model that was given back, each time.
+    var keepsMegabytes: UInt64 = 0
     /// The runner is ended after this many reads without a pause; `nil`: never.
     var runnerEndsAfterReads: Int?
 }
@@ -157,10 +165,14 @@ final class TestPhone {
     func open(byRunner: Bool = false) -> Life {
         life?.end()
         lives += 1
-        let files = filesOfLife?(lives) ?? FaultyFiles()
+        let files = filesOfLife?(lives) ?? FaultyFiles(syncsDisk: false)
         asked = nil
         lastStep = nil
-        gauges.state.withLock { $0.processor = 0 }
+        // A new process: nothing computed, no model open.
+        gauges.state.withLock {
+            let new = Gauges.State()
+            ($0.processor, $0.free, $0.used) = (new.processor, new.free, new.used)
+        }
         stretches = []
         let new = Life(self, files: files)
         life = new
@@ -233,6 +245,12 @@ final class TestPhone {
         gauges.state.withLock { $0.processor += threads * seconds }
         stretches.append((gauges.nowMs, seconds, threads, made))
         judgeProcessorTime()
+    }
+
+    /// Processor seconds of all threads in the last 60.
+    var used60: Double {
+        let from = gauges.nowMs - min(gauges.nowMs, 60_000)
+        return stretches.reduce(0) { $1.atMs <= from ? $0 : $0 + $1.perThread * $1.threads }
     }
 
     private func judgeProcessorTime() {
@@ -310,7 +328,8 @@ final class TestPhone {
         isBlind = false
         permission = AutomationPermission(clock: { [gauges] in gauges.nowMs })
         let now = gauges.nowMs
-        facts = RunnerFacts(startedMs: now - 6_000, begunMs: now - 1_500, openedMs: now, openedAfresh: afresh)
+        facts = RunnerFacts(startedMs: now - 6_000, begunMs: now - 1_500, openedMs: now, openedAfresh: afresh,
+                            limit: RunnerFacts.Limit(percent: 80, seconds: 60))
     }
 
     private func requireRunner() throws {
@@ -376,7 +395,15 @@ final class TestPhone {
         }
         var children = Self.secrets.map { node(.staticText, $0) }
         switch front {
-        case .jarvis: children.append(node(.button, "Start"))
+        case .jarvis:
+            children.append(node(.button, "Start"))
+            if life?.test.pad.mode == .deep {
+                if let limit = traits.readsLevels, limit < PhoneTestPad.levels { throw JarvisRunnerError.runnerFailed("kAXErrorIllegalArgument") }
+                children.append((1...PhoneTestPad.levels).reversed().reduce(node(.other(name: "Other"), nil)) { inner, level in
+                    let named = PhoneTestPad.namedLevels.contains(level) ? [node(.staticText, PhoneTestPad.levelText(level))] : []
+                    return node(.other(name: "Other"), nil, whole, [inner] + named)
+                })
+            }
         case .settings:
             children += (1...40).map { node(.cell, "Row \($0)") }
             children.append(node(.searchField, "Search", value: settingsText.isEmpty ? "Search" : settingsText, Rect(x: 33, y: 885, width: 374, height: 38)))
@@ -421,7 +448,11 @@ final class TestPhone {
         case .tap(let x, let y):
             if front == .settings, y > 880 { settingsFocused = true }
             let isFirst = gauges.nowMs - frontSinceMs < 1_000
-            if front == .jarvis, !(traits.losesFirstTouch && isFirst) { life?.touched(x: x + traits.touchIsOff, y: y) }
+            if front == .jarvis, life?.test.pad.alert == .up {
+                if traits.answersAlerts { life?.test.pad.alertAnswered() }
+            } else if front == .jarvis, !(traits.losesFirstTouch && isFirst) {
+                life?.touched(x: x + traits.touchIsOff, y: y)
+            }
         case .typeText(let text):
             if text.hasPrefix("\u{8}") {
                 settingsText = String(settingsText.dropLast(text.count))
@@ -483,7 +514,8 @@ final class Life {
     let files: FaultyFiles
     private(set) var isDead = false
     private(set) var test: PhoneTest!
-    private var hasFocus = false
+    /// The alert on its way is known to the phone.
+    private var alertIsDue = false
     /// The test holds the silent sound.
     var holdsSound = false
     var plays = false
@@ -499,6 +531,7 @@ final class Life {
             clock: clock, meters: phone.gauges.meters, facts: parts, screen: parts,
             runner: PhoneTestRunner(runner, own: Self.bundleId, clock: clock, hangUp: {}),
             sound: parts, notices: parts, activity: parts, appleModel: parts, exits: parts, model: { model }, fixedLoad: LifeLoad(self, kind: "fixed_load"),
+            waits: LifeWaits(),
             page: { URL(string: "http://127.0.0.1:50123/")! }
         )
         test = PhoneTest(ports: ports, store: PhoneTestStore(folder: phone.folder, reports: phone.folder, files: files), ownPulse: false, standard: phone.times)
@@ -507,6 +540,14 @@ final class Life {
             self.phone.ownerSees(self.test)
             // The field gets its place on the screen when it is drawn.
             if self.test.pad.mode == .field, self.test.pad.fieldMiddle == nil { self.test.pad.fieldMiddle = (220, 300) }
+            if case .coming(let after) = self.test.pad.alert, !self.alertIsDue {
+                self.alertIsDue = true
+                self.phone.at(after.inSeconds) { [weak self] in
+                    guard let self, !self.isDead else { return }
+                    self.alertIsDue = false
+                    self.test.pad.alertComes()
+                }
+            }
         }
         test.pad.onChange = test.onChange
     }
@@ -592,27 +633,65 @@ private final class LifeLoad: PhoneTestLoad, Sendable {
         made = Mutex(kind == "model" ? 1_000_000 : 0)
     }
 
-    func prepare(threads: Int) async throws { if !fits { throw PhoneTestProblem.tooLittleMemory } }
-    func finish() async { made.withLock { $0 += 1 } }
+    /// The model's engine does, as far as it knows where Jarvis is.
+    var restsByItself: Bool { kind == "model" }
+    private let inFront = Mutex(false)
+    func setInFront(_ new: Bool) { inFront.withLock { $0 = new } }
+    func facts() -> [PhoneTestReading] {
+        restsByItself ? [PhoneTestReading("engine_dotprod", true), PhoneTestReading("engine_i8mm", true), PhoneTestReading("engine_accelerate", true)] : []
+    }
+
+    /// The model takes 900 MB as long as it is open.
+    private static let size: UInt64 = 900 * 1_048_576
+    private let isOpen = Mutex(false)
+
+    func prepare(threads: Int) async throws {
+        if !fits { throw PhoneTestProblem.tooLittleMemory }
+        guard kind == "model", isOpen.withLock({ open in defer { open = true }; return !open }) else { return }
+        await MainActor.run { life()?.phone.gauges.state.withLock { $0.used += Self.size; $0.free -= Self.size } }
+    }
+
+    func finish() async {
+        made.withLock { $0 += 1 }
+        guard isOpen.withLock({ open in defer { open = false }; return open }) else { return }
+        await MainActor.run {
+            guard let phone = life()?.phone else { return }
+            let back = Self.size - phone.traits.keepsMegabytes * 1_048_576
+            phone.gauges.state.withLock { $0.used -= back; $0.free += back }
+        }
+    }
 
     func work(threads: Int, for duration: Duration) async throws -> PhoneTestWork {
         try await MainActor.run {
             guard let life = life(), !life.isDead else { throw CancellationError() }
             let phone = life.phone
             let made = made.withLock { $0 }
-            var left = duration.wholeMilliseconds
+            var left = duration.wholeMilliseconds, rested: UInt64 = 0
+            let rests = restsByItself && phone.traits.engineRests && !inFront.withLock { $0 }
             // In short pieces, so that iOS can end it in the middle.
             while left > 0, !life.isDead {
                 let part = min(left, 200)
+                while rests, !life.isDead, phone.used60 + Double(threads) * Double(part) / 1_000 > 30 {
+                    phone.pass(200)
+                    rested += 200
+                }
                 phone.pass(part)
                 if !life.isDead { phone.computed(threads: Double(threads), seconds: Double(part) / 1_000, made: made) }
                 left -= part
             }
             if life.isDead { throw CancellationError() }
             let speed = 100 * (Double(min(threads, 2)) + 0.3 * Double(max(0, threads - 2))) * (phone.jarvisIsInFront ? 1 : 0.9)
-            return PhoneTestWork(units: speed * duration.inSeconds, seconds: duration.inSeconds)
+            return PhoneTestWork(units: speed * duration.inSeconds, seconds: duration.inSeconds, rested: Double(rested) / 1_000,
+                                 pageReads: kind == "model" ? 4 : nil)
         }
     }
+}
+
+/// Always as late: the phone's clock goes on only when a step waits, not beside it.
+private struct LifeWaits: PhoneTestWaits {
+    func start() {}
+    func latest() -> PhoneTestLateness { PhoneTestLateness(short: 4, long: 21) }
+    func stop() {}
 }
 
 /// The small ports of one process, over the phone's state.

@@ -3,23 +3,11 @@ import JarvisCore
 import JarvisKit
 
 /// The harmless part of the phone test (docs/PHONE-TEST.md), once, with two real processes: this
-/// one is the runner (`RunnerHost` with the real port and XCUITest), Jarvis runs the test. It shows
-/// what no Linux test can: the start in the middle of the test, touches and typing on the real
-/// page, the other apps, and the report on the screen. The numbers say nothing about an iPhone.
+/// one plays the runner (`PlayedRunner`), Jarvis runs the test. It shows what no Linux test can:
+/// the start in the middle of the test, touches and typing on the real page, the other apps, and
+/// the report on the screen. The numbers say nothing about an iPhone.
 final class PhoneTestUITests: QATestCase {
     private typealias Values = [String: Any]
-
-    /// Waits for `condition`, bounded. The pauses leave the main actor free: the runner in this
-    /// process answers Jarvis on it.
-    @MainActor
-    private func wait(_ what: String, timeout: TimeInterval, _ condition: @MainActor () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return }
-            try await Task.sleep(for: .seconds(1))
-        }
-        throw QAError.noAnswer("timed out waiting for: \(what)")
-    }
 
     /// The report's part for the reader: every step with its line.
     private func steps(in report: String) throws -> [String: Values] {
@@ -52,23 +40,30 @@ final class PhoneTestUITests: QATestCase {
 
         // Jarvis asks for the runner. It starts Jarvis again with a key, in the middle of the test.
         let title = app.staticTexts["phoneTest.instruction.title"]
-        try await wait("the instruction to start the runner", timeout: 120) { title.exists && title.label == "Start the runner" }
-        let runner = XCUITestPhoneRunner()
-        let host = RunnerHost(
-            ids: JarvisUnderTest.ids, runningAs: JarvisUnderTest.facts.running, runner: runner, port: NWRunnerPort(),
-            opener: XCUITestJarvisOpener(runner: runner), secrets: nil, random: SystemRunnerRandom(), onState: { _ in },
-            startedMs: ProcessorTime.processStartedMs()
-        )
-        let serving = Task { await host.run() }
-        defer { serving.cancel() }
+        /// What the test's screen says now, for the message of a wait that ran out.
+        func seen() -> String { title.exists ? title.label : "no instruction" }
+        try await wait("the instruction to start the runner", timeout: 120) { (seen() == "Start the runner", seen()) }
+        let life = PlayedRunner(runner: XCUITestPhoneRunner(), secrets: InMemorySecretStore())
+
+        /// The test's own elements on the screen, by identifier. One of its pages may be deeper
+        /// than XCTest reads (step odd_screens): there a query fails the test, a snapshot throws.
+        func shown() -> [String: String] {
+            guard let screen = try? app.snapshot() else { return [:] }
+            var found: [String: String] = [:], rest: [any XCUIElementSnapshot] = [screen]
+            while let element = rest.popLast() {
+                if element.identifier.hasPrefix("phoneTest.") { found[element.identifier] = element.label }
+                rest += element.children
+            }
+            return found
+        }
 
         // Nobody can press the side button here: that step is left out. Then the test goes on
         // alone; the app is only looked at while it is in front, so as not to disturb the runner.
-        let leaveOut = app.buttons["phoneTest.leaveOut"], done = app.staticTexts["phoneTest.done.title"]
         try await wait("the end of the test", timeout: 600) {
-            guard app.state == .runningForeground else { return false }
-            if leaveOut.exists, title.exists, title.label == "Lock and unlock" { leaveOut.tap() }
-            return done.exists
+            guard app.state == .runningForeground else { return (false, "another app in front") }
+            let screen = shown(), instruction = screen["phoneTest.instruction.title"]
+            if screen["phoneTest.leaveOut"] != nil, instruction == "Lock and unlock" { app.buttons["phoneTest.leaveOut"].tap() }
+            return (screen["phoneTest.done.title"] != nil, instruction ?? "no instruction")
         }
 
         app.buttons["phoneTest.report.all"].tap()
@@ -81,11 +76,12 @@ final class PhoneTestUITests: QATestCase {
 
         let steps = try steps(in: report)
         func values(_ step: String) -> Values { steps[step]?["values"] as? Values ?? [:] }
-        for step in ["phone", "memory", "chip", "speed_front", "runner_start", "runner_link", "taps", "typing", "settings", "home", "page",
-                     "there_and_back", "dark", "speed_behind", "work"] {
+        for step in ["phone", "memory", "chip", "speed_front", "runner_start", "runner_link", "taps", "odd_screens", "typing", "settings",
+                     "home", "page", "there_and_back", "dark", "speed_behind", "work"] {
             XCTAssertEqual(steps[step]?["state"] as? String, "done", "\(step): \(steps[step] ?? [:])")
         }
         XCTAssertEqual(steps["lock"]?["problem"] as? String, "left_out")
+        XCTAssertEqual(steps["reload"]?["problem"] as? String, "no_model")
         XCTAssertNil(steps["limit_two"], "nothing risky runs unasked")
         XCTAssertEqual(values("runner_start")["opened_by"] as? String, "runner")
         XCTAssertEqual(values("runner_start")["afresh"] as? Bool, true)
@@ -93,11 +89,14 @@ final class PhoneTestUITests: QATestCase {
         XCTAssertLessThanOrEqual(values("taps")["off_max"] as? Double ?? .infinity, 3, "\(values("taps"))")
         XCTAssertEqual(values("typing")["missing"] as? [Int], [0, 0], "\(values("typing"))")
         XCTAssertFalse((values("page")["read_ms"] as? [Double] ?? []).isEmpty)
+        // Who answered the alert and how deep XCTest reads is for the report to say, not here.
+        XCTAssertEqual(values("odd_screens")["alerts_shown"] as? Int, 1, "\(values("odd_screens"))")
+        XCTAssertNotNil(values("odd_screens")["deep_seen"], "\(values("odd_screens"))")
+        XCTAssertEqual(values("odd_screens")["sees_after"] as? Bool, true, "\(values("odd_screens"))")
         for word in [Self.appBundleId, "127.0.0.1", "com.apple"] { XCTAssertFalse(report.contains(word), "\(word) is in the report") }
 
         app.buttons["phoneTest.close"].tap()
         XCTAssertTrue(app.tabBars.buttons["Control"].waitForExistence(timeout: 10), "the test's screen does not close")
-        serving.cancel()
-        await serving.value
+        await life.stop()
     }
 }

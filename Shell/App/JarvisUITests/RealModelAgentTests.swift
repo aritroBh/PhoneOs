@@ -70,7 +70,7 @@ final class RealModelAgentTests: QATestCase {
         try await perform(RealTask(
             name: "auto-capitalization",
             words: "Turn off auto-capitalization for the keyboard",
-            yes: OwnersYes(apps: [Self.settings], about: [name, "\"General\"", "\"Keyboard\""])
+            yes: OwnersYes(apps: [Self.settings], about: [name])
         ) { _ in
             let value = try PhoneFacts.settingsSwitch(name, path: path).value as? String
             return Judgement(value == "0", "Settings shows \(name) \(value == "0" ? "off" : value == "1" ? "on" : "as \(value ?? "nothing")")")
@@ -83,8 +83,7 @@ final class RealModelAgentTests: QATestCase {
         try await perform(RealTask(
             name: "ios-version",
             words: "Which iOS version is on this phone? Look it up in Settings.",
-            // The way there. (That it is asked about at all is a finding: docs/REAL-TASKS.md.)
-            yes: OwnersYes(apps: [Self.settings], about: ["\"General\"", "\"About\""])
+            yes: OwnersYes(apps: [Self.settings])
         ) { outcome in
             Judgement(outcome.answer.contains(version), "iOS says \(version)")
         })

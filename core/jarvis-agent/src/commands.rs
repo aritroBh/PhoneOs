@@ -3,8 +3,8 @@
 //! | Action | Commands |
 //! |---|---|
 //! | `tap` / `long_press` | `Tap` / `LongPress` at the element's tap point (below) |
-//! | `type` | `Tap` the element (at its tap point) when it is not focused, `TypeText` (skipped for empty text), `PressKey Return` when `submit` (the session carries a submit out in two gated parts and never plans one whole) |
-//! | `clear` | `Tap` near the field's trailing edge (caret to the end; another uncontested point of the field when that is covered), then `PressKey Delete` once per character of the current value (1..=[`MAX_CLEAR_DELETES`]); runners whose Delete clears the whole field just see a few extra no-op presses |
+//! | `type` | `Tap` the element when it is not focused (at its tap point; when it holds text, where that ends, as `clear` does), `TypeText` (in pieces of [`TYPE_PIECE_CHARS`]; skipped for empty text), `PressKey Return` when `submit` (the session carries a submit out in two gated parts and never plans one whole) |
+//! | `clear` | `Tap` where the field's text ends, so that the caret stands behind it: near the trailing edge, in a text view near the bottom of it ([`text_end`]; another uncontested point of the field when all of those are covered), then `PressKey Delete` once per character of the current value (1..=[`MAX_CLEAR_DELETES`]; the session reads the field back and goes on when something is left) |
 //! | `scroll` / `swipe` | one `Swipe` from [`jarvis_safety::gestures::drag_gesture`]; on an element, its start point must be uncontested; element-less while the keyboard is up, above it; never starting or ending on the keyboard (fourteenth review, Rule H: refused, "dismiss the keyboard first") |
 //! | `tap_point` | `Tap` at the normalized point scaled by the screen size; never on the keyboard, and on a listed control only when nothing else contests it |
 //!
@@ -24,7 +24,7 @@
 
 use std::collections::VecDeque;
 
-use jarvis_proto::{Action, AppInfo, CompactScreen, Key, Point, RunnerCommand};
+use jarvis_proto::{Action, AppInfo, CompactScreen, Element, Key, Point, Role, RunnerCommand};
 
 use jarvis_safety::gestures::{denormalize, GestureError, GestureKind, KEYBOARD_SHARE};
 use jarvis_safety::{
@@ -34,8 +34,14 @@ use jarvis_safety::{
 
 /// Most Delete presses a `clear` sends.
 pub const MAX_CLEAR_DELETES: usize = 64;
-/// Points in from the trailing edge where `clear` taps to put the caret at the end.
-const CLEAR_TAP_INSET: f64 = 8.0;
+/// Points in from the edges where a tap puts the caret behind a field's text.
+const TEXT_END_INSET: f64 = 8.0;
+/// Where else along the trailing side that is tried, when a button of the field's own (clear,
+/// dictate, send) stands at its end: shares of the width.
+const TEXT_END_SHARES: [f64; 2] = [0.85, 0.7];
+/// The heights tried in a text view, from the bottom up, when the keyboard or a bar lies
+/// over it: shares of the height.
+const TEXT_VIEW_SHARES: [f64; 3] = [0.75, 0.5, 0.25];
 
 /// Why an action could not be turned into commands.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,6 +91,32 @@ impl std::fmt::Display for PlanError {
             }
         }
     }
+}
+
+/// Whether the input `e` shows a text of its own (not its placeholder).
+fn holds_text(e: &Element) -> bool {
+    e.value
+        .as_deref()
+        .is_some_and(|v| !v.trim().is_empty() && e.placeholder.as_deref() != Some(v))
+}
+
+/// The first uncontested point of the input `e` a tap on which puts the caret behind its
+/// text: iOS sets it at the place in the text nearest to the tap, so near the trailing edge,
+/// and in a text view, which may hold several lines, near the bottom.
+fn text_end(e: &Element, screen: &CompactScreen, tree: Option<&ScreenTree<'_>>) -> Option<Point> {
+    let f = e.frame;
+    let xs = std::iter::once(f.max_x() - TEXT_END_INSET.min(f.width / 4.0))
+        .chain(TEXT_END_SHARES.map(|s| f.x + f.width * s));
+    let ys = if e.role == Role::TextView {
+        std::iter::once(f.max_y() - TEXT_END_INSET.min(f.height / 4.0))
+            .chain(TEXT_VIEW_SHARES.map(|s| f.y + f.height * s))
+            .collect()
+    } else {
+        vec![f.center().y]
+    };
+    ys.into_iter()
+        .flat_map(|y| xs.clone().map(move |x| Point::new(x, y)))
+        .find(|p| point_is_clear(*p, e, screen, tree).is_ok())
 }
 
 /// How `open_app`'s target was understood.
@@ -137,6 +169,39 @@ pub(crate) fn resolve_app(app: &str, known_apps: &[AppInfo]) -> AppTarget {
     }
 }
 
+/// Longest text of one type command, in characters. A runner answers within 6 to 16 s or the
+/// step counts as failed while the phone types on, and Stop, the lock check and the front-app
+/// check only act between two commands. Others measured about 3.2 s for 150 characters on
+/// phones; shorter pieces cost more, because iOS 27 hides the keyboard once for each
+/// (`docs/research/iphone/xcuitest-speed.md`). Not measured with Jarvis's own runner.
+pub(crate) const TYPE_PIECE_CHARS: usize = 150;
+
+/// The commands that type `text`: pieces of at most [`TYPE_PIECE_CHARS`], each cut after a
+/// space when it has one.
+pub(crate) fn type_commands(text: &str) -> Vec<RunnerCommand> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        let limit = rest
+            .char_indices()
+            .nth(TYPE_PIECE_CHARS)
+            .map_or(rest.len(), |(at, _)| at);
+        let whole = limit == rest.len();
+        let space = rest.get(..limit).and_then(|piece| piece.rfind(' '));
+        let end = match space {
+            Some(at) if !whole => at + 1,
+            _ => limit,
+        };
+        let (piece, after) = rest.split_at_checked(end).unwrap_or((rest, ""));
+        out.push(RunnerCommand::TypeText {
+            text: piece.to_owned(),
+            expect: None,
+        });
+        rest = after;
+    }
+    out
+}
+
 fn tap(p: Point) -> RunnerCommand {
     RunnerCommand::Tap {
         x: p.x,
@@ -181,15 +246,11 @@ pub(crate) fn plan(
             if let Some(i) = element {
                 let e = el(*i)?;
                 if !e.focused {
-                    q.push_back(tap(spot(*i, None)?));
+                    let end = holds_text(e).then(|| text_end(e, screen, tree)).flatten();
+                    q.push_back(tap(spot(*i, end)?));
                 }
             }
-            if !text.is_empty() {
-                q.push_back(RunnerCommand::TypeText {
-                    text: text.clone(),
-                    expect: None,
-                });
-            }
+            q.extend(type_commands(text));
             if *submit {
                 q.push_back(RunnerCommand::PressKey {
                     key: Key::Return,
@@ -199,10 +260,7 @@ pub(crate) fn plan(
         }
         Action::Clear { element } => {
             let e = el(*element)?;
-            let f = e.frame;
-            let inset = CLEAR_TAP_INSET.min(f.width / 4.0);
-            let trailing = Point::new(f.max_x() - inset, f.center().y);
-            q.push_back(tap(spot(*element, Some(trailing))?));
+            q.push_back(tap(spot(*element, text_end(e, screen, tree))?));
             let n = e
                 .value
                 .as_deref()
@@ -643,6 +701,53 @@ mod tests {
             }));
         assert!(!should_change(&Action::Clear { element: 1 }, &screen()));
         assert!(should_change(&Action::Clear { element: 2 }, &screen()));
+    }
+
+    /// iOS sets the caret at the place in the text nearest to the tap: a tap in the middle of
+    /// a note writes into the middle of it.
+    #[test]
+    fn a_field_that_holds_text_is_tapped_where_the_text_ends() {
+        let typed = |s: &CompactScreen| {
+            let a = Action::Type {
+                element: Some(2),
+                text: "hi".into(),
+                submit: false,
+            };
+            match plan(&a, s, None).unwrap().pop_front() {
+                Some(RunnerCommand::Tap { x, y, .. }) => (x, y),
+                other => panic!("no focusing tap: {other:?}"),
+            }
+        };
+        let mut s = screen();
+        s.elements[1].focused = false;
+        assert_eq!(typed(&s), (312.0, 280.0), "one line: at its end");
+        s.elements[1].placeholder = Some("abc".into());
+        assert_eq!(typed(&s), (170.0, 280.0), "only the placeholder: anywhere");
+
+        // A text view: below the last line, at the right.
+        s.elements[1].placeholder = None;
+        s.elements[1].role = Role::TextView;
+        s.elements[1].frame = Rect::new(20.0, 300.0, 300.0, 200.0);
+        assert_eq!(typed(&s), (312.0, 492.0));
+        let cleared = plan(&Action::Clear { element: 2 }, &s, None).unwrap();
+        assert!(
+            matches!(cleared.front(), Some(RunnerCommand::Tap { x, y, .. })
+                if (*x, *y) == (312.0, 492.0)),
+            "{cleared:?}"
+        );
+
+        // A button of the field's own at its end is not pressed: next to it.
+        let send = Element {
+            index: 3,
+            role: Role::Button,
+            label: "Send".into(),
+            value: None,
+            frame: Rect::new(280.0, 460.0, 40.0, 40.0),
+            fingerprint: 3,
+            ..s.elements[1].clone()
+        };
+        s.elements.push(send);
+        assert_eq!(typed(&s), (275.0, 492.0));
     }
 
     #[test]

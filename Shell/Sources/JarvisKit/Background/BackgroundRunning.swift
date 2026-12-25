@@ -19,8 +19,9 @@ public struct BackgroundPorts {
 }
 
 /// Everything Jarvis does so that a run goes on, and is seen, while another app is in front:
-/// it keeps Jarvis awake (`KeepAlive`), tells the owner when a question waits and when the run
-/// has ended (`OwnerNotices`) and shows the run in the Live Activity (`RunActivityController`).
+/// it keeps Jarvis awake (`KeepAlive`), tells the owner when a run begins or ends there and when
+/// a question waits (`OwnerNotices`) and shows the run in the Live Activity
+/// (`RunActivityController`).
 ///
 /// It follows what is true, not a count of what began and ended: on every event of a run, on
 /// every change of the open question and on every beat it asks `TaskCenter` and the broker
@@ -70,13 +71,15 @@ public final class BackgroundRunning {
     public func start() {
         guard observer == nil else { return }
         observer = center.observe { [weak self] event in self?.taskEvent(event) }
+        center.beforeLeaving = { [keepAlive] in await keepAlive.silencePlays() }
         Task { [audio] in await audio.start() }
         activity.isOn = settings().liveActivity
         activity.start()
         notices.remove(.needsYourOK)
+        notices.remove(.started)
         if keepAlive.scene != .background {
             notices.remove(.interrupted)
-            forgetTheEnd()
+            tell(nil)
         }
         follow()
     }
@@ -88,7 +91,7 @@ public final class BackgroundRunning {
         followQuestion()
         guard scene == .front else { return }
         activity.cameToFront()
-        forgetTheEnd()
+        tell(nil)
     }
 
     /// The broker's open question changed.
@@ -130,23 +133,24 @@ public final class BackgroundRunning {
     private func taskEvent(_ event: TaskCenter.Event) {
         let before = tracker
         tracker.apply(event, maxSteps: Int(settings().clampedMaxSteps))
-        if tracker.run != before.run { forgetTheEnd() }
-        if before.ended == nil, let end = tracker.ended.flatMap(OwnerNotice.end) { tell(end, after: event) }
+        if tracker.run != before.run { tell(.started) }
+        if before.ended == nil, let end = tracker.ended.flatMap(OwnerNotice.end) {
+            // A workflow that told the owner something itself and went to its end needs no more:
+            // a second notification would cover the owner's own words.
+            let toldItself = if case .workflowFinished = event { end == .done && workflowNotified() } else { false }
+            tell(toldItself ? nil : end)
+        }
         follow()
     }
 
-    /// One notification at the end of a run, while Jarvis is behind another app or the phone is
-    /// locked; it goes when Jarvis is opened and when the next run begins. A workflow that told
-    /// the owner something itself and went to its end needs none: a second notification would
-    /// cover the owner's own words.
-    private func tell(_ end: OwnerNotice, after event: TaskCenter.Event) {
-        guard keepAlive.scene == .background else { return }
-        if case .workflowFinished = event, end == .done, workflowNotified() { return }
-        notices.post(end)
-    }
-
-    private func forgetTheEnd() {
-        for end in OwnerNotice.ends { notices.remove(end) }
+    /// One notification about the run itself, while Jarvis is behind another app or the phone is
+    /// locked: that it began there, then how it ended. It goes when Jarvis is opened, when the
+    /// next run begins, and with `nil`.
+    private func tell(_ news: OwnerNotice?) {
+        for old in OwnerNotice.ofARun where old != news { notices.remove(old) }
+        guard let news, keepAlive.scene == .background else { return }
+        // Siri starts the task while Jarvis is still on its way to the front.
+        notices.post(news, after: news == .started ? KeepAlive.wakeGrace : .zero)
     }
 
     private func follow() {
@@ -156,6 +160,9 @@ public final class BackgroundRunning {
         keepAlive.set(.unlock, tracker.awaitingUnlock && center.isBusy)
         followQuestion()
         guard let run = tracker.run, let state = tracker.state(asking: asking, appName: appName) else { return }
+        // A stop takes the question away before the run has ended. What the activity showed stays
+        // until then: "Working" in between would tell the owner that the stop did not work.
+        if center.isStopping, tracker.ended == nil { return }
         activity.show(state, for: run, since: tracker.startedAt)
     }
 

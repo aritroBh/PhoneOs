@@ -338,11 +338,14 @@ public final class RemoteControllerModel {
 
         /// The phone allows this device to start tasks, none runs and none is on its way.
         public var canStartTask: Bool { isConnected && permissions?.startTasks == true && !isBusy && !isSendingTask }
-        /// Stopping is allowed for every paired device; offered while a task runs, but not
+        /// There is something to stop: a task that runs, or one from this device that the phone
+        /// has not begun yet (it first looks whether something is missing).
+        public var hasTask: Bool { isBusy || isSendingTask }
+        /// Stopping is allowed for every paired device; offered while there is a task, but not
         /// while the phone's answer to a Stop is awaited.
-        public var canStop: Bool { isConnected && isBusy && stop != .asked }
+        public var canStop: Bool { isConnected && hasTask && stop != .asked }
         /// A Stop is on its way or being carried out.
-        public var isStopping: Bool { isBusy && (stop == .asked || stop == .confirmed) }
+        public var isStopping: Bool { hasTask && (stop == .asked || stop == .confirmed) }
         /// What to say about a Stop the phone did not confirm.
         public var stopNote: String? {
             stop == .notConfirmed ? "The phone did not confirm the Stop. The task may still be running there." : nil
@@ -385,6 +388,7 @@ public final class RemoteControllerModel {
             }
             if awaitingConfirmation != nil { return "Waiting for confirmation on the phone" }
             if isStopping { return "Stopping\u{2026}" }
+            if isSendingTask { return "Starting\u{2026}" }
             if question != nil { return "Waiting for an answer" }
             switch activity {
             case .unknown: return "Connected"
@@ -747,7 +751,7 @@ public final class RemoteControllerModel {
     /// whether the phone has confirmed it.
     public func stop() throws {
         guard state.isConnected else { throw RemoteControllerError.notConnected }
-        guard state.isBusy else { throw RemoteControllerError.notAllowed("No task is running.") }
+        guard state.hasTask else { throw RemoteControllerError.notAllowed("No task is running.") }
         try ask(.cancel, .stop)
         state.stop = .asked
         note(.task, "Asked the phone to stop the task")
@@ -907,7 +911,7 @@ public final class RemoteControllerModel {
             self.stopWatchingOver()
             self.link = nil
             var unreachable: String?
-            if case .handshakeTimedOut = link.closing { unreachable = "the phone did not finish the handshake in time" }
+            if case .handshakeTimedOut = link.closing { unreachable = "it did not finish connecting in time" }
             self.giveUpOnWhatWasAsked(link)
             self.ended(intent: intent, link: link, unreachable: unreachable)
         }
@@ -1377,7 +1381,9 @@ public final class RemoteControllerModel {
             state.activity = .running
             state.progress = nil
             state.question = nil
-            state.stop = nil
+            // The task of a Stop that was never confirmed is over. One asked for on this
+            // connection is for this task: the phone had not begun it.
+            if state.stop == .notConfirmed { state.stop = nil }
             note(.task, "Task started")
         case .progress(let step, let phase, let app, let lastAction, let screenText, let waiting):
             let progress = Progress(step: step, phase: phase, app: app, lastAction: lastAction, screenText: screenText,
@@ -1407,18 +1413,20 @@ public final class RemoteControllerModel {
             // locked: the phone does not say which.
             if answered != requestId { note(.question, "The question is closed") }
         case .finished(let status, let summary):
-            // How this device's own task ended is told again on a new connection, before the
-            // welcome, until the phone knows that it was heard. Whether these are the phone's
-            // own words is not known then, so they count as such until the welcome.
-            let detail = link?.welcomed != true || state.permissions?.seeScreenText == true
-            let end = Ended(status: status, summary: summary)
-            let isNews = state.activity != .ended(end) || askedSinceTheEnd
+            // Before the welcome the phone tells how this device's own last task ended, and does
+            // so on every new connection until it knows that it was heard. The words can differ
+            // each time (the permissions of the moment), so it is known by that alone.
+            let toldAgain = link?.welcomed != true
+            if toldAgain, case .ended = state.activity, !askedSinceTheEnd { break }
+            // Whether these are the phone's own words is said by the welcome; until then they
+            // count as such.
+            let detail = toldAgain || state.permissions?.seeScreenText == true
             askedSinceTheEnd = false
-            state.activity = .ended(end)
+            state.activity = .ended(Ended(status: status, summary: summary))
             state.question = nil
             state.progress = nil
             state.stop = nil
-            if isNews { note(.outcome, "\(State.title(status)): \(summary)", general: detail ? State.title(status) : nil) }
+            note(.outcome, "\(State.title(status)): \(summary)", general: detail ? State.title(status) : nil)
             if let task = link?.taken {
                 // Read, never said to have started, and over: the phone could not start it.
                 link?.taken = nil

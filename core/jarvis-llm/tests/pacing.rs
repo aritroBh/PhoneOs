@@ -75,6 +75,7 @@ fn in_the_background_the_model_keeps_to_the_limit() {
             threads: 2,
             template: Template::FromFile,
             repack_weights: false,
+            accelerate_spreads: false,
         },
     )
     .unwrap();
@@ -97,6 +98,7 @@ fn in_the_background_the_model_keeps_to_the_limit() {
     let (reply, seen) = watched(|| model.generate(&request("One")).unwrap());
     assert_eq!(reply.waited_ms, 0);
     let took = seen.last().unwrap().1 - seen[0].1;
+    let time = Duration::from_millis(reply.prompt_ms + reply.reply_ms);
 
     // Nothing is left that uses the processor, or even a thread.
     assert_eq!(threads(), threads_before);
@@ -104,9 +106,10 @@ fn in_the_background_the_model_keeps_to_the_limit() {
     let idle = idle.last().unwrap().1 - idle[0].1;
     assert!(idle < Duration::from_millis(50), "{idle:?} while idle");
 
-    // In the background: two thirds of that work fit into each window. The windows are short,
-    // so that the test is, too.
-    let window = Duration::from_secs(12);
+    // In the background: two thirds of that work fit into each window, and a window is a
+    // third longer than that work took. On a busy machine it takes longer, and in a window of
+    // a fixed length less than the limit would be used without any waiting.
+    let window = time * 4 / 3;
     let limit = took * 2 / 3;
     model
         .set_cpu_limits(&[CpuLimit {

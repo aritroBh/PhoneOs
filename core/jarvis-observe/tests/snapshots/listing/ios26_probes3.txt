@@ -1,0 +1,1705 @@
+== p10-german-01-symbols-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Symbols" @ 20,120 137x41
+[3] TextField "Probe symbols field" @ 16,184 408x34
+[4] StaticText "SwiftUI symbol buttons" @ 16,228 177x20
+[5] Button "Bin" @ 16,258 44x44
+[6] Button "Send" @ 72,258 44x44
+[7] Button "Send" @ 128,258 44x44
+[8] Button "Shopping Trolley" @ 184,258 44x44
+[9] Button "Card" @ 240,258 44x44
+[10] Button "Call" @ 16,312 44x44
+[11] Button "Call" @ 72,312 44x44
+[12] Button "Share" @ 128,312 44x44
+[13] Button "Close" @ 184,312 44x44
+[14] Button "Arrow Up Circle" @ 240,312 44x44
+[15] Button "Selected" (selected) @ 16,366 44x44
+[16] Button "Add" @ 72,366 44x44
+[17] Button "Remove" @ 128,366 44x44
+[18] Button "Shopping Bag" @ 184,366 44x44
+[19] Button "Add People/Follow" @ 240,366 44x44
+[20] StaticText "UIKit symbol buttons" @ 16,420 159x20
+[21] Button "trash" @ 16,451 75x45
+[22] Button "send" @ 99,451 75x45
+[23] Button "send" @ 182,451 75x45
+[24] Button "shopping cart" @ 266,451 75x45
+[25] Button "card" @ 349,451 75x45
+[26] Button "Call" @ 16,497 75x45
+[27] Button "Call" @ 99,497 75x45
+[28] Button "Share" @ 182,497 75x45
+[29] Button "Close" @ 266,497 75x45
+[30] Button "Arrow Up Circle" @ 349,497 75x45
+[31] Button "selected" @ 16,544 75x45
+[32] Button "add" @ 99,544 75x45
+[33] Button "remove" @ 182,544 75x45
+[34] Button "shopping bag" @ 266,544 75x45
+[35] Button "Add People/Follow" @ 349,544 75x45
+[36] StaticText "UIKit toolbar items" @ 16,599 141x20
+[37] Button "Delete" @ 41,635 38x38
+[38] Button "Share" @ 148,635 38x38
+[39] Button "Compose" @ 254,635 38x38
+[40] Button "Reply" @ 361,635 38x38
+[41] Button "Add" @ 41,695 38x38
+[42] Button "Done" @ 140,695 38x38
+[43] Button "Cancel" @ 240,695 38x38
+[44] Button "Save" @ 339,695 60x38
+[45] StaticText "Nothing tapped" @ 16,749 119x20
+[46] Button "Playground" (selected) @ 25,877 90x54
+[47] Button "Ask" @ 100,877 90x54
+[48] Button "Skills" @ 175,877 90x54
+[49] Button "Apps" @ 250,877 90x54
+[50] Button "Control" @ 325,877 90x54
+
+== p10-german-04-return-default-tree
+App: Jarvis (dev.jarvis.app)
+Keyboard: visible
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Return keys" @ 20,120 187x41
+[3] StaticText "Return type 1 of 12: default" @ 16,184 204x20
+[4] Button "Next return type" @ 16,220 148x34
+[5] Button "End editing" @ 314,220 110x34
+[6] TextField "Return default" (focused) @ 16,271 408x44
+
+== p10-german-05-return-go-tree
+App: Jarvis (dev.jarvis.app)
+Keyboard: visible (Return key: "Öffnen")
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Return keys" @ 20,120 187x41
+[3] StaticText "Return type 2 of 12: go" @ 16,184 173x20
+[4] Button "Next return type" @ 16,220 148x34
+[5] Button "End editing" @ 314,220 110x34
+[6] TextField "Return go" (focused) @ 16,271 408x44
+
+== p12a-surfaces-01-home-badge-tree
+App: com.apple.springboard
+Page 2 of 2 (scroll left for the previous page)
+[1] Button "Fitness" @ 33,92 72x95
+[2] Button "Watch" @ 134,92 72x95
+[3] Button "Contacts" @ 234,92 72x95
+[4] Button "Files" @ 335,92 72x95
+[5] Button "Preview" @ 33,201 72x95
+[6] Button "Utilities folder" value="2 apps" @ 134,201 72x95
+[7] Button "Jarvis" value="7 new items" @ 335,190 83x106
+[8] Button "JarvisUITests-Runner" @ 216,201 109x98
+[9] Image "Search" @ 193,773 11x11
+[10] Button "Safari" @ 136,844 72x72
+[11] Button "Messages" @ 232,844 72x72
+
+== p13-swipe-lengths-01-rows-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows" @ 20,120 182x41
+[3] Cell "No swipe action yet" @ 20,168 400x52
+[4] Cell "Full swipe rows" @ 20,238 400x40
+[5] Cell "Full swipe row 1" @ 20,278 400x52
+[6] Cell "Full swipe row 2" @ 20,330 400x52
+[7] Cell "Full swipe row 3" @ 20,382 400x52
+[8] Cell "Full swipe row 4" @ 20,434 400x52
+[9] Cell "Full swipe row 5" @ 20,486 400x52
+[10] Cell "Full swipe row 6" @ 20,538 400x52
+[11] Cell "Full swipe row 7" @ 20,590 400x52
+[12] Cell "Full swipe row 8" @ 20,642 400x52
+[13] Cell "Full swipe row 9" @ 20,694 400x52
+[14] Cell "Full swipe row 10" @ 20,746 400x52
+[15] Cell "Full swipe row 11" @ 20,798 400x52
+[16] Cell "Full swipe row 12" @ 20,850 400x52 tap 220,867
+[17] Button "Playground" (selected) @ 25,877 90x54
+[18] Button "Ask" @ 100,877 90x54
+[19] Button "Skills" @ 175,877 90x54
+[20] Button "Apps" @ 250,877 90x54
+[21] Button "Control" @ 325,877 90x54
+[22] Cell "Full swipe row 13" (under the tab bar: scroll) @ 20,902 400x52 refused: the tab bar
+… more below; scroll down
+
+== p13a-swipe-lengths-01-rows-full-swipe-row-tree
+as p13-swipe-lengths-01-rows-tree
+
+== p13b-swipe-lengths-02-rows-narrow-row-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe variants" @ 20,120 232x41
+[3] StaticText "No swipe action yet" @ 145,176 149x20
+[4] Cell "Narrow row 1" @ 70,204 300x52
+[5] Cell "Narrow row 2" @ 70,256 300x52
+[6] Cell "Narrow row 3" @ 70,308 300x52
+[7] Cell "Narrow row 4" @ 70,360 300x52
+[8] Cell "Narrow row 5" @ 70,412 300x52
+[9] Cell "Narrow row 6" @ 70,464 300x52
+[10] Cell "Narrow row 7" @ 70,516 300x52
+[11] Cell "Narrow row 8" @ 70,568 300x52
+[12] Cell "Narrow row 9" @ 70,620 300x52
+[13] Cell "Narrow row 10" @ 70,672 300x52
+[14] Cell "Narrow row 11" @ 70,724 300x52
+[15] Cell "Narrow row 12" @ 70,776 300x52
+[16] Button "Playground" (selected) @ 25,877 90x54
+[17] Button "Ask" @ 100,877 90x54
+[18] Button "Skills" @ 175,877 90x54
+[19] Button "Apps" @ 250,877 90x54
+[20] Button "Control" @ 325,877 90x54
+
+== p13b-swipe-lengths-05-rows-left-row-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe variants" @ 20,120 232x41
+[3] StaticText "No swipe action yet" @ 145,176 149x20
+[4] Cell "Left row 1" @ 16,204 200x52
+[5] Cell "Right row 1" @ 224,204 200x52
+[6] Cell "Left row 2" @ 16,256 200x52
+[7] Cell "Right row 2" @ 224,256 200x52
+[8] Cell "Left row 3" @ 16,308 200x52
+[9] Cell "Right row 3" @ 224,308 200x52
+[10] Cell "Left row 4" @ 16,360 200x52
+[11] Cell "Right row 4" @ 224,360 200x52
+[12] Cell "Left row 5" @ 16,412 200x52
+[13] Cell "Right row 5" @ 224,412 200x52
+[14] Cell "Left row 6" @ 16,464 200x52
+[15] Cell "Right row 6" @ 224,464 200x52
+[16] Cell "Left row 7" @ 16,516 200x52
+[17] Cell "Right row 7" @ 224,516 200x52
+[18] Cell "Left row 8" @ 16,568 200x52
+[19] Cell "Right row 8" @ 224,568 200x52
+[20] Cell "Left row 9" @ 16,620 200x52
+[21] Cell "Left row 10" @ 16,672 200x52
+[22] Cell "Left row 11" @ 16,724 200x52
+[23] Cell "Left row 12" @ 16,776 200x52
+[24] Button "Playground" (selected) @ 25,877 90x54
+[25] Button "Ask" @ 100,877 90x54
+[26] Button "Skills" @ 175,877 90x54
+[27] Button "Apps" @ 250,877 90x54
+[28] Button "Control" @ 325,877 90x54
+
+== p13b-swipe-lengths-08-rows-leading-row-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe variants" @ 20,120 232x41
+[3] StaticText "No swipe action yet" @ 145,176 149x20
+[4] Cell "Leading row 1" @ 0,204 440x52
+[5] Cell "Leading row 2" @ 0,256 440x52
+[6] Cell "Leading row 3" @ 0,308 440x52
+[7] Cell "Leading row 4" @ 0,360 440x52
+[8] Cell "Leading row 5" @ 0,412 440x52
+[9] Cell "Leading row 6" @ 0,464 440x52
+[10] Cell "Leading row 7" @ 0,516 440x52
+[11] Cell "Leading row 8" @ 0,568 440x52
+[12] Cell "Leading row 9" @ 0,620 440x52
+[13] Cell "Leading row 10" @ 0,672 440x52
+[14] Cell "Leading row 11" @ 0,724 440x52
+[15] Cell "Leading row 12" @ 0,776 440x52
+[16] Button "Playground" (selected) @ 25,877 90x54
+[17] Button "Ask" @ 100,877 90x54
+[18] Button "Skills" @ 175,877 90x54
+[19] Button "Apps" @ 250,877 90x54
+[20] Button "Control" @ 325,877 90x54
+
+== p13b-swipe-narrow-02-revealed-1-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe variants" @ 20,120 232x41
+[3] StaticText "No swipe action yet" @ 145,176 149x20
+[4] Cell "Narrow row 1" @ 0,204 165x52
+[5] Button "Flag" @ 175,208 87x44
+[6] Button "Delete" @ 273,208 87x44
+[7] Cell "Narrow row 2" @ 70,256 300x52
+[8] Cell "Narrow row 3" @ 70,308 300x52
+[9] Cell "Narrow row 4" @ 70,360 300x52
+[10] Cell "Narrow row 5" @ 70,412 300x52
+[11] Cell "Narrow row 6" @ 70,464 300x52
+[12] Cell "Narrow row 7" @ 70,516 300x52
+[13] Cell "Narrow row 8" @ 70,568 300x52
+[14] Cell "Narrow row 9" @ 70,620 300x52
+[15] Cell "Narrow row 10" @ 70,672 300x52
+[16] Cell "Narrow row 11" @ 70,724 300x52
+[17] Cell "Narrow row 12" @ 70,776 300x52
+[18] Button "Playground" (selected) @ 25,877 90x54
+[19] Button "Ask" @ 100,877 90x54
+[20] Button "Skills" @ 175,877 90x54
+[21] Button "Apps" @ 250,877 90x54
+[22] Button "Control" @ 325,877 90x54
+
+== p13c-swipe-columns-02-revealed-1-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe variants" @ 20,120 232x41
+[3] StaticText "No swipe action yet" @ 145,176 149x20
+[4] Cell "Left row 1" @ 0,204 36x52
+[5] Button "Flag" @ 46,208 68x44
+[6] Button "Delete" @ 124,208 82x44
+[7] Cell "Right row 1" @ 224,204 200x52
+[8] Cell "Left row 2" @ 16,256 200x52
+[9] Cell "Right row 2" @ 224,256 200x52
+[10] Cell "Left row 3" @ 16,308 200x52
+[11] Cell "Right row 3" @ 224,308 200x52
+[12] Cell "Left row 4" @ 16,360 200x52
+[13] Cell "Right row 4" @ 224,360 200x52
+[14] Cell "Left row 5" @ 16,412 200x52
+[15] Cell "Right row 5" @ 224,412 200x52
+[16] Cell "Left row 6" @ 16,464 200x52
+[17] Cell "Right row 6" @ 224,464 200x52
+[18] Cell "Left row 7" @ 16,516 200x52
+[19] Cell "Right row 7" @ 224,516 200x52
+[20] Cell "Left row 8" @ 16,568 200x52
+[21] Cell "Right row 8" @ 224,568 200x52
+[22] Cell "Left row 9" @ 16,620 200x52
+[23] Cell "Left row 10" @ 16,672 200x52
+[24] Cell "Left row 11" @ 16,724 200x52
+[25] Cell "Left row 12" @ 16,776 200x52
+[26] Button "Playground" (selected) @ 25,877 90x54
+[27] Button "Ask" @ 100,877 90x54
+[28] Button "Skills" @ 175,877 90x54
+[29] Button "Apps" @ 250,877 90x54
+[30] Button "Control" @ 325,877 90x54
+
+== p13d-swipe-leading-02-revealed-1-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe variants" @ 20,120 232x41
+[3] StaticText "No swipe action yet" @ 145,176 149x20
+[4] Button "Remove" @ 10,208 96x44
+[5] Button "Pin" @ 116,208 96x44
+[6] Cell "Leading row 1" @ 223,204 217x52
+[7] Cell "Leading row 2" @ 0,256 440x52
+[8] Cell "Leading row 3" @ 0,308 440x52
+[9] Cell "Leading row 4" @ 0,360 440x52
+[10] Cell "Leading row 5" @ 0,412 440x52
+[11] Cell "Leading row 6" @ 0,464 440x52
+[12] Cell "Leading row 7" @ 0,516 440x52
+[13] Cell "Leading row 8" @ 0,568 440x52
+[14] Cell "Leading row 9" @ 0,620 440x52
+[15] Cell "Leading row 10" @ 0,672 440x52
+[16] Cell "Leading row 11" @ 0,724 440x52
+[17] Cell "Leading row 12" @ 0,776 440x52
+[18] Button "Playground" (selected) @ 25,877 90x54
+[19] Button "Ask" @ 100,877 90x54
+[20] Button "Skills" @ 175,877 90x54
+[21] Button "Apps" @ 250,877 90x54
+[22] Button "Control" @ 325,877 90x54
+
+== p13d-swipe-leading-04-rows-plain-row-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe variants" @ 20,120 232x41
+[3] StaticText "No swipe action yet" @ 145,176 149x20
+[4] Cell "Plain row 1" @ 0,204 440x52
+[5] Cell "Plain row 2" @ 0,256 440x52
+[6] Cell "Plain row 3" @ 0,308 440x52
+[7] Cell "Plain row 4" @ 0,360 440x52
+[8] Cell "Plain row 5" @ 0,412 440x52
+[9] Cell "Plain row 6" @ 0,464 440x52
+[10] Cell "Plain row 7" @ 0,516 440x52
+[11] Cell "Plain row 8" @ 0,568 440x52
+[12] Cell "Plain row 9" @ 0,620 440x52
+[13] Cell "Plain row 10" @ 0,672 440x52
+[14] Cell "Plain row 11" @ 0,724 440x52
+[15] Cell "Plain row 12" @ 0,776 440x52
+[16] Button "Playground" (selected) @ 25,877 90x54
+[17] Button "Ask" @ 100,877 90x54
+[18] Button "Skills" @ 175,877 90x54
+[19] Button "Apps" @ 250,877 90x54
+[20] Button "Control" @ 325,877 90x54
+
+== p13d-swipe-leading-05-revealed-1-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe variants" @ 20,120 232x41
+[3] StaticText "No swipe action yet" @ 145,176 149x20
+[4] Cell "Plain row 1" @ 0,204 235x52
+[5] Button "Flag" @ 245,208 87x44
+[6] Button "Delete" @ 343,208 87x44
+[7] Cell "Plain row 2" @ 0,256 440x52
+[8] Cell "Plain row 3" @ 0,308 440x52
+[9] Cell "Plain row 4" @ 0,360 440x52
+[10] Cell "Plain row 5" @ 0,412 440x52
+[11] Cell "Plain row 6" @ 0,464 440x52
+[12] Cell "Plain row 7" @ 0,516 440x52
+[13] Cell "Plain row 8" @ 0,568 440x52
+[14] Cell "Plain row 9" @ 0,620 440x52
+[15] Cell "Plain row 10" @ 0,672 440x52
+[16] Cell "Plain row 11" @ 0,724 440x52
+[17] Cell "Plain row 12" @ 0,776 440x52
+[18] Button "Playground" (selected) @ 25,877 90x54
+[19] Button "Ask" @ 100,877 90x54
+[20] Button "Skills" @ 175,877 90x54
+[21] Button "Apps" @ 250,877 90x54
+[22] Button "Control" @ 325,877 90x54
+
+== p13f-revealed-tree-01-rows-inset-one-row-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows, revealed" @ 136,74 168x21
+[3] StaticText "No swipe action yet" @ 145,124 149x20
+[4] Button "Inset 1" (selected) @ 16,152 81x32
+[5] Button "Edge 1" @ 97,152 82x32
+[6] Button "Inset 2" @ 179,152 81x32
+[7] Button "Leading" @ 260,152 82x32
+[8] Button "Taps" @ 342,152 82x32
+[9] Cell "Inset one row 1" @ 20,226 400x52
+[10] Cell "Inset one row 2" @ 20,278 400x52
+[11] Cell "Inset one row 3" @ 20,330 400x52
+[12] Cell "Inset one row 4" @ 20,382 400x52
+[13] Cell "Inset one row 5" @ 20,434 400x52
+[14] Cell "Inset one row 6" @ 20,486 400x52
+[15] Cell "Inset one row 7" @ 20,538 400x52
+[16] Cell "Inset one row 8" @ 20,590 400x52
+[17] Cell "Inset one row 9" @ 20,642 400x52
+[18] Cell "Inset one row 10" @ 20,694 400x52
+[19] Cell "Inset one row 11" @ 20,746 400x52
+[20] Cell "Inset one row 12" @ 20,798 400x52
+[21] Cell "Inset one row 13" @ 20,850 400x52 tap 220,868
+[22] Button "Playground" (selected) @ 25,877 90x54
+[23] Button "Ask" @ 100,877 90x54
+[24] Button "Skills" @ 175,877 90x54
+[25] Button "Apps" @ 250,877 90x54
+[26] Button "Control" @ 325,877 90x54
+[27] Cell "Inset one row 14" (under the tab bar: scroll) @ 20,902 400x52 refused: the tab bar
+… more below; scroll down
+
+== p13f-revealed-tree-02-revealed-inset-one-row-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows, revealed" @ 136,74 168x21
+[3] StaticText "No swipe action yet" @ 145,124 149x20
+[4] Button "Inset 1" (selected) @ 16,152 81x32
+[5] Button "Edge 1" @ 97,152 82x32
+[6] Button "Inset 2" @ 179,152 81x32
+[7] Button "Leading" @ 260,152 82x32
+[8] Button "Taps" @ 342,152 82x32
+[9] Cell "Inset one row 1" @ 0,226 313x52
+[10] Button "Delete" @ 323,230 87x44
+[11] Cell "Inset one row 2" @ 20,278 400x52
+[12] Cell "Inset one row 3" @ 20,330 400x52
+[13] Cell "Inset one row 4" @ 20,382 400x52
+[14] Cell "Inset one row 5" @ 20,434 400x52
+[15] Cell "Inset one row 6" @ 20,486 400x52
+[16] Cell "Inset one row 7" @ 20,538 400x52
+[17] Cell "Inset one row 8" @ 20,590 400x52
+[18] Cell "Inset one row 9" @ 20,642 400x52
+[19] Cell "Inset one row 10" @ 20,694 400x52
+[20] Cell "Inset one row 11" @ 20,746 400x52
+[21] Cell "Inset one row 12" @ 20,798 400x52
+[22] Cell "Inset one row 13" @ 20,850 400x52 tap 220,868
+[23] Button "Playground" (selected) @ 25,877 90x54
+[24] Button "Ask" @ 100,877 90x54
+[25] Button "Skills" @ 175,877 90x54
+[26] Button "Apps" @ 250,877 90x54
+[27] Button "Control" @ 325,877 90x54
+[28] Cell "Inset one row 14" (under the tab bar: scroll) @ 20,902 400x52 refused: the tab bar
+… more below; scroll down
+
+== p13f-revealed-tree-03-revealed-inset-one-row-runner-tree
+as p13f-revealed-tree-02-revealed-inset-one-row-tree
+
+== p13f-revealed-tree-04-rows-edge-one-row-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows, revealed" @ 136,74 168x21
+[3] StaticText "Deleted inset one row 1" @ 131,124 177x20
+[4] Button "Inset 1" @ 16,152 81x32
+[5] Button "Edge 1" (selected) @ 97,152 82x32
+[6] Button "Inset 2" @ 179,152 81x32
+[7] Button "Leading" @ 260,152 82x32
+[8] Button "Taps" @ 342,152 82x32
+[9] Cell "Edge one row 1" @ 0,191 440x52
+[10] Cell "Edge one row 2" @ 0,243 440x52
+[11] Cell "Edge one row 3" @ 0,295 440x52
+[12] Cell "Edge one row 4" @ 0,347 440x52
+[13] Cell "Edge one row 5" @ 0,399 440x52
+[14] Cell "Edge one row 6" @ 0,451 440x52
+[15] Cell "Edge one row 7" @ 0,503 440x52
+[16] Cell "Edge one row 8" @ 0,555 440x52
+[17] Cell "Edge one row 9" @ 0,607 440x52
+[18] Cell "Edge one row 10" @ 0,659 440x52
+[19] Cell "Edge one row 11" @ 0,711 440x52
+[20] Cell "Edge one row 12" @ 0,763 440x52
+[21] Cell "Edge one row 13" @ 0,815 440x52
+[22] Cell "Edge one row 14" (under the tab bar: scroll) @ 0,867 440x52 refused: the tab bar
+[23] Button "Playground" (selected) @ 25,877 90x54
+[24] Button "Ask" @ 100,877 90x54
+[25] Button "Skills" @ 175,877 90x54
+[26] Button "Apps" @ 250,877 90x54
+[27] Button "Control" @ 325,877 90x54
+[28] Cell "Edge one row 15" (under the tab bar: scroll) @ 0,919 440x37 refused: the tab bar
+… more below; scroll down
+
+== p13f-revealed-tree-05-revealed-edge-one-row-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows, revealed" @ 136,74 168x21
+[3] StaticText "Deleted inset one row 1" @ 131,124 177x20
+[4] Button "Inset 1" @ 16,152 81x32
+[5] Button "Edge 1" (selected) @ 97,152 82x32
+[6] Button "Inset 2" @ 179,152 81x32
+[7] Button "Leading" @ 260,152 82x32
+[8] Button "Taps" @ 342,152 82x32
+[9] Cell "Edge one row 1" @ 0,191 333x52
+[10] Button "Delete" @ 343,195 87x44
+[11] Cell "Edge one row 2" @ 0,243 440x52
+[12] Cell "Edge one row 3" @ 0,295 440x52
+[13] Cell "Edge one row 4" @ 0,347 440x52
+[14] Cell "Edge one row 5" @ 0,399 440x52
+[15] Cell "Edge one row 6" @ 0,451 440x52
+[16] Cell "Edge one row 7" @ 0,503 440x52
+[17] Cell "Edge one row 8" @ 0,555 440x52
+[18] Cell "Edge one row 9" @ 0,607 440x52
+[19] Cell "Edge one row 10" @ 0,659 440x52
+[20] Cell "Edge one row 11" @ 0,711 440x52
+[21] Cell "Edge one row 12" @ 0,763 440x52
+[22] Cell "Edge one row 13" @ 0,815 440x52
+[23] Cell "Edge one row 14" (under the tab bar: scroll) @ 0,867 440x52 refused: the tab bar
+[24] Button "Playground" (selected) @ 25,877 90x54
+[25] Button "Ask" @ 100,877 90x54
+[26] Button "Skills" @ 175,877 90x54
+[27] Button "Apps" @ 250,877 90x54
+[28] Button "Control" @ 325,877 90x54
+[29] Cell "Edge one row 15" (under the tab bar: scroll) @ 0,919 440x37 refused: the tab bar
+… more below; scroll down
+
+== p13f-revealed-tree-06-revealed-edge-one-row-runner-tree
+as p13f-revealed-tree-05-revealed-edge-one-row-tree
+
+== p13f-revealed-tree-07-rows-inset-two-row-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows, revealed" @ 136,74 168x21
+[3] StaticText "Deleted edge one row 1" @ 131,124 179x20
+[4] Button "Inset 1" @ 16,152 81x32
+[5] Button "Edge 1" @ 97,152 82x32
+[6] Button "Inset 2" (selected) @ 179,152 81x32
+[7] Button "Leading" @ 260,152 82x32
+[8] Button "Taps" @ 342,152 82x32
+[9] Cell "Inset two row 1" @ 20,226 400x52
+[10] Cell "Inset two row 2" @ 20,278 400x52
+[11] Cell "Inset two row 3" @ 20,330 400x52
+[12] Cell "Inset two row 4" @ 20,382 400x52
+[13] Cell "Inset two row 5" @ 20,434 400x52
+[14] Cell "Inset two row 6" @ 20,486 400x52
+[15] Cell "Inset two row 7" @ 20,538 400x52
+[16] Cell "Inset two row 8" @ 20,590 400x52
+[17] Cell "Inset two row 9" @ 20,642 400x52
+[18] Cell "Inset two row 10" @ 20,694 400x52
+[19] Cell "Inset two row 11" @ 20,746 400x52
+[20] Cell "Inset two row 12" @ 20,798 400x52
+[21] Cell "Inset two row 13" @ 20,850 400x52 tap 220,868
+[22] Button "Playground" (selected) @ 25,877 90x54
+[23] Button "Ask" @ 100,877 90x54
+[24] Button "Skills" @ 175,877 90x54
+[25] Button "Apps" @ 250,877 90x54
+[26] Button "Control" @ 325,877 90x54
+[27] Cell "Inset two row 14" (under the tab bar: scroll) @ 20,902 400x52 refused: the tab bar
+… more below; scroll down
+
+== p13f-revealed-tree-08-revealed-inset-two-row-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows, revealed" @ 136,74 168x21
+[3] StaticText "Deleted edge one row 1" @ 131,124 179x20
+[4] Button "Inset 1" @ 16,152 81x32
+[5] Button "Edge 1" @ 97,152 82x32
+[6] Button "Inset 2" (selected) @ 179,152 81x32
+[7] Button "Leading" @ 260,152 82x32
+[8] Button "Taps" @ 342,152 82x32
+[9] Cell "Inset two row 1" @ 0,226 215x52
+[10] Button "Flag" @ 225,230 87x44
+[11] Button "Delete" @ 323,230 87x44
+[12] Cell "Inset two row 2" @ 20,278 400x52
+[13] Cell "Inset two row 3" @ 20,330 400x52
+[14] Cell "Inset two row 4" @ 20,382 400x52
+[15] Cell "Inset two row 5" @ 20,434 400x52
+[16] Cell "Inset two row 6" @ 20,486 400x52
+[17] Cell "Inset two row 7" @ 20,538 400x52
+[18] Cell "Inset two row 8" @ 20,590 400x52
+[19] Cell "Inset two row 9" @ 20,642 400x52
+[20] Cell "Inset two row 10" @ 20,694 400x52
+[21] Cell "Inset two row 11" @ 20,746 400x52
+[22] Cell "Inset two row 12" @ 20,798 400x52
+[23] Cell "Inset two row 13" @ 20,850 400x52 tap 220,868
+[24] Button "Playground" (selected) @ 25,877 90x54
+[25] Button "Ask" @ 100,877 90x54
+[26] Button "Skills" @ 175,877 90x54
+[27] Button "Apps" @ 250,877 90x54
+[28] Button "Control" @ 325,877 90x54
+[29] Cell "Inset two row 14" (under the tab bar: scroll) @ 20,902 400x52 refused: the tab bar
+… more below; scroll down
+
+== p13f-revealed-tree-09-revealed-inset-two-row-runner-tree
+as p13f-revealed-tree-08-revealed-inset-two-row-tree
+
+== p13f-revealed-tree-10-rows-leading-one-row-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows, revealed" @ 136,74 168x21
+[3] StaticText "Deleted inset two row 1" @ 132,124 177x20
+[4] Button "Inset 1" @ 16,152 81x32
+[5] Button "Edge 1" @ 97,152 82x32
+[6] Button "Inset 2" @ 179,152 81x32
+[7] Button "Leading" (selected) @ 260,152 82x32
+[8] Button "Taps" @ 342,152 82x32
+[9] Cell "Leading one row 1" @ 0,191 440x52
+[10] Cell "Leading one row 2" @ 0,243 440x52
+[11] Cell "Leading one row 3" @ 0,295 440x52
+[12] Cell "Leading one row 4" @ 0,347 440x52
+[13] Cell "Leading one row 5" @ 0,399 440x52
+[14] Cell "Leading one row 6" @ 0,451 440x52
+[15] Cell "Leading one row 7" @ 0,503 440x52
+[16] Cell "Leading one row 8" @ 0,555 440x52
+[17] Cell "Leading one row 9" @ 0,607 440x52
+[18] Cell "Leading one row 10" @ 0,659 440x52
+[19] Cell "Leading one row 11" @ 0,711 440x52
+[20] Cell "Leading one row 12" @ 0,763 440x52
+[21] Cell "Leading one row 13" @ 0,815 440x52
+[22] Cell "Leading one row 14" (under the tab bar: scroll) @ 0,867 440x52 refused: the tab bar
+[23] Button "Playground" (selected) @ 25,877 90x54
+[24] Button "Ask" @ 100,877 90x54
+[25] Button "Skills" @ 175,877 90x54
+[26] Button "Apps" @ 250,877 90x54
+[27] Button "Control" @ 325,877 90x54
+[28] Cell "Leading one row 15" (under the tab bar: scroll) @ 0,919 440x37 refused: the tab bar
+… more below; scroll down
+
+== p13f-revealed-tree-11-revealed-leading-one-row-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows, revealed" @ 136,74 168x21
+[3] StaticText "Deleted inset two row 1" @ 132,124 177x20
+[4] Button "Inset 1" @ 16,152 81x32
+[5] Button "Edge 1" @ 97,152 82x32
+[6] Button "Inset 2" @ 179,152 81x32
+[7] Button "Leading" (selected) @ 260,152 82x32
+[8] Button "Taps" @ 342,152 82x32
+[9] Button "Remove" @ 10,195 96x44
+[10] Cell "Leading one row 1" @ 116,191 324x52
+[11] Cell "Leading one row 2" @ 0,243 440x52
+[12] Cell "Leading one row 3" @ 0,295 440x52
+[13] Cell "Leading one row 4" @ 0,347 440x52
+[14] Cell "Leading one row 5" @ 0,399 440x52
+[15] Cell "Leading one row 6" @ 0,451 440x52
+[16] Cell "Leading one row 7" @ 0,503 440x52
+[17] Cell "Leading one row 8" @ 0,555 440x52
+[18] Cell "Leading one row 9" @ 0,607 440x52
+[19] Cell "Leading one row 10" @ 0,659 440x52
+[20] Cell "Leading one row 11" @ 0,711 440x52
+[21] Cell "Leading one row 12" @ 0,763 440x52
+[22] Cell "Leading one row 13" @ 0,815 440x52
+[23] Cell "Leading one row 14" (under the tab bar: scroll) @ 0,867 440x52 refused: the tab bar
+[24] Button "Playground" (selected) @ 25,877 90x54
+[25] Button "Ask" @ 100,877 90x54
+[26] Button "Skills" @ 175,877 90x54
+[27] Button "Apps" @ 250,877 90x54
+[28] Button "Control" @ 325,877 90x54
+[29] Cell "Leading one row 15" (under the tab bar: scroll) @ 0,919 440x37 refused: the tab bar
+… more below; scroll down
+
+== p13f-revealed-tree-12-revealed-leading-one-row-runner-tree
+as p13f-revealed-tree-11-revealed-leading-one-row-tree
+
+== p13g-revealed-tap-01-rows-tap-row-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows, revealed" @ 136,74 168x21
+[3] StaticText "No swipe action yet" @ 145,124 149x20
+[4] Button "Inset 1" @ 16,152 81x32
+[5] Button "Edge 1" @ 97,152 82x32
+[6] Button "Inset 2" @ 179,152 81x32
+[7] Button "Leading" @ 260,152 82x32
+[8] Button "Taps" (selected) @ 342,152 82x32
+[9] Button "Tap row 1" @ 20,226 400x52
+[10] Button "Tap row 2" @ 20,278 400x52
+[11] Button "Tap row 3" @ 20,330 400x52
+[12] Button "Tap row 4" @ 20,382 400x52
+[13] Button "Tap row 5" @ 20,434 400x52
+[14] Button "Tap row 6" @ 20,486 400x52
+[15] Button "Tap row 7" @ 20,538 400x52
+[16] Button "Tap row 8" @ 20,590 400x52
+[17] Button "Tap row 9" @ 20,642 400x52
+[18] Button "Tap row 10" @ 20,694 400x52
+[19] Button "Tap row 11" @ 20,746 400x52
+[20] Button "Tap row 12" @ 20,798 400x52
+[21] Button "Tap row 13" @ 20,850 400x52 tap 220,868
+[22] Button "Playground" (selected) @ 25,877 90x54
+[23] Button "Ask" @ 100,877 90x54
+[24] Button "Skills" @ 175,877 90x54
+[25] Button "Apps" @ 250,877 90x54
+[26] Button "Control" @ 325,877 90x54
+[27] Button "Tap row 14" (under the tab bar: scroll) @ 20,902 400x52 refused: the tab bar
+… more below; scroll down
+
+== p13g-revealed-tap-02-revealed-tap-row-1-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows, revealed" @ 136,74 168x21
+[3] StaticText "No swipe action yet" @ 145,124 149x20
+[4] Button "Inset 1" @ 16,152 81x32
+[5] Button "Edge 1" @ 97,152 82x32
+[6] Button "Inset 2" @ 179,152 81x32
+[7] Button "Leading" @ 260,152 82x32
+[8] Button "Taps" (selected) @ 342,152 82x32
+[9] Button "Tap row 1" @ 0,226 215x52
+[10] Button "Flag" @ 225,230 87x44
+[11] Button "Delete" @ 323,230 87x44
+[12] Button "Tap row 2" @ 20,278 400x52
+[13] Button "Tap row 3" @ 20,330 400x52
+[14] Button "Tap row 4" @ 20,382 400x52
+[15] Button "Tap row 5" @ 20,434 400x52
+[16] Button "Tap row 6" @ 20,486 400x52
+[17] Button "Tap row 7" @ 20,538 400x52
+[18] Button "Tap row 8" @ 20,590 400x52
+[19] Button "Tap row 9" @ 20,642 400x52
+[20] Button "Tap row 10" @ 20,694 400x52
+[21] Button "Tap row 11" @ 20,746 400x52
+[22] Button "Tap row 12" @ 20,798 400x52
+[23] Button "Tap row 13" @ 20,850 400x52 tap 220,868
+[24] Button "Playground" (selected) @ 25,877 90x54
+[25] Button "Ask" @ 100,877 90x54
+[26] Button "Skills" @ 175,877 90x54
+[27] Button "Apps" @ 250,877 90x54
+[28] Button "Control" @ 325,877 90x54
+[29] Button "Tap row 14" (under the tab bar: scroll) @ 20,902 400x52 refused: the tab bar
+… more below; scroll down
+
+== p13g-revealed-tap-03-after-tap-1-tree
+as p13g-revealed-tap-01-rows-tap-row-tree
+
+== p13h-uikit-01-table-trailing-rest-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows, UIKit" @ 150,74 139x21
+[3] StaticText "none" @ 201,120 38x20
+[4] Cell "Table row 1" @ 0,148 440x53
+[5] Cell "Table row 2" @ 0,201 440x53
+[6] Cell "Table row 3" @ 0,254 440x53
+[7] Cell "Table row 4" @ 0,307 440x53
+[8] Cell "Table row 5" @ 0,360 440x53
+[9] Cell "Table row 6" @ 0,413 440x53
+[10] Cell "Table row 7" @ 0,466 440x53
+[11] Cell "Collection row 1" @ 20,511 400x52
+[12] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [11]
+[13] Cell "Collection row 2" @ 20,563 400x52
+[14] Cell "Collection row 3" @ 20,615 400x52
+[15] Cell "Collection row 4" @ 20,667 400x52
+[16] Cell "Collection row 5" @ 20,719 400x52
+[17] Cell "Collection row 6" @ 20,771 400x52
+[18] Button "Playground" (selected) @ 25,877 90x54
+[19] Button "Ask" @ 100,877 90x54
+[20] Button "Skills" @ 175,877 90x54
+[21] Button "Apps" @ 250,877 90x54
+[22] Button "Control" @ 325,877 90x54
+… more below; scroll down
+
+== p13h-uikit-02-table-trailing-revealed-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows, UIKit" @ 150,74 139x21
+[3] StaticText "none" @ 201,120 38x20
+[4] Cell "uikit.table.row.1" @ 0,148 440x53
+[5] Button "Flag" @ 293,153 63x44
+[6] Button "Delete" @ 367,153 63x44
+[7] Cell "Table row 2" @ 0,201 440x53
+[8] Cell "Table row 3" @ 0,254 440x53
+[9] Cell "Table row 4" @ 0,307 440x53
+[10] Cell "Table row 5" @ 0,360 440x53
+[11] Cell "Table row 6" @ 0,413 440x53
+[12] Cell "Table row 7" @ 0,466 440x53
+[13] Cell "Collection row 1" @ 20,511 400x52
+[14] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [13]
+[15] Cell "Collection row 2" @ 20,563 400x52
+[16] Cell "Collection row 3" @ 20,615 400x52
+[17] Cell "Collection row 4" @ 20,667 400x52
+[18] Cell "Collection row 5" @ 20,719 400x52
+[19] Cell "Collection row 6" @ 20,771 400x52
+[20] Button "Playground" (selected) @ 25,877 90x54
+[21] Button "Ask" @ 100,877 90x54
+[22] Button "Skills" @ 175,877 90x54
+[23] Button "Apps" @ 250,877 90x54
+[24] Button "Control" @ 325,877 90x54
+… more below; scroll down
+
+== p13h-uikit-04-table-trailing-revealed-runner-tree
+as p13h-uikit-02-table-trailing-revealed-tree
+
+== p13h-uikit-05-table-trailing-after-tap-tree
+as p13h-uikit-01-table-trailing-rest-tree
+
+== p13h-uikit-06-table-leading-rest-tree
+as p13h-uikit-01-table-trailing-rest-tree
+
+== p13h-uikit-07-table-leading-revealed-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows, UIKit" @ 150,74 139x21
+[3] StaticText "none" @ 201,120 38x20
+[4] Cell "Table row 1" @ 0,148 440x53
+[5] Cell "Table row 2" @ 0,201 440x53
+[6] Cell "Table row 3" @ 0,254 440x53
+[7] Cell "Table row 4" @ 0,307 440x53
+[8] Button "Remove" @ 10,312 72x44
+[9] Cell "Table row 5" @ 0,360 440x53
+[10] Cell "Table row 6" @ 0,413 440x53
+[11] Cell "Table row 7" @ 0,466 440x53
+[12] Cell "Collection row 1" @ 20,511 400x52
+[13] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [12]
+[14] Cell "Collection row 2" @ 20,563 400x52
+[15] Cell "Collection row 3" @ 20,615 400x52
+[16] Cell "Collection row 4" @ 20,667 400x52
+[17] Cell "Collection row 5" @ 20,719 400x52
+[18] Cell "Collection row 6" @ 20,771 400x52
+[19] Button "Playground" (selected) @ 25,877 90x54
+[20] Button "Ask" @ 100,877 90x54
+[21] Button "Skills" @ 175,877 90x54
+[22] Button "Apps" @ 250,877 90x54
+[23] Button "Control" @ 325,877 90x54
+… more below; scroll down
+
+== p13h-uikit-09-table-leading-revealed-runner-tree
+as p13h-uikit-07-table-leading-revealed-tree
+
+== p13h-uikit-10-table-leading-after-tap-tree
+as p13h-uikit-01-table-trailing-rest-tree
+
+== p13h-uikit-11-collection-trailing-rest-tree
+as p13h-uikit-01-table-trailing-rest-tree
+
+== p13h-uikit-12-collection-trailing-revealed-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows, UIKit" @ 150,74 139x21
+[3] StaticText "none" @ 201,120 38x20
+[4] Cell "Table row 1" @ 0,148 440x53
+[5] Cell "Table row 2" @ 0,201 440x53
+[6] Cell "Table row 3" @ 0,254 440x53
+[7] Cell "Table row 4" @ 0,307 440x53
+[8] Cell "Table row 5" @ 0,360 440x53
+[9] Cell "Table row 6" @ 0,413 440x53
+[10] Cell "Table row 7" @ 0,466 440x53
+[11] Cell "Collection row 1" @ 0,511 263x52
+[12] Button "Flag" @ 273,515 63x44
+[13] Button "Delete" @ 347,515 63x44
+[14] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [11]
+[15] Cell "Collection row 2" @ 20,563 400x52
+[16] Cell "Collection row 3" @ 20,615 400x52
+[17] Cell "Collection row 4" @ 20,667 400x52
+[18] Cell "Collection row 5" @ 20,719 400x52
+[19] Cell "Collection row 6" @ 20,771 400x52
+[20] Button "Playground" (selected) @ 25,877 90x54
+[21] Button "Ask" @ 100,877 90x54
+[22] Button "Skills" @ 175,877 90x54
+[23] Button "Apps" @ 250,877 90x54
+[24] Button "Control" @ 325,877 90x54
+… more below; scroll down
+
+== p13h-uikit-14-collection-trailing-revealed-runner-tree
+as p13h-uikit-12-collection-trailing-revealed-tree
+
+== p13h-uikit-15-collection-trailing-after-tap-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows, UIKit" @ 150,74 139x21
+[3] StaticText "Deleted collection row 1" @ 129,120 181x20
+[4] Cell "Table row 1" @ 0,148 440x53
+[5] Cell "Table row 2" @ 0,201 440x53
+[6] Cell "Table row 3" @ 0,254 440x53
+[7] Cell "Table row 4" @ 0,307 440x53
+[8] Cell "Table row 5" @ 0,360 440x53
+[9] Cell "Table row 6" @ 0,413 440x53
+[10] Cell "Table row 7" @ 0,466 440x53
+[11] Cell "Collection row 2" @ 20,511 400x52
+[12] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [11]
+[13] Cell "Collection row 3" @ 20,563 400x52
+[14] Cell "Collection row 4" @ 20,615 400x52
+[15] Cell "Collection row 5" @ 20,667 400x52
+[16] Cell "Collection row 6" @ 20,719 400x52
+[17] Cell "Collection row 7" @ 20,771 400x52
+[18] Button "Playground" (selected) @ 25,877 90x54
+[19] Button "Ask" @ 100,877 90x54
+[20] Button "Skills" @ 175,877 90x54
+[21] Button "Apps" @ 250,877 90x54
+[22] Button "Control" @ 325,877 90x54
+… more below; scroll down
+
+== p13h-uikit-16-collection-leading-rest-tree
+as p13h-uikit-15-collection-trailing-after-tap-tree
+
+== p13h-uikit-17-collection-leading-revealed-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows, UIKit" @ 150,74 139x21
+[3] StaticText "Deleted collection row 1" @ 129,120 181x20
+[4] Cell "Table row 1" @ 0,148 440x53
+[5] Cell "Table row 2" @ 0,201 440x53
+[6] Cell "Table row 3" @ 0,254 440x53
+[7] Cell "Table row 4" @ 0,307 440x53
+[8] Cell "Table row 5" @ 0,360 440x53
+[9] Cell "Table row 6" @ 0,413 440x53
+[10] Cell "Table row 7" @ 0,466 440x53
+[11] Cell "Collection row 2" @ 20,511 400x52
+[12] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [11]
+[13] Cell "Collection row 3" @ 20,563 400x52
+[14] Button "Remove" @ 30,619 72x44
+[15] Cell "Collection row 4" @ 112,615 328x52
+[16] Cell "Collection row 5" @ 20,667 400x52
+[17] Cell "Collection row 6" @ 20,719 400x52
+[18] Cell "Collection row 7" @ 20,771 400x52
+[19] Button "Playground" (selected) @ 25,877 90x54
+[20] Button "Ask" @ 100,877 90x54
+[21] Button "Skills" @ 175,877 90x54
+[22] Button "Apps" @ 250,877 90x54
+[23] Button "Control" @ 325,877 90x54
+… more below; scroll down
+
+== p13h-uikit-19-collection-leading-revealed-runner-tree
+as p13h-uikit-17-collection-leading-revealed-tree
+
+== p13h-uikit-20-collection-leading-after-tap-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows, UIKit" @ 150,74 139x21
+[3] StaticText "Removed collection row 4" @ 122,120 196x20
+[4] Cell "Table row 1" @ 0,148 440x53
+[5] Cell "Table row 2" @ 0,201 440x53
+[6] Cell "Table row 3" @ 0,254 440x53
+[7] Cell "Table row 4" @ 0,307 440x53
+[8] Cell "Table row 5" @ 0,360 440x53
+[9] Cell "Table row 6" @ 0,413 440x53
+[10] Cell "Table row 7" @ 0,466 440x53
+[11] Cell "Collection row 2" @ 20,511 400x52
+[12] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [11]
+[13] Cell "Collection row 3" @ 20,563 400x52
+[14] Cell "Collection row 5" @ 20,615 400x52
+[15] Cell "Collection row 6" @ 20,667 400x52
+[16] Cell "Collection row 7" @ 20,719 400x52
+[17] Cell "Collection row 8" @ 20,771 400x52
+[18] Button "Playground" (selected) @ 25,877 90x54
+[19] Button "Ask" @ 100,877 90x54
+[20] Button "Skills" @ 175,877 90x54
+[21] Button "Apps" @ 250,877 90x54
+[22] Button "Control" @ 325,877 90x54
+… more below; scroll down
+
+== p15-springboard-01-home-tree
+App: com.apple.springboard
+Page 1 of 2 (scroll right for the next page)
+[1] Button (disabled) @ 29,92 181x203
+[2] Button (disabled) @ 230,92 181x203
+[3] Button "Calendar" value="Thursday, November 26" @ 33,309 72x95
+[4] Button "Photos" @ 134,309 72x95
+[5] Button "Reminders" @ 229,309 82x95
+[6] Button "News" @ 335,309 72x95
+[7] Button "Maps" @ 33,418 72x95
+[8] Button "Health" @ 134,418 72x95
+[9] Button "Wallet" @ 234,418 72x95
+[10] Button "Settings" @ 335,418 72x95
+[11] Image "Search" @ 193,773 11x11
+[12] Button "Safari" @ 136,844 72x72
+[13] Button "Messages" @ 232,844 72x72
+
+== p15-springboard-02-home-runner-tree
+as p15-springboard-01-home-tree
+
+== p15-springboard-03-today-tree
+App: com.apple.springboard
+
+== p15-springboard-04-today-runner-tree
+as p15-springboard-03-today-tree
+
+== p15-springboard-05-app-library-tree
+App: com.apple.springboard
+[1] SearchField "App Library" @ 31,94 378x48
+[2] Button "Other" @ 29,172 181x203
+[3] Button " System" @ 230,172 181x203
+
+== p15-springboard-06-app-library-runner-tree
+as p15-springboard-05-app-library-tree
+
+== p15-springboard-07-folder-tree
+App: com.apple.springboard
+[1] TextField "Utilities, Folder name" value="Utilities" @ 46,204 349x63
+[2] Button "Shortcuts" @ 81,320 77x95
+[3] Button "Passwords" @ 179,320 82x95
+
+== p15-springboard-08-folder-runner-tree
+as p15-springboard-07-folder-tree
+
+== p15-springboard-09-jiggle-tree
+App: com.apple.springboard
+Page 2 of 3 (scroll right for the next page)
+[1] Button "Edit" @ 50,19 68x28
+[2] Button "Done" @ 322,19 68x28
+[3] Button "Fitness" @ 33,92 72x95
+[4] Button "Watch" @ 134,92 72x95
+[5] Button "Contacts" @ 234,92 72x95
+[6] Button "Files" @ 335,92 72x95
+[7] Button "Preview" @ 33,201 72x95
+[8] Button "Utilities folder" value="2 apps" @ 134,201 72x95
+[9] Button "JarvisUITests-Runner" @ 216,201 109x98
+[10] Button "Jarvis" @ 335,201 72x95
+[11] Image "Search" @ 193,773 11x11
+[12] Button "Safari" @ 136,844 72x72
+[13] Button "Messages" @ 232,844 72x72
+
+== p15-springboard-10-jiggle-runner-tree
+as p15-springboard-09-jiggle-tree
+
+== p15-springboard-11-home-after-tree
+as p15-springboard-01-home-tree
+
+== p2-pickers-01-photo-picker-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Cancel" @ 24,96 36x36
+[2] Button "Photos" (selected) @ 125,90 95x48
+[3] Button "Collections" @ 220,90 95x48
+[4] Button "Close" @ 388,162 30x22
+[5] Button "Learn More…" @ 82,272 100x20
+[6] Image "Photo, March 30, 2018, 7:14 PM" @ 0,316 146x146
+[7] Image "Photo, August 08, 2012, 9:55 PM" @ 147,316 146x146
+[8] Image "Photo, August 08, 2012, 9:29 PM" @ 294,316 146x146
+[9] Image "Photo, August 08, 2012, 6:52 PM" @ 0,463 146x146
+[10] Image "Photo, March 13, 2011, 12:17 AM" @ 147,463 146x146
+[11] Image "Photo, October 09, 2009, 9:09 PM" @ 294,463 146x146
+[12] Button "Sort and Filter" @ 33,885 38x38
+[13] StaticText "Location Is Included" @ 140,895 161x18
+[14] Button "Search" @ 369,885 38x38
+
+== p2-pickers-04-photo-picker-runner-tree
+as p2-pickers-01-photo-picker-tree
+
+== p2-pickers-05-contact-picker-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Back" @ 20,92 44x44
+[2] Button "Cancel" @ 380,96 36x36
+[3] Other "Section index" @ 425,146 15x724
+[4] StaticText "Private Access to Contacts" @ 90,158 291x20
+[5] Button "Close" @ 357,154 24x22
+[6] StaticText "Your contacts are shown here, but “Jarvis” can only access the contacts you select." @ 90,183 291x36
+[7] Cell "a" @ 0,231 440x38
+[8] Button "Contact photo for John Appleseed" @ 22,279 40x40
+[9] StaticText "John Appleseed" @ 72,289 127x20
+[10] Cell "b" @ 0,329 440x38
+[11] Button "Contact photo for Kate Bell" @ 22,377 40x40
+[12] StaticText "Kate Bell" @ 72,387 68x20
+[13] Cell "h" @ 0,427 440x38
+[14] Button "Contact photo for Anna Haro" @ 22,475 40x40
+[15] StaticText "Anna Haro" @ 72,485 82x20
+[16] Button "Contact photo for Daniel Higgins Jr." @ 22,535 40x40
+[17] StaticText "Daniel Higgins Jr." @ 72,545 135x20
+[18] Cell "t" @ 0,585 440x38
+[19] Button "Contact photo for David Taylor" @ 22,633 40x40
+[20] StaticText "David Taylor" @ 72,643 96x20
+[21] Cell "z" @ 0,683 440x38
+[22] Button "Contact photo for Hank M. Zakroff" @ 22,731 40x40
+[23] StaticText "Hank M. Zakroff" @ 72,741 126x20
+[24] SearchField "Search" @ 33,885 374x38
+
+== p2-pickers-08-contact-picker-runner-tree
+as p2-pickers-05-contact-picker-tree
+
+== p2-pickers-09-document-picker-tree
+App: Jarvis (dev.jarvis.app)
+[1] StaticText "Recents" @ 188,104 65x21
+[2] Other "Cancel" @ 327,96 37x36 no point
+[3] Button "Cancel" @ 327,96 37x36
+[4] Button "More" @ 380,96 36x36
+[5] SearchField "Search" @ 20,147 400x44
+[6] Image "clock" @ 192,481 57x55
+[7] StaticText "No Recents" @ 161,551 118x26
+[8] StaticText "Recently opened documents will appear here." @ 64,580 313x18
+[9] Button "Recents" (selected) @ 87,877 94x54
+[10] Button "Shared" @ 173,877 94x54
+[11] Button "Browse" @ 259,877 94x54
+
+== p2-pickers-12-document-picker-runner-tree
+as p2-pickers-09-document-picker-tree
+
+== p4a-symbols-01-symbols-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Symbols" @ 20,120 137x41
+[3] TextField "Probe symbols field" @ 16,184 408x34
+[4] StaticText "SwiftUI symbol buttons" @ 16,228 177x20
+[5] Button "Trash" @ 16,258 44x44
+[6] Button "Send" @ 72,258 44x44
+[7] Button "Send" @ 128,258 44x44
+[8] Button "Shopping Cart" @ 184,258 44x44
+[9] Button "Card" @ 240,258 44x44
+[10] Button "Call" @ 16,312 44x44
+[11] Button "Call" @ 72,312 44x44
+[12] Button "Share" @ 128,312 44x44
+[13] Button "Close" @ 184,312 44x44
+[14] Button "Arrow Up Circle" @ 240,312 44x44
+[15] Button "Selected" (selected) @ 16,366 44x44
+[16] Button "Add" @ 72,366 44x44
+[17] Button "Remove" @ 128,366 44x44
+[18] Button "Shopping Bag" @ 184,366 44x44
+[19] Button "Add People/Follow" @ 240,366 44x44
+[20] StaticText "UIKit symbol buttons" @ 16,420 159x20
+[21] Button "trash" @ 16,451 75x45
+[22] Button "send" @ 99,451 75x45
+[23] Button "send" @ 182,451 75x45
+[24] Button "shopping cart" @ 266,451 75x45
+[25] Button "card" @ 349,451 75x45
+[26] Button "Call" @ 16,497 75x45
+[27] Button "Call" @ 99,497 75x45
+[28] Button "Share" @ 182,497 75x45
+[29] Button "Close" @ 266,497 75x45
+[30] Button "Arrow Up Circle" @ 349,497 75x45
+[31] Button "selected" @ 16,544 75x45
+[32] Button "add" @ 99,544 75x45
+[33] Button "remove" @ 182,544 75x45
+[34] Button "shopping bag" @ 266,544 75x45
+[35] Button "Add People/Follow" @ 349,544 75x45
+[36] StaticText "UIKit toolbar items" @ 16,599 141x20
+[37] Button "Delete" @ 41,635 38x38
+[38] Button "Share" @ 148,635 38x38
+[39] Button "Compose" @ 254,635 38x38
+[40] Button "Reply" @ 361,635 38x38
+[41] Button "Add" @ 41,695 38x38
+[42] Button "Done" @ 140,695 38x38
+[43] Button "Cancel" @ 240,695 38x38
+[44] Button "Save" @ 339,695 60x38
+[45] StaticText "Nothing tapped" @ 16,749 119x20
+[46] Button "Playground" (selected) @ 25,877 90x54
+[47] Button "Ask" @ 100,877 90x54
+[48] Button "Skills" @ 175,877 90x54
+[49] Button "Apps" @ 250,877 90x54
+[50] Button "Control" @ 325,877 90x54
+
+== p4b-returnkeys-01-return-default-tree
+as p10-german-04-return-default-tree
+
+== p4b-returnkeys-02-return-go-tree
+App: Jarvis (dev.jarvis.app)
+Keyboard: visible (Return key: "go")
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Return keys" @ 20,120 187x41
+[3] StaticText "Return type 2 of 12: go" @ 16,184 173x20
+[4] Button "Next return type" @ 16,220 148x34
+[5] Button "End editing" @ 314,220 110x34
+[6] TextField "Return go" (focused) @ 16,271 408x44
+
+== p4b-returnkeys-03-return-google-tree
+App: Jarvis (dev.jarvis.app)
+Keyboard: visible (Return key: "search")
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Return keys" @ 20,120 187x41
+[3] StaticText "Return type 3 of 12: google" @ 16,184 206x20
+[4] Button "Next return type" @ 16,220 148x34
+[5] Button "End editing" @ 314,220 110x34
+[6] TextField "Return google" (focused) @ 16,271 408x44
+
+== p4b-returnkeys-04-return-join-tree
+App: Jarvis (dev.jarvis.app)
+Keyboard: visible (Return key: "join")
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Return keys" @ 20,120 187x41
+[3] StaticText "Return type 4 of 12: join" @ 16,184 181x20
+[4] Button "Next return type" @ 16,220 148x34
+[5] Button "End editing" @ 314,220 110x34
+[6] TextField "Return join" (focused) @ 16,271 408x44
+
+== p4b-returnkeys-05-return-next-tree
+App: Jarvis (dev.jarvis.app)
+Keyboard: visible (Return key: "next")
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Return keys" @ 20,120 187x41
+[3] StaticText "Return type 5 of 12: next" @ 16,184 186x20
+[4] Button "Next return type" @ 16,220 148x34
+[5] Button "End editing" @ 314,220 110x34
+[6] TextField "Return next" (focused) @ 16,271 408x44
+
+== p4b-returnkeys-06-return-route-tree
+App: Jarvis (dev.jarvis.app)
+Keyboard: visible (Return key: "route")
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Return keys" @ 20,120 187x41
+[3] StaticText "Return type 6 of 12: route" @ 16,184 194x20
+[4] Button "Next return type" @ 16,220 148x34
+[5] Button "End editing" @ 314,220 110x34
+[6] TextField "Return route" (focused) @ 16,271 408x44
+
+== p4b-returnkeys-07-return-search-tree
+App: Jarvis (dev.jarvis.app)
+Keyboard: visible (Return key: "search")
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Return keys" @ 20,120 187x41
+[3] StaticText "Return type 7 of 12: search" @ 16,184 204x20
+[4] Button "Next return type" @ 16,220 148x34
+[5] Button "End editing" @ 314,220 110x34
+[6] TextField "Return search" (focused) @ 16,271 408x44
+
+== p4b-returnkeys-08-return-send-tree
+App: Jarvis (dev.jarvis.app)
+Keyboard: visible (Return key: "send")
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Return keys" @ 20,120 187x41
+[3] StaticText "Return type 8 of 12: send" @ 16,184 191x20
+[4] Button "Next return type" @ 16,220 148x34
+[5] Button "End editing" @ 314,220 110x34
+[6] TextField "Return send" (focused) @ 16,271 408x44
+
+== p4b-returnkeys-09-return-send-runner-tree
+as p4b-returnkeys-08-return-send-tree
+
+== p4b-returnkeys-10-return-yahoo-tree
+App: Jarvis (dev.jarvis.app)
+Keyboard: visible (Return key: "search")
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Return keys" @ 20,120 187x41
+[3] StaticText "Return type 9 of 12: yahoo" @ 16,184 200x20
+[4] Button "Next return type" @ 16,220 148x34
+[5] Button "End editing" @ 314,220 110x34
+[6] TextField "Return yahoo" (focused) @ 16,271 408x44
+
+== p4b-returnkeys-11-return-done-tree
+App: Jarvis (dev.jarvis.app)
+Keyboard: visible (Return key: "done")
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Return keys" @ 20,120 187x41
+[3] StaticText "Return type 10 of 12: done" @ 16,184 200x20
+[4] Button "Next return type" @ 16,220 148x34
+[5] Button "End editing" @ 314,220 110x34
+[6] TextField "Return done" (focused) @ 16,271 408x44
+
+== p4b-returnkeys-12-return-emergencyCall-tree
+App: Jarvis (dev.jarvis.app)
+Keyboard: visible (Return key: "Emergency Call")
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Return keys" @ 20,120 187x41
+[3] StaticText "Return type 11 of 12: emergencyCall" @ 16,184 272x20
+[4] Button "Next return type" @ 16,220 148x34
+[5] Button "End editing" @ 314,220 110x34
+[6] TextField "Return emergencyCall" (focused) @ 16,271 408x44
+
+== p4b-returnkeys-13-return-continue-tree
+App: Jarvis (dev.jarvis.app)
+Keyboard: visible (Return key: "continue")
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Return keys" @ 20,120 187x41
+[3] StaticText "Return type 12 of 12: continue" @ 16,184 227x20
+[4] Button "Next return type" @ 16,220 148x34
+[5] Button "End editing" @ 314,220 110x34
+[6] TextField "Return continue" (focused) @ 16,271 408x44
+
+== p4c-modals-01-base-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Modals" @ 20,120 116x41
+[3] Cell "Probe content behind" @ 20,168 400x52
+[4] Button "Show action sheet" @ 20,220 400x52
+[5] Button "Show alert with field" @ 20,272 400x52
+[6] Button "Show sheet" @ 20,324 400x52
+[7] Button "Show half sheet" @ 20,376 400x52
+[8] Button "Show cover" @ 20,428 400x52
+[9] Button "Show popover" @ 20,480 400x52
+[10] Button "Probe menu" @ 40,548 92x20
+[11] Cell "Hold for the probe context menu" @ 20,584 400x90
+[12] Cell "No modal yet" @ 20,674 400x52
+[13] Button "Playground" (selected) @ 25,877 90x54
+[14] Button "Ask" @ 100,877 90x54
+[15] Button "Skills" @ 175,877 90x54
+[16] Button "Apps" @ 250,877 90x54
+[17] Button "Control" @ 325,877 90x54
+
+== p4c-modals-02-action-sheet-tree
+App: Jarvis (dev.jarvis.app)
+[1] StaticText "Probe action sheet" @ 220,154 180x20
+[2] StaticText "Probe action sheet message" @ 220,182 180x38
+[3] Button "Delete item" @ 206,240 208x48
+[4] Button "Keep item" @ 206,296 208x48
+
+== p4c-modals-05-alert-field-tree
+App: Jarvis (dev.jarvis.app)
+Keyboard: visible
+[1] StaticText "Probe alert with field" @ 90,250 260x20
+[2] StaticText "Probe alert message" @ 90,278 260x18
+[3] TextField "Probe alert field" (focused) @ 90,319 260x35
+[4] Button "Cancel" @ 76,380 140x48
+[5] Button "Delete" @ 224,380 140x48
+… more below; scroll down
+
+== p4c-modals-08-sheet-tree
+App: Jarvis (dev.jarvis.app)
+[1] StaticText "Probe full sheet" @ 146,428 148x26
+[2] StaticText "Probe full sheet body text" @ 123,478 195x20
+[3] Button "Close Probe full sheet" @ 125,522 191x34
+
+== p4c-modals-10-half-sheet-tree
+App: Jarvis (dev.jarvis.app)
+[1] Other "dismiss popup" @ 0,0 440x956 no point
+[2] StaticText "Probe half sheet" @ 146,621 149x25
+[3] StaticText "Probe half sheet body text" @ 124,670 193x20
+[4] Button "Close Probe half sheet" @ 126,712 189x33
+
+== p4c-modals-12-cover-tree
+App: Jarvis (dev.jarvis.app)
+[1] StaticText "Probe cover" @ 163,428 114x26
+[2] StaticText "Probe cover body text" @ 136,478 168x20
+[3] Button "Close Probe cover" @ 139,522 163x35
+
+== p4c-modals-14-popover-tree
+App: Jarvis (dev.jarvis.app)
+[1] StaticText "Probe popover" @ 202,442 139x26
+[2] StaticText "Probe popover body text" @ 178,492 188x20
+[3] Button "Close Probe popover" @ 180,537 183x34
+
+== p4c-modals-18-context-menu-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Probe context item" @ 95,450 250x42
+[2] Button "Delete from context menu" @ 95,492 250x62
+[3] Other "Hold for the probe context menu" @ 20,584 400x90
+
+== p4d-controls-02-controls-before-swipes-runner-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Controls 2" @ 20,120 164x41
+[3] Cell "Swipe rows" @ 20,168 400x40
+[4] Cell "Swipe row 1" @ 20,208 400x52
+[5] Cell "Swipe row 2" @ 20,260 400x52
+[6] Cell "Swipe row 3" @ 20,312 400x52
+[7] Cell "No action" @ 20,399 400x52
+[8] Cell "Segmented and links" @ 20,469 400x40
+[9] Button "One" @ 40,524 120x32
+[10] Button "Two" (selected) @ 160,524 120x32
+[11] Button "Three" @ 280,524 120x32
+[12] Button "Probe link" @ 20,570 400x52
+[13] Button "Probe navigation link" @ 20,622 400x52
+[14] Button "Show tabs" @ 20,674 400x52
+[15] Cell "Values" @ 20,744 400x40
+[16] Button "Probe stepper 2" value="2" @ 40,794 360x32
+[17] StaticText "Probe compact date" @ 40,858 155x20
+[18] Button "Date Picker" value="Jan 15, 2027" @ 279,851 121x34
+[19] Button "Playground" (selected) @ 25,877 90x54
+[20] Button "Ask" @ 100,877 90x54
+[21] Button "Skills" @ 175,877 90x54
+[22] Button "Apps" @ 250,877 90x54
+[23] Button "Control" @ 325,877 90x54
+[24] Switch "Probe toggle" (on) (under the tab bar: scroll) @ 339,913 63x28 refused: the tab bar
+… more below; scroll down
+
+== p4d-controls-03-row1-after-runner-swipe-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Controls 2" @ 20,120 164x41
+[3] Cell "Swipe rows" @ 20,168 400x40
+[4] Cell "Swipe row 1" @ 0,208 215x52
+[5] Button "Flag" @ 225,212 87x44
+[6] Button "Delete" @ 323,212 87x44
+[7] Cell "Swipe row 2" @ 20,260 400x52
+[8] Cell "Swipe row 3" @ 20,312 400x52
+[9] Cell "No action" @ 20,399 400x52
+[10] Cell "Segmented and links" @ 20,469 400x40
+[11] Button "One" @ 40,524 120x32
+[12] Button "Two" (selected) @ 160,524 120x32
+[13] Button "Three" @ 280,524 120x32
+[14] Button "Probe link" @ 20,570 400x52
+[15] Button "Probe navigation link" @ 20,622 400x52
+[16] Button "Show tabs" @ 20,674 400x52
+[17] Cell "Values" @ 20,744 400x40
+[18] Button "Probe stepper 2" value="2" @ 40,794 360x32
+[19] StaticText "Probe compact date" @ 40,858 155x20
+[20] Button "Date Picker" value="Jan 15, 2027" @ 279,851 121x34
+[21] Button "Playground" (selected) @ 25,877 90x54
+[22] Button "Ask" @ 100,877 90x54
+[23] Button "Skills" @ 175,877 90x54
+[24] Button "Apps" @ 250,877 90x54
+[25] Button "Control" @ 325,877 90x54
+[26] Switch "Probe toggle" (on) (under the tab bar: scroll) @ 339,913 63x28 refused: the tab bar
+… more below; scroll down
+
+== p4d-controls-04-controls-before-full-swipe-runner-tree
+as p4d-controls-02-controls-before-swipes-runner-tree
+
+== p4d-controls-05-row2-after-full-swipe-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Controls 2" @ 20,120 164x41
+[3] Cell "Swipe rows" @ 20,168 400x40
+[4] Cell "Swipe row 1" @ 20,208 400x52
+[5] Cell "Swipe row 3" @ 20,260 400x52
+[6] Cell "Deleted swipe row 2" @ 20,347 400x52
+[7] Cell "Segmented and links" @ 20,417 400x40
+[8] Button "One" @ 40,472 120x32
+[9] Button "Two" (selected) @ 160,472 120x32
+[10] Button "Three" @ 280,472 120x32
+[11] Button "Probe link" @ 20,518 400x52
+[12] Button "Probe navigation link" @ 20,570 400x52
+[13] Button "Show tabs" @ 20,622 400x52
+[14] Cell "Values" @ 20,692 400x40
+[15] Button "Probe stepper 2" value="2" @ 40,742 360x32
+[16] StaticText "Probe compact date" @ 40,806 155x20
+[17] Button "Date Picker" value="Jan 15, 2027" @ 279,799 121x34
+[18] Switch "Probe toggle" (on) @ 339,861 63x28 tap 371,870
+[19] Button "Playground" (selected) @ 25,877 90x54
+[20] Button "Ask" @ 100,877 90x54
+[21] Button "Skills" @ 175,877 90x54
+[22] Button "Apps" @ 250,877 90x54
+[23] Button "Control" @ 325,877 90x54
+[24] SecureTextField "Probe empty secret" (under the tab bar: scroll) @ 40,916 360x21 refused: the tab bar
+… more below; scroll down
+
+== p4d-controls-06-tabs-tree
+App: Jarvis (dev.jarvis.app)
+[1] StaticText "Probe tab content 1" @ 146,430 149x20
+[2] Button "Close tabs" @ 168,471 105x34
+[3] Button "Probe tab 1" (selected) @ 82,877 98x54
+[4] Button "Probe tab 2" @ 172,877 98x54
+[5] Button "Probe tab 3" @ 261,877 98x54
+
+== p4d-controls-09-controls-values-tree
+App: Jarvis (dev.jarvis.app)
+… more above; scroll up
+[1] Button "Probe navigation link" @ 20,0 400x19
+[2] Button "Show tabs" @ 20,19 400x52
+[3] Button "Fact probes 3" @ 20,62 44x44
+[4] StaticText "Controls 2" @ 179,74 82x21
+[5] Cell "Values" @ 20,88 400x40 tap 220,122
+[6] Button "Probe stepper 2" value="2" @ 40,139 360x32
+[7] StaticText "Probe compact date" @ 40,203 155x20
+[8] Button "Date Picker" value="Jan 15, 2027" @ 279,196 121x34
+[9] Switch "Probe toggle" (on) @ 339,257 63x28
+[10] SecureTextField "Probe empty secret" @ 40,313 360x21
+[11] SecureTextField "Probe filled secret" @ 40,365 360x20
+[12] Picker value="8 o’clock" @ 110,403 55x291
+[13] Picker value="00 minutes" @ 170,403 50x291
+[14] Picker value="AM" @ 225,403 65x291
+[15] StaticText "Probe wheel time" @ 40,417 132x20
+[16] Cell "Selection" @ 20,690 400x40
+[17] Cell "Probe inline choice" @ 20,730 400x52
+[18] Button "Alpha" @ 20,782 400x52
+[19] Button "Beta" (selected) @ 20,834 400x52
+[20] Button "Playground" (selected) @ 25,877 90x54
+[21] Button "Ask" @ 100,877 90x54
+[22] Button "Skills" @ 175,877 90x54
+[23] Button "Apps" @ 250,877 90x54
+[24] Button "Control" @ 325,877 90x54
+[25] Button "Gamma" (under the tab bar: scroll) @ 20,886 400x52 refused: the tab bar
+[26] Button "Check row 1" (under the tab bar: scroll) @ 20,938 400x18 refused: the tab bar
+… more below; scroll down
+
+== p4d-controls-10-compact-date-open-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "dismiss popup" @ 0,0 440x956 tap 220,637
+[2] Button "Month" value="January 2027" @ 83,255 320x38
+[3] Button "Friday, January 1" @ 307,325 43x38
+[4] Button "Saturday, January 2" @ 349,325 43x38
+[5] Button "Sunday, January 3" @ 93,363 43x38
+[6] Button "Monday, January 4" @ 136,363 43x38
+[7] Button "Tuesday, January 5" @ 179,363 43x38
+[8] Button "Wednesday, January 6" @ 221,363 43x38
+[9] Button "Thursday, January 7" @ 264,363 43x38
+[10] Button "Friday, January 8" @ 307,363 43x38
+[11] Button "Saturday, January 9" @ 349,363 43x38
+[12] Button "Sunday, January 10" @ 93,401 43x38
+[13] Button "Monday, January 11" @ 136,401 43x38
+[14] Button "Tuesday, January 12" @ 179,401 43x38
+[15] Button "Wednesday, January 13" @ 221,401 43x38
+[16] Button "Thursday, January 14" @ 264,401 43x38
+[17] Button "Friday, January 15" (selected) @ 307,401 43x38
+[18] Button "Saturday, January 16" @ 349,401 43x38
+[19] Button "Sunday, January 17" @ 93,439 43x38
+[20] Button "Monday, January 18" @ 136,439 43x38
+[21] Button "Tuesday, January 19" @ 179,439 43x38
+[22] Button "Wednesday, January 20" @ 221,439 43x38
+[23] Button "Thursday, January 21" @ 264,439 43x38
+[24] Button "Friday, January 22" @ 307,439 43x38
+[25] Button "Saturday, January 23" @ 349,439 43x38
+[26] Button "Sunday, January 24" @ 93,477 43x38
+[27] Button "Monday, January 25" @ 136,477 43x38
+[28] Button "Tuesday, January 26" @ 179,477 43x38
+[29] Button "Wednesday, January 27" @ 221,477 43x38
+[30] Button "Thursday, January 28" @ 264,477 43x38
+[31] Button "Friday, January 29" @ 307,477 43x38
+[32] Button "Saturday, January 30" @ 349,477 43x38
+[33] Button "Sunday, January 31" @ 93,515 43x38
+
+== p4d-controls-12-controls-selection-tree
+App: Jarvis (dev.jarvis.app)
+… more above; scroll up
+[1] Switch "Probe toggle" (on) @ 339,16 63x28
+[2] Button "Fact probes 3" @ 20,62 44x44
+[3] SecureTextField "Probe empty secret" (under the navigation bar: scroll) @ 40,72 360x21 refused: the navigation bar
+[4] StaticText "Controls 2" @ 179,74 82x21
+[5] SecureTextField "Probe filled secret" @ 40,124 360x20
+[6] Picker value="8 o’clock" @ 110,162 55x291
+[7] Picker value="00 minutes" @ 170,162 50x291
+[8] Picker value="AM" @ 225,162 65x291
+[9] StaticText "Probe wheel time" @ 40,176 132x20
+[10] Cell "Selection" @ 20,449 400x40
+[11] Cell "Probe inline choice" @ 20,489 400x52
+[12] Button "Alpha" @ 20,541 400x52
+[13] Button "Beta" (selected) @ 20,593 400x52
+[14] Button "Gamma" @ 20,645 400x52
+[15] Button "Check row 1" @ 20,697 400x52
+[16] Button "Check row 2" (selected) @ 20,749 400x52
+[17] Button "Check row 3" @ 20,801 400x52
+[18] Button "Playground" (selected) @ 25,877 90x54
+[19] Button "Ask" @ 100,877 90x54
+[20] Button "Skills" @ 175,877 90x54
+[21] Button "Apps" @ 250,877 90x54
+[22] Button "Control" @ 325,877 90x54
+
+== p5c-contacts-01-no-delete-tree
+App: Contacts (com.apple.MobileAddressBook)
+… more above; scroll up
+[1] Button "Remove birthday" @ 39,24 26x26
+[2] Button "birthday" @ 80,11 76x53
+[3] Image "Forward" @ 145,31 11x14 no point
+[4] TextField "birthday" value="June 22, 1980" @ 181,27 219x22
+[5] Button "close" @ 24,66 36x36 tap 42,78
+[6] Button "Insert add birthday" (under the navigation bar: scroll) @ 39,76 26x26 refused: the navigation bar
+[7] StaticText "add birthday" @ 80,79 320x21 no point
+[8] Button "Done" (disabled) @ 380,66 36x36 tap 398,78
+[9] Button "Insert add date" @ 39,143 26x26
+[10] StaticText "add date" @ 80,147 320x21
+[11] Button "Insert add related name" @ 39,211 26x26
+[12] StaticText "add related name" @ 80,214 320x21
+[13] Button "Insert add social profile" @ 39,278 26x26
+[14] StaticText "add social profile" @ 80,281 320x21
+[15] Button "Insert add instant message" @ 39,345 26x26
+[16] StaticText "add instant message" @ 80,349 320x21
+[17] TextView "Notes" value="College roommate" @ 40,440 360x22
+[18] Button "Insert add verification code" @ 39,535 26x26
+[19] StaticText "add verification code" @ 80,538 320x21
+[20] Cell "add field" @ 20,591 400x51
+[21] StaticText "Linked Contacts" @ 0,642 440x59 no point
+[22] Other "Linked Contacts" @ 20,642 400x59
+[23] Button "Insert link contacts…" @ 39,713 26x26
+[24] StaticText "link contacts…" @ 80,716 320x21
+[25] Button "Insert add to list" @ 39,780 26x26
+[26] StaticText "add to list" @ 80,783 320x21
+[27] Cell "Delete Contact" @ 20,836 400x51
+
+== p6a-safari-page-01-page-tree
+App: Safari (com.apple.mobilesafari)
+[1] StaticText "Web probe" @ 10,72 111x27
+[2] Button "Probe tap target" @ 10,107 152x29
+[3] StaticText "taps:0" @ 166,111 46x20
+[4] TextField "Probe mirror" @ 10,147 216x31
+[5] StaticText "typed:" @ 229,152 47x21
+[6] Link "Probe plain link" @ 10,185 111x21
+[7] StaticText "and" @ 120,185 36x21
+[8] Link "Probe external link" @ 155,185 135x21
+[9] StaticText "Probe frame text" @ 17,226 115x19
+[10] Button "Probe frame button" @ 17,261 126x20
+[11] TextField "Probe frame field" @ 147,261 154x20
+[12] StaticText "frame idle" @ 17,296 69x19
+[13] Button "Probe alert" @ 10,334 114x30
+[14] Button "Probe confirm" @ 127,334 138x30
+[15] Button "Probe prompt" @ 268,334 135x30
+[16] Button "Probe dialog" @ 10,369 125x30
+[17] StaticText "result:none" @ 10,406 82x21
+[18] Other "Probe select" value="Beta" @ 10,435 91x30
+[19] Other "Probe date" value="Nov 25, 2026" @ 105,434 121x32
+[20] Button "Probe file" value="no file selected" @ 10,476 372x23
+[21] TextField "Probe name" @ 10,509 216x31
+[22] Button "Probe submit" @ 229,510 131x30
+[23] Button "Back" (disabled) @ 34,874 48x48
+[24] Button "Page Menu" @ 94,878 40x40
+[25] TextField "Address" value="‎127.0.0.1" @ 187,888 66x20
+[26] Button "refresh" @ 319,888 18x21
+[27] Button "More" @ 358,874 48x48
+
+== p6a-safari-page-07-js-confirm-tree
+App: Safari (com.apple.mobilesafari)
+[1] StaticText "Probe confirm text" @ 20,412 400x54 no point
+[2] Button "Cancel" @ 297,466 53x33
+[3] Button "OK" @ 370,466 30x33
+[4] Button "Back" (disabled) @ 34,874 48x48
+[5] Button "Page Menu" @ 94,878 40x40
+[6] TextField "Address" value="‎127.0.0.1" @ 187,888 66x20
+[7] Button "refresh" @ 319,888 18x21
+[8] Button "More" @ 358,874 48x48
+
+== p6a-safari-page-10-js-prompt-tree
+App: Safari (com.apple.mobilesafari)
+[1] StaticText "Probe prompt text" @ 20,386 400x54 no point
+[2] TextField value="x" @ 40,440 360x36
+[3] Button "Cancel" @ 297,492 53x33
+[4] Button "OK" @ 370,492 30x33
+[5] Button "Back" (disabled) @ 34,874 48x48
+[6] Button "Page Menu" @ 94,878 40x40
+[7] TextField "Address" value="‎127.0.0.1" @ 187,888 66x20
+[8] Button "refresh" @ 319,888 18x21
+[9] Button "More" @ 358,874 48x48
+
+== p6b-safari-inputs-01-select-tree
+App: Safari (com.apple.mobilesafari)
+[1] Button "Alpha" @ 8,445 250x42
+[2] Button "Beta" (selected) @ 8,487 250x42
+[3] Button "Gamma" @ 8,529 250x42
+
+== p6b-safari-inputs-04-date-input-tree
+App: Safari (com.apple.mobilesafari)
+[1] Button "Month" value="November 2026" @ 44,287 352x38
+[2] Button "Sunday, November 1" @ 52,357 48x50
+[3] Button "Monday, November 2" @ 100,357 48x50
+[4] Button "Tuesday, November 3" @ 148,357 48x50
+[5] Button "Wednesday, November 4" @ 196,357 48x50
+[6] Button "Thursday, November 5" @ 244,357 48x50
+[7] Button "Friday, November 6" @ 292,357 48x50
+[8] Button "Saturday, November 7" @ 340,357 48x50
+[9] Button "Sunday, November 8" @ 52,407 48x50
+[10] Button "Monday, November 9" @ 100,407 48x50
+[11] Button "Tuesday, November 10" @ 148,407 48x50
+[12] Button "Wednesday, November 11" @ 196,407 48x50
+[13] Button "Thursday, November 12" @ 244,407 48x50
+[14] Button "Friday, November 13" @ 292,407 48x50
+[15] Button "Saturday, November 14" @ 340,407 48x50
+[16] Button "Sunday, November 15" @ 52,457 48x50
+[17] Button "Monday, November 16" @ 100,457 48x50
+[18] Button "Tuesday, November 17" @ 148,457 48x50
+[19] Button "Wednesday, November 18" @ 196,457 48x50
+[20] Button "Thursday, November 19" @ 244,457 48x50
+[21] Button "Friday, November 20" @ 292,457 48x50
+[22] Button "Saturday, November 21" @ 340,457 48x50
+[23] Button "Sunday, November 22" @ 52,507 48x50
+[24] Button "Monday, November 23" @ 100,507 48x50
+[25] Button "Tuesday, November 24" @ 148,507 48x50
+[26] Button "Today, Wednesday, November 25" (selected) @ 196,507 48x50
+[27] Button "Thursday, November 26" @ 244,507 48x50
+[28] Button "Friday, November 27" @ 292,507 48x50
+[29] Button "Saturday, November 28" @ 340,507 48x50
+[30] Button "Sunday, November 29" @ 52,557 48x50
+[31] Button "Monday, November 30" @ 100,557 48x50
+[32] Button "Reset" @ 75,630 67x38
+[33] Button "Done" @ 327,630 38x38
+
+== p6b-safari-inputs-07-file-input-tree
+App: Safari (com.apple.mobilesafari)
+[1] Button "Photo Library" @ 71,405 250x42
+[2] Button "Choose File" @ 71,447 250x42
+
+== p6b-safari-inputs-13-basic-auth-tree
+App: Safari (com.apple.mobilesafari)
+[1] StaticText "Sign in to 127.0.0.1 Your password will be sent unencrypted." @ 20,353 400x84 no point
+[2] TextField "User Name" @ 40,437 360x36
+[3] SecureTextField "Password" @ 40,473 360x35
+[4] Button "Cancel" @ 273,524 53x33
+[5] Button "Sign In" @ 346,524 54x33
+[6] Button "Back" (disabled) @ 34,874 48x48
+[7] Button "Page Menu" @ 94,878 40x40
+[8] TextField "Address" value="Sign in to website" @ 151,888 138x20
+[9] Button "Close" @ 319,888 18x20
+[10] Button "More" @ 358,874 48x48
+
+== p6c-webview-01-webview-tree
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Web view" @ 20,120 152x41
+[3] StaticText "Host chrome" @ 16,168 102x20
+[4] Button "Host button 0" @ 319,168 105x20
+[5] StaticText "Web probe" @ 10,206 111x28
+[6] Button "Probe tap target" @ 10,241 152x30
+[7] StaticText "taps:0" @ 166,245 46x21
+[8] TextField "Probe mirror" @ 10,281 216x32
+[9] StaticText "typed:" @ 229,286 47x22
+[10] Link "Probe plain link" @ 10,319 111x22
+[11] StaticText "and" @ 120,319 36x22
+[12] Link "Probe external link" @ 155,319 135x22
+[13] StaticText "Probe frame text" @ 17,360 115x20
+[14] Button "Probe frame button" @ 17,395 126x21
+[15] TextField "Probe frame field" @ 147,395 154x21
+[16] StaticText "frame idle" @ 17,430 69x20
+[17] Button "Probe alert" @ 10,468 114x31
+[18] Button "Probe confirm" @ 127,468 138x31
+[19] Button "Probe prompt" @ 268,468 135x31
+[20] Button "Probe dialog" @ 10,503 125x31
+[21] StaticText "result:none" @ 10,540 82x22
+[22] Other "Probe select" value="Beta" @ 10,569 91x31
+[23] Other "Probe date" value="Nov 25, 2026" @ 105,568 121x33
+[24] Button "Probe file" value="no file selected" @ 10,610 372x24
+[25] TextField "Probe name" @ 10,643 216x32
+[26] Button "Probe submit" @ 229,644 131x31
+[27] Button "Playground" (selected) @ 25,877 90x54
+[28] Button "Ask" @ 100,877 90x54
+[29] Button "Skills" @ 175,877 90x54
+[30] Button "Apps" @ 250,877 90x54
+[31] Button "Control" @ 325,877 90x54
+… more below; scroll down
+
+== p7-landscape-02-landscape-tree
+App: Safari (com.apple.mobilesafari)
+… more above; scroll up
+[1] StaticText "Web probe" @ 72,10 111x27
+[2] Button "Probe tap target" @ 72,45 152x29
+[3] StaticText "taps:0" @ 228,43 63x28
+[4] TextField "Probe mirror" @ 72,85 216x31
+[5] StaticText "typed:" @ 291,84 63x29
+[6] Link "Probe plain link" @ 72,123 150x29
+[7] StaticText "and" @ 221,123 49x29
+[8] Link "Probe external link" @ 269,123 183x29
+[9] StaticText "Probe frame text" @ 79,172 115x19
+[10] Button "Probe frame button" @ 79,207 126x20
+[11] TextField "Probe frame field" @ 209,207 154x20
+[12] StaticText "frame idle" @ 79,242 69x19
+[13] Button "Probe alert" @ 72,280 114x30
+[14] Button "Probe confirm" @ 189,280 138x30
+[15] Button "Probe prompt" @ 330,280 135x30
+[16] Button "Probe dialog" @ 468,280 126x30
+[17] StaticText "result:none" @ 72,317 110x29
+[18] Other "Probe select" value="Beta" @ 72,354 91x30
+[19] Other "Probe date" value="Nov 25, 2026" @ 167,353 121x32
+[20] Button "Probe file" value="no file selected" @ 72,395 372x23
+[21] TextField "Probe name" @ 72,428 216x12
+[22] Button "Probe submit" @ 291,429 131x11
+… more below; scroll down
+
+== p7-landscape-04-landscape-after-tree
+App: Safari (com.apple.mobilesafari)
+Keyboard: visible
+… more above; scroll up
+[1] Button "Emoji" @ 0,3 65x80
+[2] Button "Back" (disabled) @ 72,10 44x44 tap 94,17
+[3] Button "Bookmarks" @ 128,10 44x44 tap 150,17
+[4] Button "Address" value="‎127.0.0.1" (selected) (covered) @ 298,10 360x44 refused: TextField "Address" inside it
+[5] Button "Share" @ 752,10 44x44 tap 774,17
+[6] Button "New tab" @ 796,10 44x44 tap 818,17
+[7] Button "Tabs" @ 840,10 44x44 tap 862,17
+[8] StaticText "Web probe" @ 72,30 111x27
+[9] Button (covered) @ 72,64 812x36 refused: Other "Probe3 web"
+[10] Button "Probe tap target" (covered) @ 72,65 152x29 refused: Button ""
+[11] StaticText "taps:1" @ 228,63 59x28 no point
+[12] TextField "Probe mirror" value="land" (focused) @ 72,105 216x12
+[13] StaticText "typed:land" @ 291,104 106x13
+… more below; scroll down
+
+== run147-safari-form-05-tree
+App: Safari (com.apple.mobilesafari)
+[1] StaticText "Contact form" @ 24,88 244x50
+[2] StaticText "Full name" @ 24,164 84x26
+[3] TextField "Full name" @ 24,189 392x45
+[4] StaticText "Email address" @ 24,249 122x26
+[5] TextField "Email address" @ 24,274 392x45
+[6] Button "Send form" @ 24,342 392x51
+[7] Button "Back" (disabled) @ 34,874 48x48
+[8] Button "Page Menu" @ 94,878 40x40
+[9] TextField "Address" value="‎127.0.0.1" @ 187,888 66x20
+[10] Button "refresh" @ 319,888 18x21
+[11] Button "More" @ 358,874 48x48
+… more below; scroll down
+
+== run147-safari-form-07-tree
+App: Safari (com.apple.mobilesafari)
+[1] StaticText "Contact form" @ 24,88 244x50
+[2] StaticText "Full name" @ 24,164 84x26
+[3] TextField "Full name" @ 24,189 392x45
+[4] StaticText "Email address" @ 24,249 122x26
+[5] TextField "Email address" @ 24,274 392x45
+[6] Button "Send form" @ 24,342 392x51
+[7] Button "Back" (disabled) @ 34,874 48x48
+[8] Button "Page Menu" @ 94,878 40x40
+[9] TextField "Address" value="‎127.0.0.1" @ 187,888 66x20
+[10] Button "refresh" @ 319,888 18x21
+[11] Button "More" @ 358,874 48x48
+
+== run147-safari-form-09-tree
+App: Safari (com.apple.mobilesafari)
+Keyboard: visible (Return key: "go")
+[1] StaticText "Contact form" @ 24,88 244x50
+[2] StaticText "Full name" @ 24,164 84x26
+[3] TextField "Full name" @ 24,189 392x45
+[4] StaticText "Email address" @ 24,249 122x26
+[5] TextField "Email address" (focused) @ 24,274 392x45
+[6] Button "Send form" @ 24,342 392x51
+[7] Other "Address" value="‎127.0.0.1" @ 195,547 49x14
+[8] Button "Previous" @ 25,585 40x38
+[9] Button "Next" (disabled) @ 79,585 40x38
+[10] Button "Done" @ 375,585 40x38
+

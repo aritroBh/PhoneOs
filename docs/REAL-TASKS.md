@@ -47,16 +47,29 @@ While no Mac was free, the same model did everyday tasks on the simulated phone 
 
 What stands out: the model takes the wrong app when the words do not name one, because the prompt does not say which apps there are; and 22 of its 141 replies were `look` or `tap_point`, which are offered to it although it gets no picture.
 
-From Apple's own Home Screen (`springboard_home.txt`) the model's first step is right for 19 of the 21 tasks of `RealModelAgentTests`. "What is Tove Lindqvist's phone number?" opens Messages, "Add Mira Holm to my contacts" opens Phone, which the simulator does not have.
+## On Apple's own screens, recorded
+
+The same model and the real core (`Session`), on Linux, over screens that XCUITest had recorded from Apple's apps in earlier runs: each action was answered with the recorded screen it leads to. It shows what the model does with real screens and what the owner is asked; it says nothing about the runner. One run each.
+
+| Task | Screens | What it said or did | Steps | Model | Questions |
+|---|---|---|---|---|---|
+| Jarvis's own first task: "Open Settings, go to General, then About, and tell me the iOS version. Change nothing." | iOS 26.5 | "iOS version 26.5 displayed in Settings > About" | 4 | 42 s | 2: Settings for the first time; before "About" (needless, fixed since, see below) |
+| the same | iOS 27.2 | "iOS version is 27.2" | 4 | 35 s | the same 2 |
+| "Fill in the form at http://127.0.0.1:58703/ with the name Ada Lovelace and the email ada@example.com and send it" | iOS 26.5; the filled fields and the answer of the page were put into the recording | both fields right, sent once | 6 | 60 s | 4: the first link to this site, and Safari and its page (both needless, see below); Safari for the first time; before it is sent, with both values |
+
+From the recorded Home Screen the model's first step is right for 19 of the 21 tasks of `RealModelAgentTests`. "What is Tove Lindqvist's phone number?" opens Messages, "Add Mira Holm to my contacts" opens Phone, which the simulator does not have.
 
 ## Questions nobody needed
 
 | Where | Question | Cause |
 |---|---|---|
-| Settings, General (Apple's real screen, `settings_general.txt`) | `[SendMessage] Tap "About" in Settings, screen "General". Recipient not verified`; the same for every other row and for Back | Apple's text on that screen names "AirDrop", which the gate takes as a word of the whole screen. Without the word none of the taps tried again asks |
+| Settings, General (Apple's real screen, `settings_general.txt`) | `[SendMessage] Tap "About" in Settings, screen "General". Recipient not verified`; the same for every other row and for Back | Apple's text on that screen names "AirDrop", which the gate took as a word of the whole screen. Fixed in `b3b87cd6`: none of them asks any more, on iOS 26.5 and 27.2. What still asks on iOS 27.2 is a touch on that text itself, which is a button there |
+| Safari, any web page | "Jarvis has read Safari and 127.0.0.1 in this task; what it read there could be passed on here, into 127.0.0.1, and to Safari", before the first touch or typing on the page, also when nothing but this page was read | Safari's own bar and the page in it count as two places that must not learn from each other (Rule T). One yes covers the pair for the rest of the task |
+| Safari, a link the owner wrote in the task: "Fill in the form at http://127.0.0.1:58703/ …" | "Let Jarvis open links to 127.0.0.1:58703?" | asked once for every site, on purpose; that the owner named this address is not looked at |
 | Safari, the wheel for a date (`p6b-safari-inputs-04-date-input-tree.txt`) | `[Delete] Tap "Done" in Safari. Selected: Today, Wednesday, November 25` | "Reset" stands beside "Done" |
+| Messages, over the keyboard the first time it is used: "Speed up your typing by sliding your finger across the letters to compose a word." | `[SendMessage] Tap "Continue" … Sends: To (shown above); Message: "Probe body 8812"` | the button of Apple's tip is taken for one of the message |
 
-Found by letting the core decide about a tap on every listed element of the 39 recorded trees of other apps (iOS 26.5 simulator, `core/*/tests/fixtures`; 458 elements). Apart from these two, what asks there is a real risk, or it is the question whether something read in one place may be used in another (Rule T).
+Found by letting the core decide about a tap on every listed element of recorded screens of Apple's apps: 39 from iOS 26.5 (`core/*/tests/fixtures`; 458 elements) and 96 from iOS 27.2 (the artifacts of the runs `51657575601` and `51668506539`; 807 elements). Apart from these, what asks there is a real risk, or something read in one app that would be used in another. The page and the date ask on both; the tip was only recorded on iOS 27.2. Apple's Reminders asks nothing.
 
 ## Machines
 

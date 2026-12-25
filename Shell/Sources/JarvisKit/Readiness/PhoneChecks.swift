@@ -95,6 +95,10 @@ public struct NotificationsCheck: ReadinessCheck {
 
     @MainActor public func act(_ action: SetupAction) async { await ask() }
 
+    /// What a no means for a task, for the card on Ask.
+    static let whatRefusingMeans: SetupText =
+        "Notifications are switched off, so nothing tells you when Jarvis has a question or needs an unlock behind another app."
+
     public static func state(_ access: NotificationAccess) -> ReadinessState {
         switch access {
         case .allowed: .ready("Jarvis may send you notifications.")
@@ -151,22 +155,70 @@ public struct VoiceCheck: ReadinessCheck {
     }
 }
 
-// MARK: - Local network
+// MARK: - Connections
 
-/// Addresses an app can reach without iOS asking about the local network: those of this phone.
-public enum ThisPhone {
-    /// Whether `address` (a URL) names this phone itself. Anything else, a name that cannot be
-    /// told included, counts as elsewhere: then Jarvis does not connect by itself.
-    public static func has(_ address: String) -> Bool {
-        let host = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased() ?? ""
-        return ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host)
+/// What the owner switched on under Connections, against what iOS allows: either can change
+/// without the other. One line for all of them; the page behind it has each with its own switch,
+/// and a tool that is called says itself what it lacks (`NativeToolkit`).
+public struct ConnectionsCheck: ReadinessCheck {
+    public let id = ReadinessCheckID.connections
+    public let title: SetupText = "Connections"
+    public let noun: SetupText = "a connection"
+    public let purpose: SetupText = "Let a task use your calendar, reminders and contacts directly instead of tapping through their apps."
+    public let needs = ReadinessNeeds(required: [.tool("connections")])
+
+    private let read: @Sendable () async -> [ConnectionGroup: ConnectionPermission]
+
+    /// `read`: iOS's permission for every group that is switched on (`PermissionPort.state`,
+    /// which never asks).
+    public init(read: @escaping @Sendable () async -> [ConnectionGroup: ConnectionPermission]) {
+        self.read = read
+    }
+
+    public func look() async -> ReadinessState { Self.state(await read()) }
+
+    public static func state(_ on: [ConnectionGroup: ConnectionPermission]) -> ReadinessState {
+        guard !on.isEmpty else { return .ready("Not needed while all of them are off.") }
+        let missing = ConnectionGroup.allCases.filter { on[$0]?.allows == false }
+        guard !missing.isEmpty else { return .ready("Jarvis may use everything you switched on.") }
+        let names = SetupText.list(missing.map(\.inASentence))
+        let why = Set(missing.compactMap { on[$0] })
+        // The switches are where iOS can be made to ask again.
+        let open = SetupAction("Open Connections", .page(.connections))
+        if why == [.restricted] { return .unavailable("Screen Time or a profile does not let Jarvis use \(names).") }
+        if why == [.notAsked] { return .needsOwner("This iPhone has to ask you again before Jarvis can use \(names).", open) }
+        return .needsOwner("This iPhone does not let Jarvis use \(names).", why.contains(.notAsked) ? open : .openSettings)
     }
 }
 
-/// iOS does not tell an app whether it may use the local network; what Remote control meets
-/// when it listens is all there is to know.
+private extension ConnectionGroup {
+    /// "This iPhone does not let Jarvis use …"
+    var inASentence: SetupText {
+        switch self {
+        case .calendar: "your calendar"
+        case .reminders: "your reminders"
+        case .contacts: "your contacts"
+        case .alarms: "alarms"
+        case .music: "your music"
+        case .location: "your location"
+        case .device: "the battery level"
+        case .shortcuts: "your Shortcuts"
+        }
+    }
+}
+
+// MARK: - Local network
+
+/// iOS does not tell an app whether it may use the local network. What Remote control meets when
+/// it listens, and what a model on the owner's network answers, is all there is to know.
 public enum LocalNetworkReadiness: Sendable, Equatable, CaseIterable {
     case notUsed
+    /// The owner connected a model there, and Jarvis has not looked for it: iOS asks at the
+    /// first try.
+    case modelNotTried
+    case modelAnswers
+    /// The model does not answer, and iOS says nothing about the network either.
+    case modelSilent
     case starting
     case working
     /// iOS refused it: the owner said no, or switched it off.
@@ -178,7 +230,7 @@ public struct LocalNetworkCheck: ReadinessCheck {
     public let id = ReadinessCheckID.localNetwork
     public let title: SetupText = "Local network"
     public let noun: SetupText = "the local network"
-    public let purpose: SetupText = "Lets the devices you paired reach this iPhone over your Wi-Fi."
+    public let purpose: SetupText = "Lets Jarvis reach a model on your own network, and the devices you paired reach this iPhone."
     public let needs = ReadinessNeeds(required: [.remoteControl])
 
     private let read: @Sendable () async -> LocalNetworkReadiness
@@ -191,7 +243,12 @@ public struct LocalNetworkCheck: ReadinessCheck {
 
     public static func state(_ network: LocalNetworkReadiness) -> ReadinessState {
         switch network {
-        case .notUsed: .ready("Not needed while Remote control is off.")
+        case .notUsed: .ready("Not needed: Remote control is off, and you connected no model on your network.")
+        case .modelNotTried: .ready("Not used yet: this iPhone asks you the first time.")
+        case .modelAnswers: .ready("Jarvis reaches the model on your network.")
+        case .modelSilent:
+            .needsOwner("The model on your network does not answer, so Jarvis cannot tell whether it may use the network.",
+                        SetupAction("Check its address", .page(.model)))
         case .starting: .working("Remote control is starting.", progress: nil)
         case .working: .ready("Your paired devices can reach this iPhone.")
         case .refused: .needsOwner("The local network is switched off for Jarvis.", .openSettings)

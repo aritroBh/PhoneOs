@@ -13,7 +13,7 @@ struct RunView: View {
     var body: some View {
         VStack(spacing: Theme.gutter) {
             HStack {
-                StatusPill(status: live.status)
+                StatusPill(status: live.status, ended: live.result.map { TaskRecord.Status($0.outcome.status) })
                 Spacer(minLength: 0)
             }
             // The task's words scroll with the rest: a long task must not push everything else
@@ -27,17 +27,22 @@ struct RunView: View {
                     if let result = live.result {
                         ResultCard(result: result)
                     }
-                    SightSwitch(mode: $sightMode)
-                    switch sightMode {
-                    case .screen:
-                        LiveScreenView(viewer: model.viewer, timeline: model.viewerTimeline, frames: model.viewerFrames,
-                                       holdStill: model.prompt != nil)
-                    case .elements:
-                        SightCard(live: live)
+                    // A task that never got to a step has nothing to look at or to play again.
+                    if live.result == nil || !live.steps.isEmpty {
+                        SightSwitch(mode: $sightMode)
+                        switch sightMode {
+                        case .screen:
+                            LiveScreenView(viewer: model.viewer, timeline: model.viewerTimeline, frames: model.viewerFrames,
+                                           holdStill: model.prompt != nil, isOver: live.result != nil)
+                        case .elements:
+                            SightCard(live: live)
+                        }
+                        StepTimeline(steps: live.shownSteps(captions: model.viewerTimeline.steps.map(\.caption)))
                     }
-                    StepTimeline(steps: live.steps)
                 }
+                .padding(.bottom, Theme.edgeFade)
             }
+            .fadesAtEnd()
 
             BackgroundQALine(place: "run")
             controls
@@ -45,14 +50,14 @@ struct RunView: View {
         .padding(.horizontal, Theme.gutter)
         .padding(.top, 20)
         .padding(.bottom, 12)
-        .screenBackground()
+        .screenBackground(underBars: false)
         .ownerPrompts(active: model.showingRun)
     }
 
     /// Where Jarvis is, the task in the owner's words, and what it runs under.
     private var heading: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(live.caption)
+            Text(live.caption(appName: model.name(ofApp:)))
                 .font(Theme.monoSmall.weight(.medium))
                 .tracking(0.6)
                 .foregroundStyle(Theme.textTertiary)
@@ -72,6 +77,9 @@ struct RunView: View {
             }
             if let device = live.requestedBy {
                 note("From \(device)", icon: .remote, identifier: "run.requestedBy")
+            }
+            if model.isRunning {
+                note("Leave the screen alone while Jarvis works", icon: .info, identifier: "run.handsOff")
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -233,18 +241,14 @@ private struct ResultCard: View {
     @EnvironmentObject private var model: AppModel
     var result: RunResult
 
-    private var success: Bool { result.outcome.status == .success }
-    private var interrupted: Bool { result.outcome.status == .interrupted }
-
-    private var icon: JarvisIcon { success ? .success : interrupted ? .lock : .error }
-    private var iconColor: Color { success ? Theme.connected : interrupted ? Theme.warning : Theme.errorText }
+    private var status: TaskRecord.Status { TaskRecord.Status(result.outcome.status) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gapSmall) {
             HStack(spacing: Theme.gapSmall) {
-                Image.decorative(icon, size: Theme.iconProminent)
-                    .foregroundStyle(iconColor)
-                Text(statusWord)
+                Image.decorative(status.icon, size: Theme.iconProminent)
+                    .foregroundStyle(status == .cancelled ? Theme.textSoft : status.color)
+                Text(status.title)
                     .font(Theme.rowTitle)
                     .foregroundStyle(Theme.textPrimary)
                     .accessibilityIdentifier("run.status")
@@ -253,10 +257,13 @@ private struct ResultCard: View {
                 .font(Theme.body)
                 .foregroundStyle(Theme.textSoft)
                 .accessibilityIdentifier("run.result")
-            Text(OwnerText.stepsAndTime(steps: Int(result.outcome.steps), ms: Int(clamping: result.outcome.durationMs)))
-                .font(Theme.meta)
-                .foregroundStyle(Theme.textTertiary)
-                .accessibilityIdentifier("run.stepsAndTime")
+            let steps = OwnerText.stepsTaken(Int(result.outcome.steps), succeeded: status == .success, modelCalls: result.modelCalls)
+            if steps > 0 {
+                Text(OwnerText.stepsAndTime(steps: steps, ms: Int(clamping: result.outcome.durationMs)))
+                    .font(Theme.meta)
+                    .foregroundStyle(Theme.textTertiary)
+                    .accessibilityIdentifier("run.stepsAndTime")
+            }
             if result.learned {
                 Text("Jarvis has learned this task. Next time it goes faster, and it still asks you at the same points.")
                     .font(Theme.meta)
@@ -269,8 +276,6 @@ private struct ResultCard: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("run.resultCard")
     }
-
-    private var statusWord: String { TaskRecord.Status(result.outcome.status).title }
 }
 
 /// "What Jarvis sees": the list of what is on the screen, from the latest prompt, the control
@@ -290,7 +295,7 @@ struct SightCard: View {
                     .foregroundStyle(Theme.textSoft)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
-                Text(live.sightApp ?? "")
+                Text(live.sightAppName ?? "")
                     .font(Theme.monoSmall)
                     .foregroundStyle(Theme.textTertiary)
                     .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
@@ -332,11 +337,11 @@ struct SightCard: View {
                     .frame(minWidth: 22, minHeight: 22)
                     .background(RoundedRectangle(cornerRadius: Theme.radiusInner, style: .continuous)
                         .fill(chosen ? Theme.tally : Theme.raisedHigh))
-                Text(e.role)
+                Text(OwnerText.control(e.role))
                     .font(Theme.monoSmall)
                     .foregroundStyle(Theme.textTertiary)
                     .lineLimit(1)
-                    // A column at ordinary sizes ("NavigationBar" fits).
+                    // A column at ordinary sizes ("Password field" fits).
                     .frame(width: textSize.isAccessibilitySize ? nil : 92, alignment: .leading)
             }
             Text(e.label.isEmpty ? (e.placeholder ?? "") : e.label)
@@ -372,6 +377,9 @@ struct SightCard: View {
 /// worked out on the spot.
 struct StepTimeline: View {
     var steps: [LiveRun.Step]
+    /// How high above the line the middle of a word stands: half a capital letter of the 15 pt
+    /// text. A mark's middle goes there; the spinner has no line of its own to stand on.
+    @ScaledMetric(relativeTo: .subheadline) private var middle: CGFloat = 5
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -379,6 +387,7 @@ struct StepTimeline: View {
                 HStack(alignment: .firstTextBaseline, spacing: Theme.gap) {
                     marker(step.state)
                         .frame(minWidth: 20, minHeight: 20)
+                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + middle }
                     TextAndTrailing {
                         Text(step.label)
                             .font(Theme.body)

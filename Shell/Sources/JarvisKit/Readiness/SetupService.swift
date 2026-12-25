@@ -9,6 +9,8 @@ public struct SetupNotice: Sendable, Equatable {
         case missing
         /// The installation ends within two days.
         case ending
+        /// The owner refused notifications: a question behind another app goes unseen.
+        case quiet
         /// Everything is there; the first run was left before its end.
         case unfinished
     }
@@ -21,6 +23,8 @@ public struct SetupNotice: Sendable, Equatable {
     public var check: ReadinessCheckID?
     /// How far a download is, when that is what a task waits for.
     public var progress: Double?
+    /// The button that puts the notice away for good, for one that may stay as it is.
+    public var putAway: SetupText?
 }
 
 /// What the setup screens stand on: the checks, how far the first run is, the notice on Ask,
@@ -84,6 +88,10 @@ public final class SetupService {
             return SetupNotice(kind: .ending, title: "Renew Jarvis soon", sentence: installation.state.sentence, action: action,
                                check: .installation)
         }
+        if !self.progress.leavesNotificationsOff, report[.notifications]?.state == NotificationsCheck.state(.denied) {
+            return SetupNotice(kind: .quiet, title: "Jarvis cannot call you", sentence: NotificationsCheck.whatRefusingMeans,
+                               action: .openSettings, check: .notifications, putAway: "Leave them off")
+        }
         if self.progress.phase == .left, report.required(for: .task).allSatisfy(\.looked) {
             return SetupNotice(kind: .unfinished, title: "One step is left", sentence: "Everything is there for a first task.",
                                action: Self.goOn)
@@ -105,6 +113,12 @@ public final class SetupService {
     }
 
     private static let goOn = SetupAction("Go on with the setup", .page(.firstRun))
+
+    /// "Leave them off" on the card about notifications. Allowing them later and taking them away
+    /// again brings the card back.
+    public func leaveNotificationsOff() {
+        change { $0.leavesNotificationsOff = true }
+    }
 
     // MARK: - Looking
 
@@ -129,6 +143,9 @@ public final class SetupService {
 
     private func reportChanged() {
         if let use = refusedUse, report.missing(for: use).isEmpty { refusedUse = nil }
+        if progress.leavesNotificationsOff, report[.notifications]?.state.isReady == true {
+            return change { $0.leavesNotificationsOff = false }
+        }
         onChange?()
     }
 
@@ -182,10 +199,18 @@ public final class SetupService {
     }
 
     private func move(_ phase: SetupProgress.Phase, _ step: SetupProgress.Step) {
-        let moved = SetupProgress(phase: phase, step: step)
-        guard moved != progress else { return }
-        progress = moved
-        save(moved)
+        change {
+            $0.phase = phase
+            $0.step = step
+        }
+    }
+
+    private func change(_ edit: (inout SetupProgress) -> Void) {
+        var changed = progress
+        edit(&changed)
+        guard changed != progress else { return }
+        progress = changed
+        save(changed)
         onChange?()
     }
 
