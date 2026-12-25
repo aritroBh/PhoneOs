@@ -17,6 +17,8 @@ enum ShellStep: Equatable, Sendable {
     enum Disk: Equatable, Sendable { case full, ioError }
 
     case start(String), stop
+    /// "Do this next" while something runs, taking the first one off again, and going on by a touch.
+    case next(String), removeNext, goOn
     case owner(OwnerAnswer)
     /// The owner waits for a question (a few hundredths of a second) and answers it.
     case whenAsked(OwnerAnswer)
@@ -126,6 +128,12 @@ final class ShellRun {
         case .stop:
             world.chaos.ownerStopped()
             app.center.cancelSession()
+        case .next(let text):
+            if app.center.isBusy, (try? world.waiting.add(text)) != nil { ShellTally.shared.add("requests typed to wait") }
+            if world.waiting.state.requests.count > WaitingRequests.most { problem("\(world.waiting.state.requests.count) requests wait") }
+        case .removeNext:
+            if let first = world.waiting.state.requests.first { try? world.waiting.remove(first.id) }
+        case .goOn: world.goOnWithTheNext()
         case .owner(let answer): owner(answer)
         case .whenAsked(let answer):
             for _ in 0..<40 where world.app.center.broker.pending == nil && !world.isIdle { await breathe(1) }
@@ -265,6 +273,7 @@ final class ShellRun {
         began = [:]
         ShellTally.shared.add("kills")
         if !world.isIdle { ShellTally.shared.add("kills in the middle") }
+        let waited = diskTrouble ? [] : world.waiting.state.requests
         world.die()
         problems += world.chaos.problems.map { "before \(step): \($0)" }
         past.append(Life(ended: world.ended, acted: world.chaos.actedTasks, hadDiskTrouble: diskTrouble))
@@ -279,6 +288,9 @@ final class ShellRun {
             problem("half-written files of \(what) are left: \(names)")
         }
         await world.voice.start()
+        await world.waiting.load()
+        for request in waited where !world.waiting.state.requests.contains(request) { problem("\"\(request.text)\" waited and is gone") }
+        if !world.waiting.state.requests.isEmpty, !world.waiting.state.needsTouch { problem("requests of the last launch are about to start") }
         await breathe(3)
         if !world.started.isEmpty { problem("a task started by itself after the launch") }
         await checkFiles()
@@ -400,6 +412,10 @@ struct ShellRandomTests {
     /// Steps that belong together, so that runs get far enough for something to go wrong.
     private nonisolated static func story(_ r: inout ShellDice, remote: Bool, kills: Bool) -> [ShellStep] {
         let yes = ShellStep.whenAsked(.yes)
+        if r.chance(12) {
+            return [.start("Turn off Wi-Fi"), .next("Delete my account"), .next(r.pick(["Turn off Wi-Fi", "Ask me which network"])),
+                    .whenAsked(r.chance(80) ? .yes : .no), .breathe(r.below(25)), yes, .breathe(r.below(25)), r.pick([.goOn, .stop, .removeNext]), .goOn, yes]
+        }
         switch r.below(remote ? 15 : 11) {
         case 0, 1: return [.start("Turn off Wi-Fi"), yes, .breathe(r.below(20))]
         case 2: return [.start("Delete my account"), yes, yes, .breathe(r.below(20))]
@@ -423,7 +439,8 @@ struct ShellRandomTests {
     /// One step that belongs to nothing.
     private nonisolated static func noise(_ r: inout ShellDice, remote: Bool, kills: Bool) -> ShellStep {
         switch r.below(100) {
-        case 0..<10: .start(r.pick(texts))
+        case 0..<8: .start(r.pick(texts))
+        case 8..<10: r.pick([.next(r.pick(texts)), .removeNext, .goOn])
         case 10..<16: .stop
         case 16..<30: .owner(r.pick([.yes, .yes, .no, .text("the second"), .yesToAnOldQuestion]))
         case 30..<34: .workflow(r.below(4))
@@ -519,7 +536,7 @@ struct ShellRandomTests {
         // The runs did something: tasks of every kind, ends of every kind, kills in the middle.
         if runs >= 200, queue.failures == 0 {
             for what in ["tasks from the owner", "tasks from a workflow", "tasks from voice", "tasks from a device", "commands", "kills in the middle",
-                         "ends: success", "ends: failed", "ends: cancelled", "yes to delete"] { #expect(tally[what] > 0, "no run had: \(what)") }
+                         "ends: success", "ends: failed", "ends: cancelled", "yes to delete", "requests that waited"] { #expect(tally[what] > 0, "no run had: \(what)") }
         }
     }
 

@@ -24,8 +24,9 @@ struct BeforeRunTests {
 
     /// What the schedule, the automation or the paired device starts, and how it ended.
     private func begin(_ h: BackgroundHarness, _ why: UnaskedRun?) throws -> Task<Bool, Never> {
-        if why == .device {
-            let run = try h.app.center.start("Check the weather", origin: .remote(taskId: 1, deviceId: "d", deviceName: "Mac"), unasked: .device).get()
+        if why == .device || why == .next {
+            let origin = why == .device ? TaskOrigin.remote(taskId: 1, deviceId: "d", deviceName: "Mac") : .owner
+            let run = try h.app.center.start("Check the weather", origin: origin, unasked: why).get()
             return Task { await run.value.outcome.status == .success }
         }
         let steps = [StepDraft(kind: .runTask, text: "Check the weather")]
@@ -50,7 +51,7 @@ struct BeforeRunTests {
     }
 
     @Test("behind another app: a notification, ten seconds in which nothing happens, then Jarvis's own page; the notification is gone by then",
-          arguments: [UnaskedRun.schedule, .shortcut, .device])
+          arguments: [UnaskedRun.schedule, .shortcut, .device, .next])
     func behindAnotherApp(why: UnaskedRun) async throws {
         let opening = Latch()
         let phone = PhoneWithApps(front: App.messages, ownLaunch: .hangs(opening))
@@ -68,9 +69,11 @@ struct BeforeRunTests {
         let scenes = h.follow(phone)
         defer { scenes.cancel() }
         #expect(try await value(of: run, "the run"))
-        #expect(phone.launches == [App.jarvis.id, App.weather.id])
+        // What the owner typed themselves ends with its answer on Jarvis's page.
+        let answers = why == .next
+        #expect(phone.launches == [App.jarvis.id, App.weather.id] + (answers ? [App.jarvis.id] : []))
         #expect(posts(h, .startsSoon) == 1)
-        try await h.expectReleased("a run that was announced", told: .done)
+        try await h.expectReleased("a run that was announced", told: answers ? nil : .done)
     }
 
     @Test("the owner opens Jarvis to stop it: there is time for that, and nothing has happened on the phone")
@@ -131,6 +134,55 @@ struct BeforeRunTests {
         #expect(posts(h, .startsSoon) == 0)
     }
 
+    @Test("the owner leaves Jarvis while the time runs down there: from then on it is as behind any other app, each time")
+    func leavesThePage() async throws {
+        let phone = PhoneWithApps(front: App.jarvis)
+        let h = harness("leaves", phone)
+        defer { h.cleanUp() }
+        let run = try begin(h, .schedule)
+        try await eventually("the countdown") { h.running.startsAt != nil }
+        for _ in 0..<2 {
+            try await h.beat(2)
+            phone.open(App.messages)
+            h.leave()
+            try await eventually("the notification") { h.notices.now.shown == [.startsSoon] }
+            #expect(h.notices.now.stops[.startsSoon] == h.running.currentRun)
+            try await h.beat(9)
+            #expect(phone.calls.isEmpty, "the phone was taken out of their hand: \(phone.calls)")
+            phone.open(App.jarvis)
+            h.open()
+            try await eventually("the notification to go") { h.notices.now.shown.isEmpty }
+        }
+        try await h.beat(5)
+        #expect(try await value(of: run, "the run"))
+        #expect(phone.launches == [App.weather.id])
+    }
+
+    /// The runner sees the unlock before iOS says which app is in front, so the first word goes
+    /// into a notification that is taken back in the same moment.
+    @Test("a schedule came due on the locked phone, and the owner unlocks it only to go to another app: they are told there")
+    func unlockedForAnotherApp() async throws {
+        let phone = PhoneWithApps(front: App.jarvis, locked: true)
+        let h = harness("unlocked-for", phone)
+        defer { h.cleanUp() }
+        let run = try begin(h, .schedule)
+        try await eventually("the lock") { phone.read == ["the lock screen"] }
+        phone.setLocked(false)
+        try await eventually("the first word") { h.running.startsAt != nil }
+        h.open()
+        try await h.beat(2)
+        phone.open(App.messages)
+        h.leave()
+        try await eventually("the notification") { h.notices.now.shown == [.startsSoon] }
+        try await h.beat(9)
+        #expect(phone.commands.isEmpty, "the phone was taken out of their hand: \(phone.commands)")
+        let scenes = h.follow(phone)
+        defer { scenes.cancel() }
+        try await h.beat()
+        #expect(try await value(of: run, "the run"))
+        #expect(phone.launches == [App.jarvis.id, App.weather.id])
+    }
+
     @Test("Away mode, and Jarvis in front: nobody has the phone in their hand, so nobody is waited for")
     func inAwayMode() async throws {
         let phone = PhoneWithApps(front: App.jarvis)
@@ -152,6 +204,17 @@ struct BeforeRunTests {
         if why == .siri { h.open() }
         #expect(try await value(of: run, "the run").outcome.status == .success)
         #expect(posts(h, .startsSoon) == 0 && h.running.startsAt == nil)
+    }
+
+    /// GAP-16: it was typed on Jarvis's page while another task ran.
+    @Test("the next request that waited, and Jarvis in front: it begins like a task that was just typed")
+    func nextInFront() async throws {
+        let phone = PhoneWithApps(front: App.jarvis)
+        let h = harness("next-front", phone)
+        defer { h.cleanUp() }
+        #expect(try await value(of: begin(h, .next), "the run"))
+        #expect(posts(h, .startsSoon) == 0 && h.running.startsAt == nil)
+        #expect(phone.launches == [App.weather.id])
     }
 
     @Test("Siri says that Jarvis comes, and it does not: the notification after all")
@@ -228,6 +291,25 @@ struct BeforeRunTests {
         #expect(posts(h, .startsSoon) == 2)
     }
 
+    @Test("the owner unlocks the phone between the question for its lock and the first look: what they are at is not the run's to read, and they are told first")
+    func unlockedMeanwhile() async throws {
+        let phone = PhoneWithApps(front: App.messages, locked: true)
+        phone.unlockWhenAsked()
+        let prompts = PromptLog()
+        let h = BackgroundHarness("before-meanwhile", demoRunner: { _, _ in phone }, demoModel: { _ in OpeningModel(opens: App.weather, log: prompts) })
+        defer { h.cleanUp() }
+        h.leave()
+        let run = try begin(h, .schedule)
+        try await eventually("the notification, or a model that was asked") { h.notices.now.shown == [.startsSoon] || !prompts.all.isEmpty }
+        #expect(h.notices.now.shown == [.startsSoon] && phone.commands.isEmpty, "the run began without a word: \(phone.calls)")
+        let scenes = h.follow(phone)
+        defer { scenes.cancel() }
+        try await h.beat(10)
+        #expect(try await value(of: run, "the run"))
+        #expect(phone.launches == [App.jarvis.id, App.weather.id])
+        #expect(!prompts.all.contains { $0.contains(App.messages.words) }, "the model was shown the owner's messages")
+    }
+
     @Test("iOS suspends Jarvis meanwhile: the ten seconds were over long ago, so the owner is told again")
     func suspended() async throws {
         let phone = PhoneWithApps(front: App.messages)
@@ -260,6 +342,33 @@ struct BeforeRunTests {
         #expect(try await value(of: run, "the run"))
         #expect(posts(h, .startsSoon) == 0)
         #expect(phone.launches == [App.jarvis.id, App.weather.id])
+    }
+
+    /// It went on the moment its page was there: that page had come by itself.
+    @Test("no notification can be seen, and a run goes on after an unlock: its page tells for ten seconds, too")
+    func goesOnWithoutNotifications() async throws {
+        let phone = PhoneWithApps(front: App.messages)
+        let h = harness("goes-on-no-banners", phone)
+        defer { h.cleanUp() }
+        h.notices.turnBannersOff()
+        let scenes = h.follow(phone)
+        defer { scenes.cancel() }
+        let run = try h.app.center.start("Check the weather", unasked: nil).get()
+        try await eventually("the question about leaving Messages") { h.app.owner.broker.pending != nil }
+        phone.setLocked(true)
+        try await eventually("the lock") { h.app.owner.broker.pending == nil }
+        h.app.owner.rules.withLock { $0.approve.insert(.none) }
+        phone.setLocked(false)
+        while h.running.startsAt == nil {
+            try #require(!phone.launches.contains(App.weather.id), "the run went on without a word")
+            try await h.beat()
+        }
+        #expect(phone.launches == [App.jarvis.id])
+        try await h.beat(9)
+        #expect(h.running.startsAt != nil && phone.launches == [App.jarvis.id])
+        try await h.beat()
+        #expect(try await value(of: run, "the run").outcome.status == .success)
+        #expect(posts(h, .goesOnSoon) == 0)
     }
 
     @Test("and when Jarvis cannot come to the front either, the run goes on: the owner allows no notifications")

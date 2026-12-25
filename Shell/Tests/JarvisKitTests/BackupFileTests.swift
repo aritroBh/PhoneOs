@@ -88,6 +88,7 @@ struct BackupFileTests {
             "alarms": "alarms iOS holds on this phone",
             "remoteAudit": "what other devices did with this phone",
             "runLog": "names what stood on the screens of other apps",
+            "waitingRequests": "what the owner wants done next here, not on the next phone",
         ]
         let shell = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let source = try String(contentsOf: shell.appendingPathComponent("Sources/JarvisKit/App/JarvisCoordinator.swift"), encoding: .utf8)

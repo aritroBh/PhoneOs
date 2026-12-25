@@ -165,12 +165,29 @@ final class AppModel: ObservableObject {
     }
     @ObservationIgnored private lazy var settingsChanges = SettingsChanges(
         owner: ownerCheck, current: { [unowned self] in rules }, take: { [unowned self] in rules = $0 },
-        refused: { [unowned self] in update(\.settingsRefused, to: $0) }
+        refused: { [unowned self] in changeWasRefused($0) }
     )
-    /// Why the last change of the settings came to nothing (`RefusedChange`).
+    /// Why the last change of the settings came to nothing, for some seconds (`RefusedChange`).
     private(set) var settingsRefused: String?
-    func refusalWasShown() { update(\.settingsRefused, to: nil) }
+    @ObservationIgnored private var refusalGoes: Task<Void, Never>?
+
+    private func changeWasRefused(_ why: String?) {
+        update(\.settingsRefused, to: why)
+        refusalGoes?.cancel()
+        guard let why else { return }
+        announce(why)
+        guard !launch.gallery.isPictured else { return }
+        refusalGoes = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            if !Task.isCancelled { self?.update(\.settingsRefused, to: nil) }
+        }
+    }
     let ownerCheck: OwnerCheck
+    @ObservationIgnored private lazy var checkedYes = CheckedYes(
+        broker: broker, owner: ownerCheck, settings: { [unowned self] in rules }, refused: { [unowned self] in update(\.yesRefused, to: $0) }
+    )
+    /// The question whose yes did not count, because iOS did not confirm the owner.
+    private(set) var yesRefused: HumanPrompt.ID?
     private var rules: JarvisSettings {
         didSet {
             guard settings != oldValue else { return }
@@ -214,7 +231,12 @@ final class AppModel: ObservableObject {
     /// holds the logic.
     var viewer: LiveViewModel { run.viewer }
     var viewerTimeline: CoreViewerTimeline { run.timeline }
-    private(set) var prompt: HumanPrompt?
+    /// What Jarvis asks, and whether the owner has put it aside.
+    private(set) var question = OpenQuestion()
+    /// The question that is open, put aside or not.
+    var prompt: HumanPrompt? { question.prompt }
+    /// Half an answer in words, for when its sheet comes back. No view is drawn anew for it.
+    @ObservationIgnored var answerDraft = AnswerDraft()
     private(set) var history: [TaskRecord] = []
     /// `history` as Activity lists it, and the tasks Ask offers from it.
     private(set) var activity = ActivityList()
@@ -323,6 +345,13 @@ final class AppModel: ObservableObject {
     // Newer features keep their code in AppModel+<Feature>.swift; what must be stored in the
     // class goes under the feature's mark, here and at the end of `init`.
 
+    // "Do this next" (AppModel+Next.swift)
+    @ObservationIgnored private(set) lazy var waitingRequests: WaitingRequests = makeWaitingRequests()
+    /// What waits for the task that runs, or for the owner's touch.
+    var waiting = WaitingRequests.State()
+    /// What the tasks right before the one on the run view found.
+    var answersBefore: [RunScreen.Answer] { run.before }
+
     /// The models that run on this phone (`AppModel+OnDeviceModel.swift`).
     let phoneModels: PhoneModels
     /// What the model screen shows. Changes with every megabyte of a download.
@@ -405,6 +434,18 @@ final class AppModel: ObservableObject {
     var startsAt: Date?
     /// Away mode was left and the owner has not closed the line about Auto-Lock.
     var remindsOfAutoLock = false
+
+    /// The line about a nearly empty battery, or Low Power Mode, on Ask.
+    private(set) var batteryLine: String?
+
+    /// Keeps that line true until the calling task is cancelled (Ask went away).
+    func watchBattery() async {
+        while !Task.isCancelled {
+            if appIsActive { update(\.batteryLine, to: BatteryRule.line(await native.ports.device.battery())) }
+            // A percent takes minutes, but a charger is plugged in while the owner looks.
+            try? await Task.sleep(for: .seconds(10))
+        }
+    }
 
     // Notifications ("Unlock to continue", Notify steps)
     private(set) var notificationAccess: NotificationAccess = .unknown
@@ -736,6 +777,7 @@ final class AppModel: ObservableObject {
         if launch.playground && launch.seedConnections { settings.connections = NativeToolsDemo.connections }
         startSetup()
         startBackups()
+        startWaitingRequests()
     }
 
     private static func seedSkills(_ launch: LaunchOptions, at url: URL) {
@@ -751,32 +793,31 @@ final class AppModel: ObservableObject {
 
     // MARK: - Asking
 
-    private var askDesk: AskDesk {
+    var askDesk: AskDesk {
         AskDesk(workflows: workflows, center: center, runner: workflowRunner,
                 isMissing: { [setup] in setup.report.knownBlock(for: .task) != nil })
     }
 
     /// The owner's request from Ask: a workflow or a skill runs it, or a sheet asks which one
-    /// or for missing values, or it is refused (`AskDesk`).
+    /// or for missing values, or it is refused (`AskDesk`). `waited`: the words come from the list
+    /// of what is done next, not from the field; when nothing comes of them they go back there.
     @discardableResult
-    func ask(_ text: String) -> AskDesk.Answer {
+    func ask(_ text: String, waited: Bool = false) -> AskDesk.Answer {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         standingProblem = nil
+        askedText = nil
         let answer = askDesk.ask(trimmed)
+        if !waited, !answer.keepsWords { askedText = trimmed }
         switch answer {
         case .startedTask(let note):
             // It runs once Jarvis has looked whether anything is missing (AppModel+Setup.swift).
-            askedText = trimmed
             update(\.isRunning, to: center.isBusy)
             standingProblem = note.map { StandingProblem($0) }
         case .startedWorkflow:
-            askedText = trimmed
             update(\.isRunning, to: center.isBusy)
         case .askArguments(let candidate):
-            askedText = trimmed
             skillChoice = .arguments(task: trimmed, candidate: candidate, skill: candidate.skill, params: candidate.missingParams)
         case .choose(let workflows, let candidates):
-            askedText = trimmed
             skillChoice = .choose(task: trimmed, candidates: candidates, workflows: workflows)
         case .refused(let why):
             standingProblem = why
@@ -834,14 +875,17 @@ final class AppModel: ObservableObject {
         case .workflow(let id)?: startWorkflow(id) == nil
         case nil: false
         }
-        guard !started else { return }
+        // The words may have come from the list of what is done next.
+        guard !started else { return waitingRequests.hasStarted() }
+        waitingRequests.putBack()
         if let words = askedText { unstartedText = words }
         askedText = nil
     }
 
     /// Values entered for a skill. Returns the core's reason when it refuses them.
     func submitArguments(_ choice: SkillChoice, values: [String: String]) -> String? {
-        guard case .arguments(let task, let candidate, let skill, _) = choice else { return nil }
+        guard case .arguments(let task, let candidate, let skill, let params) = choice else { return nil }
+        if let problem = FormProblem.values(values, for: params) { return problem }
         do {
             let context: SkillContext
             let text: String
@@ -907,7 +951,7 @@ final class AppModel: ObservableObject {
     }
 
     /// The composer waits from now on, not only once the run shows itself.
-    private func startedFromOutside() {
+    func startedFromOutside() {
         standingProblem = nil
         update(\.isRunning, to: center.isBusy)
     }
@@ -1052,9 +1096,10 @@ final class AppModel: ObservableObject {
 
     /// The run view starts over: `run`, and an empty Live view, here and for the devices that
     /// may watch. Nothing of the run before stays with remote control.
-    /// `workflowRun`: the workflow run the task is a step of.
-    private func resetRun(to run: LiveRun = LiveRun(), of workflowRun: String? = nil, framesEnabled: Bool = false) {
-        self.run.reset(to: run, of: workflowRun, viewer: coordinator.makeLiveView(settings: settings, framesEnabled: framesEnabled))
+    /// `workflowRun`: the workflow run the task is a step of. `follows`: it waited for the run whose
+    /// page this is.
+    private func resetRun(to run: LiveRun = LiveRun(), of workflowRun: String? = nil, framesEnabled: Bool = false, follows: Bool = false) {
+        self.run.reset(to: run, of: workflowRun, viewer: coordinator.makeLiveView(settings: settings, framesEnabled: framesEnabled), follows: follows)
         remote.resetLiveView(to: self.run.viewer)
     }
 
@@ -1076,13 +1121,19 @@ final class AppModel: ObservableObject {
     private func showQuestion() {
         let pending = broker.pending
         if pending == nil { arrival.forget() }
-        guard !arrival.isComplete(pending) else { return update(\.prompt, to: pending) }
+        guard !arrival.isComplete(pending) else { return follow(pending) }
         Task { [weak self] in
             try? await Task.sleep(for: QuestionArrival.patience)
             // Answered, or another one: that has its own turn.
             guard let self, self.broker.pending == pending else { return }
-            self.update(\.prompt, to: pending)
+            self.follow(pending)
         }
+    }
+
+    private func follow(_ pending: HumanPrompt?) {
+        var next = question
+        next.follow(pending)
+        update(\.question, to: next)
     }
 
     /// What Jarvis did in the run that ended, for the task's page in Activity.
@@ -1175,7 +1226,8 @@ final class AppModel: ObservableObject {
             resetRun(to: LiveRun(task: session.text, maxSteps: Int(settings.clampedMaxSteps), skillName: session.skill?.name,
                                  heardByVoice: session.origin.isVoice, requestedBy: session.origin.remoteDeviceName,
                                  model: settings.modelFile),
-                     of: session.origin.workflow?.runId, framesEnabled: settings.liveViewScreenshots)
+                     of: session.origin.workflow?.runId, framesEnabled: settings.liveViewScreenshots,
+                     follows: session.origin.workflow == nil && waitingRequests.startsByItself)
         case .session(_, let runEvent):
             // A lock abandoned the pending question or confirmation: the broker withdrew that
             // prompt by its id when the driver gave up the wait (never a newer one).
@@ -1194,6 +1246,9 @@ final class AppModel: ObservableObject {
             resetRun()
         case .workflowFinished:
             refreshWorkflows()
+            Task { await refresh() }
+        case .workflowRefused(_, let block) where block.isLowBattery:
+            // Activity has a line about it.
             Task { await refresh() }
         case .sessionRefused, .workflowRefused:
             // Something is missing and nothing ran: the setup's notice says what (AppModel+Setup).
@@ -1253,19 +1308,24 @@ final class AppModel: ObservableObject {
 
     // MARK: - Owner answers
 
-    func approve(_ prompt: HumanPrompt) { broker.approve(prompt.id) }
+    func approve(_ prompt: HumanPrompt) { checkedYes.approve(prompt) }
     func decline(_ prompt: HumanPrompt) { broker.decline(prompt.id) }
     func reply(_ prompt: HumanPrompt, _ text: String) { broker.reply(prompt.id, text) }
     func answer(_ prompt: HumanPrompt, yes: Bool) { broker.answerYesNo(prompt.id, yes: yes) }
 
-    /// The sheet was swiped away: a confirmation is declined; a question stays unanswered
-    /// (the driver stops the run rather than invent an answer); a yes/no is a no.
-    func dismissPrompt(_ prompt: HumanPrompt) {
-        switch prompt {
-        case .confirm: broker.decline(prompt.id)
-        case .question: broker.withdraw(prompt.id)
-        case .yesNo: broker.answerYesNo(prompt.id, yes: false)
-        }
+    /// The sheet of a question went without an answer (swiped down): the question stays open, and
+    /// a row on every page opens it again (`QuestionWaits`).
+    func putAside(_ id: HumanPrompt.ID) {
+        var next = question
+        next.putAside(id)
+        update(\.question, to: next)
+    }
+
+    /// The owner wants to answer the question they put aside.
+    func bringQuestionBack() {
+        var next = question
+        next.bringBack()
+        update(\.question, to: next)
     }
 
     // MARK: - Skills
@@ -1447,6 +1507,7 @@ final class AppModel: ObservableObject {
     private func saveAgain() async {
         phoneModels.library.saveAgain()
         settingsGate.saveAgain()
+        waitingRequests.saveAgain()
         update(\.rulesUnsaved, to: settingsGate.unsavedMessage)
         guard coordinator.ledger.problem != nil else { return }
         await Task.detached { [ledger = coordinator.ledger] in ledger.saveAgain() }.value
@@ -1722,6 +1783,18 @@ final class AppModel: ObservableObject {
     }
 
     func controllerStart(_ text: String) -> String? { controllerAction { try controller.startTask(text) } }
+    /// Runs a skill of the other phone, or opens its form when it asks for values.
+    func controllerRunSkill(_ id: String) -> String? { controllerAction { try controller.runSkill(id) } }
+    func controllerRunWorkflow(_ id: String) -> String? { controllerAction { try controller.runWorkflow(id) } }
+    /// "Run" in that form. It says itself what keeps the skill from starting.
+    func controllerRunForm(_ values: [String: String]) {
+        controller.runForm(values)
+        mirrorController()
+    }
+    func controllerCloseForm() {
+        controller.closeForm()
+        mirrorController()
+    }
     func controllerStop() -> String? { controllerAction { try controller.stop() } }
     /// Answers the question `requestId`, the one the owner saw when they tapped.
     func controllerAnswer(approved: Bool, to requestId: UInt64) -> String? {
@@ -1964,6 +2037,7 @@ final class AppModel: ObservableObject {
         if [skills.reloadIfBlocked(), workflows.reloadIfBlocked()].contains(true) { refreshSkills(); refreshWorkflows() }
         readModelsIfBlocked()
         mirrorSettingsProblem()
+        Task { await waitingRequests.load() }
     }
 
     /// A restored backup has replaced the rules file, and the gate has read it.
@@ -2084,11 +2158,7 @@ final class AppModel: ObservableObject {
     /// One look at the runner the owner chose (`.unknown`: it is not on this phone, and the owner
     /// has not said yet that Jarvis may look there).
     func lookAtRunner() async -> RunnerReadiness {
-        if settings.runnerKind == .jarvis {
-            let readiness = await ownRunnerWatch.look()
-            showRunner(readiness)
-            return readiness
-        }
+        if settings.runnerKind == .jarvis { return showRunner(await ownRunnerWatch.look()) }
         update(\.runnerReadiness, to: .unknown)
         guard mayLook(at: settings.runnerBaseURL) else {
             update(\.runnerStatus, to: .unknown)
@@ -2145,16 +2215,24 @@ final class AppModel: ObservableObject {
     /// A task or the phone test talks to the runner itself.
     private var usesRunner: Bool { isRunning || phoneTestState.isRunning }
 
-    private func showRunner(_ readiness: RunnerReadiness) {
-        guard settings.runnerKind == .jarvis else { return }
+    /// Shows what a look at Jarvis's own runner found, and returns it as the owner is told it.
+    @discardableResult
+    private func showRunner(_ found: RunnerReadiness) -> RunnerReadiness {
+        guard settings.runnerKind == .jarvis else { return found }
+        var kept = settings
+        let readiness = kept.know(found, on: phoneVersion)
+        // Rules that cannot be read are never replaced, and nobody has changed one here.
+        if settingsProblem == nil { update(\.settings, to: kept) }
         update(\.runnerReadiness, to: readiness)
         setup.list.note(RunnerCheck.state(readiness), for: .runner)
         let status: ConnectionStatus = switch readiness {
         case .unknown: .unknown
         case .ready: .reachable(readiness.explanation)
-        case .neverStarted, .notRunning, .silent, .stuck, .busy, .wrongKey, .otherBuild, .notAllowed, .failing: .unreachable(readiness.title)
+        case .neverStarted, .notRunning, .silent, .stuck, .busy, .wrongKey, .otherBuild, .notAllowed, .iOSUpdated, .failing:
+            .unreachable(readiness.title)
         }
         update(\.runnerStatus, to: status)
+        return readiness
     }
 
     func setTrust(_ level: TrustLevelOption, for bundleId: String, name: String? = nil) {

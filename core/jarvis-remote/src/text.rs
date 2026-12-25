@@ -125,13 +125,17 @@ pub(crate) fn clean_text(text: &str, max_chars: usize, keep_newlines: bool) -> S
     cap(normalize(text, keep_newlines), max_chars)
 }
 
-/// Free text from the phone, made safe to send to a remote: normalised to one line first
-/// (so a card number split by tabs, newlines, NBSP or zero-width characters is seen in
-/// its canonical form), then [`jarvis_safety::redact`], then normalised again and capped.
-/// Capping last means truncation can never cut a secret out of the redactor's view.
+/// Free text from the phone, made safe to send to a remote: normalised first (so a card
+/// number split by tabs, NBSP or zero-width characters is seen in its canonical form), then
+/// [`jarvis_safety::redact_lines`], which reads it with its line breaks and as the one line it
+/// becomes, then on one line and capped. Capping last means truncation can never cut a secret
+/// out of the redactor's view.
 pub(crate) fn redact_text(text: &str, max_chars: usize) -> String {
-    let flat = normalize(text, false);
-    cap(normalize(&jarvis_safety::redact(&flat), false), max_chars)
+    let lines = normalize(text, true);
+    cap(
+        normalize(&jarvis_safety::redact_lines(&lines), false),
+        max_chars,
+    )
 }
 
 #[cfg(test)]
@@ -283,6 +287,15 @@ mod tests {
             let otp = format!("Your code is 123{sep}456");
             let out = redact_text(&otp, 500);
             assert!(!out.contains("123"), "{sep:?}: {out}");
+        }
+        // A line break ends a sentence, also where the lines are sent as one.
+        for text in [
+            "Your code is 482913\n120 seconds left",
+            "Acme login 482913\n1205 Main St",
+            "Your verification code is:\r\n482913",
+        ] {
+            let out = redact_text(text, 500);
+            assert!(!out.contains("482913") && !out.contains('\n'), "{out}");
         }
         // Capping happens after redaction: a cut mask is fine, a revealed digit is not.
         let out = redact_text("4111 1111 1111 1111", 5);

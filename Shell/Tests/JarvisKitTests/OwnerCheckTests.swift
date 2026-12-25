@@ -107,6 +107,7 @@ private struct Touch: Sendable, CustomTestStringConvertible {
     static let looser: [Touch] = [
         Touch(testDescription: "guarded instead of step by step", from: { $0.policyMode = .stepByStep }) { $0.policyMode = .guarded },
         Touch(testDescription: "does not ask before sending") { $0.setAsksBefore(.sendMessage, false) },
+        Touch(testDescription: "no Face ID before payments", from: { $0.ownerCheckBeforePaying = true }) { $0.ownerCheckBeforePaying = false },
         Touch(testDescription: "no longer never pays", from: { $0.denyCategories = [.payment] }) { $0.denyCategories = [] },
         Touch(testDescription: "does not ask at the first use") { $0.firstUseApproval = false },
         Touch(testDescription: "more steps") { $0.maxSteps += 5 },
@@ -226,6 +227,30 @@ struct SettingsChangesTests {
         #expect(screen.owner.asked.count == 1)
     }
 
+    /// The form of a Shortcut closes when `lists` says so (App/Jarvis/Views/ConnectionsView.swift).
+    @Test("a Shortcut is listed once iOS has answered, and after a no it is not")
+    func shortcut() async throws {
+        let screen = Screen()
+        screen.settings.connections = ConnectionSettings(shortcuts: [Touch.lights])
+        var other = ListedShortcut(name: " Log water ", purpose: "A glass")
+        func save(_ shortcut: ListedShortcut) { screen.touch { try? $0.connections.save(shortcut) } }
+        screen.owner.locks(isThere: false)
+        save(other)
+        #expect(!screen.settings.connections.lists(other))
+        try await eventually("the no") { !screen.said.isEmpty }
+        #expect(!screen.settings.connections.lists(other))
+        screen.owner.locks(isThere: true)
+        save(other)
+        #expect(!screen.settings.connections.lists(other), "iOS has not answered yet")
+        try await eventually("the yes") { screen.settings.connections.lists(other) }
+        // Saved as it is, and with a word more for its owner.
+        #expect(screen.settings.connections.lists(Touch.lights))
+        other.purpose = "A large glass"
+        #expect(!screen.settings.connections.lists(other))
+        other.name = ""
+        #expect(!screen.settings.connections.lists(other), "it cannot be saved at all")
+    }
+
     @Test("a limit set higher step by step asks once")
     func stepper() async throws {
         let screen = Screen()
@@ -264,7 +289,7 @@ struct SettingsChangesTests {
     func everySetting() {
         let compared = Set(BackupSettings.CodingKeys.allCases.map(\.rawValue)).union(["model_backend", "model_base_url", "runner_kind", "runner_base_url"])
         let free: Set = ["on_device_model", "model_name", "model_context_tokens", "model_prompt_caching", "remote_control_enabled",
-                         "away_acknowledged", "setup_progress", "local_network_asked"]
+                         "away_acknowledged", "setup_progress", "local_network_asked", "runner_answered_on"]
         let undecided = Set(JarvisSettings.CodingKeys.allCases.map(\.rawValue)).subtracting(compared).subtracting(free).sorted()
         #expect(undecided.isEmpty, "New settings: \(undecided). Do they let Jarvis or anybody do more? Then `SettingsChange.loosened` has to say so.")
     }
