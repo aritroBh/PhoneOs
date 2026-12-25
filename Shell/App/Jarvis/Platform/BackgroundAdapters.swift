@@ -283,10 +283,10 @@ final class NoticeTaps: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// Jarvis is in front: its own screen shows what the notification would say.
+    /// Jarvis is in front: its own screen shows what most notifications would say.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([])
+        completionHandler(OwnerNotice.showsInFront(notification.request.identifier) ? [.banner, .list, .sound] : [])
     }
 }
 

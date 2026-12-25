@@ -242,7 +242,7 @@ struct DriverOwnerWaitTests {
     /// The Live view keeps no picture of Face ID, a purchase, or a password being typed.
     @Test("no picture of the screen while it waits")
     func noPicture() async throws {
-        #expect(!SessionDriver.viewerFrameSurvives(answer: .awaitOwner(need: .identity, place: "Acme", reason: "", waitedMs: 0)))
+        #expect(!SessionDriver.viewerFrameSurvives(answer: .awaitOwner(need: .identity, app: "com.example.acme", place: "Acme", reason: "", waitedMs: 0)))
         let phone = PicturePhone(DemoPhone(ownerLooks: 6))
         let frames = ViewerFrameStore()
         frames.isEnabled = true
@@ -269,7 +269,7 @@ struct DriverOwnerWaitTests {
         t.record(.awaitingOwner(need: .purchase, reason: "A purchase needs your confirmation in Arcade.", waitedMs: 4_000))
         t.record(.ownerWaitEnded)
         #expect(t.timeline().contains("owner: waiting for the owner: purchase (waited 4000 ms)"), "\(t.timeline())")
-        #expect(Transcript.effectName(.awaitOwner(need: .purchase, place: "Arcade", reason: "", waitedMs: 0)) == "await_owner")
+        #expect(Transcript.effectName(.awaitOwner(need: .purchase, app: "com.example.arcade", place: "Arcade", reason: "", waitedMs: 0)) == "await_owner")
     }
 }
 

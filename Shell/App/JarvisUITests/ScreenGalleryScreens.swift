@@ -98,6 +98,7 @@ enum GalleryScreens {
     static let control: [GalleryScreen] = [
         .start("control", pages: true, .tab("Control"), .wait("control.title")),
         .start("control-voice-on", with: ["-jarvis-voice-scripted-long"], .tab("Control"), .turnOn("voice.wakeWord"), .show("voice.listenInBackground")),
+        .start("control-refused", with: ["-jarvis-owner-refuses"], .tab("Control"), .tapSwitch("rules.firstUse"), .wait("settings.refused")),
         .start("control-not-saved", with: ["-jarvis-seed-unreadable-rules"], .tab("Control"), .tapSwitch("rules.firstUse"), .show("rules.unsaved")),
         .start("about", .tab("Control"), .tap("control.about"), .wait("about.title")),
         .then("about-licence", .tap("about.part.aead"), .wait("about.licence.text")),
@@ -163,6 +164,7 @@ enum GalleryScreens {
         .then("remote-pairing", .tap("remote.pair"), .wait("remote.pair.code")),
         .start("remote-device", with: ["-jarvis-seed-remote-device"], pages: true, .tab("Control"), .tap("control.remote"), .wait("remote.device.0")),
         .then("remote-audit", .tap("remote.audit"), .wait("remote.audit.title")),
+        .start("ask-device-news", with: ["-jarvis-seed-remote-device"], .wait("ask.deviceNews.open")),
     ]
 
     static let controller: [GalleryScreen] = [
@@ -223,6 +225,7 @@ enum GalleryScreens {
     static let onSmallPhone: Set<String> = [
         "ask", "ask-heard", "run-done", "approval-delete", "approval-long", "question-typing", "skill-details", "workflow-details", "workflow-editor-steps",
         "apps-details", "control", "connections-used", "backup-ready", "restore-preview", "restore-done", "controller-pair", "activity", "away-explained",
+        "control-refused", "ask-device-news",
     ]
 
     /// Every list, in the order of the contact sheet.

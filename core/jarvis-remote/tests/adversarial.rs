@@ -568,6 +568,8 @@ fn unknown_and_malformed_messages_get_typed_errors_and_keep_the_connection() {
         assert!(audits(&fx)
             .iter()
             .any(|a| matches!(a, AuditEvent::Rejected { code: c, .. } if *c == code)));
+        // Within a minute the second of a kind would only be counted (SEC-12).
+        rig.a_minute_later(&mut link);
     }
     let (_, msgs) = rig.request(&mut link, ClientMessage::Ping);
     assert_eq!(msgs, vec![ServerMessage::Pong]);

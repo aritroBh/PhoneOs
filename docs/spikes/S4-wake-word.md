@@ -16,8 +16,8 @@ By hand:
 | 2 | "Hey Jarvis, what's the weather tomorrow?" five times in one breath | Is a word of the request ever missing in the text on Ask, or one too many in front ("this")? |
 | 3 | "Hey Jarvis", wait for the sound, count to three, then ask | Is the request complete? |
 | 4 | "Listen while I use other apps" on, Safari in front: "Hey Jarvis, turn off Wi-Fi" | Does it? Is the orange dot there the whole time? Does another app's music go on, also in AirPods, as loud and clear as before? |
-| 5 | Behind Safari, one after the other: AirPods in and out, Siri, a timer that rings, a declined call, a call. After each: "Hey Jarvis" | After which of them it no longer listens, and whether it comes back by itself |
-| 6 | Lock the phone, unlock it, stay in Safari: "Hey Jarvis". Then open Jarvis and say it again | It should not hear you the first time, and hear you the second |
+| 5 | Behind Safari, one after the other: AirPods in and out, Siri, a timer that rings, a declined call, a call. After each: "Hey Jarvis" | After which of them it no longer listens, whether it comes back by itself within 20 seconds, and whether the notification "Jarvis does not hear you now." comes when it does not, once |
+| 6 | Lock the phone, count the seconds until the orange dot is gone, unlock it, stay in Safari: "Hey Jarvis". Then open Jarvis and say it again | The seconds. It should not hear you the first time, and hear you the second |
 | 7 | While it listens: record a video with sound, send a voice message, use dictation, type | Which app does not get the microphone, or takes it for good? Does the keyboard still give its small knocks? |
 | 8 | While it listens: do calls ring, and do notifications make a sound? | |
 | 9 | Half an hour of talk or television beside it, then a day of normal use | How often it woke up for nothing |
@@ -29,5 +29,7 @@ Pass (PLAN.md S4): it hears you over eight hours with other apps in front, and c
 
 - 1 and 9 set the two thresholds (`core/jarvis-wake/train/export.py`, `--default` and `--strict`).
 - 2: a word missing or too many in front means that the recogniser's sound begins too late or too early (`KeywordWakeWord.disarm`, `MicrophoneRoute`).
-- 5: what does not come back by itself needs a notice ("Listening has stopped. Open Jarvis to go on.").
+- 4 and 5 are the test of the one engine that never stops (`MicrophoneKeeper`, `docs/ARCHITECTURE.md`, *One microphone for every listen*). When it does not hear the second "Hey Jarvis" behind Safari, or the dot goes between two of them, taking the tap off is what iOS does not like: then the tap has to stay in and its sound be dropped (`PhoneMicrophone.rest`).
+- 5: what does not come back by itself is told by a notification (`ListeningNotice`).
+- 6: more than a few seconds: a way to hear of the lock sooner than the protected-data notification.
 - 10: above what you accept, listening could stop by itself when the phone is not on a charger.

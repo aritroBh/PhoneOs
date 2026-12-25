@@ -383,7 +383,7 @@ public actor SessionDriver {
             return await ask(question)
         case .awaitUnlock(let reason, let waitedMs):
             return await awaitUnlock(reason: reason, waitedMs: waitedMs)
-        case .awaitOwner(let need, _, let reason, let waitedMs):
+        case .awaitOwner(let need, _, _, let reason, let waitedMs):
             return await awaitOwner(need: need, reason: reason, waitedMs: waitedMs)
         case .finished:
             return stop(.cancelled) // unreachable: the loop ends on .finished

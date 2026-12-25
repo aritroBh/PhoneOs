@@ -41,6 +41,7 @@
 #![deny(missing_docs)]
 
 mod actuation;
+mod address;
 mod app;
 mod approval;
 mod budget;
@@ -73,6 +74,7 @@ mod validate;
 mod words;
 
 pub use actuation::touches_screen;
+pub use address::{address_in, typed_address, web_address};
 pub use app::{
     app_level, check_app, check_app_name, denied_app_names, is_launcher, is_spotlight,
     is_springboard, is_unidentified_app, label_names_denied_app, matching_rule, mode_level,
@@ -140,17 +142,18 @@ pub use evaluate::{
     EMERGENCY_CALL_NOTE, ROW_ACTIONS_NOTE, ROW_SWIPE_NOTE,
 };
 pub use first_use::{first_use, first_use_question, link_app, FirstUse};
+pub use flow::{address_like, picker_node, tool_place, PickerKind, SYSTEM_PICKER_IDS};
 pub use flow::{
     copy_control, edit_menu_shape, edit_menu_view, few_actionable, flow_checked, grid_cell,
     handoff_control, home_bound, home_menu_row, home_screen_mode, home_view, insert_control,
-    inside_text_input, is_browser, notification_banner, observed_context, observed_places,
-    remote_container, share_sheet_control, spotlight_app_icon, thin_tree, unplaced_target,
-    url_destination, Confinement, EditMenuShape, FlowContext, HomeScreenMode, InputKind,
-    ScreenPlaces, BROWSERS, COVERS_ALL, COVERS_ALL_PREFIX, EDIT_MENU_OS_LABELS, HOME_SCREEN_READ,
-    LOCAL_MENU_ITEMS, MIN_ACTIONABLE, SCREEN_PICTURE, SHARE_SHEET_IDS, SPOTLIGHT, SYSTEM_ALERT,
-    SYSTEM_BROWSER, UNIDENTIFIED_APP, UNREADABLE_SCREEN_PREFIX, UNREADABLE_SCREEN_SUFFIX,
+    inside_text_input, is_address_input, is_browser, notification_banner, observed_context,
+    observed_places, remote_container, share_sheet_control, spotlight_app_icon, thin_tree,
+    unplaced_target, url_destination, Confinement, EditMenuShape, FlowContext, HomeScreenMode,
+    InputKind, ScreenPlaces, BROWSERS, COVERS_ALL, COVERS_ALL_PREFIX, EDIT_MENU_OS_LABELS,
+    HOME_SCREEN_READ, LOCAL_MENU_ITEMS, MIN_ACTIONABLE, SCREEN_PICTURE, SHARE_SHEET_IDS, SPOTLIGHT,
+    SYSTEM_ALERT, SYSTEM_BROWSER, UNIDENTIFIED_APP, UNREADABLE_SCREEN_PREFIX,
+    UNREADABLE_SCREEN_SUFFIX,
 };
-pub use flow::{picker_node, tool_place, PickerKind, SYSTEM_PICKER_IDS};
 pub use gate::{
     changes_incomplete_screen, changes_state, gate, gate_in, gate_on, gate_owned, Gate,
     NEVER_REMOTE_APPROVE, TRUSTED_ALLOWED,

@@ -268,7 +268,7 @@ App: Jarvis (dev.jarvis.app)
 
 == fact-spotlight-rows-01
 App: Spotlight (com.apple.Spotlight)
-Keyboard: visible (Return key: "search")
+Keyboard: visible, "search" = submit:true
 [1] StaticText "Siri Suggestions" @ 20,74 116x18
 [2] Button "Show More" @ 340,74 80x18
 [3] Button "Reminders" @ 33,116 81x95
@@ -285,7 +285,7 @@ as fact-b-browser-sheets-02
 
 == fact-spotlight-rows-03
 App: Spotlight (com.apple.Spotlight)
-Keyboard: visible (Return key: "go")
+Keyboard: visible, "go" = submit:true
 [1] StaticText "Top Hit" @ 20,74 51x18
 [2] Button "Settings" @ 38,116 72x95
 [3] TextField "Settings" value="Settings" (focused) @ 8,585 424x48
@@ -293,7 +293,7 @@ Keyboard: visible (Return key: "go")
 
 == fact-spotlight-rows-04
 App: Spotlight (com.apple.Spotlight)
-Keyboard: visible (Return key: "search")
+Keyboard: visible, "search" = submit:true
 [1] StaticText "Suggestions" @ 20,74 89x18
 [2] Cell "example.com" @ 0,100 440x56
 [3] Cell "example common app essays" @ 0,156 440x56
@@ -920,7 +920,7 @@ as p6a-safari-page-01-page
 
 == p6b-safari-inputs-11-form-keyboard
 App: Safari (com.apple.mobilesafari)
-Keyboard: visible (Return key: "go")
+Keyboard: visible, "go" = submit:true
 [1] Other "Probe3 web" @ 0,0 440x633
 [2] Other "Probe frame" @ 11,0 300x104 tap 161,35
 [3] StaticText "Probe frame text" @ 17,0 115x19
@@ -1006,7 +1006,7 @@ App: Jarvis (dev.jarvis.app)
 
 == p6c-webview-05-form-keyboard
 App: Jarvis (dev.jarvis.app)
-Keyboard: visible (Return key: "go")
+Keyboard: visible, "go" = submit:true
 … more above; scroll up
 [1] Button "Fact probes 3" (back) @ 20,62 44x44
 [2] StaticText "Web view" @ 20,68 152x41

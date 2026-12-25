@@ -182,7 +182,7 @@ final class AppHarness {
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
          demoModel: (@Sendable (String) -> any ModelProvider)? = nil,
          configuration: DriverConfiguration = DriverConfiguration(), maxLockedWaitMs: UInt64? = nil,
-         attention: any OwnerAttention = NoOwnerAttention(),
+         maxOwnerWaitMs: UInt64? = nil, attention: any OwnerAttention = NoOwnerAttention(),
          relaunchOf dead: AppHarness? = nil, files: FaultyFiles? = nil) {
         // A relaunch: new objects over what the dead process left on the disk.
         dir = dead?.dir ?? scratchDirectory(name)
@@ -193,7 +193,8 @@ final class AppHarness {
         if dead != nil { paths.removeLeftovers() }
         coordinator = JarvisCoordinator(
             paths: paths, selection: .demo, agentBundleIds: JarvisOwnBundles.ids(main: "dev.jarvis.app"), tools: nil, configuration: configuration,
-            demoDelay: .zero, demoLockedPolls: 0, maxLockedWaitOverrideMs: maxLockedWaitMs, viewerFrames: ViewerFrameStore(),
+            demoDelay: .zero, demoLockedPolls: 0, maxLockedWaitOverrideMs: maxLockedWaitMs, maxOwnerWaitMs: maxOwnerWaitMs,
+            viewerFrames: ViewerFrameStore(),
             approvalFrames: ApprovalFrameStore(), demoRunner: demoRunner, demoModel: demoModel, files: self.files
         )
         var missing: (@MainActor (TaskOrigin, UnaskedRun?) async -> ReadinessBlock?)?
@@ -374,6 +375,7 @@ final class HubProbe: JarvisRemoteHubProtocol, @unchecked Sendable {
     func cancelPairing() throws { try check(); try hub.cancelPairing() }
     func clockMs() throws -> UInt64 { try hub.clockMs() }
     func connectionClosed(connId: UInt64, nowMs: UInt64) throws -> [HubEffect] { try check(); return keep(try hub.connectionClosed(connId: connId, nowMs: nowMs)) }
+    func connectedDevice(connId: UInt64) throws -> String? { try hub.connectedDevice(connId: connId) }
     func connectionCount() throws -> UInt32 { try hub.connectionCount() }
     /// While set, the phone closes every new connection before its handshake (as a phone
     /// that does not accept the device does; the hub's own reasons for that, a removed
@@ -449,6 +451,9 @@ final class RemoteHarness {
     let secrets: RecordingSecretStore
     final class Probes: Sendable { let list = Mutex<[HubProbe]>([]) }
     let probes = Probes()
+    /// Without a passcode, until a test gives it one.
+    let owner = FakeOwner()
+    let notices = SimulatedNotices()
     let service: RemoteControlService
     /// The scripted owner confirms every newly paired device on the phone, as the owner
     /// does after comparing the check strings (the confirm step's own tests turn it off and
@@ -463,12 +468,13 @@ final class RemoteHarness {
          gate: StartGate? = nil,
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
          demoModel: (@Sendable (String) -> any ModelProvider)? = nil,
-         configuration: DriverConfiguration = DriverConfiguration(),
+         configuration: DriverConfiguration = DriverConfiguration(), maxOwnerWaitMs: UInt64? = nil,
          network: (HomeNetwork, host: String)? = nil,
          clock: (@Sendable () -> UInt64)? = nil,
          relaunchOf dead: RemoteHarness? = nil) {
         base = AppHarness(name, rules: rules, settingsProblem: settingsProblem, gate: gate, demoRunner: demoRunner,
-                          demoModel: demoModel, configuration: configuration, relaunchOf: dead?.base)
+                          demoModel: demoModel, configuration: configuration, maxOwnerWaitMs: maxOwnerWaitMs,
+                          relaunchOf: dead?.base)
         secrets = RecordingSecretStore(log: log, inner: dead?.secrets.inner ?? InMemorySecretStore())
         let recording = RecordingTransport(self.transport, log: log)
         // Every phone has the name iOS gives it, so two on one network are called the same.
@@ -477,7 +483,7 @@ final class RemoteHarness {
         let probes = self.probes
         service = RemoteControlService(
             secrets: secrets, random: random, transport: { transport }, phoneName: "Test phone",
-            center: base.center, runner: base.runner,
+            center: base.center, runner: base.runner, owner: OwnerCheck(port: owner), notices: notices,
             clock: clock ?? { UInt64(max(0, Date().timeIntervalSince1970 * 1_000)) }, tickInterval: .seconds(3_600),
             makeHub: { json, name in
                 let probe = HubProbe(try JarvisRemoteHub(storeJson: json, phoneName: name))
