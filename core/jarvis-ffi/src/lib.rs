@@ -90,6 +90,7 @@ mod backup;
 mod convert;
 mod error;
 mod guard;
+mod history;
 mod live_remote;
 mod llm;
 mod remote;
@@ -112,6 +113,10 @@ pub use backup::{
     BackupStores, BackupSummary, BackupTake, BackupWorkflowLine, JarvisBackup,
 };
 pub use error::JarvisError;
+pub use history::{
+    kept_task, memory_without_approvals, memory_without_tasks, standing_approvals, KeptTask,
+    StandingApprovals,
+};
 pub use live_remote::{CoreDeltaApplied, CoreResyncReason, CoreViewerFed};
 pub use llm::{
     local_model_memory, local_model_strict_limit, local_models_built_in, LocalCpuLimit,
