@@ -52,6 +52,40 @@ struct RunLogTests {
         #expect(!kept.contains("4711") && !kept.contains("Meyer"), "an answer, or what a screen said, is kept: \(kept)")
     }
 
+    /// IPH-15. The numbers of the model on this phone: they say why a step was slow.
+    @Test("beside a step stands what the replies took that led to it, and the last reply has a line of its own")
+    func costs() throws {
+        func cost(_ tokens: Int, reads: Int = 0) -> ModelCost {
+            ModelCost(newTokens: tokens, keptTokens: 600, replyTokens: 20, promptMs: 1_000, replyMs: 2_000, waitedMs: 500, pageReads: reads)
+        }
+        let first = approval(.firstUse)
+        var log = RunLog()
+        log.apply(.cost(cost(150)), steps: 0)
+        log.apply(.update(.confirmationPending(first)), steps: 0)
+        log.apply(decided(first, true), steps: 0)
+        log.apply(.update(.note("a step began")), steps: 1)
+        // The first of these two could not be used.
+        log.apply(.cost(cost(100)), steps: 1)
+        log.apply(.cost(cost(40, reads: 300)), steps: 1)
+        log.apply(.update(.note("a step began")), steps: 2)
+        log.apply(.cost(cost(80)), steps: 2)
+        let lines = log.lines(steps: [step("Open Demo Settings"), step("Tap \u{201C}Wi-Fi\u{201D}")], appName: name)
+        #expect(lines.map(\.text) == ["Let Jarvis act in Demo Settings?", "Open Demo Settings", "Tap \u{201C}Wi-Fi\u{201D}", "Last look at the screen"])
+        #expect(lines.map(\.cost) == [
+            cost(150), nil,
+            ModelCost(newTokens: 140, keptTokens: 1_200, replyTokens: 40, promptMs: 2_000, replyMs: 4_000, waitedMs: 1_000, pageReads: 300), cost(80),
+        ])
+        #expect(lines[2].cost?.words
+            == "6.0 s \u{00B7} 140 tokens read, 1200 kept, 40 written \u{00B7} rested 1.0 s \u{00B7} waited 300 times for storage")
+        #expect(lines[3].cost?.words == "3.0 s \u{00B7} 80 tokens read, 600 kept, 20 written")
+
+        // Kept with the lines, and a file from before has none.
+        let kept = try JSONDecoder().decode([RunLog.Line].self, from: JSONEncoder().encode(lines))
+        #expect(kept == lines)
+        let old = try JSONDecoder().decode(RunLog.Line.self, from: Data(#"{"kind":"step","text":"Open Safari","failed":false}"#.utf8))
+        #expect(old == RunLog.Line(kind: .step, text: "Open Safari"))
+    }
+
     @Test("nobody is said to have declined what nobody answered, and a question asked again after a lock is one")
     func noAnswer() {
         let pay = approval(.payment)

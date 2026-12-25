@@ -25,6 +25,7 @@ pub mod app;
 pub mod bench;
 pub mod builtin;
 pub mod cli;
+pub mod dates;
 pub mod driver;
 pub mod engine;
 pub mod error;
@@ -42,6 +43,7 @@ pub mod model;
 pub mod phone;
 pub mod runner_text;
 pub mod screens;
+pub mod search;
 mod tokens;
 pub mod tools;
 

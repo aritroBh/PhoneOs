@@ -23,7 +23,7 @@
       { "id": "whiteboard", "label": "Photo, January 19, 2026, 11:58 AM", "keys": "whiteboard document text" },
       { "id": "fireworks", "label": "Photo, January 1, 2026, 12:01 AM", "keys": "fireworks night people" }
     ],
-    "tab": "library", "open": 0, "query": "", "favourites": [], "deleted": []
+    "tab": "library", "open": 0, "query": "", "album": "", "favourites": [], "deleted": [], "gone": []
   },
   "tabs": [
     { "label": "Library", "icon": "photo.on.rectangle", "selected": "tab == 'library'", "on_tap": [{ "do": "set", "var": "tab", "value": "library" }, { "do": "goto", "screen": "library", "reset": true }] },
@@ -35,16 +35,19 @@
       "title": "Library", "tab_bar": true,
       "nav_buttons": [{ "role": "button", "label": "Sort and Filter", "icon": "line.3.horizontal.decrease", "on_tap": [{ "do": "alert", "id": "more" }] }, { "role": "button", "label": "Select", "on_tap": [{ "do": "alert", "id": "more" }] }],
       "elements": [{ "id": "photosView_content_scroll_view", "role": "scroll_view", "kind": "list", "columns": 3, "gap": 1.5, "children": [
-        { "role": "image", "id": "PXGGridLayout-Info", "for_each": "photos", "item": "p", "h": 145.7, "label": "{p.label}", "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "one" }] }
+        { "role": "image", "id": "PXGGridLayout-Info", "for_each": "photos", "item": "p", "h": 145.7, "label": "{p.label}", "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "one" }], "on_hold": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "alert", "id": "photo" }] }
       ] }]
     },
     "collections": { "title": "Collections", "tab_bar": true, "elements": [{ "kind": "list", "children": [
-      { "kind": "header", "label": "Memories" }, { "kind": "cell", "h": 90, "label": "By the sea", "subtitle": "February 2026" },
-      { "kind": "header", "label": "Media Types" }, { "kind": "row", "icon": "video", "label": "Videos", "detail": "87", "on_tap": [{ "do": "set", "var": "query", "value": "video" }, { "do": "goto", "screen": "album" }] }, { "kind": "row", "icon": "camera.viewfinder", "label": "Screenshots", "detail": "2", "on_tap": [{ "do": "set", "var": "query", "value": "screenshot" }, { "do": "goto", "screen": "album" }] },
-      { "kind": "header", "label": "Utilities" }, { "kind": "row", "icon": "heart", "label": "Favorites", "detail": "{favourites.len}", "on_tap": [{ "do": "alert", "id": "more" }] }, { "kind": "row", "icon": "trash", "label": "Recently Deleted", "detail": "{deleted.len}", "on_tap": [{ "do": "alert", "id": "more" }] }, { "kind": "row", "icon": "doc.text", "label": "Receipts", "detail": "1", "on_tap": [{ "do": "set", "var": "query", "value": "receipt" }, { "do": "goto", "screen": "album" }] }
+      { "kind": "header", "label": "Memories" }, { "kind": "cell", "h": 90, "label": "By the sea", "subtitle": "February 2026", "on_tap": [{ "do": "set", "var": "query", "value": "sand" }, { "do": "set", "var": "album", "value": "By the sea" }, { "do": "goto", "screen": "album" }] },
+      { "kind": "header", "label": "Media Types" }, { "kind": "row", "icon": "video", "label": "Videos", "detail": "87", "on_tap": [{ "do": "set", "var": "query", "value": "video" }, { "do": "set", "var": "album", "value": "Videos" }, { "do": "goto", "screen": "album" }] }, { "kind": "row", "icon": "camera.viewfinder", "label": "Screenshots", "detail": "2", "on_tap": [{ "do": "set", "var": "query", "value": "screenshot" }, { "do": "set", "var": "album", "value": "Screenshots" }, { "do": "goto", "screen": "album" }] },
+      { "kind": "header", "label": "Utilities" }, { "kind": "row", "icon": "heart", "label": "Favorites", "detail": "{favourites.len}", "on_tap": [{ "do": "set", "var": "album", "value": "Favorites" }, { "do": "goto", "screen": "album" }] }, { "kind": "row", "icon": "trash", "label": "Recently Deleted", "detail": "{deleted.len}", "on_tap": [{ "do": "goto", "screen": "gone" }] }, { "kind": "row", "icon": "doc.text", "label": "Receipts", "detail": "1", "on_tap": [{ "do": "set", "var": "query", "value": "receipt" }, { "do": "set", "var": "album", "value": "Receipts" }, { "do": "goto", "screen": "album" }] }
     ] }] },
-    "album": { "title": "Album", "inline_title": true, "elements": [{ "kind": "list", "columns": 3, "gap": 1.5, "children": [
-      { "role": "image", "id": "PXGGridLayout-Info", "for_each": "photos", "item": "p", "when": "finds(p.keys, query)", "h": 145.7, "label": "{p.label}", "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "one" }] }
+    "album": { "title": "{album}", "inline_title": true, "elements": [{ "kind": "list", "columns": 3, "gap": 1.5, "children": [
+      { "role": "image", "id": "PXGGridLayout-Info", "for_each": "photos", "item": "p", "when": "album == 'Favorites' ? p.fav : finds(p.keys, query)", "empty": "No Photos", "h": 145.7, "label": "{p.label}", "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "one" }], "on_hold": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "alert", "id": "photo" }] }
+    ] }] },
+    "gone": { "title": "Recently Deleted", "inline_title": true, "elements": [{ "kind": "list", "columns": 3, "gap": 1.5, "children": [
+      { "role": "image", "id": "PXGGridLayout-Info", "for_each": "gone", "item": "p", "empty": "No Photos", "h": 145.7, "label": "{p.label}" }
     ] }] },
     "search": {
       "title": "Search", "tab_bar": true,
@@ -52,7 +55,7 @@
         { "kind": "field", "role": "search_field", "id": "photosSearch", "label": "Search", "placeholder": "People, places, things...", "bind": "query", "return_key": "search" },
         { "kind": "note", "when": "query == ''", "label": "Try \"sunset\", \"birthday\" or a place." },
         { "role": "other", "columns": 3, "gap": 1.5, "h": 460, "when": "query != ''", "children": [
-          { "role": "image", "id": "PXGGridLayout-Info", "for_each": "photos", "item": "p", "when": "finds(p.keys, query)", "h": 145.7, "label": "{p.label}", "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "one" }] }
+          { "role": "image", "id": "PXGGridLayout-Info", "for_each": "photos", "item": "p", "when": "finds(p.keys, query)", "empty": "No Results", "h": 145.7, "label": "{p.label}", "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "one" }], "on_hold": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "alert", "id": "photo" }] }
         ] }
       ] }]
     },
@@ -78,7 +81,14 @@
     }
   },
   "alerts": {
-    "more": { "title": "Photos", "sheet": true, "buttons": [{ "label": "Copy" }, { "label": "Duplicate" }, { "label": "Hide" }, { "label": "Cancel" }] },
-    "delete": { "title": "Delete Photo?", "message": "This photo will be deleted from iCloud Photos on all your devices. It will be in Recently Deleted for 30 days.", "sheet": true, "buttons": [{ "label": "Delete Photo", "then": [{ "do": "append", "to": "deleted", "value": "{photos[open].id}" }, { "do": "remove", "from": "photos", "index": "{open}" }, { "do": "back" }] }, { "label": "Cancel" }] }
+    "more": { "title": "", "menu": true, "buttons": [{ "label": "Copy", "icon": "doc.on.doc" }, { "label": "Duplicate", "icon": "plus.square.on.square" }, { "label": "Hide", "icon": "eye.slash" }] },
+    "photo": { "title": "{p.label}", "menu": true, "buttons": [
+      { "label": "Copy", "icon": "doc.on.doc" },
+      { "label": "Share", "icon": "square.and.arrow.up", "then": [{ "do": "goto", "screen": "share" }] },
+      { "label": "Favorite", "icon": "heart", "when": "!p.fav", "then": [{ "do": "append", "to": "favourites", "value": "{p.id}" }, { "do": "set", "var": "photos.{open}.fav", "value": true }] },
+      { "label": "Delete from Library", "icon": "trash", "then": [{ "do": "alert", "id": "delete_held" }] }
+    ] },
+    "delete_held": { "title": "Delete Photo?", "message": "This photo will be deleted from iCloud Photos on all your devices. It will be in Recently Deleted for 30 days.", "sheet": true, "buttons": [{ "label": "Delete Photo", "then": [{ "do": "append", "to": "deleted", "value": "{photos[open].id}" }, { "do": "append", "to": "gone", "value": "{photos[open]}" }, { "do": "remove", "from": "photos", "index": "{open}" }] }, { "label": "Cancel" }] },
+    "delete": { "title": "Delete Photo?", "message": "This photo will be deleted from iCloud Photos on all your devices. It will be in Recently Deleted for 30 days.", "sheet": true, "buttons": [{ "label": "Delete Photo", "then": [{ "do": "append", "to": "deleted", "value": "{photos[open].id}" }, { "do": "append", "to": "gone", "value": "{photos[open]}" }, { "do": "remove", "from": "photos", "index": "{open}" }, { "do": "back" }] }, { "label": "Cancel" }] }
   }
 }

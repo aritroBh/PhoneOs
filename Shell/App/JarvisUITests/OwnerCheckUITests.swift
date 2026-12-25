@@ -31,8 +31,8 @@ final class OwnerCheckUITests: QATestCase {
 
     @MainActor
     private func waitFor(_ toggle: XCUIElement, toBe value: String, line: UInt = #line) {
-        let expected = expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: toggle)
-        XCTAssertEqual(XCTWaiter().wait(for: [expected], timeout: 10), .completed, "the switch is \(toggle.value ?? "nothing")", line: line)
+        let expected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [expected], timeout: 10), .completed, "the switch is \(toggle.value ?? "nothing")", line: line)
     }
 
     @MainActor
