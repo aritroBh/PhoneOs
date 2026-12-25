@@ -1,6 +1,6 @@
 # Real tasks on iOS 27.2: what stopped them, 25 December 2026
 
-Qwen3.5-4B (Q4_K_M, on the Mac's processor, 13 tokens per second for reading) did 15 tasks in Apple's own apps on an iPhone simulator with iOS 27.2: run `51685546007` of `real-model.yml`, on `bfe393b`. **3 of 15 finished.** Every step of every failed task was read. The model made mistakes of its own, but most of the runs were stopped by Jarvis. The same will happen on the owner's phone, because these are Apple's real screens.
+Qwen3.5-4B (Q4_K_M, on the Mac's processor, 13 tokens per second for reading) did 15 tasks in Apple's own apps on an iPhone simulator with iOS 27.2: run `51685546007` of `real-model.yml`, on `bfe393b`. **2 of 15 finished** (the run counted a third that was right for the wrong reason). Every step of every failed task was read. The model made mistakes of its own, but most of the runs were stopped by Jarvis. The same will happen on the owner's phone, because these are Apple's real screens.
 
 The screens these findings are about are in `core/jarvis-agent/tests/fixtures/ios27_tasks/` (what the core received, without XCTest's own dump).
 
@@ -15,7 +15,7 @@ The screens these findings are about are in `core/jarvis-agent/tests/fixtures/io
 | REAL-7 | medium | The owner's no to a permission ends the run: Jarvis may not press "Don't Allow" afterwards either | reported |
 | REAL-8 | low | The model wants to press "go" on the keyboard and taps something else, three times in one task | reported |
 | REAL-9 | low | Rows without meaning cost tokens and attention: "chevron" (disabled) after every row of Language & Region, two nameless disabled buttons on the home screen | reported |
-| REAL-10 | medium | The tests start on iOS's first-run questions (Calendar wants the contacts, the location, notifications; Reminders' welcome page), which no owner's phone shows any more: 5 of the 12 failures say nothing about Jarvis | reported |
+| REAL-10 | medium | The tests start on iOS's first-run questions (Calendar wants the contacts, the location, notifications; Reminders' welcome page), which no owner's phone shows any more: 5 of the 12 failures say nothing about Jarvis | fixed in `eefc5898`: every app is opened until it asks nothing any more, before the first task; a task that still finds an alert counts as not started; the owner says yes to reading and going on (`OwnersYes`); not yet seen on a Mac |
 
 ## REAL-1. Rows vanish once their photos have loaded
 

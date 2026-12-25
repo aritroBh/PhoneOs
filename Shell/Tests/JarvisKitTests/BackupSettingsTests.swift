@@ -272,6 +272,26 @@ struct BackupSettingsTests {
         #expect(policy.appRules.contains { $0.name == "My Notes" && $0.level == .denied })
     }
 
+    /// Before, the first of the two counted: the backup of a phone on which the owner had denied
+    /// an app left the Denied out, and the preview compared with the looser one.
+    @Test("of two levels for one app, its id typed in other capitals, the stricter travels and is the one compared with")
+    func twoLevelsForOneApp() throws {
+        let typed = AppTrust(bundleIdPrefix: "com.apple.maps", name: "Maps", level: .guarded)
+        let real = AppTrust(bundleIdPrefix: "com.apple.Maps", name: "Maps", level: .denied)
+        #expect(BackupSettings.levels([typed, real]) == [real] && BackupSettings.levels([real, typed]) == [real])
+        let part = try #require(BackupSettings(json: BackupSettings(JarvisSettings(appTrust: [typed, real])).json()))
+        #expect(part.appTrust == [real])
+
+        // A phone that holds both already denies the app: a looser level waits for its own switch,
+        // and taken, it is the one that counts.
+        var phone = JarvisSettings(appTrust: [typed, real])
+        #expect(part.changes(on: phone).isEmpty)
+        let looser = try self.part { $0.appTrust = [typed] }.changes(on: phone)
+        #expect(looser.map(\.now) == ["Denied"] && looser.allSatisfy(\.loosens), "\(looser)")
+        for change in looser { change.apply(to: &phone) }
+        #expect(phone.trust(for: "com.apple.Maps") == .guarded && phone.appTrust.count == 1)
+    }
+
     @Test("the phone's own level counts, however its id was typed")
     func ownTypedId() throws {
         var phone = JarvisSettings(appTrust: [AppTrust(bundleIdPrefix: "com.Bank.*", name: "Bank", level: .denied)])
