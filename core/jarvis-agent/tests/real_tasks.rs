@@ -1401,3 +1401,27 @@ fn opening_an_app_after_a_typing_is_asked_about_because_of_an_alert() {
         }
     }
 }
+
+/// A sideways swipe works the row that lies in its way, also for an owner who wants no question
+/// about it.
+#[test]
+fn a_sideways_swipe_that_was_given_back_stands_against_a_done() {
+    let list = page(
+        "People",
+        rows(&["Ada", "Ben", "Cleo", "Dana", "Eli", "Finn"]),
+    );
+    let mut c = config();
+    c.policy.confirm = Vec::new();
+    for (direction, counts) in [("up", true), ("left", false)] {
+        let mut p = Phone1::new(c.clone(), "What does the blue kettle cost?");
+        assert!(matches!(p.shows(&list), Effect::Infer(_)));
+        let sent = p.model(&scroll("swipe", direction));
+        assert!(matches!(sent, Effect::Act(_)), "{sent:?}");
+        p.step(Event::ActResult(RunnerResult::stale("com.example.other")));
+        assert!(matches!(p.shows(&list), Effect::Infer(_)));
+        match counts {
+            true => assert_taken(&p.says_done(), direction),
+            false => assert_not_taken(&p.says_done(), direction),
+        }
+    }
+}

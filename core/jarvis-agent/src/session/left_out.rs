@@ -15,7 +15,7 @@
 //! told ([`only_leads`]); every other one counts as it did.
 
 use jarvis_memory::{asks_for_a_deed, Look};
-use jarvis_proto::{Action, CompactScreen, Element, RiskCategory, Role, Screen, UiNode};
+use jarvis_proto::{Action, CompactScreen, Direction, Element, RiskCategory, Role, Screen, UiNode};
 use jarvis_safety::{says_it_confirms, says_it_navigates, InputKind};
 
 use super::again::cells;
@@ -58,8 +58,9 @@ impl Current {
 /// Whether `action`, chosen on `look` (with the raw tree `raw`), only leads somewhere. `risk`:
 /// its category there.
 ///
-/// - A wait, and a scroll that works no control. (A swipe counts where a scroll of that kind
-///   would: over a row, a slider or a picker it may change what it touches.)
+/// - A wait, and a scroll up or down that works no control. (A swipe counts where such a
+///   scroll would. Over a row, a slider or a picker it may change what it touches, and a
+///   sideways one works any row that lies in its way.)
 /// - A tap that nobody would be asked about ([`leads`]).
 ///
 /// Nothing else: a long press opens a menu or does something; `type` and `clear` are about
@@ -74,7 +75,8 @@ fn only_leads(action: &Action, risk: RiskCategory, look: &Look, raw: Option<&Scr
                     direction: *direction,
                     element: *element,
                 };
-                InputKind::of(&scroll, screen) == InputKind::Scroll
+                let sideways = matches!(direction, Direction::Left | Direction::Right);
+                !sideways && InputKind::of(&scroll, screen) == InputKind::Scroll
             }
             Action::Tap { element } => screen.get(*element).is_some_and(|e| leads(e, look, raw)),
             _ => false,
