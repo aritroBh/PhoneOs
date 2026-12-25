@@ -385,18 +385,18 @@ const SIGN_IN_REQUESTS: &[&str] = &[
 /// The same for a one-time code.
 const CODE_REQUESTS: &[&str] = &["code", "codes", "verify", "verification", "otp"];
 
-/// Whether the owner's words `owner` ask for what `s` does ([`SIGN_IN_REQUESTS`],
-/// [`CODE_REQUESTS`]) or name its account. Only ever adds a line to the question: it decides
-/// nothing.
-pub fn asks_for(owner: &[&str], s: &Suggestion) -> bool {
-    let list = match s.kind {
+/// Whether the owner's words `owner` ask for a sign-in or for a code, by `kind`
+/// ([`SIGN_IN_REQUESTS`], [`CODE_REQUESTS`]), or name `account`. Only ever adds a line to what the
+/// owner is told: it decides nothing.
+pub fn asks_for(owner: &[&str], kind: OfferKind, account: Option<&str>) -> bool {
+    let list = match kind {
         OfferKind::Password | OfferKind::Passkey => SIGN_IN_REQUESTS,
         OfferKind::Code => CODE_REQUESTS,
     };
     owner.iter().any(|t| {
         let words = format!(" {} ", tokens(t).join(" "));
         list.iter().any(|p| words.contains(&format!(" {p} ")))
-            || s.account.as_deref().is_some_and(|a| names_account(t, a))
+            || account.is_some_and(|a| names_account(t, a))
     })
 }
 

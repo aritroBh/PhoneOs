@@ -150,8 +150,11 @@ Replies always follow the core's GBNF grammar. The template is read from the fil
 `--template` names one (`chatml`, `chatml-no-think`, `gemma`, `gemma4`, `llama3`), `--threads`
 the number of threads. Below each task `eval` prints its model calls, one line each: tokens in
 the prompt, how many of them were not evaluated again, tokens of the reply, both times; at the
-end the totals and the speeds. For speed on an x86 machine build with
-`RUSTFLAGS="-C target-cpu=native"`: llama.cpp takes its instructions from there.
+end the totals and the speeds. For speed on a computer build with
+`RUSTFLAGS="-C target-cpu=native"`, from which llama.cpp takes its instructions, and run with
+`--repack`: a second copy of the weights in memory, arranged for reading several tokens at once.
+Without it, and without a matrix library, a token of the prompt costs as much as one of the reply.
+(On the phone Accelerate does that work, and there is no memory for a copy.)
 
 ## The everyday phone
 

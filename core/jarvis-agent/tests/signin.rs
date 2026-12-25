@@ -1973,6 +1973,79 @@ fn a_sign_in_nobody_asked_for() {
     assert!(!r.asked(RiskCategory::Credential)[0].contains("does not ask"));
 }
 
+/// The wait for what the owner types themselves says the same about the page as the question
+/// about a saved entry does: a page nobody asked to sign in to, which iOS has nothing saved for,
+/// is the likelier trap (SEC-1).
+#[test]
+fn a_password_nobody_asked_for_is_said_in_the_wait() {
+    const NOT_ASKED: &str = "Your request does not ask to sign in.";
+    const NO_CODE: &str = "Your request does not mention a code.";
+    let waits = |world: World, task: &str, script: Vec<String>| {
+        let mut c = case(world, task, script);
+        c.config.policy.max_owner_wait_ms = 4_000;
+        c.wait = Box::new(|_, _, _| {});
+        let r = drive(c);
+        assert!(r.asked(RiskCategory::Credential).is_empty());
+        assert_eq!(r.world.typed(), 0);
+        r.waits[0].2.clone()
+    };
+    let page = |label: &'static str, secure: bool| World {
+        fields: vec![field("Email", false), field(label, secure)],
+        offers: Vec::new(),
+        focus: Some(1),
+        ..safari("evil.example")
+    };
+    let elsewhere = "When does the museum open tomorrow";
+    let once = |label: &str| vec![into(label, ""), give_up()];
+    let said = waits(page("Password", true), elsewhere, once("Password"));
+    assert!(
+        said.starts_with("Please enter the password in evil.example. iOS offers nothing saved")
+            && said.ends_with(NOT_ASKED),
+        "{said}"
+    );
+    let code = "Verification code";
+    let said = waits(page(code, false), elsewhere, once(code));
+    assert!(
+        said.starts_with("Please enter the code in evil.example.") && said.ends_with(NO_CODE),
+        "{said}"
+    );
+    // Asked for: nothing more is said.
+    let said = waits(page("Password", true), "Sign in to Acme", once("Password"));
+    assert!(!said.contains("Your request"), "{said}");
+
+    // Several accounts and none named: the choice says it too. Two that the request names are
+    // asked for by that.
+    let two = || World {
+        offers: vec![alex(), sam()],
+        focus: Some(1),
+        ..safari("evil.example")
+    };
+    let said = waits(two(), elsewhere, once("Password"));
+    assert!(
+        said.starts_with("Please choose the account in evil.example.") && said.ends_with(NOT_ASKED),
+        "{said}"
+    );
+    let both = "Compare the offers for alex@example.com and sam@example.com";
+    let said = waits(two(), both, once("Password"));
+    assert!(!said.contains("Your request"), "{said}");
+
+    // Back in a field that is filled in already: the owner's, with the same words.
+    let mut filled = page("Password", true);
+    filled.fields[1].text = "typed before".into();
+    let twice = vec![into("Password", ""), into("Password", ""), give_up()];
+    let said = waits(filled, elsewhere, twice);
+    assert!(said.ends_with(NOT_ASKED), "{said}");
+
+    // A page nobody can name says that as well.
+    let mut frame = page("Password", true);
+    frame.host = Some("");
+    let said = waits(frame, "Sign in to Acme", once("Password"));
+    assert!(
+        said.ends_with("Careful: Jarvis cannot tell whose page this is."),
+        "{said}"
+    );
+}
+
 /// The words of a task from a paired device are not the owner's: they cannot make a sign-in
 /// look asked for.
 #[test]
@@ -2378,6 +2451,7 @@ fn the_same_in_one_conversation() {
     a_page_that_draws_the_face_id_sheet();
     a_hidden_password_field_is_said_in_the_question();
     a_look_alike_site();
+    a_password_nobody_asked_for_is_said_in_the_wait();
     a_sign_in_nobody_asked_for();
     a_paired_devices_task_does_not_ask_for_the_owner();
     an_unexpected_sheet_is_told_as_one();

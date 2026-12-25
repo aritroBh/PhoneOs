@@ -16,6 +16,9 @@ final class BackgroundHarness {
     let clock = ManualClock()
     let running: BackgroundRunning
     var settings = JarvisSettings()
+    /// The model on this phone.
+    let model = FakeRunningModel()
+    let audio: AudioSessionCoordinator
     /// Whether Jarvis was awake at every event of every run so far.
     private(set) var heldAtEveryEvent = true
     private(set) var runEvents = 0
@@ -31,15 +34,16 @@ final class BackgroundHarness {
         app = AppHarness(name, rules: rules, settingsProblem: settingsProblem, gate: gate, demoRunner: demoRunner)
         notices = SimulatedNotices(delay: delay)
         screen = SimulatedRunActivity(delay: delay)
+        audio = AudioSessionCoordinator(port: phone)
         let app = app
         let box = Box()
         running = BackgroundRunning(
             center: app.center,
-            ports: BackgroundPorts(audio: AudioSessionCoordinator(port: phone), time: time, notices: notices, activity: screen),
+            ports: BackgroundPorts(audio: audio, time: time, notices: notices, activity: screen),
             settings: { box.harness?.settings ?? JarvisSettings() },
             stopRun: { if app.runner.isRunning { app.runner.cancel() } else { app.center.cancelSession() } },
             workflowNotified: { app.runner.progress?.notes.isEmpty == false },
-            clock: clock, beats: false
+            model: model, clock: clock, beats: false
         )
         box.harness = self
         running.start()
@@ -532,7 +536,7 @@ struct EndNoticeTests {
     @Test("the words are these, whatever the task was")
     func words() {
         #expect(OwnerNotice.ends.map(\.text) == ["Jarvis is done.", "Jarvis stopped.", "Jarvis could not finish."])
-        #expect(RunActivityState.Phase.allCases.filter { OwnerNotice.end($0) == nil } == [.working, .needsOK, .needsUnlock, .needsYou])
+        #expect(RunActivityState.Phase.allCases.filter { OwnerNotice.end($0) == nil } == [.working, .resting, .cooling, .needsOK, .needsUnlock, .needsYou])
         #expect(OwnerNotice.allCases.filter { !$0.makesSound } == [.stopped])
     }
 

@@ -292,6 +292,23 @@ final class WorkflowRemoteUITests: QATestCase {
         require(app.buttons["workflow.detail.run"], "the workflow's page afterwards", in: app)
     }
 
+    /// A schedule whose last time passed while Jarvis was closed: its card says so, a touch runs it
+    /// after all, and then the card says nothing more. (The examples' schedule is 7:30 on weekdays:
+    /// in the quarter of an hour after that it runs by itself.)
+    @MainActor
+    func testMissedScheduleRunsWithATouch() {
+        let app = launch(["-jarvis-playground", "-jarvis-reset", "-jarvis-seed-examples"])
+        openWorkflows(in: app)
+        let missed = app.descendants(matching: .any)["workflows.missed.morning-note"].firstMatch
+        require(missed, "the time that passed without a run", in: app)
+        XCTAssertTrue(missed.label.contains("Did not run"), "label: \(missed.label)")
+        app.buttons["workflows.missed.run.morning-note"].tap()
+        let done = app.buttons["workflow.run.done"]
+        require(done, "the workflow's outcome", timeout: 20, in: app)
+        done.tap()
+        XCTAssertTrue(missed.waitForNonExistence(timeout: 5), "it ran, and the card still says that it did not")
+    }
+
     /// A scheduled workflow shows its next run and the note that schedules need Jarvis open.
     @MainActor
     func testScheduledWorkflowShowsNextRun() {
