@@ -625,6 +625,7 @@ fn an_unanswered_text_in_a_silent_field_is_not_known() {
     let check = TypeCheck {
         field: Some(fingerprint(&s, 1)),
         shows: false,
+        on: s.current.screen.clone(),
         ..typed_check()
     };
     let step = Pending {

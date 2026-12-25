@@ -38,6 +38,14 @@ public enum RiskCategoryOption: String, Codable, CaseIterable, Sendable, Identif
         self = match
     }
 
+    /// What `JarvisSettings.ownerCheckBeforePaying` is about.
+    public var needsOwnerCheck: Bool {
+        switch self {
+        case .payment, .purchase, .accountChange: true
+        case .sendMessage, .delete, .publicPost, .systemSetting, .credential, .unverified, .call: false
+        }
+    }
+
     /// Owner-facing name.
     public var title: String {
         switch self {
@@ -224,6 +232,10 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
     /// still asks, on the phone only, about a request whose category it guessed (a presumed
     /// submit, a send whose form may hold an amount, a link the owner did not give).
     public var relaxedCategories: [RiskCategoryOption]
+    /// "Face ID before payments, purchases and account changes": the owner's yes to such a question
+    /// counts once iOS has made sure that it is them (`CheckedYes`), and such a question is always
+    /// asked, whatever `relaxedCategories` says. Off by default.
+    public var ownerCheckBeforePaying: Bool
     /// Categories never executed.
     public var denyCategories: [RiskCategoryOption]
     /// Step budget per task.
@@ -286,6 +298,9 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
     /// iOS has asked about the local network at the owner's tap, so using it cannot bring the
     /// question up by itself any more. A value that cannot be used reads as "not asked".
     public var localNetworkAsked: Bool
+    /// The iOS this phone had when Jarvis's own runner answered last (`know`). A value that
+    /// cannot be used reads as "never".
+    public var runnerAnsweredOn: PhoneVersion?
     /// Voice: listen for "Hey Jarvis" while Jarvis is in front. Off by default; push to talk
     /// works without it. A value that cannot be decoded reads as off.
     public var voiceWakeWord: Bool
@@ -308,6 +323,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         policyMode: PolicyModeOption = .guarded,
         firstUseApproval: Bool = true,
         relaxedCategories: [RiskCategoryOption] = [],
+        ownerCheckBeforePaying: Bool = false,
         denyCategories: [RiskCategoryOption] = [],
         maxSteps: Int = 40,
         maxMinutes: Int = 10,
@@ -331,6 +347,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         connections: ConnectionSettings = ConnectionSettings(),
         setupProgress: SetupProgress = SetupProgress(),
         localNetworkAsked: Bool = false,
+        runnerAnsweredOn: PhoneVersion? = nil,
         voiceWakeWord: Bool = false,
         voiceListenInBackground: Bool = false,
         voiceSpeakAnswers: SpeakAnswersOption = .never
@@ -341,12 +358,14 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         self.connections = connections
         self.setupProgress = setupProgress
         self.localNetworkAsked = localNetworkAsked
+        self.runnerAnsweredOn = runnerAnsweredOn
         self.voiceWakeWord = voiceWakeWord
         self.voiceListenInBackground = voiceListenInBackground
         self.voiceSpeakAnswers = voiceSpeakAnswers
         self.policyMode = policyMode
         self.firstUseApproval = firstUseApproval
         self.relaxedCategories = relaxedCategories
+        self.ownerCheckBeforePaying = ownerCheckBeforePaying
         self.denyCategories = denyCategories
         self.maxSteps = maxSteps
         self.maxMinutes = maxMinutes
@@ -370,6 +389,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         case policyMode = "policy_mode"
         case firstUseApproval = "first_use_approval"
         case relaxedCategories = "relaxed_categories"
+        case ownerCheckBeforePaying = "owner_check_before_paying"
         case denyCategories = "deny_categories"
         case maxSteps = "max_steps"
         case maxMinutes = "max_minutes"
@@ -393,6 +413,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         case connections
         case setupProgress = "setup_progress"
         case localNetworkAsked = "local_network_asked"
+        case runnerAnsweredOn = "runner_answered_on"
         case voiceWakeWord = "voice_wake_word"
         case voiceListenInBackground = "voice_listen_in_background"
         case voiceSpeakAnswers = "voice_speak_answers"
@@ -402,9 +423,10 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
     /// loading. A key that is **present** but cannot be decoded (wrong type, `null`, an enum
     /// value this build does not know, also inside a list) fails the whole decode when the
     /// field is one of the owner's safety rules: the policy mode, first-use approval, the
-    /// relaxed and denied categories, the app trust list, remote control, and the step, time
-    /// and lock-wait limits. `SettingsStore.read()` then reports the file as damaged and sets
-    /// it aside, so no task runs under weaker rules than the owner chose. The other fields
+    /// relaxed and denied categories, the owner's check before paying, the app trust list, remote
+    /// control, and the step, time and lock-wait limits. `SettingsStore.read()` then reports the
+    /// file as damaged and sets it aside, so no task runs under weaker rules than the owner chose.
+    /// The other fields
     /// (model and runner addresses, the model's context size, Away mode, the Live view's
     /// real-screen option, the approval sheet's real-screen option) take the default when
     /// their value cannot be decoded; for the Live view option the default is off, which
@@ -415,6 +437,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         policyMode = try Self.strict(c, .policyMode, d.policyMode)
         firstUseApproval = try Self.strict(c, .firstUseApproval, d.firstUseApproval)
         relaxedCategories = try Self.strict(c, .relaxedCategories, d.relaxedCategories)
+        ownerCheckBeforePaying = try Self.strict(c, .ownerCheckBeforePaying, d.ownerCheckBeforePaying)
         denyCategories = try Self.strict(c, .denyCategories, d.denyCategories)
         maxSteps = try Self.strict(c, .maxSteps, d.maxSteps)
         maxMinutes = try Self.strict(c, .maxMinutes, d.maxMinutes)
@@ -448,6 +471,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         connections = (try? c.decodeIfPresent(ConnectionSettings.self, forKey: .connections)) ?? d.connections
         setupProgress = (try? c.decodeIfPresent(SetupProgress.self, forKey: .setupProgress)) ?? d.setupProgress
         localNetworkAsked = (try? c.decodeIfPresent(Bool.self, forKey: .localNetworkAsked)) ?? d.localNetworkAsked
+        runnerAnsweredOn = try? c.decodeIfPresent(PhoneVersion.self, forKey: .runnerAnsweredOn)
         // Voice: a value that cannot be used reads as the default, which listens and says
         // less (wake word off, answers never spoken).
         voiceWakeWord = (try? c.decodeIfPresent(Bool.self, forKey: .voiceWakeWord)) ?? d.voiceWakeWord
@@ -457,7 +481,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
 
     /// The keys whose value must decode when present (see `init(from:)`).
     static let safetyKeys: [CodingKeys] = [
-        .policyMode, .firstUseApproval, .relaxedCategories, .denyCategories, .maxSteps, .maxMinutes,
+        .policyMode, .firstUseApproval, .relaxedCategories, .ownerCheckBeforePaying, .denyCategories, .maxSteps, .maxMinutes,
         .maxLockedWaitMinutes, .appTrust, .remoteControlEnabled,
     ]
 
@@ -492,7 +516,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
     public func apply(to policy: inout Policy) {
         policy.mode = policyMode.core
         policy.firstUseApproval = firstUseApproval
-        let relaxed = Set(relaxedCategories.map(\.core))
+        let relaxed = Set(relaxedCategories.filter { !isAlwaysAsked($0) }.map(\.core))
         policy.confirm.removeAll { relaxed.contains($0) }
         var deny = policy.denyCategories
         for category in denyCategories.map(\.core) where !deny.contains(category) {
@@ -538,9 +562,15 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         }
     }
 
-    /// Whether the core still asks for `category` under these settings.
+    /// Whether the owner wants to be asked before `category`.
     public func asksBefore(_ category: RiskCategoryOption) -> Bool {
         !relaxedCategories.contains(category)
+    }
+
+    /// Whether the core asks for `category` whatever the owner said about it: a check of the
+    /// owner needs a question to come with.
+    public func isAlwaysAsked(_ category: RiskCategoryOption) -> Bool {
+        ownerCheckBeforePaying && category.needsOwnerCheck
     }
 
     /// Sets whether the core asks for `category`.

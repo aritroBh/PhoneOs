@@ -1004,6 +1004,54 @@ fn the_choice_between_accounts_is_the_owners_unless_the_request_makes_it() {
     assert!(r.prompts[2].contains("the request names another account"));
 }
 
+/// "Do it again" names no account, although the request before did and the model is told of it:
+/// the choice is the owner's.
+#[test]
+fn an_account_named_in_the_request_before_is_not_named_now() {
+    // 25 December 2026, 9:00 UTC, in milliseconds.
+    const NINE: u64 = 1_798_189_200_000;
+    let go = |task: &str, asked_ms: u64, memory: MemoryStore| {
+        let world = World {
+            offers: vec![alex(), sam()],
+            ..acme()
+        };
+        let script = vec![into("Password", "x"), tap("Sign in"), done()];
+        let mut c = case(world, task, script);
+        c.task = c.task.asked_at(asked_ms);
+        c.memory = memory;
+        c.wait = Box::new(|w, n, need| match (n, need) {
+            (_, OwnerNeed::Identity) => w.owner(true),
+            (1, _) => {
+                w.over = Some(FACE_ID);
+                w.after_sheet = alex().fills;
+            }
+            _ => {}
+        });
+        drive(c)
+    };
+    let first = go(
+        "Sign in to Acme with sam@example.com",
+        NINE,
+        MemoryStore::new(),
+    );
+    assert_eq!(first.world.fields[0].text, "sam@example.com");
+    assert_eq!(first.asked(RiskCategory::Credential).len(), 1);
+
+    let r = go("Do it again", NINE + 60_000, first.memory);
+    let line = "Asked just before: \"Sign in to Acme with sam@example.com\" (done)\n";
+    assert!(r.prompts[0].contains(line), "{}", r.prompts[0]);
+    // Nor does the new request ask to sign in: only its own words count.
+    assert_eq!(
+        r.waits[0].2,
+        "Please choose the account in Acme. Your request does not ask to sign in."
+    );
+    assert!(r.asked(RiskCategory::Credential).is_empty());
+    assert_eq!(
+        r.world.fields[0].text, "alex@example.com",
+        "the owner's choice"
+    );
+}
+
 /// No entry of iOS's: the owner types. A pause shorter than the rest is not the end, the
 /// content is never seen, and no step, model call or question is spent.
 #[test]
@@ -2734,45 +2782,154 @@ fn a_tap_on_the_suggestion_that_is_never_answered() {
     assert_eq!(r.waits[0].2, "Face ID or your passcode is needed in Acme.");
 }
 
+/// A session at Acme's form with the cursor in the password field, that has just asked whether
+/// it may use the saved password: what to feed it with, a look at the form, and the question.
+struct AtTheQuestion {
+    s: Session,
+    now: u64,
+    world: World,
+    asked: ConfirmRequest,
+}
+
+impl AtTheQuestion {
+    fn new() -> Self {
+        let mut c = config();
+        c.known_apps
+            .push(jarvis_proto::AppInfo::new("com.example.acme", "Acme"));
+        let mut world = acme();
+        world.focus = Some(1);
+        let mut t = AtTheQuestion {
+            s: Session::new(c, TaskSpec::new("t", "Sign in to Acme"), MemoryStore::new()),
+            now: 0,
+            world,
+            asked: ConfirmRequest::default(),
+        };
+        t.step(Event::Start);
+        t.look();
+        t.asked = t.chooses();
+        t
+    }
+
+    fn step(&mut self, e: Event) -> Effect {
+        self.now += 100;
+        self.s.step(TimedEvent::new(self.now, e))
+    }
+
+    fn look(&mut self) -> Effect {
+        let look = Observation::new(self.world.screen());
+        self.step(Event::Observed(look))
+    }
+
+    /// The model wants to sign in: the question that comes of it.
+    fn chooses(&mut self) -> ConfirmRequest {
+        let text = resolve(&into("Password", "x"), &self.world.screen(), Some);
+        match self.step(Event::ModelOutput(ModelOutput { text })) {
+            Effect::Confirm(q) => q,
+            other => panic!("not asked: {other:?}"),
+        }
+    }
+
+    /// The owner's yes, and what the look after it leads to.
+    fn yes(&mut self) -> Effect {
+        let e = self.step(Event::phone_decision(true));
+        assert!(matches!(e, Effect::Observe { .. }), "{e:?}");
+        self.look()
+    }
+
+    fn unlocked(&mut self) -> Effect {
+        let e = self.step(Event::DeviceUnlocked);
+        assert!(matches!(e, Effect::Observe { .. }), "{e:?}");
+        self.look()
+    }
+}
+
+fn is_tap(e: &Effect) -> bool {
+    matches!(e, Effect::Act(RunnerCommand::Tap { .. }))
+}
+
 /// A runner that reports the phone locked for the tap on the suggestion: nothing happened, the
 /// yes is asked for again on the screen after the unlock.
 #[test]
 fn a_lock_at_the_tap_on_the_suggestion() {
-    let mut s = Session::new(
-        {
-            let mut c = config();
-            c.known_apps
-                .push(jarvis_proto::AppInfo::new("com.example.acme", "Acme"));
-            c
-        },
-        TaskSpec::new("t", "Sign in to Acme"),
-        MemoryStore::new(),
-    );
-    let mut w = acme();
-    w.focus = Some(1);
-    let mut now = 0;
-    let mut step = |e: Event| {
-        now += 100;
-        s.step(TimedEvent::new(now, e))
-    };
-    let look = Event::Observed(Observation::new(w.screen()));
-    step(Event::Start);
-    step(look.clone());
-    let q = step(Event::ModelOutput(ModelOutput {
-        text: resolve(&into("Password", "x"), &w.screen(), Some),
-    }));
-    assert!(matches!(q, Effect::Confirm(_)), "{q:?}");
-    step(Event::phone_decision(true));
-    let e = step(look.clone());
-    assert!(matches!(e, Effect::Act(RunnerCommand::Tap { .. })), "{e:?}");
-    let e = step(Event::ActResult(RunnerResult {
+    let mut t = AtTheQuestion::new();
+    let e = t.yes();
+    assert!(is_tap(&e), "{e:?}");
+    let e = t.step(Event::ActResult(RunnerResult {
         failure: Some(RunnerFailure::DeviceLocked),
         ..RunnerResult::err("locked")
     }));
     assert!(matches!(e, Effect::AwaitUnlock { .. }), "{e:?}");
-    step(Event::DeviceUnlocked);
-    let e = step(look);
+    let e = t.unlocked();
     assert!(matches!(e, Effect::Infer(_)), "decided again: {e:?}");
+    // SEC-17: the test ended here, one step before the gap. The tap was sent unasked.
+    assert_eq!(t.chooses().summary, t.asked.summary);
+    let e = t.yes();
+    assert!(is_tap(&e), "{e:?}");
+}
+
+/// SEC-17: the phone locks between the yes and the tap, in the second in which Jarvis looks
+/// once more. The yes to a sign-in is kept for the task, and it was used after the unlock, on
+/// whatever the owner had unlocked the phone for: they are asked again.
+#[test]
+fn a_lock_between_the_yes_and_the_tap_on_the_suggestion() {
+    let locks: [fn(&mut AtTheQuestion) -> Effect; 2] = [
+        |t| t.step(Event::DeviceLocked),
+        |t| {
+            let mut locked = Observation::new(t.world.screen());
+            locked.device_locked = true;
+            t.step(Event::Observed(locked))
+        },
+    ];
+    for lock in locks {
+        let mut t = AtTheQuestion::new();
+        let e = t.step(Event::phone_decision(true));
+        assert!(matches!(e, Effect::Observe { .. }), "{e:?}");
+        let e = lock(&mut t);
+        assert!(matches!(e, Effect::AwaitUnlock { .. }), "{e:?}");
+        let e = t.unlocked();
+        assert!(
+            matches!(&e, Effect::Confirm(q) if q.summary == t.asked.summary),
+            "{e:?}"
+        );
+        // That yes counts.
+        let e = t.yes();
+        assert!(is_tap(&e), "{e:?}");
+    }
+}
+
+/// The keyboard closed while the owner answered, so the cursor goes back into the field first,
+/// and there the phone locks. The yes has not been used either.
+#[test]
+fn a_lock_while_the_cursor_goes_back_for_an_approved_sign_in() {
+    let refused = || {
+        Event::ActResult(RunnerResult {
+            failure: Some(RunnerFailure::DeviceLocked),
+            ..RunnerResult::err("locked")
+        })
+    };
+    for after_the_tap in [false, true] {
+        let mut t = AtTheQuestion::new();
+        t.world.focus = None;
+        let mut e = t.yes();
+        // The screen may still be settling: Jarvis waits once and looks again.
+        while matches!(e, Effect::Act(RunnerCommand::Wait { .. })) {
+            t.step(Event::ActResult(RunnerResult::ok()));
+            e = t.look();
+        }
+        assert!(is_tap(&e), "the cursor: {e:?}");
+        if after_the_tap {
+            t.world.focus = Some(1);
+            let e = t.step(Event::ActResult(RunnerResult::ok()));
+            assert!(matches!(e, Effect::Observe { .. }), "{e:?}");
+            t.step(Event::DeviceLocked);
+        } else {
+            t.step(refused());
+            t.world.focus = Some(1);
+        }
+        let e = t.unlocked();
+        assert!(matches!(e, Effect::Infer(_)), "{e:?}");
+        assert_eq!(t.chooses().summary, t.asked.summary, "{after_the_tap}");
+    }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -2838,4 +2995,6 @@ fn the_same_in_one_conversation() {
     a_captcha_is_left_to_the_owner();
     a_tap_on_the_suggestion_that_is_never_answered();
     a_lock_at_the_tap_on_the_suggestion();
+    a_lock_between_the_yes_and_the_tap_on_the_suggestion();
+    a_lock_while_the_cursor_goes_back_for_an_approved_sign_in();
 }

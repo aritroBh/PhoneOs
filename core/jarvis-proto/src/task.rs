@@ -24,6 +24,9 @@ pub enum TaskOrigin {
     /// may mishear: for every gate this is treated at least as strictly as [`Self::Remote`]
     /// (its text is not the owner's words).
     Voice,
+    /// A step of a workflow that came from a file and that the owner has not looked at since
+    /// (`Workflow::from_file`): its text is whoever's made the file.
+    File,
 }
 
 impl TaskOrigin {
@@ -34,7 +37,7 @@ impl TaskOrigin {
     pub fn is_owner_words(self) -> bool {
         match self {
             TaskOrigin::Phone => true,
-            TaskOrigin::Remote | TaskOrigin::Voice => false,
+            TaskOrigin::Remote | TaskOrigin::Voice | TaskOrigin::File => false,
         }
     }
 }
@@ -55,6 +58,19 @@ pub struct TaskSpec {
     /// also when a learned routine did every step.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub wants_answer: bool,
+    /// When the owner asked for this, by the phone's calendar clock (milliseconds since 1970);
+    /// 0: not told, or nobody asked for it just now (a step of a workflow).
+    ///
+    /// The clock of the events starts anew with every run, so it cannot say how long ago the run
+    /// before ended. This one is only compared with the task log
+    /// (`jarvis_memory::TaskLog::just_before`): it can be set by hand, so nothing is timed by it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub asked_ms: u64,
+}
+
+/// For serde: a time that was not told is left out of the JSON.
+fn is_zero(ms: &u64) -> bool {
+    *ms == 0
 }
 
 impl TaskSpec {
@@ -65,6 +81,7 @@ impl TaskSpec {
             text: text.into(),
             origin: TaskOrigin::Phone,
             wants_answer: false,
+            asked_ms: 0,
         }
     }
 
@@ -79,6 +96,13 @@ impl TaskSpec {
     #[must_use]
     pub fn wanting_answer(mut self, wanted: bool) -> Self {
         self.wants_answer = wanted;
+        self
+    }
+
+    /// This task, asked for at `ms` (see [`TaskSpec::asked_ms`]).
+    #[must_use]
+    pub fn asked_at(mut self, ms: u64) -> Self {
+        self.asked_ms = ms;
         self
     }
 }

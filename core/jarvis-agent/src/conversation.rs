@@ -493,8 +493,10 @@ mod tests {
             action: action.to_owned(),
             result: prompt::RESULT_OK.to_owned(),
             change: None,
+            own_change: None,
             remark: String::new(),
             unsent: false,
+            form_waits: None,
             replayed: false,
         }
     }
@@ -502,6 +504,7 @@ mod tests {
     fn parts(screen: &CompactScreen) -> PromptParts<'_> {
         PromptParts {
             task: "t",
+            before: None,
             address: None,
             answers: &[],
             tools: Vec::new(),

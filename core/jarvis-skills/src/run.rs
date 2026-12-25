@@ -153,6 +153,10 @@ pub enum WorkflowEffect {
         /// The step means what is on the screen (`Step::RunTask::on_screen`). Otherwise the shell
         /// brings its own app to the front before the session's first look.
         on_screen: bool,
+        /// The workflow came from a file the owner has not looked at (`Workflow::from_file`):
+        /// `task` and the skill's values are not their words (`TaskOrigin::File`).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        from_file: bool,
     },
     /// Ask the owner a yes/no question; answer with `OwnerAnswered`, or with `NotAnswered`
     /// when no answer came in time.
@@ -552,10 +556,15 @@ impl WorkflowRun {
                     skill_id,
                     args,
                     on_screen,
-                } => match skill_session(skills, &skill_id, args, on_screen) {
-                    Ok(effect) => {
+                } => match skill_session(skills, &skill_id, args) {
+                    Ok((task, context)) => {
                         self.state = State::Session { step: index };
-                        return effect;
+                        return WorkflowEffect::StartSession {
+                            task,
+                            skill: Some(context),
+                            on_screen,
+                            from_file: self.workflow.from_file,
+                        };
                     }
                     Err(reason) => reason,
                 },
@@ -565,6 +574,7 @@ impl WorkflowRun {
                         task: text,
                         skill: None,
                         on_screen,
+                        from_file: self.workflow.from_file,
                     };
                 }
                 Step::AskOwner { question } => {
@@ -712,24 +722,19 @@ impl WorkflowRun {
     }
 }
 
-/// The `StartSession` for a skill step, resolved against the store as it is now, or why
-/// it cannot run.
+/// The task text and the context of a skill step's session, resolved against the store as it
+/// is now, or why it cannot run.
 fn skill_session(
     skills: &SkillStore,
     skill_id: &str,
     args: BTreeMap<String, String>,
-    on_screen: bool,
-) -> Result<WorkflowEffect, String> {
+) -> Result<(String, SkillContext), String> {
     let skill = skills
         .get(skill_id)
         .ok_or_else(|| format!("the skill \"{skill_id}\" does not exist"))?;
     let context = skill.context(args).map_err(|e| e.to_string())?;
     let task = skill.task_text(&context.args);
-    Ok(WorkflowEffect::StartSession {
-        task,
-        skill: Some(context),
-        on_screen,
-    })
+    Ok((task, context))
 }
 
 fn describe_condition(c: &Condition) -> String {

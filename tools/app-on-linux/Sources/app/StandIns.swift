@@ -171,7 +171,13 @@ enum InstallationReminders { static func plan(_ reminders: [Installation.Reminde
 
 // MARK: What lies over the screen
 
-@MainActor enum Presented { static var isQuestion: Bool { false } }
+@MainActor enum Presented {
+    static var isQuestion: Bool { false }
+    static var count: Int { 0 }
+}
+
+/// VoiceOver.
+func announce(_ text: String) {}
 
 // MARK: The phone test
 
@@ -212,7 +218,10 @@ struct GalleryStates {
     var regularTabs: Bool
     var demoSlow = false
     var ownerRefuses = false
+    var startsSoon = false
     var demoPictures = false
+    var isPictured = false
+    var device: DeviceState?
 
     init(arguments: [String]) { regularTabs = arguments.contains("-jarvis-regular-tabs") }
 

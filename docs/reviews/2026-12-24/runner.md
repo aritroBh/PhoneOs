@@ -7,12 +7,13 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 | TAP-1 | high | A command that was carried out is reported as refused when the phone locks right after it, so it runs a second time | fixed in `c2e3c3a` |
 | TAP-2 | medium | After Stop, or any abandoned call, Jarvis's runner stays busy until the old call ends: new connections are refused and the next task fails | fixed in `c2e3c3a` |
 | TAP-3 | medium | A long text is reported as failed while the phone is still typing it, and its Return is never pressed | fixed in `9c4b2ca`: a text goes out in pieces of at most 150 characters; not tried on a phone |
-| TAP-4 | medium | On a turned phone the picture sent to the vision model lies on its side while the tree and the taps are landscape | wrong today: no picture reaches a model in this app (second reader). Built for the day one does: the runner turns the picture upright; its simulator test has not run yet |
+| TAP-4 | medium | On a turned phone the picture sent to the vision model lies on its side while the tree and the taps are landscape | wrong today: no picture reaches a model in this app (second reader). Built for the day one does: the runner turns the picture upright; `TouchTests.testPictures` passed on iOS 26.5 (run 51719784390) |
 | TAP-5 | medium | The text runner keeps the screen size of its first screenshot after the phone is turned: half the screen is invisible and scrolling misses | fixed: the size comes with every tree, and LoopCtrl forgets its own when the phone was turned |
 | TAP-6 | medium | A refusal of the text runner that only mentions a lock is taken for a locked phone: Jarvis presses Home about a hundred times until the time limit and asks the owner to unlock an unlocked phone | fixed in `c2e3c3a` |
-| TAP-7 | low | "Show the real screen when Jarvis asks" never shows a screenshot with Jarvis's own runner, because its observations never say the phone is unlocked | built: every look says the lock state. The core asks for a picture only for a model that reads them, and none does, so the switch is hidden until then |
+| TAP-7 | low | "Show the real screen when Jarvis asks" never shows a screenshot with Jarvis's own runner, because its observations never say the phone is unlocked | fixed: every look says the lock state (`TouchTests.testPictures`, iOS 26.5, run 51719784390). The core asks for a picture only for a model that reads them, and none does, so the switch is hidden until then |
 | TAP-8 | low | Typing can still start after the runner has already answered that it failed, or after Stop | fixed: a permit is taken directly before every event and given up when the command's time is over or its client is gone; whoever comes first decides (the runner's part is Mac code) |
 | TAP-9 | low | The parts of one look are read one after the other and never compared: a denied app's screen can go to the model under another app's name | built: the text runner reads the tree of the app it named; Jarvis's own runner compares the app before and after a picture and looks again when it changed (its simulator test has not run yet) |
+| RUN-24 | high | On iOS 27.2 the runner never reads through the direct request: its time limit is said not to hold, so every tree comes from `snapshot()`, which fails on deep pages and waits as long as an app hangs | built: both sides of the limit are set, and without one the request is used all the same; its simulator test on iOS 27 has not run yet |
 
 ## TAP-1. A command that was carried out is reported as refused when the phone locks right after it, so it runs a second time
 
@@ -189,6 +190,18 @@ The model typing the same text a second time is normally prevented by the fresh 
 **Trace.** LoopCtrlRunner.swift:78 -> :92 -> :135 with LoopCtrlAPI.swift:97-100. LoopCtrl's source: `cmd.bundleId ?? resolveForegroundBundleId()` at the time of the call (ActionHandler.swift:4451). Core: `check_app` at session.rs, around :1122-1130, compares only the reported id.
 
 Touches are protected by `FrontAppGuard` (PhoneRunner.swift:154-181), reading is not; the Known gaps speak only of touches. The window is short: some tens of milliseconds for the tree, up to the length of one tree read for the picture. Traced by reading; LoopCtrl never ran on a device here.
+
+## RUN-24. On iOS 27.2 the runner never reads through the direct request
+
+`Shell/App/RunnerXCUITest/DirectTree.swift`, `endRequests(after:)`, high; found by run 51694700935 (`dab82396`, Xcode 27.2)
+
+**What happens.** Every look says "the direct request for a tree is not used (the screen could not be read (no time limit)); snapshot() has no time limit". The names and types of the request are all there, only the check of its time limit says no. With `snapshot()` IPH-3 and IPH-7 are open again on the version the owner's phone runs: a button inside ninety views cannot be read (`kAXErrorIllegalArgument`), and an app that hangs holds the look.
+
+**Why.** Xcode 27's XCTest keeps the limit in two places: `_setAXTimeout:error:` sets it on iOS's side, and the runner's own side has another, 60 s by default, with the functions `_XCTAXIPCTimeout` and `_XCTSetAXIPCTimeout` (found with the same Xcode by [iphone-use](https://github.com/leeguooooo/iphone-use/blob/main/docs/qa/2026-11-30-ax-timeout.md)). The runner set the first and read the second back. Which side said no is an assumption until a run says it: the error was dropped.
+
+**Fix.** Both sides are set, the runner's own only for the length of a tree. A look says once when the limit may not hold: what iOS answered, by the error's domain and codes, and both numbers (`RequestLimit`). The request is used without a limit too, because it reads what `snapshot()` cannot; an app that hangs is then left from outside after 25 s (`RunnerCalls`).
+
+**Test.** `RequestLimitTests`; on a Mac `DirectTreeTests`: the limit holds, ninety views, an app that hangs. It also prints XCTest's own names for time limits.
 
 ## Suspicions that turned out to be handled
 

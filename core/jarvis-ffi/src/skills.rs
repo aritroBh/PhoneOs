@@ -13,11 +13,14 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use jarvis_memory::{MemoryStore, Request};
+use jarvis_skills as sk;
 use jarvis_skills::{Ambiguity, SkillError, SkillStore, Upsert};
 
 use crate::error::JarvisError;
 use crate::guard::guarded;
-use crate::types::{Skill, SkillContext, SkillKind, SkillMatch, SkillMatchResult};
+use crate::types::{
+    Skill, SkillContext, SkillKind, SkillMatch, SkillMatchResult, SkillParam, SkillValuesProblem,
+};
 
 struct Inner {
     store: SkillStore,
@@ -38,6 +41,33 @@ fn skill_error(e: SkillError) -> JarvisError {
 
 fn to_btree(args: HashMap<String, String>) -> BTreeMap<String, String> {
     args.into_iter().collect()
+}
+
+/// Why a skill that asks for `params` would not take `values`, or `nil` when it would (whether
+/// it is there and switched on is another question). Ask before starting it: what is missing is
+/// still the owner's to fill in.
+#[uniffi::export]
+pub fn skill_values_problem(
+    params: Vec<SkillParam>,
+    values: HashMap<String, String>,
+) -> Result<Option<SkillValuesProblem>, JarvisError> {
+    guarded("skill_values_problem", || {
+        let skill = jarvis_skills::Skill {
+            params: params.into_iter().map(Into::into).collect(),
+            ..Default::default()
+        };
+        match skill.checked_args(to_btree(values)) {
+            Ok(_) => Ok(None),
+            Err(SkillError::MissingParams { params, .. }) => {
+                Ok(Some(SkillValuesProblem::Missing { names: params }))
+            }
+            Err(SkillError::ArgTooLong { arg, max }) => Ok(Some(SkillValuesProblem::TooLong {
+                name: arg,
+                limit: u32::try_from(max).unwrap_or(u32::MAX),
+            })),
+            Err(e) => Err(skill_error(e)),
+        }
+    })
 }
 
 impl JarvisSkills {
@@ -241,6 +271,14 @@ impl JarvisSkills {
                 .map_err(skill_error)
         })
     }
+}
+
+/// The skills Jarvis comes with (kind `builtIn`), for a store that is new.
+#[uniffi::export]
+pub fn built_in_skills() -> Result<Vec<Skill>, JarvisError> {
+    guarded("built_in_skills", || {
+        Ok(sk::built_in_skills().into_iter().map(Into::into).collect())
+    })
 }
 
 /// For each of `tasks` that a learned flow of `memory_json` would do: that flow's id.

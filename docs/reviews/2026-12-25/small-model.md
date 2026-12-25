@@ -20,15 +20,15 @@ The core is held to a grammar already, so a model cannot name an element that is
 |---|---|---|---|
 | SMA-1 | high | The grammar offers the same element numbers to every action: `type` can name a button, `tap` a greyed-out control, `clear` an empty field | fixed in `032c6f09` |
 | SMA-2 | high | A step that changed nothing stays on offer, is chosen again and ends the run as "Stuck" | fixed in `f3bc3a77` |
-| SMA-3 | high | What the pressed control did is lost when much else changed: "ok; screen changed: 0 new, 7 gone" after Wi-Fi went off, so it is switched on again | open |
-| SMA-4 | medium | The owner is asked again and again in other words, right after an answer | open |
-| SMA-5 | medium | A switch this run has set is set back by the same run, with a question to the owner each time | open |
-| SMA-6 | medium | A greyed-out Send says only "is disabled", not what is missing: a name typed into "To:" that is no recipient yet | open |
+| SMA-3 | high | What the pressed control did is lost when much else changed: "ok; screen changed: 0 new, 7 gone" after Wi-Fi went off, so it is switched on again | fixed in `d36ade22` |
+| SMA-4 | medium | The owner is asked again and again in other words, right after an answer | fixed in `3030a56a` |
+| SMA-5 | medium | A switch this run has set is set back by the same run, with a question to the owner each time | fixed in `738f07df` |
+| SMA-6 | medium | A greyed-out Send says only "is disabled", not what is missing: a name typed into "To:" that is no recipient yet | fixed in `8bcc5bc8` |
 | SMA-7 | medium | A value typed into a picker wheel is refused; both models do it, and nothing tells them how else | open |
 | SMA-8 | medium | "Done" is taken although the text the run typed still stands unsent in front of it | open |
 | SMA-9 | low | A statement as a question to the owner: `ask_user "The iOS version on this phone is 26.5."` | open |
 | SMA-10 | medium | The everyday phone lacks what a real iPhone does: "Today" in Reminders opens a menu, the Home Screen's search does nothing, a search in Messages without a hit shows nothing, holding a row opens no menu | fixed in `ef669a5a`; what still differs is listed in core/jarvis-sim/README.md |
-| SMA-11 | medium | Nobody has measured the everyday tasks with the native tools (calendar, reminders, contacts, alarms), which an owner can switch on | open |
+| SMA-11 | medium | Nobody has measured the everyday tasks with the native tools (calendar, reminders, contacts, alarms), which an owner can switch on | ready in `2aab5f35`, not measured yet: copy `tools/prompt-eval/plan-tools.json` over `plan.json` to start it |
 
 ## SMA-1: what cannot work is still offered
 

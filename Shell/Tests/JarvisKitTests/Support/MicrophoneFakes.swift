@@ -102,6 +102,8 @@ final class KeptRecogniser: SpeechRecognizing {
     private let stream: AsyncStream<SpeechRecognitionEvent>
     private let sink: AsyncStream<SpeechRecognitionEvent>.Continuation
     private let current = Mutex<Run?>(nil)
+    /// What iOS allows now.
+    let allowed = Mutex(VoiceReadiness.ready)
     /// Every recognition started, in order.
     let started = Mutex<[UInt64]>([])
 
@@ -110,7 +112,8 @@ final class KeptRecogniser: SpeechRecognizing {
         (stream, sink) = AsyncStream.makeStream(of: SpeechRecognitionEvent.self)
     }
 
-    func isAvailable() async -> Bool { true }
+    func isAvailable() async -> Bool { await readiness() == .ready }
+    func readiness() async -> VoiceReadiness { allowed.withLock { $0 } }
     func events() -> AsyncStream<SpeechRecognitionEvent> { stream }
     func start(id: UInt64) async {
         let run = Run(id)

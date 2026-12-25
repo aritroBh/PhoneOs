@@ -434,6 +434,67 @@ fn step_results_say_what_changed() {
     assert_eq!(count.get(), 1);
 }
 
+/// A router app: the switch, and the networks that go with it.
+fn radio(on: bool, title: &str) -> Screen {
+    let mut kids = vec![
+        text(title, rect(120.0, 70.0, 200.0, 30.0)),
+        node(Role::Switch, "Wi-Fi", rect(312.0, 160.0, 51.0, 31.0)).with_value(if on {
+            "1"
+        } else {
+            "0"
+        }),
+    ];
+    for n in (0u32..7).filter(|_| on) {
+        let y = 220.0 + 60.0 * f64::from(n);
+        let frame = rect(16.0, y, 361.0, 44.0);
+        kids.push(node(Role::Cell, &format!("Network {n}"), frame));
+    }
+    screen("com.example.router", "Router", root("Router", kids), false)
+}
+
+/// SMA-3. The run that lost Wi-Fi read "screen changed: 0 new, 7 gone" and turned it on again.
+/// Now the step says what became of the switch, in a whole prompt and in the turn of a
+/// conversation, whose rows show the rest; and also when the page has another title with it.
+#[test]
+fn what_became_of_the_pressed_control_is_always_said() {
+    for (conversing, title, rest) in [
+        (false, "Networks", "; 7 gone"),
+        (false, "Not connected", "; now in Router > Not connected"),
+        (true, "Networks", ""),
+        (true, "Not connected", ""),
+    ] {
+        let task = TaskSpec::new("t", "Turn the radio off");
+        let mut session = Session::new(config(), task, MemoryStore::new());
+        if conversing {
+            session = session.conversing();
+        }
+        let mut shown = radio(true, "Networks");
+        let mut event = Event::Start;
+        let mut prompts = Vec::new();
+        for now in 0..40 {
+            event = match session.step(TimedEvent::new(1_000 + 50 * now, event)) {
+                Effect::Observe { .. } => Event::Observed(Observation::new(shown.clone())),
+                Effect::Infer(request) => {
+                    prompts.push(request.user);
+                    if prompts.len() == 2 {
+                        break;
+                    }
+                    let text = tap("Wi-Fi", &shown);
+                    Event::ModelOutput(jarvis_proto::ModelOutput { text })
+                }
+                Effect::Confirm(_) => Event::phone_decision(true),
+                Effect::Act(_) => {
+                    shown = radio(false, title);
+                    Event::ActResult(jarvis_proto::RunnerResult::ok())
+                }
+                other => panic!("{other:?}"),
+            };
+        }
+        let line = format!("\"Wi-Fi\" -> ok; changed: Switch \"Wi-Fi\" on -> off{rest}\n");
+        assert!(prompts[1].contains(&line), "{line}\n{}", prompts[1]);
+    }
+}
+
 /// Model evaluation finding 1 ("Why tasks failed"): "Add to Cart" tapped 8 to 10 times. Now
 /// the third time draws a warning with what changed since the first, the fifth a last
 /// warning, and choosing it a sixth time ends the session as stuck.
@@ -1410,5 +1471,132 @@ fn runner_text_names_no_back_button() {
             panic!("the model is asked");
         };
         assert!(request.user.contains(line), "{}", request.user);
+    }
+}
+
+/// A new message: who it goes to, the people that fit what was typed there, the text, and Send,
+/// which is grey until somebody is chosen.
+fn new_message(to: &str, chosen: bool, text_typed: &str) -> Screen {
+    let field = |role, label: &str, value: &str, y| {
+        let mut f = node(role, label, rect(60.0, y, 280.0, 40.0));
+        f.value = (!value.is_empty()).then(|| value.to_owned());
+        f
+    };
+    let mut kids = vec![text("New Message", rect(130.0, 70.0, 140.0, 30.0))];
+    if chosen {
+        kids.push(node(
+            Role::Button,
+            "Sam Carter",
+            rect(60.0, 120.0, 200.0, 40.0),
+        ));
+    } else {
+        kids.push(field(Role::TextField, "To:", to, 120.0));
+        let people = [
+            "Sam Carter, mobile",
+            "Samira Haddad, mobile",
+            "Lena Fischer, mobile",
+        ];
+        let fits = |p: &&str| !to.is_empty() && p.to_lowercase().contains(&to.to_lowercase());
+        for (p, y) in people.into_iter().filter(fits).zip([200.0, 260.0]) {
+            kids.push(node(Role::Cell, p, rect(0.0, y, 393.0, 52.0)));
+        }
+    }
+    kids.push(field(Role::TextView, "Message", text_typed, 700.0));
+    if !text_typed.is_empty() {
+        let mut send = node(Role::Button, "Send", rect(345.0, 700.0, 40.0, 40.0));
+        send.enabled = chosen;
+        kids.push(send);
+    }
+    screen(
+        "com.apple.MobileSMS",
+        "Messages",
+        root("Messages", kids),
+        false,
+    )
+}
+
+/// The phone on [`new_message`]: what is typed goes into the field that was tapped, and a tap on
+/// a person chooses them.
+fn message_phone() -> Phone {
+    let (mut to, mut chosen, mut body, mut in_body) = (String::new(), false, String::new(), false);
+    Phone::new(new_message("", false, ""), move |cmd, s: &Screen| {
+        match cmd {
+            RunnerCommand::TypeText { text, .. } if in_body => body.push_str(text),
+            RunnerCommand::TypeText { text, .. } => to.push_str(text),
+            _ if taps(cmd, s, "Message") => in_body = true,
+            _ if taps(cmd, s, "To:") => in_body = false,
+            _ if taps(cmd, s, "Sam Carter, mobile") => chosen = true,
+            _ => return Transition::Stay,
+        }
+        let mut now = new_message(&to, chosen, &body);
+        let label = if in_body { "Message" } else { "To:" };
+        let kids = &mut now.root.children[0].children;
+        for k in kids.iter_mut().filter(|k| k.role.is_text_input()) {
+            k.focused = k.label.as_deref() == Some(label);
+        }
+        now.keyboard_visible = true;
+        Transition::Go(now)
+    })
+}
+
+/// SMA-6. Seen: "Sam" typed into "To:", the text typed, and "is disabled" seven times for a tap on
+/// Send. The refusal says what is missing, as far as the page shows it; and so does the typing
+/// before it, since a model held to the grammar cannot choose a greyed-out button any more.
+#[test]
+fn a_greyed_out_button_says_what_it_waits_for() {
+    let into = |label: &str, text: &str, s: &Screen| {
+        let at = index_of(s, label);
+        format!("{{\"action\":\"type\",\"element\":{at},\"text\":\"{text}\"}}")
+    };
+    let play = |script: &[&str]| {
+        let script = Script::model(&[script, &[DONE]].concat()).decisions(&[true; 9]);
+        run(
+            config(),
+            "Tell Sam: late",
+            MemoryStore::new(),
+            message_phone(),
+            script,
+        )
+    };
+    // The name is typed, not chosen.
+    let r = play(&[
+        &into("To:", "Sam", &new_message("", false, "")),
+        &into("Message", "late", &new_message("Sam", false, "")),
+        &tap("Send", &new_message("Sam", false, "late")),
+        &tap("Sam Carter, mobile", &new_message("Sam", false, "late")),
+        &tap("Send", &new_message("Sam", true, "late")),
+    ]);
+    let choose = |q: &str| {
+        format!("{q}Sam{q} in {q}To:{q} is only typed, choose the right one from the list\n")
+    };
+    let typed =
+        "\"late\" -> ok; field now \"late\"; new Button \"Send\"; not sent or submitted yet";
+    for (request, line) in [
+        (
+            2,
+            format!("{typed}; \"Send\" is disabled; {}", choose("\"")),
+        ),
+        (3, format!("element 6 is disabled; {}", choose("'"))),
+    ] {
+        let user = &r.requests[request].user;
+        assert!(user.contains(&line), "{line}\n{user}");
+    }
+    // Before that nothing was greyed out, and once a person is chosen nothing is missing.
+    for request in [1, 4, 5] {
+        let user = &r.requests[request].user;
+        let newest = user.lines().rfind(|l| l.contains(" -> ")).unwrap();
+        assert!(!newest.contains("only typed"), "{newest}");
+    }
+    // Nobody named at all.
+    let r = play(&[
+        &into("Message", "late", &new_message("", false, "")),
+        &tap("Send", &new_message("", false, "late")),
+    ]);
+    for (request, line) in [
+        (1, "\"Send\" is disabled; still empty: \"To:\"\n"),
+        (2, "element 4 is disabled; still empty: 'To:'\n"),
+    ] {
+        let user = &r.requests[request].user;
+        assert!(user.contains(line), "{line}\n{user}");
     }
 }

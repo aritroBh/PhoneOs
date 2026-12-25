@@ -1760,13 +1760,16 @@ impl From<p::TaskSpec> for TaskSpec {
             text,
             origin,
             wants_answer,
+            asked_ms,
         } = v;
         TaskSpec {
             id,
             text,
             remote: origin == p::TaskOrigin::Remote,
             voice: origin == p::TaskOrigin::Voice,
+            from_file: origin == p::TaskOrigin::File,
             wants_answer,
+            asked_ms,
         }
     }
 }
@@ -1779,15 +1782,20 @@ impl From<TaskSpec> for p::TaskSpec {
             remote,
             voice,
             wants_answer,
+            from_file,
+            asked_ms,
         } = v;
         p::TaskSpec {
             id,
             text,
             wants_answer,
+            asked_ms,
             origin: if remote {
                 p::TaskOrigin::Remote
             } else if voice {
                 p::TaskOrigin::Voice
+            } else if from_file {
+                p::TaskOrigin::File
             } else {
                 p::TaskOrigin::Phone
             },
@@ -1903,6 +1911,8 @@ impl From<p::SkillContext> for SkillContext {
             confine_to_apps,
             tools,
             args,
+            from_file,
+            not_owners_words,
         } = v;
         SkillContext {
             id,
@@ -1912,6 +1922,8 @@ impl From<p::SkillContext> for SkillContext {
             confine_to_apps,
             args: args.into_iter().collect(),
             tools,
+            from_file,
+            not_owners_words,
         }
     }
 }
@@ -1926,6 +1938,8 @@ impl From<SkillContext> for p::SkillContext {
             confine_to_apps,
             args,
             tools,
+            from_file,
+            not_owners_words,
         } = v;
         p::SkillContext {
             id,
@@ -1935,6 +1949,8 @@ impl From<SkillContext> for p::SkillContext {
             confine_to_apps,
             tools,
             args: args.into_iter().collect(),
+            from_file,
+            not_owners_words,
         }
     }
 }
@@ -2008,6 +2024,7 @@ impl From<sk::Skill> for Skill {
             updated_ms,
             runs,
             last_run_ms,
+            from_file,
         } = v;
         Skill {
             id,
@@ -2026,6 +2043,7 @@ impl From<sk::Skill> for Skill {
             updated_ms,
             runs,
             last_run_ms,
+            from_file,
         }
     }
 }
@@ -2049,6 +2067,7 @@ impl From<Skill> for sk::Skill {
             updated_ms,
             runs,
             last_run_ms,
+            from_file,
         } = v;
         sk::Skill {
             id,
@@ -2067,6 +2086,7 @@ impl From<Skill> for sk::Skill {
             updated_ms,
             runs,
             last_run_ms,
+            from_file,
         }
     }
 }
@@ -2349,6 +2369,7 @@ impl From<sk::Workflow> for Workflow {
             runs,
             last_run_ms,
             last_outcome,
+            from_file,
         } = v;
         Workflow {
             id,
@@ -2362,6 +2383,7 @@ impl From<sk::Workflow> for Workflow {
             runs,
             last_run_ms,
             last_outcome: last_outcome.map(Into::into),
+            from_file,
         }
     }
 }
@@ -2380,6 +2402,7 @@ impl From<Workflow> for sk::Workflow {
             runs,
             last_run_ms,
             last_outcome,
+            from_file,
         } = v;
         sk::Workflow {
             id,
@@ -2393,6 +2416,7 @@ impl From<Workflow> for sk::Workflow {
             runs,
             last_run_ms,
             last_outcome: last_outcome.map(Into::into),
+            from_file,
         }
     }
 }
@@ -2476,10 +2500,12 @@ impl From<sk::WorkflowEffect> for WorkflowEffect {
                 task,
                 skill,
                 on_screen,
+                from_file,
             } => WorkflowEffect::StartSession {
                 task,
                 skill: skill.map(Into::into),
                 on_screen,
+                from_file,
             },
             sk::WorkflowEffect::AskOwner { question } => WorkflowEffect::AskOwner { question },
             sk::WorkflowEffect::Notify { text, locked_text } => {
@@ -2500,10 +2526,12 @@ impl From<WorkflowEffect> for sk::WorkflowEffect {
                 task,
                 skill,
                 on_screen,
+                from_file,
             } => sk::WorkflowEffect::StartSession {
                 task,
                 skill: skill.map(Into::into),
                 on_screen,
+                from_file,
             },
             WorkflowEffect::AskOwner { question } => sk::WorkflowEffect::AskOwner { question },
             WorkflowEffect::Notify { text, locked_text } => {
@@ -2708,15 +2736,65 @@ impl TryFrom<DeviceInfo> for r::DeviceInfo {
 
 impl From<r::CatalogEntry> for CatalogEntry {
     fn from(v: r::CatalogEntry) -> Self {
-        let r::CatalogEntry { id, name, summary } = v;
-        CatalogEntry { id, name, summary }
+        let r::CatalogEntry {
+            id,
+            name,
+            summary,
+            params,
+        } = v;
+        CatalogEntry {
+            id,
+            name,
+            summary,
+            params: params.into_iter().map(Into::into).collect(),
+        }
     }
 }
 
 impl From<CatalogEntry> for r::CatalogEntry {
     fn from(v: CatalogEntry) -> Self {
-        let CatalogEntry { id, name, summary } = v;
-        r::CatalogEntry { id, name, summary }
+        let CatalogEntry {
+            id,
+            name,
+            summary,
+            params,
+        } = v;
+        r::CatalogEntry {
+            id,
+            name,
+            summary,
+            params: params.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<r::CatalogParam> for SkillParam {
+    fn from(v: r::CatalogParam) -> Self {
+        let r::CatalogParam {
+            name,
+            description,
+            required,
+        } = v;
+        SkillParam {
+            name,
+            description,
+            required,
+        }
+    }
+}
+
+impl From<SkillParam> for r::CatalogParam {
+    fn from(v: SkillParam) -> Self {
+        let SkillParam {
+            name,
+            description,
+            required,
+        } = v;
+        r::CatalogParam {
+            name,
+            description,
+            required,
+        }
     }
 }
 

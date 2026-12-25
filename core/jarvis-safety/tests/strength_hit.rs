@@ -184,6 +184,7 @@ fn a_bar_sits_at_the_nearer_edge() {
         node: 1,
         role: role.clone(),
         frame: Rect::new(0.0, y, 393.0, height),
+        page: None,
     };
     let tall = SYSTEM_BAR_MAX_BOTTOM_HEIGHT * SIZE.height;
     assert!(tall - 1.0 > SYSTEM_BAR_MIN_CAP);

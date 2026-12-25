@@ -627,6 +627,9 @@ pub(crate) struct ApprovalLook {
     /// The risk confirmation that was approved (`None` when only a first-use approval was
     /// asked).
     pub approved: Option<ConfirmRequest>,
+    /// The places on that screen (FLO-5: the exact digest leaves out where the cursor is, and
+    /// an address field with the cursor in it no longer says whose page is shown).
+    pub on: Vec<jarvis_safety::FlowContext>,
     /// Review pass 41 (e): another question follows this approval (`approved` is the one just
     /// answered): the action with the screen it was planned on. When that plan still holds on
     /// the fresh look, the question is composed there; `None`: the approved action itself

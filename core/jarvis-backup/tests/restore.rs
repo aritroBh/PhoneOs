@@ -16,14 +16,16 @@ use jarvis_memory::store::MAX_FLOWS;
 use jarvis_memory::{Flow, FlowAction, FlowStep, FlowText, MemoryStore};
 use jarvis_proto::Role;
 use jarvis_skills::{
-    Condition, Skill, SkillKind, SkillParam, SkillStore, Step, Trigger, Workflow, WorkflowStore,
-    MAX_SKILLS, MAX_WORKFLOWS,
+    built_in_skills, Condition, Skill, SkillKind, SkillParam, SkillStore, Step, Trigger, Workflow,
+    WorkflowStore, MAX_SKILLS, MAX_WORKFLOWS,
 };
 
-/// What makes a skill the skill it is.
+/// What makes a skill the skill it is. That it came from a file (SEC-5, since then marked) is
+/// no part of that: the same skill is on the phone without the mark.
 fn bare_skill(s: &Skill) -> Skill {
     Skill {
         enabled: false,
+        from_file: false,
         created_ms: 0,
         updated_ms: 0,
         runs: 0,
@@ -35,6 +37,7 @@ fn bare_skill(s: &Skill) -> Skill {
 fn bare_workflow(w: &Workflow) -> Workflow {
     Workflow {
         enabled: false,
+        from_file: false,
         created_ms: 0,
         updated_ms: 0,
         runs: 0,
@@ -1040,6 +1043,43 @@ fn a_phone_whose_own_store_cannot_be_read_is_not_touched() {
     }
 }
 
+/// A skill Jarvis comes with is still Jarvis's after the way through a file: its words do not
+/// become the owner's. What only says so is the owner's, and a skill of the owner's with the name
+/// of a built-in one comes back beside it.
+#[test]
+fn the_skills_jarvis_comes_with_stay_its_own() {
+    let mut old = empty_phone();
+    for skill in built_in_skills() {
+        old.skills.add(skill).unwrap();
+    }
+    let backup = backup_of(&old, 11);
+    let kinds = |phone: &Phone| -> Vec<SkillKind> {
+        built_in_skills()
+            .iter()
+            .map(|s| phone.skills.get(&s.id).unwrap().kind)
+            .collect()
+    };
+    let after = restored(&empty_phone(), &backup, EVERYTHING);
+    assert!(kinds(&after).iter().all(|k| *k == SkillKind::BuiltIn));
+    // Nor are they a file's (SEC-5): there is nothing to look at before one is switched on.
+    assert!(after.skills.list().iter().all(|s| !s.from_file));
+
+    let jarvis = built_in_skills().remove(0);
+    let name = "Set a timer".to_owned();
+    assert_eq!(jarvis.name, name);
+    let own = Skill {
+        id: SkillStore::new().unique_id(&name),
+        instructions: "Set it in the other clock.".to_owned(),
+        ..jarvis
+    };
+    let mut other = empty_phone();
+    other.skills.add(own.clone()).unwrap();
+    let after = restored(&old, &backup_of(&other, 12), EVERYTHING);
+    let back = after.skills.get(&own.id).unwrap();
+    assert_eq!((back.kind, back.from_file), (SkillKind::Written, true));
+    assert_eq!(kinds(&after), kinds(&old));
+}
+
 #[test]
 fn a_trigger_says_what_starts_a_workflow() {
     // The preview shows the trigger: it has to survive the way there.
@@ -1054,4 +1094,58 @@ fn a_trigger_says_what_starts_a_workflow() {
         .workflows
         .iter()
         .any(|l| l.workflow.trigger != Trigger::Manual));
+}
+
+/// SEC-5: nobody knows whose words a file holds. Everything it brings is marked, also when the
+/// file says otherwise, and a file made on this phone does not say it at all. What the phone has
+/// keeps the mark it has: the owner looks at a skill once.
+#[test]
+fn what_a_file_brings_is_marked_as_a_files() {
+    for seed in 0..60 {
+        let old = phone(seed);
+        let once = restored(&empty_phone(), &backup_of(&old, seed), EVERYTHING);
+        assert!(
+            once.skills.list().iter().all(|s| s.from_file),
+            "seed {seed}"
+        );
+        assert!(
+            once.workflows.list().iter().all(|w| w.from_file),
+            "seed {seed}"
+        );
+        // From there into the next file: no word of it.
+        for part in collect(&once).unwrap().parts {
+            assert!(!part.json.contains("from_file"), "{}", part.json);
+        }
+        // Looked at here, the same file brings nothing new and marks nothing again.
+        let mut seen = once.clone();
+        for skill in once.skills.list() {
+            let looked_at = Skill {
+                from_file: false,
+                ..skill.clone()
+            };
+            seen.skills.upsert(looked_at, NOW).unwrap();
+        }
+        let plan = backup_of(&old, seed).plan(&seen, NOW);
+        assert!(plan.skills.iter().all(|l| l.fate == Fate::Here));
+        let twice = restored(&seen, &backup_of(&old, seed), EVERYTHING);
+        assert!(twice.skills.list().iter().all(|s| !s.from_file));
+    }
+    let says_no = [
+        (
+            "skills",
+            1,
+            r#"{"skills":[{"id":"a","name":"A","from_file":false}]}"#,
+        ),
+        (
+            "workflows",
+            1,
+            r#"{"workflows":[{"id":"a","name":"A","steps":[{"type":"notify","text":"x"}],"from_file":false}]}"#,
+        ),
+    ];
+    let forged: Vec<_> = says_no
+        .iter()
+        .map(|(kind, version, json)| (*kind, *version, (*json).to_owned()))
+        .collect();
+    let plan = open_forged(&forged).unwrap().plan(&empty_phone(), NOW);
+    assert!(plan.skills[0].skill.from_file && plan.workflows[0].workflow.from_file);
 }

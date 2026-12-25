@@ -5,12 +5,14 @@
 //! sanitised, tool output and user answers are sanitised.
 
 use jarvis_proto::{Action, CompactScreen};
-use jarvis_safety::{redact, sanitize_screen_text_with_limit};
+use jarvis_safety::{redact_lines, sanitize_screen_text_with_limit};
 
 /// Characters of a label or text quoted in a history line.
 const QUOTE_CHARS: usize = 32;
 /// How the line of a step that opened a link begins ([`describe`]).
 pub(crate) const OPEN_URL: &str = "open_url ";
+/// How the line of a question of the model to the owner begins ([`describe`]).
+pub(crate) const ASK_USER: &str = "ask_user ";
 /// Steps shown in a prompt at most.
 pub(crate) const MAX_SHOWN: usize = 8;
 
@@ -23,10 +25,15 @@ pub(crate) struct Entry {
     pub result: String,
     /// What visibly changed (see `crate::changes`), when the step worked.
     pub change: Option<String>,
+    /// Of it, what became of the control the step was on: told also where a turn leaves the
+    /// other changes to the rows it shows.
+    pub own_change: Option<String>,
     /// What else there is to say, after the change (`(done 3 times in a row)`).
     pub remark: String,
     /// It typed a text that waits to be sent or submitted (told while it is the newest step).
     pub unsent: bool,
+    /// What the form it typed into still waits for (`crate::greyed`; told as long).
+    pub form_waits: Option<String>,
     /// The step came from a learned flow, not the model.
     pub replayed: bool,
 }
@@ -39,11 +46,16 @@ impl Entry {
             .any(|verb| self.action.starts_with(verb))
     }
 
-    /// How it went, as the model is told. `changes`: with what changed on the screen; a turn
-    /// that shows the changed rows themselves goes without.
+    /// How it went, as the model is told. `changes`: with all that changed on the screen; a
+    /// turn that shows the changed rows themselves says only what became of the control.
     pub(crate) fn outcome(&self, changes: bool) -> String {
         let mut out = self.result.clone();
-        if let Some(change) = self.change.as_ref().filter(|_| changes) {
+        let told = if changes {
+            &self.change
+        } else {
+            &self.own_change
+        };
+        if let Some(change) = told {
             out.push_str("; ");
             out.push_str(change);
         }
@@ -65,8 +77,10 @@ impl History {
             action,
             result: result.into(),
             change: None,
+            own_change: None,
             remark: String::new(),
             unsent: false,
+            form_waits: None,
             replayed,
         });
     }
@@ -76,10 +90,18 @@ impl History {
         self.entries.push(step);
     }
 
-    /// Marks the newest step ([`Entry::unsent`]).
-    pub(crate) fn mark_unsent(&mut self, unsent: bool) {
+    /// Says of the newest step what became of the control it was on ([`Entry::own_change`]).
+    pub(crate) fn mark_own_change(&mut self, own_change: Option<String>) {
+        if let Some(step) = self.entries.last_mut() {
+            step.own_change = own_change;
+        }
+    }
+
+    /// Marks the newest step ([`Entry::unsent`], [`Entry::form_waits`]).
+    pub(crate) fn mark_unsent(&mut self, unsent: bool, form_waits: Option<String>) {
         if let Some(step) = self.entries.last_mut() {
             step.unsent = unsent;
+            step.form_waits = form_waits;
         }
     }
 
@@ -102,7 +124,7 @@ impl History {
 
 /// Prompt-safe short text: redacted, sanitised, quotes turned into `'`, capped.
 pub(crate) fn clean(text: &str, max_chars: usize) -> String {
-    sanitize_screen_text_with_limit(&redact(text), max_chars).replace('"', "'")
+    sanitize_screen_text_with_limit(&redact_lines(text), max_chars).replace('"', "'")
 }
 
 fn quoted(text: &str) -> String {
@@ -167,7 +189,7 @@ pub(crate) fn describe(action: &Action, screen: &CompactScreen) -> String {
                 clean(&args.to_string(), 60)
             )
         }
-        Action::AskUser { question } => format!("ask_user {}", quoted(question)),
+        Action::AskUser { question } => format!("{ASK_USER}{}", quoted(question)),
         Action::Look => "look".to_owned(),
         Action::Done { summary } => format!("done {}", quoted(summary)),
         Action::Fail { reason } => format!("fail {}", quoted(reason)),

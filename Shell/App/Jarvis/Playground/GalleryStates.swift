@@ -41,12 +41,18 @@ struct GalleryStates {
     /// `-jarvis-remote-starts` (with `-jarvis-seed-remote-device`): every sheet has a button that
     /// lets the paired "Test Mac" start a task, as a device can at any time.
     var remoteStarts = false
+    /// `-jarvis-starts-soon`: every run's page counts down as before a run that nobody touched the
+    /// phone for, as long as a picture takes (5 s otherwise, `BackgroundRunning.startsAt`).
+    var startsSoon = false
     /// `-jarvis-ask-long-question`: Jarvis asks a question as long as the core's questions get, with
     /// no run behind it.
     var asksLongQuestion = false
     /// `-jarvis-long-tap-guard`: `strayTapGuard` holds back for 8 s, long enough for a test on a
     /// slow simulator to tap into it.
     var longTapGuard = false
+    /// `-jarvis-battery-low`: the battery is at 7 percent, without a charger.
+    /// `-jarvis-low-power-mode`: iOS saves power. `nil`: neither.
+    var device: DeviceState?
     /// `-jarvis-owner-refuses`: whatever takes the owner's check is refused (`PlaygroundOwnerCheck`).
     var ownerRefuses = false
     /// `-jarvis-camera <state>` (`PairingCameraState`): how the camera of the pairing scanner
@@ -68,8 +74,13 @@ struct GalleryStates {
         demoOwnerStep = arguments.contains("-jarvis-demo-owner-step")
         demoPictures = arguments.contains("-jarvis-demo-pictures")
         remoteStarts = arguments.contains("-jarvis-remote-starts")
+        startsSoon = arguments.contains("-jarvis-starts-soon")
         asksLongQuestion = arguments.contains("-jarvis-ask-long-question")
         longTapGuard = arguments.contains("-jarvis-long-tap-guard")
+        let (isLow, savesPower) = (arguments.contains("-jarvis-battery-low"), arguments.contains("-jarvis-low-power-mode"))
+        if isLow || savesPower {
+            device = DeviceState(batteryPercent: isLow ? 7 : 64, power: .battery, lowPowerMode: savesPower, freeBytes: nil, totalBytes: nil)
+        }
         ownerRefuses = arguments.contains("-jarvis-owner-refuses")
         if let option = arguments.firstIndex(of: "-jarvis-camera"), arguments.indices.contains(option + 1) {
             camera = PairingCameraState(rawValue: arguments[option + 1]) ?? .missing

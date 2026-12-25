@@ -24,6 +24,7 @@ What the app still lacked to be useful on a phone, each part built on its own ma
 - [~] First-run setup: what is missing, and a fix for each line
 - [~] A real model finishing 12 or more tasks in real iOS apps on the simulator: 2 of 15 in the first run (it counted 3, one was right for the wrong reason); its eleven findings are being fixed
 - [~] The same UI tests and tree probes on iOS 27, the version the owner's phone runs: 95 of 112 app tests passed on 27.2 (`dab8239`, 25 December); 13 of the 17 failures are fixed since, four have one cause in the runner (RUN-24) that is in work
+- [~] The app's UI tests on iOS 26.5: 106 of 116 passed (`5b18e88`, 25 December); seven of the ten failures are the runner's and in work (RUN-24, RUN-25, lists that run on, switches), three were the tests' own and are fixed
 - [x] Fuzzing of every parser (16 targets, 72 million inputs), 1.76 million random sessions with faults, sanitizers; the weekly GitHub run has not been green yet
 - [x] Mutation testing of the core: does a test fail when a line is broken (`docs/TEST-STRENGTH.md`)
 - [x] Every assumption about a real iPhone researched and attacked; twelve areas outside the gate reviewed

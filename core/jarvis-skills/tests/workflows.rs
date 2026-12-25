@@ -16,8 +16,8 @@ use jarvis_proto::OutcomeStatus;
 use jarvis_skills::schedule::{MINUTES_PER_DAY, MINUTES_PER_WEEK};
 use jarvis_skills::{
     is_due, minutes_since_last, minutes_until_next, Awaiting, Condition, OnFailure, RunError,
-    RunLimits, Schedule, SkillError, Step, Trigger, Weekday, Workflow, WorkflowEffect,
-    WorkflowEvent, WorkflowOutcome, WorkflowRun, WorkflowStatus, WorkflowStore,
+    RunLimits, Schedule, Skill, SkillError, SkillStore, Step, Trigger, Weekday, Workflow,
+    WorkflowEffect, WorkflowEvent, WorkflowOutcome, WorkflowRun, WorkflowStatus, WorkflowStore,
 };
 
 fn args(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
@@ -149,6 +149,7 @@ fn a_full_run_emits_each_effect_in_order() {
             task: "Turn on Bluetooth".into(),
             skill: None,
             on_screen: false,
+            from_file: false,
         }
     );
     assert_eq!(
@@ -1515,6 +1516,84 @@ fn a_step_that_means_the_screen_says_so() {
             on_screen: false
         }
     );
+}
+
+/// SEC-5: the words of a workflow from a file are its maker's until the owner has looked at them.
+/// Every session of its run says so; a skill it uses keeps its own mark.
+#[test]
+fn a_run_says_that_its_words_are_from_a_file() {
+    let mut skills = SkillStore::new();
+    for (id, from_file) in [("own", false), ("theirs", true)] {
+        let skill = Skill {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            instructions: "Be quick.".to_owned(),
+            from_file,
+            ..Skill::default()
+        };
+        skills.add(skill).unwrap();
+    }
+    let use_skill = |id: &str| Step::RunSkill {
+        skill_id: id.to_owned(),
+        args: BTreeMap::new(),
+        on_screen: false,
+    };
+    let steps = vec![
+        Step::RunTask {
+            text: "Write to Ana".to_owned(),
+            on_screen: false,
+        },
+        use_skill("own"),
+        use_skill("theirs"),
+    ];
+    for marked in [false, true] {
+        let workflow = Workflow {
+            id: "evening".to_owned(),
+            name: "Evening".to_owned(),
+            steps: steps.clone(),
+            from_file: marked,
+            ..Workflow::default()
+        };
+        let mut run = WorkflowRun::new(workflow, RunLimits::default());
+        let mut event = WorkflowEvent::Start;
+        for of_the_skill in [None, Some(false), Some(true)] {
+            let effect = run.step(1, event, &skills).unwrap();
+            let WorkflowEffect::StartSession {
+                skill, from_file, ..
+            } = effect
+            else {
+                panic!("{effect:?}")
+            };
+            assert_eq!(from_file, marked);
+            assert_eq!(skill.map(|s| s.from_file), of_the_skill);
+            event = WorkflowEvent::SessionFinished {
+                status: OutcomeStatus::Success,
+                summary: String::new(),
+            };
+        }
+    }
+}
+
+/// An entry without the field, as every version before wrote it, is the owner's own; the field is
+/// written only when it says something, and it is no unknown one.
+#[test]
+fn the_mark_of_a_file_is_kept_and_an_old_entry_has_none() {
+    let skills = |mark: &str| format!(r#"{{"skills":[{{"id":"a","name":"A"{mark}}}]}}"#);
+    let step = r#""steps":[{"type":"notify","text":"x"}]"#;
+    let workflows =
+        |mark: &str| format!(r#"{{"workflows":[{{"id":"a","name":"A",{step}{mark}}}]}}"#);
+    for (mark, from_file) in [("", false), (r#","from_file":true"#, true)] {
+        let (s, issues) = SkillStore::from_json_with_issues(&skills(mark)).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+        assert_eq!(s.get("a").unwrap().from_file, from_file);
+        assert_eq!(s.to_json().unwrap().contains("from_file"), from_file);
+        let again = SkillStore::from_json(&s.to_json().unwrap()).unwrap();
+        assert_eq!(again.get("a").unwrap().from_file, from_file);
+        let (w, issues) = WorkflowStore::from_json_with_issues(&workflows(mark)).unwrap();
+        assert!(issues.is_empty(), "{issues:?}");
+        assert_eq!(w.get("a").unwrap().from_file, from_file);
+        assert_eq!(w.to_json().unwrap().contains("from_file"), from_file);
+    }
 }
 
 // ---- a notification that says what came out (GAP-1) -------------------------------------------

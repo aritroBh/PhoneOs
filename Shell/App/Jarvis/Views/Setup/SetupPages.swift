@@ -13,6 +13,8 @@ struct SetupPageSheet: View {
             closable(SetupPageView(page: page))
                 .navigationDestination(for: SetupPage.self) { closable(SetupPageView(page: $0)) }
         }
+        .questionWaits()
+        .saysRefusedChanges()
         .environment(\.openSetupPage, { path.append($0) })
         .presentationBackground(Theme.sheet)
         .presentationDragIndicator(.visible)

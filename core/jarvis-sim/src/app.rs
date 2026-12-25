@@ -160,6 +160,23 @@ pub struct AppDef {
     /// iOS 26 look: what of its contents the system's search finds.
     #[serde(default)]
     pub finds: Vec<FindDef>,
+    /// A second app that shows the same data.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub twin: Option<TwinDef>,
+}
+
+/// An app that has everything of another one but its tab bar: Contacts beside Phone.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TwinDef {
+    /// Short name, for icons and `launch`.
+    pub id: String,
+    /// Bundle id reported to the agent.
+    pub bundle_id: String,
+    /// Display name.
+    pub name: String,
+    /// Screen shown first.
+    pub start: String,
 }
 
 /// Contents of an app the system's search shows, one row for every item of a list that
@@ -429,6 +446,10 @@ pub enum Effect {
         to: String,
         /// Value template.
         value: Value,
+        /// The field the list is in the order of (a calendar's `start`): the value goes before
+        /// the first item that comes after it. None: to the end.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<String>,
     },
     /// Remove a list item by position.
     Remove {

@@ -147,7 +147,9 @@ public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
 
     /// Whether the summary says more than the status above it: the answer to a question, what was
     /// done, or why it did not work out.
-    public var hasAnswer: Bool {
+    public var hasAnswer: Bool { Self.isAnswer(summary) }
+
+    static func isAnswer(_ summary: String) -> Bool {
         !["", "Done", "Done.", "Done (saved routine)."].contains(summary.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 

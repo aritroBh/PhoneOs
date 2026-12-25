@@ -35,4 +35,12 @@ pub struct SkillContext {
     pub tools: Vec<String>,
     /// Parameter values captured from the request (`{contact}` -> `mom`).
     pub args: BTreeMap<String, String>,
+    /// The skill came from a file and the owner has not looked at its words since: until then
+    /// they are not the owner's (`Skill::from_file` of `jarvis-skills`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub from_file: bool,
+    /// The owner has not written the instructions: the skill comes with Jarvis. They guide the
+    /// model like any others, but nothing counts as the owner's wish because it stands in them:
+    /// not a text to type, not a link, not a sign-in.
+    pub not_owners_words: bool,
 }

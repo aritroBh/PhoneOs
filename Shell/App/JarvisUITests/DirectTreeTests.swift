@@ -1,3 +1,4 @@
+import ObjectiveC
 import XCTest
 import JarvisCore
 import JarvisKit
@@ -69,14 +70,40 @@ final class DirectTreeTests: QATestCase {
         XCTFail("\(what) never stood still", file: file, line: line)
     }
 
+    /// XCTest's own names for its time limits, for whoever has to look for a new one.
+    @MainActor
+    private static func namesOfLimits() -> [String] {
+        var names: [String] = []
+        var type: AnyClass? = PrivateCalls.client().flatMap { object_getClass($0.client) }
+        while let now = type, now != NSObject.self {
+            var count: UInt32 = 0
+            let methods = class_copyMethodList(now, &count)
+            defer { free(methods) }
+            for i in 0..<Int(count) {
+                guard let method = methods?[i] else { continue }
+                let name = NSStringFromSelector(method_getName(method))
+                guard name.lowercased().contains("timeout") else { continue }
+                names.append("\(now) \(name) \(method_getTypeEncoding(method).map { String(cString: $0) } ?? "")")
+            }
+            type = class_getSuperclass(now)
+        }
+        let own = PrivateCalls.limit("_XCTAXIPCTimeout", "_XCTSetAXIPCTimeout")
+        return names.sorted() + ["_XCTAXIPCTimeout: \(own.map { "\($0.read())" } ?? "missing")"]
+    }
+
     @MainActor
     func testItTellsWhatSnapshotTells() async throws {
         executionTimeAllowance = 300
+        print("DirectTree: XCTest's time limits: \(Self.namesOfLimits().joined(separator: "; "))")
         let app = launchPlayground()
         let runner = XCUITestPhoneRunner()
         runner.noteActivated(Self.appBundleId)
         try await compare(Self.appBundleId, runner, "a list")
-        XCTAssertTrue(runner.readsDirectly, "the direct request is not used")
+        // The notes say why not, when it is not used.
+        let notes = try await runner.snapshot(includeScreenshot: false).notes
+        XCTAssertTrue(runner.readsDirectly, "the direct request is not used: \(notes)")
+        print("DirectTree: \(String(describing: runner.requestLimit)), notes \(notes)")
+        XCTAssertEqual(runner.requestLimit?.holds, true, runner.requestLimit?.note ?? "no limit was set")
         app.buttons["playground.toggles"].firstMatch.tap()
         XCTAssertTrue(app.switches.firstMatch.waitForExistence(timeout: 10))
         try await compare(Self.appBundleId, runner, "switches")

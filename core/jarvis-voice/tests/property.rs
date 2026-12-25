@@ -22,7 +22,10 @@
 //! - No `StartTask` and no answer read while Jarvis is not active (covered or in the
 //!   background), except that with the owner's setting "listen while I use other apps" a
 //!   `Voice` request may start in the background.
-//! - No task starts that nobody called Jarvis for: since nothing was open there was the wake
+//! - While the owner tries the wake word, what is heard is reported as the phrase or does
+//!   nothing at all. (It is tried only in front, unlocked, with the wake word on and nothing
+//!   else going on.)
+//! - No task starts that nobody called Jarvis for (to try the phrase is not to call): since nothing was open there was the wake
 //!   phrase in a transcript, a report the wake-word engine was sure of, or the button.
 //! - Nothing is armed and no recognition starts while the phone is locked, while the audio
 //!   session is interrupted or was refused, or in the background without that setting; and
@@ -197,7 +200,7 @@ fn event(rng: &mut Rng, spoken: &[u64], last_request: Option<u64>) -> (u64, Voic
         1 => u64::try_from(rng.below(20_000)).unwrap(),
         _ => u64::try_from(rng.below(800)).unwrap(),
     };
-    let e = match rng.below(24) {
+    let e = match rng.below(25) {
         0 => VoiceEvent::WakeDetected {
             sure: rng.below(3) == 0,
         },
@@ -254,6 +257,9 @@ fn event(rng: &mut Rng, spoken: &[u64], last_request: Option<u64>) -> (u64, Voic
         19 => VoiceEvent::SettingsChanged(settings(rng)),
         20 => VoiceEvent::TranscriptConfirmed { text: text(rng) },
         21 => VoiceEvent::TranscriptDiscarded,
+        22 => VoiceEvent::TryWakeWord {
+            on: rng.below(3) > 0,
+        },
         _ => reported(rng, last_request, TaskEvent::Started),
     };
     (advance, e)
@@ -277,6 +283,7 @@ struct Model {
     /// Requests a stop was acted on for while they were starting.
     stopped_while_starting: HashSet<u64>,
     scene: AppScene,
+    wake_word: bool,
     /// The settings let the wake phrase work in the background.
     background: bool,
     /// The audio session was interrupted.
@@ -346,11 +353,13 @@ fn random_sequences_keep_every_safety_property() {
     let mut opened_again = 0usize;
     let mut window_stops = 0usize;
     let mut started_over_stops = 0usize;
+    let mut tried = 0usize;
     for seq in 0..4_000 {
         let initial = settings(&mut rng);
         let mut session = VoiceSession::new(initial);
         let mut model = Model {
             speak_answers: initial.speak_answers == SpeakAnswers::WhenUnlocked,
+            wake_word: initial.wake_word,
             background: initial.wake_word && initial.listen_in_background,
             ..Model::default()
         };
@@ -421,6 +430,7 @@ fn random_sequences_keep_every_safety_property() {
                 }
                 VoiceEvent::SettingsChanged(s) => {
                     model.speak_answers = s.speak_answers == SpeakAnswers::WhenUnlocked;
+                    model.wake_word = s.wake_word;
                     model.background = s.wake_word && s.listen_in_background;
                 }
                 _ => {}
@@ -432,6 +442,11 @@ fn random_sequences_keep_every_safety_property() {
             let behind = model.scene == AppScene::Background;
             model.taken &= !behind || (model.background && !model.locked);
             let had = !behind || model.audio || model.taken;
+            // (A line that nobody said was over counts as over after a while.)
+            let speaks = status.speaking && {
+                let at_once = session.clone().step(now, VoiceEvent::RouteChanged);
+                at_once.contains(&VoiceEffect::StopSpeaking)
+            };
             let out = session.step(now, e.clone());
             if out.contains(&VoiceEffect::RetryAudioSession) {
                 assert!(
@@ -473,6 +488,7 @@ fn random_sequences_keep_every_safety_property() {
                     scene: AppScene::Active,
                 }
                 | VoiceEvent::SettingsChanged(_) => true,
+                VoiceEvent::TryWakeWord { on: true } => status.can_try,
                 _ => out.contains(&VoiceEffect::RetryAudioSession),
             };
             model.interrupted &= !over;
@@ -515,7 +531,45 @@ fn random_sequences_keep_every_safety_property() {
                 _ => None,
             };
             let stopped = out.contains(&VoiceEffect::StopTask);
+            let hears = matches!(
+                e,
+                VoiceEvent::WakeDetected { .. }
+                    | VoiceEvent::PartialTranscript { .. }
+                    | VoiceEvent::FinalTranscript { .. }
+            );
+            let reports = out
+                .iter()
+                .any(|x| matches!(x, VoiceEffect::WakeWordHeard { .. }));
+            assert!(!reports || (status.trying && hears), "{ctx}: {out:?}");
+            if status.trying && hears {
+                tried += usize::from(reports);
+                // (It may be time to arm the wake word again, whatever is heard.)
+                let only_reports = out.iter().all(|x| {
+                    matches!(
+                        x,
+                        VoiceEffect::WakeWordHeard { .. }
+                            | VoiceEffect::ActivateAudioSession
+                            | VoiceEffect::ArmWakeWord
+                            | VoiceEffect::DisarmWakeWord
+                            | VoiceEffect::ListeningWorks
+                    )
+                });
+                assert!(only_reports, "{ctx}: heard in a trial: {out:?}");
+            }
+            let then = session.status();
+            let free = matches!(then.phase, VoicePhase::Idle | VoicePhase::Confirming { .. })
+                && !then.other_task_running;
+            assert_eq!(
+                then.can_try,
+                model.wake_word && free && !model.locked && !model.not_active(),
+                "{ctx}"
+            );
+            assert!(
+                !then.trying || (then.can_try && model.may_listen()),
+                "{ctx}"
+            );
             model.called |= match &e {
+                _ if status.trying && hears => false,
                 VoiceEvent::PushToTalk { pressed: true } => {
                     out.contains(&VoiceEffect::StartRecognizer)
                 }
@@ -582,7 +636,7 @@ fn random_sequences_keep_every_safety_property() {
                             stopped || !status.other_task_running && window,
                             "{ctx}: wake + stop did not stop: {out:?}"
                         );
-                        if window && status.speaking {
+                        if window && speaks {
                             assert!(out.contains(&VoiceEffect::StopSpeaking), "{ctx}: {out:?}");
                         }
                     }
@@ -869,6 +923,7 @@ fn random_sequences_keep_every_safety_property() {
         started_over_stops > 20,
         "only {started_over_stops} stops with other words after them"
     );
+    assert!(tried > 200, "only {tried} times the phrase in a trial");
 }
 
 #[test]

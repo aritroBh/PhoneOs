@@ -12,6 +12,8 @@ public enum SkillLibraryError: Error, Equatable, Sendable, CustomStringConvertib
     /// Reading or writing the file failed, or writing is blocked because an unreadable file
     /// could not be set aside.
     case io(String)
+    /// It came from a backup file, and the owner has not looked at its words yet (`adopt`).
+    case notLookedAt
 
     public init(core error: any Error) {
         let message = CoreErrorMessage(error)
@@ -22,6 +24,7 @@ public enum SkillLibraryError: Error, Equatable, Sendable, CustomStringConvertib
         switch self {
         case .invalidSkill(let m), .core(let m): m
         case .io(let m): "skills file: \(m)"
+        case .notLookedAt: "its words are from a file and were not looked at"
         }
     }
 
@@ -175,6 +178,9 @@ public final class SkillLibrary: Sendable {
         /// The store's list, once asked for (it copies every text out of the core). `mutate`
         /// drops it, whatever became of the change.
         var list: [Skill]?
+        /// There was no file, none was set aside, and nothing was saved since: this library never
+        /// held anything.
+        var isNew = false
     }
 
     private let state: Mutex<State>
@@ -215,7 +221,7 @@ public final class SkillLibrary: Sendable {
         case .loaded(let store):
             return State(store: store, issues: (try? store.loadIssues()) ?? [], writeBlocked: nil)
         case .missing:
-            return State(store: empty(), issues: [], writeBlocked: nil)
+            return State(store: empty(), issues: [], writeBlocked: nil, isNew: !StoredFile.wasSetAside(fileURL, files: files))
         case .unreadable(let reason):
             let why = "cannot read \(fileURL.lastPathComponent): \(reason)"
             return State(store: empty(), issues: ["The skills file could not be read (\(why)). Saving is off so it is not overwritten."],
@@ -282,9 +288,25 @@ public final class SkillLibrary: Sendable {
 
     // MARK: - Changing
 
+    /// Puts the skills Jarvis comes with into a library that never held anything. Only there: the
+    /// owner may remove them for good, and none comes in between skills the owner has made.
+    public func addBuiltInIfNew() {
+        guard state.withLock({ $0.isNew }) else { return }
+        let nowMs = self.nowMs
+        // What cannot be written now is tried again at the next launch.
+        try? mutate { store in
+            for var skill in try builtInSkills() {
+                skill.createdMs = nowMs
+                skill.updatedMs = nowMs
+                _ = try store.upsert(skill: skill)
+            }
+        }
+    }
+
     /// Creates (draft without id: a Written skill with an id made from the name) or updates
     /// a skill and saves the file. Returns the stored skill. Invalid drafts throw
-    /// `.invalidSkill` with the core's reason; nothing is saved then.
+    /// `.invalidSkill` with the core's reason; nothing is saved then. What the owner saves from
+    /// the form is theirs, also when a file brought it: the mark (`Skill.fromFile`) goes.
     @discardableResult
     public func save(_ draft: SkillDraft) throws -> Skill {
         let nowMs = self.nowMs
@@ -327,14 +349,31 @@ public final class SkillLibrary: Sendable {
         }
     }
 
-    /// Turns a skill on or off.
+    /// Turns a skill on or off. One from a file is not turned on before the owner has seen its
+    /// words: that is `adopt`.
     public func setEnabled(_ enabled: Bool, id: String) throws {
+        try change(id) { skill in
+            if enabled && skill.fromFile { throw SkillLibraryError.notLookedAt }
+            skill.enabled = enabled
+        }
+    }
+
+    /// The owner has looked at the words of a skill from a file (`FileWords`) and switches it on:
+    /// from now on they are the owner's own.
+    public func adopt(id: String) throws {
+        try change(id) { skill in
+            skill.fromFile = false
+            skill.enabled = true
+        }
+    }
+
+    private func change(_ id: String, _ edit: (inout Skill) throws -> Void) throws {
         let nowMs = self.nowMs
         try mutate { store in
             guard var skill = try store.get(id: id) else {
                 throw SkillLibraryError.invalidSkill("no item with id \"\(id)\"")
             }
-            skill.enabled = enabled
+            try edit(&skill)
             skill.updatedMs = nowMs
             _ = try store.upsert(skill: skill)
         }
@@ -449,7 +488,7 @@ public final class SkillLibrary: Sendable {
 
     /// Enabled skills, for remote control's catalog.
     public var catalog: [CatalogEntry] {
-        skills.filter(\.enabled).map { CatalogEntry(id: $0.id, name: $0.name, summary: $0.summary) }
+        skills.filter(\.enabled).map { CatalogEntry(id: $0.id, name: $0.name, summary: $0.summary, params: $0.params) }
     }
 
     private var nowMs: UInt64 {
@@ -482,6 +521,7 @@ public final class SkillLibrary: Sendable {
                 if let undone = try? JarvisSkills(json: before) { s.store = undone }
                 throw error
             }
+            s.isNew = false
             return value
         }
     }

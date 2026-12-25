@@ -169,6 +169,7 @@ pub fn skill(rng: &mut Rng) -> Skill {
         updated_ms: rng.next() >> 20,
         runs: 3,
         last_run_ms: Some(17),
+        from_file: false,
     }
 }
 
@@ -228,6 +229,7 @@ pub fn workflow(rng: &mut Rng) -> Workflow {
             summary: "Read the message from Ana".to_owned(),
             failed_step: None,
         }),
+        from_file: false,
     }
 }
 
@@ -317,6 +319,8 @@ pub fn phone(seed: u64) -> Phone {
         finished_ms: 2,
         lock_waits: 0,
         locked_ms: 0,
+        origin: None,
+        plain: false,
     });
     Phone {
         skills,

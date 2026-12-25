@@ -183,7 +183,7 @@ func drive(memoryJson: String, config: SessionConfig? = nil,
             // Not expected in these scenarios; a real shell shows "Unlock to continue".
             run.unlockWaits += 1
             event = .deviceUnlocked
-        case .awaitOwner(let need, _, _, _):
+        case .awaitOwner(let need, _, _, _, _):
             run.error = "unexpected wait for the owner: \(need)"
             return run
         case .finished(let outcome):
@@ -681,7 +681,7 @@ do {
     sheet.appName = nil
     let up = Event.observed(observation: ScreenObservation(screen: sheet, screenshot: nil))
     var effect = s.step(nowMs: 1_010, event: up)
-    if case let .awaitOwner(need, _, reason, waitedMs) = effect {
+    if case let .awaitOwner(need, _, _, reason, waitedMs) = effect {
         check("a sheet that is the owner's makes the session wait",
               need == .identity && waitedMs == 0 && reason.contains("Face ID"), reason)
     } else {
@@ -694,7 +694,7 @@ do {
     if case .observe(let shot) = effect { check("tick looks again", !shot) }
     else { check("tick looks again", false, "\(effect)") }
     effect = s.step(nowMs: 3_020, event: up)
-    if case let .awaitOwner(_, _, _, waitedMs) = effect {
+    if case let .awaitOwner(_, _, _, _, waitedMs) = effect {
         check("the wait goes on with the time waited", waitedMs == 2_010, "\(waitedMs)")
     } else {
         check("the wait goes on with the time waited", false, "\(effect)")
@@ -752,7 +752,7 @@ do {
 
     let run = try JarvisWorkflowRun(workflow: morning, limits: try defaultRunLimits())
     var effect = try run.step(nowMs: 100, event: .start, skills: skills)
-    if case let .startSession(task, skill, _) = effect {
+    if case let .startSession(task, skill, _, _) = effect {
         check("a skill step starts a session with its SkillContext",
               task == "turn off wi-fi" && skill?.id == "wifi-off" && skill?.confineToApps == true,
               "\(effect)")

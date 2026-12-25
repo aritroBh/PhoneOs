@@ -913,6 +913,17 @@ pub struct TaskSpec {
     /// to come from the screen of this run, also when a learned routine did every step.
     #[uniffi(default = false)]
     pub wants_answer: bool,
+    /// A step of a workflow from a file that the owner has not looked at
+    /// (`WorkflowEffect.startSession`'s `fromFile`): its text is not the owner's words for any
+    /// gate, as for `remote` and `voice`, which go first.
+    #[uniffi(default = false)]
+    pub from_file: bool,
+    /// When the owner asked for this, by the phone's calendar clock (milliseconds since 1970);
+    /// 0: not told, or nobody asked for it just now (a step of a workflow). With it a request
+    /// like "No, the other Anna" is understood when the one before ended at most ten minutes
+    /// ago; `nowMs` of `step` starts anew with every run and cannot say that.
+    #[uniffi(default = 0)]
+    pub asked_ms: u64,
 }
 
 /// An installed app the agent may open by name.
@@ -980,6 +991,13 @@ pub struct SkillContext {
     /// App-less tools a confined skill may still call, by exact name. Defaults to empty.
     #[uniffi(default)]
     pub tools: Vec<String>,
+    /// `Skill.fromFile`: the instructions are not the owner's words.
+    #[uniffi(default = false)]
+    pub from_file: bool,
+    /// The owner has not written the instructions (a built-in skill): no text, link or sign-in
+    /// counts as the owner's wish because it stands in them. Defaults to false.
+    #[uniffi(default)]
+    pub not_owners_words: bool,
 }
 
 /// Where a skill came from.
@@ -996,6 +1014,15 @@ pub struct SkillParam {
     pub name: String,
     pub description: String,
     pub required: bool,
+}
+
+/// Why a skill does not take the values filled in (`skillValuesProblem(params:values:)`).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum SkillValuesProblem {
+    /// The skill needs these parameters (names, in its order), and they have no value.
+    Missing { names: Vec<String> },
+    /// The value of the parameter `name` is longer than `limit` characters.
+    TooLong { name: String, limit: u32 },
 }
 
 /// A named, reusable capability (`jarvis_skills::Skill`). Limits are enforced by
@@ -1023,6 +1050,10 @@ pub struct Skill {
     /// App-less tools a confined skill may still call, by exact name. Defaults to empty.
     #[uniffi(default)]
     pub tools: Vec<String>,
+    /// It came from a backup file and the owner has not looked at its words since: they are not
+    /// the owner's. Saving a skill without the mark takes it away.
+    #[uniffi(default = false)]
+    pub from_file: bool,
 }
 
 /// One skill matching a request.
@@ -1194,6 +1225,9 @@ pub struct Workflow {
     pub runs: u32,
     pub last_run_ms: Option<u64>,
     pub last_outcome: Option<WorkflowOutcome>,
+    /// As `Skill.fromFile`, for the texts of its steps.
+    #[uniffi(default = false)]
+    pub from_file: bool,
 }
 
 /// Limits for one run. Start from `defaultRunLimits()`.
@@ -1243,6 +1277,10 @@ pub enum WorkflowEffect {
         /// before the session's first look.
         #[uniffi(default = false)]
         on_screen: bool,
+        /// The workflow came from a file the owner has not looked at: pass it on as
+        /// `TaskSpec.fromFile`.
+        #[uniffi(default = false)]
+        from_file: bool,
     },
     /// Ask a yes/no question; answer `ownerAnswered`.
     AskOwner { question: String },
@@ -1368,6 +1406,10 @@ pub struct CatalogEntry {
     pub id: String,
     pub name: String,
     pub summary: String,
+    /// The values a skill asks for (`args` of `ClientMessage.runSkill`), in its order.
+    /// Defaults to empty.
+    #[uniffi(default)]
+    pub params: Vec<SkillParam>,
 }
 
 /// The pairing offer to show on the phone. SECRET: `code` and `qrPayload` are the pairing
