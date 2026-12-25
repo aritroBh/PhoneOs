@@ -55,7 +55,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `privacy.md` | 8 | 0 | 6 | 0 | 2 | 0 |
 | `product-gaps.md` | 23 | 3 | 9 | 0 | 14 | 2 |
 | `real-iphone.md` | 20 | 7 | 11 | 0 | 9 | 4 |
-| `real-tasks.md` | 10 | 3 | 6 | 0 | 4 | 0 |
+| `real-tasks.md` | 10 | 3 | 7 | 0 | 3 | 0 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
 | `restart.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `runner.md` | 12 | 2 | 9 | 1 | 2 | 0 |
@@ -67,7 +67,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 555 | 75 | 450 | 2 | 103 | 19 |
+| **all** | 555 | 75 | 451 | 2 | 102 | 19 |
 
 ### High findings still open
 

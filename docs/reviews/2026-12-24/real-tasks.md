@@ -14,7 +14,7 @@ The screens these findings are about are in `core/jarvis-agent/tests/fixtures/io
 | REAL-6 | medium | A right answer ends as "failed", when the last step was left out because the page had just arrived | reported |
 | REAL-7 | medium | The owner's no to a permission ends the run: Jarvis may not press "Don't Allow" afterwards either | reported |
 | REAL-8 | low | The model wants to press "go" on the keyboard and taps something else, three times in one task | fixed in `971c765b`, not measured with a model yet |
-| REAL-9 | low | Rows without meaning cost tokens and attention: "chevron" (disabled) after every row of Language & Region, two nameless disabled buttons on the home screen | reported |
+| REAL-9 | low | Rows without meaning cost tokens and attention: "chevron" (disabled) after every row of Language & Region, two nameless disabled buttons on the home screen | fixed in `6eee7898` |
 | REAL-10 | medium | The tests start on iOS's first-run questions (Calendar wants the contacts, the location, notifications; Reminders' welcome page), which no owner's phone shows any more: 5 of the 12 failures say nothing about Jarvis | fixed in `eefc5898`: every app is opened until it asks nothing any more, before the first task; a task that still finds an alert counts as not started; the owner says yes to reading and going on (`OwnersYes`); not yet seen on a Mac |
 
 ## REAL-1. Rows vanish once their photos have loaded
