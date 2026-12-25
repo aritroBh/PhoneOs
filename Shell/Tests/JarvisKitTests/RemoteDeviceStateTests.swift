@@ -442,23 +442,32 @@ struct RemoteDeviceStateTests {
 
     // MARK: - While Jarvis waits for the owner (together.md, SEC-9, 10, 11 and 14)
 
-    /// Failed before: the core ends the run at a look at the chat, still going by the screen it
-    /// had before the wait, and the look went out with that end.
+    /// Failed before: every look at the chat was drawn on the device, and its text went out too
+    /// when the time was up: the core ended the run still going by the screen before the wait.
     @Test("what the owner has open while Jarvis waits for them reaches no device, not even when Jarvis gives up")
     func whatTheOwnerOpensDuringAWait() async throws {
         let phone = StagedPhone(ownersApp: .init(id: "com.example.chat", name: "Chatter", words: "See you at the clinic at nine"))
         let r = RemoteHarness("state-owner", demoRunner: { _, _ in phone },
                               configuration: RemoteHarness.quickOwnerLooks, maxOwnerWaitMs: 50)
         defer { r.cleanUp() }
+        let ownView = FedPhoneViewer(r)
         let c = r.controller()
         let id = try await r.pair(c)
         try await r.allow(c, id, .device(text: true))
+        try r.service.setWatchScreen(deviceId: id, true)
+        try c.startWatching()
+        try await eventually("the picture") { c.state.live == .watching }
         #expect(try await value(of: try r.ownerStarts(), "the run").outcome.status == .interrupted)
         try await eventually("the end on the device") { if case .ended = c.state.activity { true } else { false } }
         #expect(phone.looksAtOwnersApp > 0)
         // It saw the screens Jarvis worked on, and nothing of the owner's.
         #expect(RemoteHarness.progress(c).contains { $0.screenText?.contains("Wi-Fi") == true })
         #expect(!c.received.contains { String(describing: $0).contains("clinic") }, "\(c.received)")
+        // Nor does the phone's own Live view keep it: Jarvis did not read it.
+        for viewer in [ownView.viewer, c.live.model] {
+            let last = viewer.screen(id: viewer.timeline.currentScreenId)
+            #expect(last.map { $0.elements.isEmpty && $0.info.bundleId.isEmpty && $0.info.displayName.isEmpty } ?? true, "\(String(describing: last))")
+        }
     }
 
     // MARK: - VIEW-8

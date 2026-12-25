@@ -641,6 +641,7 @@ fn all_effects() -> Vec<p::Effect> {
             .into_iter()
             .map(|need| p::Effect::AwaitOwner {
                 need,
+                app: "com.example.acme".to_owned(),
                 place: "Acme".to_owned(),
                 reason: need.sentence(Some("Acme")),
                 waited_ms: 2_000,

@@ -791,6 +791,7 @@ fn encoding_round_trip() {
         elements_truncated: true,
         frame_key: None,
         focused_input_secure: Some(true),
+        withheld: false,
     });
     let data = t.encode();
     let back = ViewerTimeline::decode(&data).unwrap();

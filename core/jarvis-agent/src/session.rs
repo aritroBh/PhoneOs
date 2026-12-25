@@ -712,7 +712,7 @@ pub struct Session {
     /// The owner's turn: from the start of a wait for them until the next look the session takes
     /// for itself, so also when the wait runs out or the task is stopped in it. What the phone
     /// shows then is for no paired device. The owner may be in any app, which is not read
-    /// (`owner_elsewhere`): `current` is then still the screen from before, while the shell
+    /// (`jarvis_safety::signin::elsewhere`): `current` is then still the screen from before, while the shell
     /// holds the one they opened.
     owners_turn: bool,
     /// Sixteenth review: the approved flow question when a first-use question follows it
@@ -1418,8 +1418,9 @@ impl Session {
         self.observe_failures = 0;
         self.owners_turn = matches!(purpose, ObservePurpose::Owner(_));
         if let ObservePurpose::Owner(wait) = purpose {
-            // The owner is in another app meanwhile: what is there is not read.
-            if Self::owner_elsewhere(&wait, &obs.screen) {
+            // The owner is in another app meanwhile: what is there is not read, and a denied app
+            // there ends nothing.
+            if jarvis_safety::signin::elsewhere(&wait.app, &obs.screen) {
                 return self.await_owner(now, wait);
             }
             purpose = ObservePurpose::Owner(wait);

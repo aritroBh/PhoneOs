@@ -789,6 +789,9 @@ pub enum Effect {
     /// when it is done, and emits this again while it is not.
     AwaitOwner {
         need: OwnerNeed,
+        /// The bundle id of the app it is needed in; empty when not known. The Live view keeps
+        /// nothing of any other app until the wait is over.
+        app: String,
         /// The app or site, as the phone names it; empty when not known.
         place: String,
         reason: String,

@@ -235,6 +235,12 @@ pub struct ViewerScreen {
     /// cannot tell).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focused_input_secure: Option<bool>,
+    /// For the phone alone: a paired device gets the screen empty and without a name
+    /// ([`crate::delta::wire_screen`]). What the phone showed while the task waited for its
+    /// owner, and every screen the model is shown nothing of, whose app alone says what the
+    /// owner is doing (Apple Pay, a bank they deny). Never encoded.
+    #[serde(skip)]
+    pub withheld: bool,
 }
 
 impl ViewerScreen {

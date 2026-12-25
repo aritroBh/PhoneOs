@@ -24,7 +24,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use jarvis_observe::{is_input_assistant, offered};
 use jarvis_proto::{OfferKind, OwnerNeed, Rect, Screen, UiNode};
-use jarvis_safety::{owner_sheet, sheet_owner, signin, SecretField, Suggestion};
+use jarvis_safety::{owner_sheet, signin, SecretField, Suggestion};
 
 use super::*;
 use crate::state::{FormField, OwnerWait, SecretStep, SignIn, SignInKey, Until};
@@ -1012,9 +1012,10 @@ impl Session {
                 " You were not asked about this before: close it if you do not expect it.",
             );
         }
-        let (need, place, waited) = (wait.need, wait.place.clone(), self.owner_wait_ms);
+        let (need, waited) = (wait.need, self.owner_wait_ms);
+        let (app, place) = (wait.app.clone(), wait.place.clone());
         self.state = State::AwaitingOwner { wait };
-        Out::await_owner(need, place, reason, waited)
+        Out::await_owner(need, app, place, reason, waited)
     }
 
     /// The reply to `AwaitOwner`: the shell's timer fired (look), or a look of its own.
@@ -1036,17 +1037,6 @@ impl Session {
             ),
             other => self.protocol_error(now, &other, state),
         }
-    }
-
-    /// Whether the owner is somewhere else on the phone (looking a password up, answering a
-    /// message): another app than the one that waits is in front, and no sheet. That screen is
-    /// not read, and a denied app there ends nothing.
-    pub(super) fn owner_elsewhere(wait: &OwnerWait, screen: &Screen) -> bool {
-        let front = screen.app_bundle_id.trim();
-        !wait.app.trim().is_empty()
-            && !front.eq_ignore_ascii_case(wait.app.trim())
-            && sheet_owner(front).is_none()
-            && owner_sheet(screen).is_none()
     }
 
     /// A look during a wait, with the app that waits in front and no sheet over it.

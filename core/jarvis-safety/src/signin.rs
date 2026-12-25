@@ -70,6 +70,18 @@ pub fn owner_sheet(screen: &Screen) -> Option<OwnerNeed> {
         .then_some(OwnerNeed::AppleAccount)
 }
 
+/// Whether the owner is somewhere else on the phone during a wait for them (looking a password
+/// up, answering a message): another app than `waiting`, the one the wait is in, is in front,
+/// and no sheet of the system's own. The session does not read such a screen and the Live view
+/// keeps nothing of it, both by this one rule. `waiting` is empty when it is not known: then no
+/// app is another one.
+pub fn elsewhere(waiting: &str, screen: &Screen) -> bool {
+    let waiting = waiting.trim();
+    !waiting.is_empty()
+        && !screen.app_bundle_id.trim().eq_ignore_ascii_case(waiting)
+        && owner_sheet(screen).is_none()
+}
+
 /// One of iOS's own suggestions as its button reads: what it fills in, for which account and
 /// which site. Never the password or the code: a code's digits are dropped here, where the
 /// button is read.

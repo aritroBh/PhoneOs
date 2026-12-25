@@ -61,7 +61,7 @@ Control > **Connections**: Calendar, Reminders, Contacts, alarms, and Shortcuts 
 
 ## From another device
 
-Control > **Remote control**, same Wi-Fi, while Jarvis is open on this iPhone. Pair with a code, compare the six digits on both. You decide per device whether it may start tasks, read what Jarvis writes, or watch a drawing of the screen; never pictures, passwords or the lock screen. Paying, buying, deleting, sign-ins and account changes are always approved on this iPhone.
+Control > **Remote control**, same Wi-Fi, while Jarvis is open on this iPhone. Pair with a code, compare the six digits on both. You decide per device whether it may start tasks, read what Jarvis writes, or watch a drawing of the screen; never pictures, passwords or the lock screen. While Jarvis waits for you (Face ID, a password, a purchase) a device learns only that it waits, and it is shown nothing of an app you set to Denied. Paying, buying, deleting, sign-ins and account changes are always approved on this iPhone.
 
 ## What is kept
 

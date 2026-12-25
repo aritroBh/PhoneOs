@@ -1533,11 +1533,13 @@ impl From<p::Effect> for Effect {
             }
             p::Effect::AwaitOwner {
                 need,
+                app,
                 place,
                 reason,
                 waited_ms,
             } => Effect::AwaitOwner {
                 need: need.into(),
+                app,
                 place,
                 reason,
                 waited_ms,
@@ -1569,11 +1571,13 @@ impl TryFrom<Effect> for p::Effect {
             }
             Effect::AwaitOwner {
                 need,
+                app,
                 place,
                 reason,
                 waited_ms,
             } => p::Effect::AwaitOwner {
                 need: need.into(),
+                app,
                 place,
                 reason,
                 waited_ms,

@@ -1269,6 +1269,9 @@ fn what_the_phone_shows_during_a_wait_is_for_no_device() {
         ..acme()
     };
     let look = |screen: Screen| Event::Observed(Observation::new(screen));
+    // The app that waits is named to the shell, for the Live view: not the sheet's process.
+    let waits =
+        |e: &Effect| matches!(e, Effect::AwaitOwner { app, .. } if app == "com.example.acme");
     // A session that has begun to wait for Face ID; its clock goes on 1 s with every step.
     let waiting = || {
         let mut c = config();
@@ -1288,8 +1291,7 @@ fn what_the_phone_shows_during_a_wait_is_for_no_device() {
         }));
         step(Event::ActResult(RunnerResult::ok()));
         let (e, p) = step(look(acme(Some(FACE_ID)).screen()));
-        assert!(matches!(e, Effect::AwaitOwner { .. }), "{e:?}");
-        assert!(p.screen_hidden);
+        assert!(waits(&e) && p.screen_hidden, "{e:?}");
         step
     };
 
@@ -1322,7 +1324,7 @@ fn what_the_phone_shows_during_a_wait_is_for_no_device() {
     let (e, p) = step(Event::DeviceUnlocked);
     assert!(matches!(e, Effect::Observe { .. }) && p.screen_hidden);
     let (e, p) = step(look(chat));
-    assert!(matches!(e, Effect::AwaitOwner { .. }) && p.screen_hidden);
+    assert!(waits(&e) && p.screen_hidden, "{e:?}");
 
     // The owner is done. The look that shows it belongs to the wait, the next one does not.
     step(Event::Tick);

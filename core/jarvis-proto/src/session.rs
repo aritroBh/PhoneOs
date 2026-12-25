@@ -491,6 +491,11 @@ pub enum Effect {
     AwaitOwner {
         /// What is needed.
         need: OwnerNeed,
+        /// The bundle id of the app it is needed in (with a sheet up the app under it, never
+        /// the sheet's process); empty when not known. While another app is in front the
+        /// session does not read the screen, and the Live view keeps nothing of it.
+        #[serde(default)]
+        app: String,
         /// The app or site it is needed in, as the phone names it; empty when not known. Not
         /// for the lock screen: a notification uses fixed words only.
         place: String,
