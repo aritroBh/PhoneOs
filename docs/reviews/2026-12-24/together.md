@@ -23,7 +23,7 @@ What forty passes on the safety gate and twelve reviews of single areas had not 
 | SEC-15 | medium | Anybody's voice (a visitor, a video, somebody at the window) can run the owner's Shortcuts and use his switched-off questions, with no question on the phone | reported |
 | SEC-16 | medium | Somebody who holds the unlocked phone for a minute can leave lasting access behind (a paired device, switched-off questions, a backup taken along); Jarvis never checks that it is the owner and never tells him | reported |
 | SEC-17 | low | After your yes, a lock and an unlock, Jarvis does the step without asking again, although it promises to ask | reported |
-| SEC-18 | low | A reminder, a calendar entry, a deletion or a Shortcut can still happen after you pressed Stop | reported |
+| SEC-18 | low | A reminder, a calendar entry, a deletion or a Shortcut can still happen after you pressed Stop | fixed in `5fe4a231` (music too; a Shortcut was never opened after a stop) |
 
 ## SEC-1. A page can make Jarvis itself tell the owner to type a password or a one-time code into it, and Jarvis leaves out the warnings it has for exactly this case
 

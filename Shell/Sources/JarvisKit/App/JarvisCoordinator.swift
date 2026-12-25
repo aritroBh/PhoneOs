@@ -170,6 +170,8 @@ public final class JarvisCoordinator: Sendable {
     let files: any FileLayer
     /// The task history, true also when Jarvis is closed while a run goes on.
     public let ledger: TaskLedger
+    /// What the owner had Jarvis forget (`forgetRoutines`).
+    let forgotten = ForgottenRoutines()
     /// Why what the last run learned was not saved.
     private let unsavedMemory = Mutex<String?>(nil)
     /// The memory as it was last parsed for the screens, with the text it was parsed from.
@@ -384,6 +386,8 @@ public final class JarvisCoordinator: Sendable {
     /// Runs `text` to the end, under `skill` when given (from `WorkflowLibrary.resolve`,
     /// `SkillLibrary.context(…)`; the core puts its guidance in the prompt and, when
     /// confined, refuses actions outside its apps). `origin` only tags the history record.
+    /// `wantsAnswer`: something reads the summary (a workflow's next step), so the end is read
+    /// from the screen even when a learned routine does the task.
     /// `beforeLeaving` is waited for before the first thing that can bring another app to the
     /// front. `entrance`: how the run takes the phone (Jarvis's own id is filled in here).
     /// `onEvent` is called from the driver's context.
@@ -396,6 +400,7 @@ public final class JarvisCoordinator: Sendable {
         settings: JarvisSettings,
         skill: SkillContext? = nil,
         origin: TaskOrigin = .owner,
+        wantsAnswer: Bool = false,
         human: any HumanGate,
         attention: any OwnerAttention = NoOwnerAttention(),
         beforeLeaving: (@Sendable () async -> Void)? = nil,
@@ -405,7 +410,7 @@ public final class JarvisCoordinator: Sendable {
         // Fifteenth review (R2): a task a paired device asked for is not the owner's words for
         // the typing gate (text Jarvis types for it asks on the phone). Voice: nor is one the
         // microphone started without a touch.
-        let task = TaskSpec(id: UUID().uuidString, text: text, remote: origin.isRemote, voice: origin.isVoice)
+        let task = TaskSpec(id: UUID().uuidString, text: text, remote: origin.isRemote, voice: origin.isVoice, wantsAnswer: wantsAnswer)
         let screenshots = ScreenshotStore()
         let runner: any PhoneRunner
         let baseModel: any ModelProvider
@@ -496,6 +501,7 @@ public final class JarvisCoordinator: Sendable {
         // when it ends, so a run that could not read it must not start: it would replace the
         // file with a fresh memory (and forget every first-use approval).
         let memory = FileMemoryStore(fileURL: memoryURL, files: files)
+        let memoryOfRun = MemoryOfRun(store: memory, forgotten: forgotten, before: forgotten.count)
         let memoryJSON: String
         switch await memory.read() {
         case .loaded(let json):
@@ -519,7 +525,7 @@ public final class JarvisCoordinator: Sendable {
         var entrance = entrance
         entrance.ownBundleId = runner.opensAppsAsTheyAre ? ownPage(settings) : nil
         let deps = DriverDependencies(
-            runner: runner, model: model, tools: tools, human: human, memory: memory, screenshots: screenshots,
+            runner: runner, model: model, tools: tools, human: human, memory: memoryOfRun, screenshots: screenshots,
             attention: attention, viewerFrames: viewerFrames, approvalFrames: approvalFrames,
             onUpdate: { line.yield(.update($0)) }, beforeLeaving: beforeLeaving, entrance: entrance
         )

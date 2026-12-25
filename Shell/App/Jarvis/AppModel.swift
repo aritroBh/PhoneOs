@@ -638,6 +638,10 @@ final class AppModel: ObservableObject {
         }
         // The history: read now, shown by the first `refresh`.
         Task.detached(priority: .userInitiated) { [coordinator] in _ = coordinator.ledger.records() }
+        // What an older version stored with the learned tasks and this one does not keep.
+        Task.detached(priority: .utility) { [weak self, coordinator] in
+            if await coordinator.cleanMemory() { await self?.refresh() }
+        }
         watchForMoments()
         // The brightness must come back even when the app is closed from the switcher.
         terminateObserver = NotificationCenter.default.addObserver(
@@ -1207,24 +1211,40 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Switches a skill on or off. When it goes off, what was learned for it goes too: the same
+    /// words would still do what it did.
     func setSkillEnabled(_ enabled: Bool, id: String) -> String? {
         defer { refreshSkills() }
         do {
             try skills.setEnabled(enabled, id: id)
-            return nil
         } catch {
             return OwnerText.problem(error)
         }
+        if !enabled, let skill = skills.skills.first(where: { $0.id == id }) {
+            Task {
+                do {
+                    try await coordinator.forgetRoutines(of: skill)
+                    await refresh()
+                } catch {
+                    let why = OwnerText.problem(error)
+                    standingProblem = StandingProblem("\u{201C}\(skill.name)\u{201D} is off, but Jarvis could not forget the way it learned for it (\(why)). The same words may still use it: see Learned tasks in Activity.")
+                }
+            }
+        }
+        return nil
     }
 
-    func deleteSkill(id: String) -> String? {
+    /// Deletes a skill and what Jarvis learned for it. What went wrong, if something did: then
+    /// the skill is still there.
+    func deleteSkill(id: String) async -> String? {
         defer { refreshSkills() }
         do {
-            _ = try skills.remove(id: id)
-            return nil
+            try await coordinator.deleteSkill(id: id, from: skills)
         } catch {
             return OwnerText.problem(error)
         }
+        await refresh()
+        return nil
     }
 
     /// Makes the learned flow of `record`'s task a Learned skill named `name`.
@@ -1244,6 +1264,22 @@ final class AppModel: ObservableObject {
         } catch {
             return .failure(.core(String(describing: error)))
         }
+    }
+
+    // MARK: - Learned tasks
+
+    /// The learned tasks with their steps, for their list.
+    func learnedTasks() async throws -> [RoutineInfo] { try await coordinator.routines(appNames: appDirectory.names) }
+
+    /// Forgets the learned task `id`, or all there are. What went wrong, if something did.
+    func forgetLearnedTask(_ id: String?) async -> String? {
+        do {
+            if let id { try await coordinator.forgetRoutines([id]) } else { try await coordinator.forgetAllRoutines() }
+        } catch {
+            return "Jarvis could not forget it (\(OwnerText.problem(error)))."
+        }
+        await refresh()
+        return nil
     }
 
     // MARK: - Workflows

@@ -282,9 +282,7 @@ struct LocalModelMemoryTests {
         try await waitUntil { h.engine.alive == 0 }
     }
 
-    // Before, a model went as soon as Jarvis was behind another app with nothing to do. Tasks
-    // end there, so every one of them had to load it again.
-    @Test("behind another app it stays for the next task; time in which iOS suspended Jarvis is not counted")
+    @Test("time in which iOS suspended Jarvis is not counted")
     func behindAnotherApp() async throws {
         let h = try RuntimeHarness("behind")
         defer { h.cleanUp() }
@@ -303,6 +301,22 @@ struct LocalModelMemoryTests {
         h.sleep.wake()
         try await waitUntil { h.engine.alive == 0 }
         #expect(h.sleep.asked.count == 2)
+    }
+
+    // The run is over behind another app: `BackgroundRunning` says so.
+    @Test("when no run goes on behind another app the model goes at once, but never one that works")
+    func rests() async throws {
+        let h = try RuntimeHarness("rests")
+        defer { h.cleanUp() }
+        h.runtime.rest() // nothing is loaded
+        #expect(h.runtime.waitingJobs == 0)
+        let provider = try await h.runtime.lend(h.model)
+        h.runtime.rest()
+        #expect(try await provider.generate(request()) == "reply")
+        provider.finish()
+        h.runtime.rest()
+        try await waitUntil { h.engine.alive == 0 }
+        #expect(h.runtime.loadedID == nil)
     }
 
     @Test("another choice gives the old model back: at once, or when its task has ended")
@@ -385,6 +399,63 @@ struct LocalModelInFrontTests {
         h.runtime.setInFront(true)
         _ = try await h.runtime.lend(h.model)
         #expect(h.engine.state.withLock { $0.inFront } == [false, true, false, true, true])
+    }
+
+    /// The numbers: docs/research/iphone/what-it-means.md ("Heat") and audio-keepalive.md.
+    @Test("a hot phone and an open microphone leave the engine less, and a model that is loaded later too")
+    func limits() async throws {
+        func app(_ seconds: UInt32, in window: UInt32) -> LocalCpuLimit { LocalCpuLimit(scope: .app, cpuMs: seconds * 1_000, windowMs: window * 1_000) }
+        let (strict, hot, listening) = (app(30, in: 60), app(20, in: 60), app(7, in: 15))
+        #expect(localModelStrictLimit() == strict)
+        let h = try RuntimeHarness("limits")
+        defer { h.cleanUp() }
+        let provider = try await h.runtime.lend(h.model)
+        h.runtime.setHeat(.fair)
+        h.runtime.setHeat(.serious)
+        h.runtime.setMicrophoneOpen(true)
+        h.runtime.setMicrophoneOpen(true)
+        h.runtime.setHeat(.nominal)
+        #expect(h.engine.state.withLock { $0.limits } == [[strict], [strict], [strict, hot], [strict, hot, listening], [strict, listening]])
+        provider.finish()
+        await h.runtime.letGo("small")
+        _ = try await h.runtime.lend(h.model)
+        #expect(h.engine.state.withLock { $0.limits.last } == [strict, listening])
+    }
+
+    @Test("a rest of the engine is known, with its reason, and only while a reply is written")
+    func pause() async throws {
+        let h = try RuntimeHarness("pause")
+        defer { h.cleanUp() }
+        let provider = try await h.runtime.lend(h.model)
+        h.engine.state.withLock { $0.waitingMs = 20_000 }
+        #expect(h.runtime.pause == nil)
+        h.engine.gate.close()
+        let reply = Task { try await provider.generate(request()) }
+        try await waitUntil { h.runtime.pause == .processorLimit }
+        h.runtime.setHeat(.serious)
+        #expect(h.runtime.pause == .heat)
+        h.engine.state.withLock { $0.waitingMs = nil }
+        #expect(h.runtime.pause == nil)
+        h.engine.gate.open()
+        _ = try await reply.value
+    }
+
+    @Test("at critical heat the reply that is being written ends, and none begins until the phone has cooled down")
+    func tooHot() async throws {
+        let h = try RuntimeHarness("too-hot")
+        defer { h.cleanUp() }
+        let provider = try await h.runtime.lend(h.model)
+        h.engine.gate.close()
+        let reply = Task { try await provider.generate(request()) }
+        try await waitUntil { h.engine.state.withLock { $0.began } == 1 }
+        h.runtime.setHeat(.critical)
+        let words = ModelError.onDevice("This iPhone is too hot to run a model now. Let it cool down, then start the task again.")
+        await #expect(throws: words) { try await reply.value }
+        await #expect(throws: words) { try await provider.generate(request()) }
+        #expect(h.engine.requests.count == 1, "the engine was asked although the phone is too hot")
+        h.engine.gate.open()
+        h.runtime.setHeat(.serious)
+        #expect(try await provider.generate(request()) == "reply")
     }
 
     @Test("a change while a model is being loaded reaches it")

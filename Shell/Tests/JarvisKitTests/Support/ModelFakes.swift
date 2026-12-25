@@ -338,6 +338,10 @@ final class FakeEngine: LocalModelEngine {
         var inFront: [Bool] = []
         /// What every reply says about the engine's rests.
         var waitedMs: UInt64 = 0
+        /// The limits on processor time the loaded models were given, in order.
+        var limits: [[LocalCpuLimit]] = []
+        /// The running call rests, for this long still.
+        var waitingMs: UInt64?
         /// Runs while a file is being opened (on the model's thread).
         var duringOpen: (@Sendable () -> Void)?
         /// Models alive now, and the most there ever were at once.
@@ -487,6 +491,14 @@ private final class FakeLoadedModel: LoadedModel {
 
     func setInFront(inFront: Bool) { engine.state.withLock { $0.inFront.append(inFront) } }
 
+    func setCpuLimits(limits: [LocalCpuLimit]) throws { engine.state.withLock { $0.limits.append(limits) } }
+
+    func progress() -> LocalProgress {
+        let isRunning = call.withLock { $0 != nil }
+        return LocalProgress(phase: isRunning ? .prompt : .idle, promptTokens: 700, promptTokensDone: 100, replyTokens: 0, waitedMs: 0,
+                             waitingMs: isRunning ? engine.state.withLock { $0.waitingMs } : nil)
+    }
+
     func cancel() {
         let reached = call.withLock { running -> Bool in
             guard running != nil else { return false }
@@ -515,14 +527,47 @@ final class FakeApple: AppleModelSource {
     let now: Mutex<AppleModelAvailability>
     /// One entry for every question: whether it came from the main actor.
     let askedOnMain = Mutex<[Bool]>([])
+    /// The requests that reached the model, by their user part.
+    let requests = Mutex<[String]>([])
+    /// Runs before every reply: throws what the system throws, or takes its time.
+    let beforeReply = Mutex<(@Sendable () async throws -> Void)?>(nil)
     init(_ availability: AppleModelAvailability) { now = Mutex(availability) }
     func availability() -> AppleModelAvailability {
         askedOnMain.withLock { $0.append(MainQueue.isCurrent) }
         return now.withLock { $0 }
     }
-    func makeProvider() -> any ModelProvider {
-        FakeModel(capabilities: ModelCapabilities(contextTokens: 4_096, supportsVision: false, constrainedDecoding: .jsonSchema)) { _, _ in
-            #"{"action":"look"}"#
+    func makeProvider() -> any ModelProvider { Answering(apple: self) }
+
+    private struct Answering: ModelProvider {
+        let apple: FakeApple
+        let capabilities = ModelCapabilities(contextTokens: 4_096, supportsVision: false, constrainedDecoding: .jsonSchema)
+
+        func generate(_ request: ModelRequest) async throws -> String {
+            apple.requests.withLock { $0.append(request.user) }
+            try await apple.beforeReply.withLock { $0 }?()
+            return #"{"action":"look"}"#
         }
+    }
+}
+
+/// A model for whoever keeps a run going.
+final class FakeRunningModel: RunningModel {
+    struct State {
+        var pause: ModelPause?
+        var microphone: [Bool] = []
+        var rests = 0
+    }
+
+    let state = Mutex(State())
+    /// Runs when the model is told to rest.
+    let onRest = Mutex<(@Sendable () -> Void)?>(nil)
+
+    var pause: ModelPause? { state.withLock { $0.pause } }
+    func setMicrophoneOpen(_ isOpen: Bool) {
+        state.withLock { s in if s.microphone.last ?? false != isOpen { s.microphone.append(isOpen) } }
+    }
+    func rest() {
+        state.withLock { $0.rests += 1 }
+        onRest.withLock { $0 }?()
     }
 }

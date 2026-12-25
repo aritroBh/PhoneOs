@@ -52,8 +52,9 @@ struct LocalModelCatalogTests {
     @Test("every entry is pinned to a commit and complete")
     func entries() throws {
         let entries = LocalModelCatalog.standard
-        #expect(!entries.isEmpty)
+        #expect(entries.count >= 3)
         #expect(Set(entries.map(\.id)).count == entries.count)
+        #expect(entries.first?.id == LocalModelCatalog.recommended, "the recommended model is not in the list")
         for entry in entries {
             #expect(ModelFiles.isPlainName(entry.id), "\(entry.id) is a file name")
             #expect(!entry.id.hasPrefix("own-"), "own- marks the owner's files")
@@ -63,6 +64,7 @@ struct LocalModelCatalogTests {
             let commit = try #require(parts.firstIndex(of: "resolve").map { parts[$0 + 1] })
             #expect(commit.count == 40 && commit.allSatisfy { $0.isHexDigit && !$0.isUppercase }, "\(entry.id): \(commit) is a commit, not a branch")
             #expect(url.pathExtension == "gguf")
+            #expect(entry.bytes > 2_000_000_000, "\(entry.id): none that small got the test tasks right")
             #expect(entry.sha256.count == 64 && entry.sha256.allSatisfy { $0.isHexDigit && !$0.isUppercase })
             #expect(entry.licence?.isEmpty == false && entry.licenceURL != nil)
             #expect(!entry.name.isEmpty && !entry.note.isEmpty && !entry.note.contains("\n"))
@@ -274,6 +276,26 @@ struct ModelDownloadRulesTests {
             await h.library.start()
             #expect(h.item()?.obstacle == "It needs 6.0 GB of memory, and iOS leaves Jarvis 2.7 GB for a model.")
         }
+    }
+
+    @Test("recommended is the first model that can run here, by what it needs and not by its name; and none once one is installed")
+    func recommended() async throws {
+        let content = modelBytes(3_500)
+        var large = modelEntry("large", content: content, name: "Large")
+        large.memoryBytes = 3_000_000_000
+        let h = LibraryHarness("recommended", content: content, catalog: [large, modelEntry(content: content)], serving: true,
+                               memoryLimit: 3_376 << 20)
+        defer { h.cleanUp() }
+        await h.library.start()
+        #expect(h.library.recommended == "small")
+        #expect(await h.library.download("small") == .started)
+        #expect(h.library.recommended == "small", "it is not there yet")
+        try await eventually("the model") { h.state("small") == .installed }
+        #expect(h.library.recommended == nil)
+
+        let roomy = LibraryHarness("recommended-roomy", content: content, catalog: [large, modelEntry(content: content)])
+        defer { roomy.cleanUp() }
+        #expect(roomy.library.recommended == "large")
     }
 
     @Test("a model leaves a fifth of the limit free, and what Jarvis needs itself; more than 3,376 MB is not planned with")
