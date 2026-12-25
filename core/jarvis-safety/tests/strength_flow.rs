@@ -430,6 +430,10 @@ fn an_item_is_a_menus_by_the_menu_around_it() {
 
 /// "Forward" beside an edit menu's items turns the menu's page. "Forward" that is itself an
 /// item of a message's menu sends the message on, and so does one that only opens a menu.
+///
+/// Review of 2026-12-25 (HID-3): the menu is recognised by all of it (its collection view, both
+/// paging buttons, nothing else in its window) and no longer by one menu item, or a `Menu` node,
+/// beside the button: the page of a mail app could hold either.
 #[test]
 fn forward_turns_a_menus_page_only_from_beside_it() {
     let item = |label: &str, y: f64| node(other("MenuItem"), label, [16.0, y, 200.0, 40.0], vec![]);
@@ -437,16 +441,28 @@ fn forward_turns_a_menus_page_only_from_beside_it() {
         |kids: Vec<UiNode>| node(Role::Button, "Forward", [230.0, 200.0, 40.0, 40.0], kids);
     let list = |kids: Vec<UiNode>| node(other("Other"), "", [16.0, 200.0, 200.0, 200.0], kids);
     let pager = Page::new(vec![window(vec![
+        list(vec![node(
+            Role::CollectionView,
+            "",
+            [16.0, 200.0, 200.0, 200.0],
+            vec![item("Copy", 200.0), item("Translate", 240.0)],
+        )]),
+        node(Role::Button, "Back", [0.0, 200.0, 16.0, 40.0], vec![]),
+        forward(vec![]),
+    ])]);
+    assert!(!asks(&pager, &pager.tap("Forward")));
+    // A menu item beside the button, and a menu without an item: a page can hold both.
+    let beside = Page::new(vec![window(vec![
         forward(vec![]),
         list(vec![item("Copy", 200.0), item("Translate", 240.0)]),
     ])]);
-    assert!(!asks(&pager, &pager.tap("Forward")));
-    // The menu follows the button directly, with no item listed yet.
     let bare = Page::new(vec![window(vec![
         forward(vec![]),
         node(other("Menu"), "", [16.0, 200.0, 200.0, 200.0], vec![]),
     ])]);
-    assert!(!asks(&bare, &bare.tap("Forward")));
+    for p in [beside, bare] {
+        assert!(asks(&p, &p.tap("Forward")));
+    }
 
     let message = Page::new(vec![window(vec![list(vec![
         item("Reply", 200.0),

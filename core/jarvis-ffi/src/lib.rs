@@ -127,8 +127,8 @@ pub use llm::{
 };
 pub use remote::{
     never_remote_approve, new_device_remote_permissions, remote_heartbeat, remote_min_entropy_len,
-    remote_phone_recognised, remote_protocol_version, remote_task_problem, remotely_approvable,
-    JarvisRemoteClient, JarvisRemoteHub,
+    remote_phone_recognised, remote_protocol_version, remote_scanned_code, remote_task_problem,
+    remotely_approvable, JarvisRemoteClient, JarvisRemoteHub,
 };
 pub use routines::{
     cleaned_memory, learned_routines, memory_without_routines, routines_of_skill, RoutineInfo,
@@ -140,7 +140,7 @@ pub use runner_channel::{
     RunnerWireSnapshot,
 };
 pub use session::JarvisSession;
-pub use skills::{learned_flows, JarvisSkills};
+pub use skills::{built_in_skills, learned_flows, JarvisSkills};
 pub use types::*;
 pub use viewer::{
     viewer_wire_version, CoreApprovalMark, CoreApprovalTarget, CoreCursorPhase, CoreLiveScene,
@@ -158,7 +158,8 @@ pub use voice::{
 pub use wake::{JarvisWake, WakeDetection, WakeWork};
 pub use workflows::{
     default_run_limits, resolve_utterance, schedule_is_due, schedule_minutes_since_last,
-    schedule_minutes_until_next, weekday_from_index, JarvisWorkflowRun, JarvisWorkflows,
+    schedule_minutes_until_next, weekday_from_index, workflow_templates, JarvisWorkflowRun,
+    JarvisWorkflows,
 };
 
 /// Converts an FFI event the way `step` does, for tests and tools (the second value is the

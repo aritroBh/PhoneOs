@@ -409,3 +409,95 @@ fn opening_the_app_in_front_says_that_it_is_open() {
         "{told}"
     );
 }
+
+// ---- questions to the owner ---------------------------------------------------------------------
+
+const ASK: &str = r#"{"action":"ask_user","question":"Which bill?"}"#;
+const MORE: &str = r#"{"action":"tap","element":2}"#;
+const WAIT: &str = r#"{"action":"wait","ms":1000}"#;
+
+/// Which requests of a run with `script` offer a question to the owner, who gives `answers` and
+/// says `yes` to what needs a yes.
+fn asking(phone: Phone, script: &[&str], answers: &[&str], yes: bool) -> Vec<bool> {
+    let mut script = script.to_vec();
+    script.push(r#"{"action":"fail","reason":"enough"}"#);
+    let run = run(
+        held(),
+        "Find the bill",
+        MemoryStore::new(),
+        phone,
+        Script::model(&script).answers(answers).decisions(&[yes; 9]),
+    );
+    assert_eq!(run.requests.len(), script.len(), "{:?}", run.outcome);
+    assert_eq!(run.questions.len(), answers.len());
+    offered_at(&run.requests, ASK)
+}
+
+/// SMA-4. Seen: the same question in five wordings, each right after the answer to the one
+/// before it. With an answer the model does something first; to wait is nothing.
+#[test]
+fn after_an_answer_the_model_acts_before_it_asks_again() {
+    let bill = "I can't say more than what I asked for. Decide yourself.";
+    let offered = asking(counting_phone(), &[ASK, WAIT, MORE], &[bill], true);
+    assert_eq!(offered, [true, false, false, true]);
+    // A step that came to nothing was one, too.
+    let search = r#"{"action":"tap","element":1}"#;
+    let offered = asking(counting_phone(), &[ASK, search], &[bill], true);
+    assert_eq!(offered, [true, false, true]);
+    // And one the owner did not want: what they want instead is a question.
+    let delete = page(vec![node(
+        Role::Button,
+        "Delete all bills",
+        rect(16.0, 120.0, 200.0, 44.0),
+    )]);
+    let offered = asking(Phone::still(delete), &[ASK, search], &[bill], false);
+    assert_eq!(offered, [true, false, true]);
+}
+
+/// The screen that changed by itself has something new to ask about.
+#[test]
+fn a_new_screen_ends_the_bar_on_questions() {
+    let phone = Phone::new(counting(0), |cmd, _| match cmd {
+        jarvis_proto::RunnerCommand::Wait { ms: 1000 } => Transition::Go(counting(7)),
+        _ => Transition::Stay,
+    });
+    let offered = asking(phone, &[ASK, WAIT], &["The last one"], true);
+    assert_eq!(offered, [true, false, true]);
+}
+
+/// A question as the answer may be asked back, once.
+#[test]
+fn a_question_as_the_answer_may_be_asked_back_once() {
+    for back in [
+        "Which ones are there?",
+        "Welche gibt es denn?",
+        "どれがありますか？",
+        "ما الخيارات المتاحة؟",
+        "Ποιοι υπάρχουν;",
+        "which ones are there",
+    ] {
+        let answers = [back, back];
+        let offered = asking(counting_phone(), &[ASK, ASK, MORE], &answers, true);
+        assert_eq!(offered, [true, true, false, true], "{back}");
+        // With the answer to the question back it goes on.
+        let answers = [back, "The last one"];
+        let offered = asking(counting_phone(), &[ASK, ASK], &answers, true);
+        assert_eq!(offered, [true, true, false], "{back}");
+    }
+}
+
+/// It is left out of the offer, not refused: a model that is not held to a grammar is not told
+/// off for a second question, and the owner gets it.
+#[test]
+fn a_question_that_is_not_offered_is_still_asked() {
+    let other = r#"{"action":"ask_user","question":"Which year?"}"#;
+    let run = run(
+        config(),
+        "Find the bill",
+        MemoryStore::new(),
+        counting_phone(),
+        Script::model(&[ASK, other, r#"{"action":"fail","reason":"enough"}"#])
+            .answers(&["The last one", "This year"]),
+    );
+    assert_eq!(run.questions.len(), 2);
+}

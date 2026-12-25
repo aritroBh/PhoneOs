@@ -207,6 +207,37 @@ fn a_cancelled_code_pairs_nobody() {
     assert_eq!(paired(true), (false, 0));
 }
 
+/// The text of a QR code is anybody's. Only what the phone's pairing sheet shows is a code, and
+/// once that sheet is closed the device knows that it came too late.
+#[test]
+fn a_scanned_code_is_the_phones_own_or_none() {
+    let mut rng = Rng(6);
+    let hub = JarvisRemoteHub::new(String::new(), "Phone".into()).unwrap();
+    let offer = hub.open_pairing(1_000, rng.bytes()).unwrap();
+    let scanned = remote_scanned_code(offer.qr_payload);
+    assert!(!format!("{scanned:?}").contains(&offer.code));
+    assert_eq!(
+        scanned,
+        RemoteScannedCode::Code {
+            code: offer.code.clone()
+        }
+    );
+    for (text, is) in [
+        ("https://example.org/menu", RemoteScannedCode::NotJarvis),
+        (offer.code.as_str(), RemoteScannedCode::NotJarvis),
+        ("jarvis-remote:3:x", RemoteScannedCode::OtherVersion),
+    ] {
+        assert_eq!(remote_scanned_code(text.into()), is, "{text}");
+    }
+
+    hub.cancel_pairing().unwrap();
+    let client = JarvisRemoteClient::pair(offer.code, "Mac".into(), rng.bytes()).unwrap();
+    assert_eq!(client.phone_shows_code().unwrap(), None);
+    let fx = hub.connection_opened(1, 1_500, rng.bytes()).unwrap();
+    talk(&hub, 1, &client, fx);
+    assert_eq!(client.phone_shows_code().unwrap(), Some(false));
+}
+
 /// Where a workflow stands: not finished while it waits for an answer, with that effect to
 /// show again; finished with nothing to do.
 #[test]

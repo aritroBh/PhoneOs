@@ -437,6 +437,17 @@ impl JarvisWorkflowRun {
 // Free functions.
 // ---------------------------------------------------------------------------------------
 
+/// Workflows to start from, for the form: nothing is kept before the owner saves one.
+#[uniffi::export]
+pub fn workflow_templates() -> Result<Vec<Workflow>, JarvisError> {
+    guarded("workflow_templates", || {
+        Ok(sk::workflow_templates()
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    })
+}
+
 /// The default run limits: 24 steps, one hour in total, 30 minutes per wait.
 #[uniffi::export]
 pub fn default_run_limits() -> Result<RunLimits, JarvisError> {

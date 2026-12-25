@@ -35,6 +35,7 @@ final class ScreenGalleryUITests: XCTestCase {
     @MainActor func testBackup() { walk(GalleryScreens.backup) }
     @MainActor func testRemoteControl() { walk(GalleryScreens.remote) }
     @MainActor func testControlAnotherPhone() { walk(GalleryScreens.controller) }
+    @MainActor func testPairingByCamera() { walk(GalleryScreens.pairingByCamera) }
     @MainActor func testActivityAndAway() { walk(GalleryScreens.activityAndAway) }
 
     /// The approval sheet, heard instead of seen: what will happen, where, the warning, then the
@@ -72,7 +73,8 @@ final class ScreenGallerySmallUITests: XCTestCase {
     @MainActor func testQuestions() { walk(GalleryScreens.questions) }
     @MainActor func testSkillsAndWorkflows() { walk(GalleryScreens.skills + GalleryScreens.workflows + GalleryScreens.workflowEditor) }
     @MainActor func testAppsAndControl() { walk(GalleryScreens.apps + GalleryScreens.control + GalleryScreens.connections) }
-    @MainActor func testRemoteAndActivity() { walk(GalleryScreens.controller + GalleryScreens.activityAndAway) }
+    @MainActor func testBackup() { walk(GalleryScreens.backup) }
+    @MainActor func testRemoteAndActivity() { walk(GalleryScreens.remote + GalleryScreens.controller + GalleryScreens.activityAndAway) }
 
     /// Here the sheet's text scrolls, and it is iOS 26: both can read it in another order.
     @MainActor
