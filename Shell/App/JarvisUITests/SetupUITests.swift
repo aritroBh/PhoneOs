@@ -302,6 +302,17 @@ final class SetupUITests: QATestCase {
         require(app.buttons["confirm.approve"], "the task that was started", timeout: 20, in: app)
     }
 
+    /// Without notifications a question behind another app goes unseen: Ask says so, and the owner
+    /// may leave it at that.
+    @MainActor
+    func testRefusedNotificationsAreSaidOnAskAndCanBeLeftOff() {
+        let app = launch(SetupFixture.quiet)
+        expect("ask.setup.text", says: "nothing tells you when Jarvis has a question", in: app)
+        XCTAssertEqual(app.buttons["ask.setup.fix"].label, "Open Settings")
+        reach("ask.setup.putAway", in: app)
+        XCTAssertTrue(element("ask.setup.text", in: app).waitForNonExistence(timeout: 10), "the card stayed")
+    }
+
     // MARK: - Permissions (F2)
 
     /// The app as the owner gets it (no playground): from the first page to the last and through

@@ -324,6 +324,8 @@ final class AppModel: ObservableObject {
     /// The words sent from Ask, until what they ask for has begun. When it does not begin
     /// because something is missing, they go back into the field (`unstartedText`).
     @ObservationIgnored var askedText: String?
+    /// iOS kept Jarvis out of the local network at the last look at a model there.
+    @ObservationIgnored var modelNetworkIsRefused = false
     var unstartedText: String?
 
     // Away mode
