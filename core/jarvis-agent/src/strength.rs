@@ -744,7 +744,7 @@ fn how_far_something_has_come_is_news() {
         went_on
     };
     assert!(news("3 of 10", "4 of 10") && news("Page 3 of 10", "Page 4 of 10"));
-    assert!(news("3/10", "4/10"));
+    assert!(news("3/10", "4/10") && news("3 of 10", "3 of 12"));
     assert!(!news("3 minutes", "4 minutes") && !news("10 of 3", "11 of 3"));
     assert!(news("Wait", "Done"));
 }
@@ -781,7 +781,10 @@ fn a_clear_taps_inside_the_field_when_its_end_is_covered() {
     let Some(beside) = tapped(Some(bar)) else {
         panic!("a tap comes first");
     };
-    assert!(inside(beside) && beside.1 < 270.0, "{beside:?}");
+    assert!(
+        inside(beside) && beside.1 < 270.0 && beside.1 > 200.0,
+        "not at the middle of the text: {beside:?}"
+    );
 }
 
 /// What the model is told of a step that did not work names what is left or what happened.
@@ -798,9 +801,7 @@ fn a_failed_step_is_told_with_its_reason() {
     // Return alone typed nothing, so nothing is said about a text.
     for told in [prompt::RESULT_RETURN_HELD, prompt::RESULT_RETURN_LOCKED] {
         let alone = prompt::of_return_alone(told);
-        assert!(
-            !alone.is_empty() && !alone.contains("the text was typed"),
-            "{alone}"
-        );
+        let ok = alone.contains("Return") && !alone.contains("the text");
+        assert!(ok, "{alone}");
     }
 }

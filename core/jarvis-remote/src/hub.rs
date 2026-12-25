@@ -1001,7 +1001,8 @@ impl RemoteHub {
     /// The Live view changed: one call per driver update on the phone, after feeding it to
     /// the view (`jarvis_viewer::LiveView`), with the view's `runs()` and `timeline()`
     /// (the reducer's post-privacy state, never raw updates). The hub diffs it into deltas
-    /// and queues them for every connection that watches with the permission. Never
+    /// and queues them for every connection that watches with the permission; without
+    /// `see_screen_text` the words are taken out of them (`jarvis_viewer`'s `layout`). Never
     /// blocks and never holds more than [`VIEWER_QUEUE_BYTES`] per connection (see
     /// [`crate::viewer`]).
     pub fn viewer_update(
@@ -1013,24 +1014,34 @@ impl RemoteHub {
         let mut fx = Vec::new();
         let now = self.expire(now_ms, &mut fx);
         let deltas = self.viewer.feed(run, timeline);
-        let live: Vec<ConnId> = self
+        let live: Vec<(ConnId, bool)> = self
             .watcher_ids()
             .into_iter()
             .filter(|id| self.watch_ref(*id).is_some_and(|w| !w.needs_snapshot))
+            .map(|id| (id, self.may_see_words(id)))
             .collect();
-        if !deltas.is_empty() && !live.is_empty() {
+        for words in [true, false] {
+            let live = live.iter().filter(|(_, w)| *w == words);
+            if deltas.is_empty() || live.clone().next().is_none() {
+                continue;
+            }
             let mut encoded = Vec::with_capacity(deltas.len());
             let mut broken = false;
             for d in &deltas {
-                match ViewerMessage::delta(&d.encode()).and_then(|m| m.to_bytes()) {
+                let bytes = if words {
+                    d.encode()
+                } else {
+                    d.without_words().encode()
+                };
+                match ViewerMessage::delta(&bytes).and_then(|m| m.to_bytes()) {
                     Ok(msg) => encoded.push((d.header().class, msg)),
                     // Not expected for the encoder's deltas; leaving one out would open a
                     // gap, so resync instead.
                     Err(_) => broken = true,
                 }
             }
-            for id in live {
-                if let Some(w) = self.watch_mut(id) {
+            for (id, _) in live {
+                if let Some(w) = self.watch_mut(*id) {
                     if broken {
                         w.resync();
                     }
@@ -1379,7 +1390,7 @@ impl RemoteHub {
     /// Something happened on the phone.
     pub fn local_event(&mut self, now_ms: u64, event: LocalEvent) -> Vec<HubEffect> {
         let mut fx = Vec::new();
-        self.expire(now_ms, &mut fx);
+        let now = self.expire(now_ms, &mut fx);
         match event {
             LocalEvent::SessionStarted { task_id, device_id } => {
                 self.session_started(task_id, device_id, &mut fx);
@@ -1471,7 +1482,10 @@ impl RemoteHub {
             LocalEvent::PermissionsChanged {
                 device_id,
                 permissions,
-            } => self.permissions_changed(device_id, permissions, &mut fx),
+            } => {
+                self.permissions_changed(device_id, permissions, &mut fx);
+                self.pump_all(now, &mut fx);
+            }
             LocalEvent::CatalogChanged { skills, workflows } => {
                 self.skills = clean_catalog(skills);
                 self.workflows = clean_catalog(workflows);
@@ -1524,7 +1538,8 @@ impl RemoteHub {
         outcome: &Outcome,
         fx: &mut Vec<HubEffect>,
     ) {
-        let origin = if self.running.is_some_and(|r| r.task_id == task_id) {
+        let ran = self.running.is_some_and(|r| r.task_id == task_id);
+        let origin = if ran {
             let origin = self.running.take().and_then(|r| r.origin);
             self.pending = None;
             self.coarse_sent = None;
@@ -1540,7 +1555,8 @@ impl RemoteHub {
         };
         self.broadcast(fx, |hub, c| {
             let p = hub.permissions(c.device_id)?;
-            (c.subscribed
+            // A start that came to nothing was never told to the others.
+            ((ran && c.subscribed)
                 || (c.told_busy && p.see_progress)
                 || (origin.is_some() && c.device_id == origin))
                 .then(|| finished_message(p, outcome))
@@ -1647,6 +1663,20 @@ impl RemoteHub {
             || before.see_progress != permissions.see_progress
         {
             self.show_pending_again(device_id, permissions, fx);
+        }
+        // The Live view starts again, with the words on the screen or without them. What waited
+        // for a slow line goes: it was made for the old permissions.
+        if before.see_screen_text != permissions.see_screen_text {
+            for conn in self.conns.values_mut() {
+                match &mut conn.phase {
+                    Phase::Established {
+                        device_id: d,
+                        watch: Some(w),
+                        ..
+                    } if *d == device_id => w.resync(),
+                    _ => {}
+                }
+            }
         }
     }
 
@@ -2848,6 +2878,17 @@ impl RemoteHub {
             .collect()
     }
 
+    /// Whether the words on the screen belong in what this connection watches: they are what
+    /// "See what Jarvis sees" shows, and the layout alone does not have them.
+    fn may_see_words(&self, conn_id: ConnId) -> bool {
+        match self.conns.get(&conn_id).map(|c| &c.phase) {
+            Some(Phase::Established { device_id, .. }) => self
+                .permissions(Some(*device_id))
+                .is_some_and(|p| p.see_screen_text),
+            _ => false,
+        }
+    }
+
     fn pump_all(&mut self, now: u64, fx: &mut Vec<HubEffect>) {
         for id in self.watcher_ids() {
             self.pump(id, now, fx);
@@ -2894,7 +2935,11 @@ impl RemoteHub {
                 PumpStep::Done => return,
                 PumpStep::Send(msg) => self.seal_and_send(conn_id, &msg, fx),
                 PumpStep::Snapshot => {
-                    let parts = self.viewer.snapshot();
+                    let parts = if self.may_see_words(conn_id) {
+                        self.viewer.snapshot()
+                    } else {
+                        self.viewer.snapshot_without_words()
+                    };
                     let n = u32::try_from(parts.len()).unwrap_or(u32::MAX);
                     let msgs: Vec<Vec<u8>> = parts
                         .iter()

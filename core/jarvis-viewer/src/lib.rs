@@ -21,6 +21,8 @@
 //!   observation's key and the target's frame), never part of the timeline.
 //! - [`delta`]: the timeline as a bounded stream of deltas for a paired remote
 //!   controller ([`DeltaEncoder`] on the phone, [`DeltaDecoder`] on the controller).
+//! - `layout`: the same stream without the words on the screen, for a device that may watch
+//!   the layout only ([`ViewerDelta::without_words`]).
 //! - [`live`]: all of the above behind one value ([`LiveView`]): one call per driver
 //!   update, one per drawn frame.
 
@@ -39,6 +41,7 @@ pub mod approval;
 pub mod cursor;
 pub mod delta;
 pub mod geometry;
+mod layout;
 pub mod live;
 pub mod privacy;
 pub mod prompt;
