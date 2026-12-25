@@ -6,7 +6,7 @@ What forty passes on the safety gate and twelve reviews of single areas had not 
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| SEC-1 | medium | A page can make Jarvis itself tell the owner to type a password or a one-time code into it, and Jarvis leaves out the warnings it has for exactly this case | reported |
+| SEC-1 | medium | A page can make Jarvis itself tell the owner to type a password or a one-time code into it, and Jarvis leaves out the warnings it has for exactly this case | fixed in dd05ef9c |
 | SEC-2 | medium | What the owner answers to a question that a page put into Jarvis's mouth can be handed to that page by taps, without a question, and the question never said that it came from the page | reported |
 | SEC-3 | medium | Sentences from somebody else's backup file are offered on Ask as your own recent tasks, and one touch runs them as if you had written them | fixed in `f2f6870b` |
 | SEC-4 | medium | A restored file can give one app the name of another: "message Anna on WhatsApp" then opens Telegram, and Jarvis's own screens and its question call it WhatsApp | reported |
