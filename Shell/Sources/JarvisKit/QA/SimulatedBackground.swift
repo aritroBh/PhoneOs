@@ -199,6 +199,10 @@ public final class SimulatedNotices: NoticePort {
         public internal(set) var left: Set<OwnerNotice> = []
         /// Waiting for their time.
         public var waiting: [OwnerNotice: Duration] = [:]
+        /// The run that the button Stop of the last one of its kind stops.
+        public var stops: [OwnerNotice: String] = [:]
+        /// The owner allows none, or no banners.
+        public var bannersAreOff = false
         /// Every one shown so far, in order: each of them made the phone sound.
         public var alerts: [OwnerNotice] = []
         /// Every call, in order: "post needsYourOK", "post interrupted in 60 s", "remove …".
@@ -212,11 +216,14 @@ public final class SimulatedNotices: NoticePort {
     public init(delay: Duration = .zero) { self.delay = delay }
 
     public var now: State { state.withLock { $0 } }
+    public func turnBannersOff() { state.withLock { $0.bannersAreOff = true } }
+    public func showsBanners() async -> Bool { !now.bannersAreOff }
 
-    public func post(_ notice: OwnerNotice, after wait: Duration) async {
+    public func post(_ notice: OwnerNotice, after wait: Duration, stops run: String?) async {
         if delay > .zero { try? await Task.sleep(for: delay) }
         state.withLock { s in
             s.log.append("post \(notice)" + (wait > .zero ? " in \(wait.components.seconds) s" : ""))
+            s.stops[notice] = run
             s.own.remove(notice)
             s.waiting[notice] = nil
             if wait > .zero {
