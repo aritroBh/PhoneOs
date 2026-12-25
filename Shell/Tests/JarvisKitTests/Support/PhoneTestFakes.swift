@@ -332,7 +332,7 @@ final class TestPhone {
         permission = AutomationPermission(clock: { [gauges] in gauges.nowMs })
         let now = gauges.nowMs
         facts = RunnerFacts(startedMs: now - 6_000, begunMs: now - 1_500, openedMs: now, openedAfresh: afresh,
-                            limit: RunnerFacts.Limit(percent: 80, seconds: 60))
+                            limit: RunnerFacts.Limit(percent: 80, seconds: 60), freeMB: 3_300)
     }
 
     private func requireRunner() throws {
@@ -421,7 +421,7 @@ final class TestPhone {
             notes.append("front app: private path (accessibilityInterface): active applications: \(Self.secrets[3]) -> com.apple.mobilesafari")
         case .home:
             children += (1...24).map { node(.button, "App \($0)") }
-            if let activity { children.append(node(.staticText, "Jarvis, \(PhoneTestRunner.activityText(activity.shows))")) }
+            if let activity { children.append(node(.staticText, "Jarvis, \(PhoneTestRunner.activityText(activity.shows))", Rect(x: 300, y: 14, width: 40, height: 37))) }
         case .runner: break
         }
         if banner, front != .home { notes.append("a notification banner (SpringBoard's) is up: 1 covering node(s) with no text added at its frame") }
@@ -646,7 +646,8 @@ private final class LifeLoad: PhoneTestLoad, Sendable {
     private let inFront = Mutex(false)
     func setInFront(_ new: Bool) { inFront.withLock { $0 = new } }
     func facts() -> [PhoneTestReading] {
-        restsByItself ? [PhoneTestReading("engine_dotprod", true), PhoneTestReading("engine_i8mm", true), PhoneTestReading("engine_accelerate", true)] : []
+        restsByItself ? [PhoneTestReading("engine_dotprod", true), PhoneTestReading("engine_i8mm", true), PhoneTestReading("engine_accelerate", true),
+                          PhoneTestReading("engine_gpu", false)] : []
     }
 
     /// The model takes 900 MB as long as it is open.

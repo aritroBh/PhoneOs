@@ -337,6 +337,21 @@ class ThisMac(Mac):
         self.run_script()
         self.stops("Xcode 26 or newer (this is Xcode 16.4)")
 
+    def test_a_python_that_only_offers_to_install_itself(self):
+        """There is a python3 on every Mac; without Apple's command line tools it does not run."""
+        placeholder = os.path.join(self.fake, "bin", "python3")
+        with open(placeholder, "w", encoding="utf-8") as f: # the stand-ins of this test are Python too
+            f.write('#!/bin/sh\ncase "$1" in "$FAKE_MAC"/*) exec "%s" "$@" ;; esac\n'
+                    'echo "xcode-select: note: No developer tools were found, requesting install."\nexit 1\n' % sys.executable)
+        os.chmod(placeholder, 0o755)
+        self.run_script()
+        self.stops("command line tools are missing", "xcode-select --install")
+        # Without Xcode that is the first thing to say.
+        self.scenario(xcode="")
+        self.run_script()
+        self.stops("Xcode (free, from the App Store")
+        self.assertNotIn("command line tools", self.said)
+
     def test_its_commands_can_be_pasted_anywhere(self):
         """Seven days later the owner opens a new Terminal window, which starts in the home folder."""
         self.run_script()
