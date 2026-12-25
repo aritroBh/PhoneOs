@@ -140,7 +140,7 @@ pub use runner_channel::{
     RunnerWireSnapshot,
 };
 pub use session::JarvisSession;
-pub use skills::{learned_flows, JarvisSkills};
+pub use skills::{built_in_skills, learned_flows, JarvisSkills};
 pub use types::*;
 pub use viewer::{
     viewer_wire_version, CoreApprovalMark, CoreApprovalTarget, CoreCursorPhase, CoreLiveScene,
@@ -158,7 +158,8 @@ pub use voice::{
 pub use wake::{JarvisWake, WakeDetection, WakeWork};
 pub use workflows::{
     default_run_limits, resolve_utterance, schedule_is_due, schedule_minutes_since_last,
-    schedule_minutes_until_next, weekday_from_index, JarvisWorkflowRun, JarvisWorkflows,
+    schedule_minutes_until_next, weekday_from_index, workflow_templates, JarvisWorkflowRun,
+    JarvisWorkflows,
 };
 
 /// Converts an FFI event the way `step` does, for tests and tools (the second value is the

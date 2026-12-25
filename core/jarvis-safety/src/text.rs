@@ -703,14 +703,16 @@ pub(crate) fn tokens(text: &str) -> Vec<String> {
 
 /// Review pass 39 (F5): whether a whitespace-delimited word is a number with its
 /// separators and currency sign (`$12.50`, `£1,000`, `1-800-555-0199`, `12:30`, `3.5%`,
-/// `(555)`): a digit, and otherwise only digits, `. , - : / % + ( ) #` and currency signs.
+/// `(555)`): a digit, and otherwise only digits, `. , - : / % + ( ) #`, currency signs and the
+/// marks that keep them in order.
 fn is_number_word(word: &str) -> bool {
     let mut digit = false;
     for c in word.chars() {
         if is_digit(c) {
             digit = true;
         } else if !(matches!(c, '.' | ',' | '-' | ':' | '/' | '%' | '+' | '(' | ')' | '#')
-            || is_currency_symbol(c))
+            || is_currency_symbol(c)
+            || crate::norm::is_bidi_control(c))
         {
             return false;
         }
@@ -721,15 +723,19 @@ fn is_number_word(word: &str) -> bool {
 /// Review pass 39 (F5): how many words a list row's text holds where a row's words are
 /// counted (a long free-text row is content): the tokenizer's words, but a number with its
 /// separators and currency sign ([`is_number_word`]) is one, so `Pay $12.50 now` and
-/// `Call 1-800-555-0199` are short command rows. A model name stays two words (`S60`).
+/// `Call 1-800-555-0199` are short command rows. A model name stays two words (`S60`). A thin
+/// space makes no word more: `E<U+200A>rase All Content` has three (a row of more than three is
+/// content, and its words ask nothing).
 pub(crate) fn row_words(text: &str) -> usize {
-    text.split(char::is_whitespace)
+    let thin = crate::norm::is_thin_space;
+    text.split(|c: char| c.is_whitespace() && !thin(c))
         .filter(|w| !w.is_empty())
         .map(|w| {
-            if is_number_word(w) {
+            let w: String = w.chars().filter(|c| !thin(*c)).collect();
+            if is_number_word(&w) {
                 1
             } else {
-                tokens(w).len()
+                tokens(&w).len()
             }
         })
         .sum()
@@ -833,14 +839,16 @@ pub(crate) fn has_money_in(text: &str, toks: Option<&[String]>) -> bool {
         if !is_currency_symbol(*c) {
             continue;
         }
-        // Look up to two characters either side, skipping one space or sign.
+        // Look up to two characters either side, skipping one space (a thin one too, as French
+        // writes prices) or sign.
         let near = |j: Option<usize>| j.and_then(|j| chars.get(j)).copied();
         let after = [near(i.checked_add(1)), near(i.checked_add(2))];
         let before = [near(i.checked_sub(1)), near(i.checked_sub(2))];
         let digit_near = |pair: [Option<char>; 2]| match pair {
             [Some(a), _] if a.is_ascii_digit() => true,
-            [Some(a), Some(b)] if (a == ' ' || a == '\u{a0}' || a == '-') && b.is_ascii_digit() => {
-                true
+            [Some(a), Some(b)] => {
+                (matches!(a, ' ' | '\u{a0}' | '-') || crate::norm::is_thin_space(a))
+                    && b.is_ascii_digit()
             }
             _ => false,
         };

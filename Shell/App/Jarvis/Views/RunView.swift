@@ -220,7 +220,7 @@ private struct SightSwitch: View {
 struct StartsSoon: View {
     /// iOS counts down by itself.
     var at: Date
-    private static let words = "Nobody touched it for this. Tap Stop if you need it now."
+    private static let words = "Tap Stop if you need it yourself now."
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gapSmall) {

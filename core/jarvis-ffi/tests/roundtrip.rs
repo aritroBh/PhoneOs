@@ -884,6 +884,7 @@ fn policy_task_and_config_round_trip() {
     assert!(fp.confirm.contains(&f::RiskCategory::FirstUse));
     assert_eq!(fp.max_locked_wait_ms, 1_800_000);
     rt::<_, f::TaskSpec>(p::TaskSpec::new("id-1", "Text Alex I'm late"));
+    rt::<_, f::TaskSpec>(p::TaskSpec::new("id-2", "Not that one").asked_at(1_798_189_200_000));
     rt::<_, f::AppInfo>(p::AppInfo::new("com.apple.MobileSMS", "Messages"));
     rt::<_, f::SessionConfig>(p::SessionConfig::default());
     rt::<_, f::SessionConfig>(p::SessionConfig {
@@ -912,6 +913,7 @@ fn policy_task_and_config_round_trip() {
                 .into_iter()
                 .map(|(k, v)| (k.to_owned(), v.to_owned()))
                 .collect(),
+            not_owners_words: true,
         }),
     });
 }

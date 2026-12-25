@@ -40,6 +40,7 @@ pub mod input;
 pub mod ios26;
 pub mod local;
 pub mod model;
+pub mod native;
 pub mod phone;
 pub mod runner_text;
 pub mod screens;

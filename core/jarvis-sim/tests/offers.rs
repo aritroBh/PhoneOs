@@ -163,10 +163,12 @@ fn what_is_left_out_is_what_the_session_refuses() {
 // ---- a model that chooses at random ----------------------------------------------------------
 
 /// Follows the grammar and nothing else: every choice is chance, but for the words it types and
-/// the apps it names, which are real ones.
+/// the apps and tools it names, which are real ones. (With no switch of the owner's on there is
+/// one tool, the clock, which takes nothing.)
 struct Chance {
     rng: RefCell<Rng>,
     apps: Vec<String>,
+    tools: Vec<String>,
     words: Vec<String>,
 }
 
@@ -175,6 +177,7 @@ impl Chance {
         Self {
             rng: RefCell::new(Rng::new(seed)),
             apps: phone.known_apps().into_iter().map(|a| a.name).collect(),
+            tools: phone.tool_specs().into_iter().map(|t| t.name).collect(),
             words: task.split_whitespace().map(str::to_owned).collect(),
         }
     }
@@ -190,11 +193,14 @@ impl Model for Chance {
                 "string" => {
                     let texts = if so_far.ends_with("\"app\":") {
                         &self.apps
+                    } else if so_far.ends_with("\"name\":") {
+                        &self.tools
                     } else {
                         &self.words
                     };
                     Some(serde_json::to_string(&texts[below(texts.len())]).unwrap())
                 }
+                "object" => Some("{}".to_owned()),
                 _ => None,
             });
             // It gives up rarely, or it would see little of the phone.
@@ -236,18 +242,25 @@ const NOT_TO_BE_KNOWN: &[&str] = &[
     "not done: the screen changed after the owner approved it",
     "not done: another app came to the front",
     "not done: after the tap, the focus was not in that field",
+    // A web page scrolls the field that was tapped out from under the keyboard.
+    "not done: the page changed after the tap",
     "not done: the text is typed in the field, but",
     "failed: the typed text did not arrive intact",
+    // In the system's search Return would open the top hit; the text is in the field and its hits
+    // are there to tap.
+    "not done: Return here opens whatever is the top result",
     // How a field behaves.
     "not done: the field did not take focus",
     "failed: nothing was deleted",
+    // What a model is told once instead (`session/told_once.rs`); chosen again it goes through.
+    "not done: you turned",
     // `done` is always there.
     "not done yet: the alert",
 ];
 
 /// The third time on the same screen: no offer can keep a model from writing the same text again.
 const REPEATED: &str = "not done: repeated action";
-const IN_WORDS: [&str; 4] = ["type", "ask_user", "open_app", "open_url"];
+const IN_WORDS: [&str; 5] = ["type", "ask_user", "open_app", "open_url", "call_tool"];
 
 /// A run of the random model on `phone`: nothing it was told could have been known before, and no
 /// step came to nothing three times on one screen. How many steps it took.
@@ -277,6 +290,12 @@ fn play(setup: &RunSetup, mut phone: SimPhone, task: &str, seed: u64) -> usize {
     steps.len()
 }
 
+/// How often chance plays from each start (`CHANCE=<n>` for more).
+fn rounds(default: u64) -> u64 {
+    let more = std::env::var("CHANCE").ok();
+    more.and_then(|n| n.parse().ok()).unwrap_or(default)
+}
+
 fn everyday(setup: RunSetup) -> RunSetup {
     RunSetup {
         phone: PhoneSet::Everyday,
@@ -303,7 +322,7 @@ fn chance_is_never_refused_for_what_a_screen_shows() {
         .collect();
     let steps = AtomicUsize::new(0);
     shared(&screens, |i, (app, screen)| {
-        for seed in 0..3 {
+        for seed in 0..rounds(3) {
             let mut phone = setup.new_phone("home").unwrap();
             phone.show_screen(app, screen).unwrap();
             let n = play(&setup, phone, "Tell Sam I am late", 1_000 * seed + i as u64);
@@ -329,7 +348,7 @@ fn chance_is_never_refused_for_what_a_screen_shows_in_a_task() {
             faults: task.faults.clone(),
             ..RunSetup::default()
         });
-        for seed in 0..4 {
+        for seed in 0..rounds(4) {
             let phone = setup.new_phone(&task.start_app).unwrap();
             play(&setup, phone, &task.task, 1_000 * seed + i as u64);
         }

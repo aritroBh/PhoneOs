@@ -33,6 +33,7 @@ enum GalleryScreens {
         .then("run-done-elements", .tap("run.view.elements"), .wait("run.sight")),
         .then("run-replaying", .tap("run.runAgain"), .wait("run.stop"), .wait("run.step.1")),
         .start("run-stopped", with: [slow], .tap("ask.suggestion.0"), .tap("confirm.approve"), .wait("run.step.1"), .tap("run.stop"), .wait("run.status")),
+        .start("run-starts-soon", with: ["-jarvis-starts-soon", slow], .tap("ask.suggestion.0"), .wait("run.startsSoon")),
         .start("run-locked", with: ["-jarvis-demo-locked"], .tap("ask.suggestion.0"), .wait("run.lock.title")),
         .start("run-needs-you", with: ["-jarvis-demo-owner-step"], .tap("ask.suggestion.0"), .tap("confirm.approve"), .wait("run.owner.title")),
         .start("run-stayed-locked", with: ["-jarvis-demo-stays-locked"], .tap("ask.suggestion.0"), .wait("run.status")),
@@ -72,6 +73,8 @@ enum GalleryScreens {
         .then("workflow-question", .tap("workflow.detail.run"), .ready("yesno.yes")),
         .then("workflow-approval", .tap("yesno.yes"), .ready("confirm.approve")),
         .then("workflow-done", pages: true, .tap("confirm.approve"), .wait("workflow.run.status")),
+        .start("workflow-starts-soon", with: [examples, "-jarvis-starts-soon", slow], .tab("Workflows"), .tap("workflows.row.goodnight"), .tap("workflow.detail.run"),
+               .tap("yesno.yes"), .wait("run.startsSoon")),
         .start("workflow-locked", with: [examples, "-jarvis-demo-locked"], .tab("Workflows"), .tap("workflows.row.goodnight"), .tap("workflow.detail.run"),
                .tap("yesno.yes"), .wait("run.lock.title")),
         .start("workflow-long-question", with: [longTexts], .tab("Workflows"), .tapFirst("workflows.row."), .tap("workflow.detail.run"), .ready("yesno.yes")),
@@ -121,6 +124,8 @@ enum GalleryScreens {
         .then("shortcut-remove", .tap("shortcut.edit.remove"), .waitName("Take it off the list?")),
         .start("shortcut-new", .tab("Control"), .tap("control.connections"), .tap("connections.addShortcut"), .bar("Save"), .wait("shortcut.edit.error")),
         .then("shortcut-tried", .type("Log water", into: "shortcut.edit.name"), .tap("shortcut.test"), .show("shortcut.test.result")),
+        .start("shortcut-refused", with: ["-jarvis-owner-refuses"], .tab("Control"), .tap("control.connections"), .tap("connections.addShortcut"),
+               .type("Log water", into: "shortcut.edit.name"), .bar("Save"), .wait("settings.refused")),
     ]
 
     private static let model = "test-model-one"

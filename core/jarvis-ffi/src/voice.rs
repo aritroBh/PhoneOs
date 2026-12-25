@@ -116,6 +116,10 @@ pub enum VoiceEvent {
         text: String,
     },
     TranscriptDiscarded,
+    /// "Try it": while it goes on the wake phrase is only reported, and nothing starts.
+    TryWakeWord {
+        on: bool,
+    },
 }
 
 /// Where Jarvis is on the screen (`jarvis_voice::AppScene`): the shell's scene phase.
@@ -190,6 +194,10 @@ pub enum VoiceEffect {
         reason: String,
     },
     ListeningWorks,
+    /// The wake phrase was heard while the owner tries it; `sure`: clearly.
+    WakeWordHeard {
+        sure: bool,
+    },
 }
 
 /// Where the exchange stands.
@@ -216,6 +224,12 @@ pub struct VoiceStatus {
     /// Nothing listens for the wake word although it is on, and nothing will before the owner
     /// does something (comes back to Jarvis, touches the microphone button).
     pub needs_owner: bool,
+    /// Nothing listens for the wake word although it is on, and it is tried again by itself soon.
+    pub tries_again: bool,
+    /// The wake word can be tried now (`TryWakeWord`).
+    pub can_try: bool,
+    /// The owner tries it.
+    pub trying: bool,
 }
 
 /// The core's timing constants, in milliseconds (for the shell's tick and its tests).
@@ -339,6 +353,7 @@ impl From<VoiceEvent> for v::VoiceEvent {
             }
             VoiceEvent::TranscriptConfirmed { text } => v::VoiceEvent::TranscriptConfirmed { text },
             VoiceEvent::TranscriptDiscarded => v::VoiceEvent::TranscriptDiscarded,
+            VoiceEvent::TryWakeWord { on } => v::VoiceEvent::TryWakeWord { on },
         }
     }
 }
@@ -403,6 +418,7 @@ impl From<v::VoiceEffect> for VoiceEffect {
             v::VoiceEffect::DeactivateAudioSession => VoiceEffect::DeactivateAudioSession,
             v::VoiceEffect::ListeningFailed { reason } => VoiceEffect::ListeningFailed { reason },
             v::VoiceEffect::ListeningWorks => VoiceEffect::ListeningWorks,
+            v::VoiceEffect::WakeWordHeard { sure } => VoiceEffect::WakeWordHeard { sure },
         }
     }
 }
@@ -426,6 +442,9 @@ impl From<v::VoiceStatus> for VoiceStatus {
             interrupted: s.interrupted,
             keeps_microphone: s.keeps_microphone,
             needs_owner: s.needs_owner,
+            tries_again: s.tries_again,
+            can_try: s.can_try,
+            trying: s.trying,
         }
     }
 }

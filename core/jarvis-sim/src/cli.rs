@@ -86,7 +86,8 @@ POLICY
   --no-first-use        do not ask before the first action inside each app
   --approve-app APP     treat APP (sim app id or bundle id) as already approved; repeatable
   --tools GROUP,..      switch these groups of native tools on (`jarvis-sim apps` lists them);
-                        a built-in task switches its own on
+                        a built-in task switches its own on, the everyday phone always has the
+                        clock, and its bundled scripts use the tools that are on
 
 --approve/--decline answer every confirmation. Without them `run` approves, unless the task is
 a built-in one: its owner approves what the task asks for and declines the rest. `eval` exits
@@ -469,7 +470,7 @@ fn cmd_run(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
             &read(file).map_err(|e| e.to_string())?,
         ))
     } else if let Some(t) = matched {
-        Box::new(ScriptedModel::new(t.script.clone()))
+        Box::new(t.scripted(&setup.tools))
     } else {
         return Err(
             "no model: pass --model-file, --model-url and --model, --script FILE, or use a built-in task text"
@@ -612,7 +613,7 @@ fn cmd_eval(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
         let mut scripted: Option<Box<dyn Model>> = match &real {
             Some(_) => None,
             None if t.script.is_empty() => None,
-            None => Some(Box::new(ScriptedModel::new(t.script.clone()))),
+            None => Some(Box::new(t.scripted(&setup.tools))),
         };
         let model: Option<&mut dyn Model> = match (&mut real, &mut scripted) {
             (Some(m), _) | (None, Some(m)) => Some(m.as_mut()),
@@ -620,7 +621,7 @@ fn cmd_eval(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
         };
         let r = match model {
             Some(m) if args.flag("probe") => {
-                let mut probe = Probe::new(ScriptedModel::new(t.script.clone()), m);
+                let mut probe = Probe::new(t.scripted(&setup.tools), m);
                 let r = run_one(t, &setup, &mut probe, approve).map_err(|e| e.to_string())?;
                 TaskResult {
                     choices: probe.into_choices(),

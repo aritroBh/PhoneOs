@@ -29,8 +29,9 @@
 //! - A slot may stand for one word of an equivalent phrase: `turn {state} the lights` matches
 //!   "turn off the lights", although "turn off" is compared as one word (see `Split`).
 //!
-//! Each skill reports its best trigger; disabled skills never match. Results are sorted by
-//! score, then id.
+//! Each skill reports its best trigger; disabled skills never match. A skill Jarvis comes with
+//! ([`SkillKind::BuiltIn`]) matches only exactly, and only where none of the owner's own does.
+//! Results are sorted by score, then id.
 //!
 //! **Only an exact, unambiguous best match may run without asking the owner**
 //! ([`Ambiguity::needs_owner_choice`]): when the best two are within [`AMBIGUITY_MARGIN`]
@@ -48,7 +49,7 @@ use std::ops::Range;
 use jarvis_memory::EQUIVALENT_PHRASES;
 use serde::{Deserialize, Serialize};
 
-use crate::skill::{parse_trigger, Part, Skill};
+use crate::skill::{parse_trigger, Part, Skill, SkillKind};
 use crate::store::SkillStore;
 use crate::text::{
     is_dash, is_sign, longer_than, opposite, said, said_within, words, Said, Word, NEGATORS,
@@ -391,6 +392,9 @@ pub(crate) fn match_compiled(
     };
     let mut scratch: Vec<u64> = Vec::new();
     let mut out: Vec<SkillMatch> = Vec::new();
+    // Of the skills Jarvis comes with. The owner never chose their phrases, so words that are only
+    // like one are an ordinary task, not a question which one is meant.
+    let mut built_in: Vec<SkillMatch> = Vec::new();
     for (skill, comp) in skills.iter().zip(compiled.iter()) {
         if !skill.enabled {
             continue;
@@ -410,7 +414,12 @@ pub(crate) fn match_compiled(
         }
         if let Some((score, exact, args, index)) = best {
             let missing = skill.missing_params(&args);
-            out.push(SkillMatch {
+            let into = match skill.kind {
+                SkillKind::BuiltIn if !exact => continue,
+                SkillKind::BuiltIn => &mut built_in,
+                SkillKind::Learned | SkillKind::Written => &mut out,
+            };
+            into.push(SkillMatch {
                 skill_id: skill.id.clone(),
                 score,
                 args,
@@ -419,6 +428,10 @@ pub(crate) fn match_compiled(
                 exact,
             });
         }
+    }
+    // A skill of the owner's with the same phrase takes the place of Jarvis's.
+    if !out.iter().any(|m| m.exact) {
+        out.append(&mut built_in);
     }
     out.sort_by(|a, b| {
         b.score
