@@ -936,6 +936,11 @@ impl SimPhone {
             let wait = until.saturating_sub(self.now_ms).min(BANNER_WAIT_MS);
             self.advance(wait);
             self.stale_refusals += 1;
+            let failure = if self.banner_up() {
+                RunnerFailure::BannerStays
+            } else {
+                RunnerFailure::Stale
+            };
             return ActOutcome {
                 note: format!("REFUSED: {}: a notification banner was up", cmd.name()),
                 result: RunnerResult {
@@ -944,7 +949,7 @@ impl SimPhone {
                         "not carried out: a notification banner was up; the gesture was not carried out"
                             .to_owned(),
                     ),
-                    failure: Some(RunnerFailure::Stale),
+                    failure: Some(failure),
                 },
             };
         }

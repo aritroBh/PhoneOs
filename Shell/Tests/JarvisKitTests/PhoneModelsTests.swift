@@ -575,7 +575,12 @@ struct ModelTaskTests {
         let task = try center.start("Turn off Wi-Fi").get()
         try await eventually("the model to load") { h.engine.opens == 1 }
         center.cancelSession()
-        #expect(try await value(of: task, "the task") == .notStarted("Stopped before it began."))
+        // Was `.notStarted` with these words: every view said "Failed", and voice "I could not do
+        // that." (ENT-5, docs/reviews/2026-12-24/entrances.md).
+        let outcome = try await value(of: task, "the task")
+        #expect(outcome == .stoppedBeforeStart)
+        #expect(outcome.outcome.status == .cancelled && outcome.outcome.summary == "Stopped before it began.")
+        #expect(VoiceService.taskEnd(outcome.outcome) == .stopped)
         #expect(phone.snapshotCount == 0)
         latch.signal()
     }

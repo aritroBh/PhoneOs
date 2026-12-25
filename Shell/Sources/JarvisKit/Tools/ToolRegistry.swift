@@ -59,7 +59,7 @@ public final class ToolRegistry: ToolHost {
         // something else than it says.
         let known = Set(entry.spec.params.map(\.name))
         if let unknown = arguments.values.keys.filter({ !known.contains($0) }).min() {
-            return Self.failure(.invalidArguments("the tool has no parameter '\(unknown)'"))
+            return Self.failure(.invalidArguments("the tool has no parameter '\(PlainText.line(unknown, max: 60))'"))
         }
         let missing = entry.spec.params.filter { $0.required && arguments[$0.name] == nil }.map(\.name)
         if !missing.isEmpty {

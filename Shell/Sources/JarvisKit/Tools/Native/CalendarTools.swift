@@ -35,8 +35,10 @@ struct CalendarTools {
         let (start, day, end) = (try arguments.moment("start"), try arguments.day("day"), try arguments.moment("end"))
         let place = try arguments.text("place")
         let notes = try arguments.notes("notes")
+        var calendar: String?
+        if let given = try arguments.text("calendar") { calendar = try oneOf(try await port.calendars(), called: given, "calendar") }
         var remarks: [String] = []
-        let new: NewCalendarEvent
+        var new: NewCalendarEvent
         switch (start, day) {
         case (nil, nil):
             throw ToolError.invalidArguments("give start, or day for an all-day event")
@@ -56,9 +58,11 @@ struct CalendarTools {
             }
             new = NewCalendarEvent(title: title, start: start.date, end: until, allDay: false, place: place, notes: notes)
         }
+        new.calendar = calendar
         // A second call for the same event (its first answer was lost, say) adds nothing.
         let same = try await port.events(from: new.start, to: new.end).first {
             $0.start == new.start && $0.allDay == new.allDay && PlainText.key($0.title) == PlainText.key(new.title)
+                && (calendar == nil || $0.calendar == calendar)
         }
         if let same { throw ToolError.failed("Nothing was added: this event is there already, \(entry(same, notes: false)).") }
         let saved = try await port.add(new)
@@ -73,6 +77,7 @@ struct CalendarTools {
         let title = try arguments.required("title")
         guard let day = try arguments.day("day") else { throw ToolError.invalidArguments("day is missing") }
         let start = try arguments.moment("start")
+        let mayTell = try arguments.flag("notify")
         let events = sorted(try await port.events(from: time.start(of: day), to: time.end(of: day)))
             .filter { time.day(of: $0.start) == day }
         let named = events.filter { PlainText.names(title, self.title(of: $0)) }
@@ -89,9 +94,19 @@ struct CalendarTools {
         guard event.canChange else {
             throw ToolError.failed("Nothing was deleted: the calendar “\(PlainText.line(event.calendar, max: 60))” cannot be changed on this phone.")
         }
+        // Other people hear of it, and that cannot be taken back: it has to be in the call, and
+        // with it in the owner's question.
+        let told = event.isOwners
+            ? "\(event.invited == 1 ? "1 other person is" : "\(event.invited) other people are") invited and will be told that it is cancelled"
+            : "somebody else invited the owner and will be told that the owner does not come"
+        let concernsOthers = event.invited > 0 || !event.isOwners
+        guard !concernsOthers || mayTell else {
+            throw ToolError.failed("Nothing was deleted: \(told). Ask the owner whether to do that; if so, call again with notify=true.")
+        }
         try await port.delete(event)
         let one = event.repeats ? " Only this one was deleted; the others of the series stay." : ""
-        return "Deleted from the calendar “\(PlainText.line(event.calendar, max: 60))”: \(entry(event, notes: false)).\(one)"
+        let others = concernsOthers ? " \(told.prefix(1).uppercased())\(told.dropFirst())." : ""
+        return "Deleted from the calendar “\(PlainText.line(event.calendar, max: 60))”: \(entry(event, notes: false)).\(one)\(others)"
     }
 
     private func notFound(_ title: String, _ day: LocalDay, among events: [CalendarEvent]) -> String {

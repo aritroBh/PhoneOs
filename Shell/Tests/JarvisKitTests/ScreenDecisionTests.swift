@@ -203,6 +203,32 @@ struct ScreenDecisionTests {
         #expect(SettingsGate(store: SettingsStore(fileURL: url)).settings.maxSteps == 7)
     }
 
+    @Test("the rules could not be read once: a change made then does not replace them, although the file can be read again by now (START-4)")
+    @MainActor
+    func changeAfterAFailedRead() throws {
+        let dir = scratchDirectory("failed-read")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("settings.json")
+        var rules = JarvisSettings(maxSteps: 7)
+        rules.denyCategories = [.payment]
+        try SettingsStore(fileURL: url).save(rules)
+        // Only the reading at the launch fails.
+        let gate = SettingsGate(store: SettingsStore(fileURL: url, files: FaultyFiles(.ioError, at: 0)))
+        #expect(gate.refusal != nil && gate.settings == JarvisSettings())
+
+        var shown = gate.settings
+        shown.maxSteps = 20
+        #expect(throws: StoredFileError.self) { try gate.save(shown) }
+        gate.saveAgain()
+        #expect(SettingsStore(fileURL: url).read() == .loaded(rules), "the defaults and one change replaced the owner's rules")
+        // The owner sees their rules, and changes those.
+        #expect(gate.refresh() && gate.settings == rules && gate.unsavedMessage == nil)
+        var changed = gate.settings
+        changed.maxSteps = 20
+        try gate.save(changed)
+        #expect(SettingsGate(store: SettingsStore(fileURL: url)).settings.denyCategories == [.payment])
+    }
+
     // MARK: UI-27: the apps of a skill's form
 
     @Test("a skill's form lists the apps the skill names, also those that were denied since")
@@ -301,6 +327,20 @@ struct ScreenDecisionTests {
         #expect(workflow.stepsText == "4 steps ran")
         workflow.steps = 0
         #expect(workflow.stepsText == nil)
+    }
+
+    @Test("a task that was just started does not stand by")
+    func starting() {
+        var live = LiveRun()
+        #expect(!live.isStarting, "there is no task")
+        live.task = "Turn off Wi-Fi"
+        #expect(live.isStarting)
+        live.status = .driving
+        #expect(!live.isStarting)
+        live.status = .standingBy
+        live.result = RunResult(outcome: Outcome(status: .failed, summary: "x", steps: 0, durationMs: 0),
+                                endReason: .sessionFinished, memory: .saved, effectCount: 0, modelCalls: 0)
+        #expect(!live.isStarting, "it is over before it began")
     }
 
     // MARK: GAP-20: the words of a task that did not work out can be changed

@@ -168,8 +168,6 @@ check_mac() {
   step "Checking this Mac"
   [ "$(uname -s)" = "Darwin" ] \
     || stop "this is not a Mac." "Run it on a Mac with Xcode, or install the .ipa files instead (docs/INSTALL.md, way B)."
-  command -v python3 >/dev/null 2>&1 \
-    || stop "the Xcode command line tools are missing." "Run: xcode-select --install"
   # One list with everything, so the owner does not meet the gaps one by one.
   local version sdk
   if ! version="$(xcodebuild -version 2>/dev/null)"; then
@@ -194,6 +192,9 @@ check_mac() {
   else
     say "${version%%$'\n'*}: ready."
   fi
+  # There is a python3 on every Mac, but without these tools it only offers to install them.
+  python3 -I -c '' >/dev/null 2>&1 \
+    || stop "Apple's command line tools are missing." "Run: xcode-select --install, and press Install in the window that opens."
   if [ "$mode" != start ]; then get_tools; fi
 }
 
@@ -487,7 +488,7 @@ build() {
       return 0
     fi
     rm -f "$out/built"
-    say "The first time this takes a while. If macOS asks for your password for \"codesign\", enter the one of this Mac and choose Always Allow. Logs: $logs"
+    say "The first time this can take half an hour. If macOS asks for your password for \"codesign\", enter the one of this Mac and choose Always Allow. Logs: $logs"
   fi
   if [ "$mode" = refresh ]; then
     # Xcode keeps using the profile it has until that one runs out. With it out of the way it
@@ -501,6 +502,7 @@ build() {
   fi
   # Refused in an earlier run: not asked for again.
   if [ -f "$out/$team.entitlements" ]; then less="$out/$team.entitlements"; fi
+  [ "$dry_run" -eq 1 ] || say "Building the core ..."
   quietly bootstrap env JARVIS_DEVICE_ONLY=1 "$here/bootstrap.sh" || explain "$logs/bootstrap.log" "The Rust core could not be built."
   quietly xcodegen xcodegen generate --spec "$shell/project.yml" || explain "$logs/xcodegen.log" "The Xcode project could not be made."
   xcode_build Jarvis -scheme Jarvis -configuration Release build

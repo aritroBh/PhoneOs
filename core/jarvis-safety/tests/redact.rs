@@ -116,6 +116,79 @@ fn ordinary_numbers_are_kept() {
     }
 }
 
+/// Review TOOL-6: one mobile number in ten with a country code passes the check of a card
+/// number, and the owner was asked about a call to "+(redacted card)".
+#[test]
+fn phone_numbers_with_a_country_code_are_kept() {
+    for input in [
+        "mobile +49 151 23456787",
+        "tel:+4915123456787",
+        "0049 151 23456787",
+        "sms:004915123456787",
+        "Anna: +49-151-23456787, +86 139 0000 0009",
+    ] {
+        assert_eq!(redact(input), input, "{input}");
+    }
+    // Every number of these shapes, also those that pass the check.
+    for n in 0..2_000u64 {
+        for (code, length) in [("49 15", 9), ("86 13", 9), ("55 11 9", 8), ("43 66", 9)] {
+            let rest = (n * 7_919_993 + 12_345) % 10u64.pow(length);
+            let digits = format!("{rest:0width$}", width = length as usize);
+            for input in [format!("+{code}{digits}"), format!("00{code}{digits}")] {
+                assert_eq!(redact(&input), input);
+            }
+        }
+    }
+    // A card number behind a plus or two zeros is longer than any phone number.
+    for (input, masked) in [
+        ("+4111 1111 1111 1111", format!("+{CARD_MASK}")),
+        ("+1 4111 1111 1111 1111", format!("+1 {CARD_MASK}")),
+        ("card 4222222222222", format!("card {CARD_MASK}")),
+    ] {
+        assert_eq!(redact(input), masked, "{input}");
+    }
+    assert!(!redact("00 4111 1111 1111 1111").contains("1111 1111"));
+}
+
+/// Review TOOL-7: a title with "code", "PIN" or "login" in it took the year and the month from
+/// the date beside it.
+#[test]
+fn dates_beside_a_code_word_are_kept() {
+    for input in [
+        "Tue 2027-01-05T14:00 to 15:00 “Code review”",
+        "Wed 2027-01-06T10:00 to 11:00 “Dentist”, at door code at the bell",
+        "“Change the bank PIN”, due Mon 2027-03-15T09:00, list Home",
+        "\"Change the bank PIN\", due 2027-03-15",
+        "Alarm set: Fri 2026-12-25T07:00 “Login shift”",
+        "Your code review is on Tuesday, January 5, 2027",
+        "Your code review is on January 5 2027 at 14:00",
+        "Der Code Review ist am 5. Januar 2027",
+        "La révision du code est le 5 février 2027",
+        "La revisión del code es el 5 de enero de 2027",
+        "The code freeze starts in March 2027",
+    ] {
+        assert_eq!(redact(input), input, "{input}");
+    }
+    // What is no date stays hidden, also where a date stands beside it.
+    for (input, hidden) in [
+        ("Your code is 482913", "482913"),
+        ("Your code is 482-913", "482-913"),
+        ("Your code is 2027-14", "2027-14"),
+        ("Your code 2027-01 is valid", "2027-01"),
+        ("Code 2027-01-05X7 for login", "2027-01"),
+        ("Login code 2031, valid until January 5, 2027", "2031"),
+        ("In January your code is 2027", "2027"),
+        ("PIN: “4821”", "4821"),
+        ("the PIN is \"4821\"", "4821"),
+    ] {
+        assert!(
+            !redact(input).contains(hidden),
+            "{input} -> {}",
+            redact(input)
+        );
+    }
+}
+
 #[test]
 fn api_keys_and_tokens_are_masked() {
     for (input, expected) in [

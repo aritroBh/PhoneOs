@@ -45,6 +45,8 @@ extension OwnerText {
         "Cancelled by the owner.": "You stopped it.",
         "Time budget used up.": "Jarvis ran out of time for this task.",
         "The agent gave up.": "Jarvis gave up.",
+        "Gave up: a notification stayed on the screen and was in the way.":
+            "Jarvis gave up: a notification stayed on the screen and was in the way. Swipe it away, then run the task again.",
         "Stuck: the same action kept being chosen on an unchanged screen.": "Jarvis got stuck: it kept choosing the same step, and nothing changed.",
         "Stuck: the same steps kept leading back to the same screen.": "Jarvis got stuck: it went round in circles.",
         "Done (saved routine).": "Done, the way Jarvis had learned it.",

@@ -706,10 +706,15 @@ public final class SettingsGate {
         try? store.markReviewed()
     }
 
-    /// Saves `settings` (the owner changed them). Refused while the file cannot be read; the
-    /// rules on disk stay as they were.
+    /// Saves `settings` (the owner changed them). Refused while the rules have not been read:
+    /// what is on the screen then are the defaults with one change, not the owner's rules, and
+    /// the file may be readable again at this very moment. The rules on disk stay as they were;
+    /// `refresh()` brings them.
     public func save(_ new: JarvisSettings) throws {
         do {
+            if case .unreadable(let reason) = problem {
+                throw StoredFileError.unreadable(file: store.fileURL.lastPathComponent, reason: reason)
+            }
             try store.save(new)
         } catch {
             unsaved = (new, Self.unsavedMessage(error))
@@ -725,9 +730,8 @@ public final class SettingsGate {
     /// What stands beside the rules while the last change of them is not saved.
     public var unsavedMessage: String? { unsaved?.why }
 
-    /// Tries once more to save what could not be saved (Jarvis is in front again: there may be
-    /// room now). Not while the file cannot be read: what is in memory then are not the owner's
-    /// rules but the defaults with one change, and they must never replace them.
+    /// Tries once more to save what could not be saved: there may be room now. (Never while the
+    /// rules have not been read, `save`.)
     public func saveAgain() {
         guard let unsaved else { return }
         if case .unreadable = problem { return }

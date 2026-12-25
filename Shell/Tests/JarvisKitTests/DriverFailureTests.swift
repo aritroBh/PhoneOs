@@ -127,6 +127,23 @@ struct DriverFailureTests {
         #expect(h.memory.saves.count == 1)
     }
 
+    @Test("a confirmation nobody answers ends the run: nothing is done, nothing more is asked, and the owner did not decline (APP-14)")
+    func confirmationTimesOut() async throws {
+        var h = Harness()
+        let latch = Latch()
+        defer { latch.release() }
+        h.gate = FakeGate(confirmReply: .hang(latch))
+        h.configuration.humanTimeout = .milliseconds(80)
+        // (This model would go on to ask for the same again.)
+        let (result, updates) = try await h.run()
+        guard case .noAnswer = result.endReason else { Issue.record("\(result.endReason)"); return }
+        #expect(result.outcome.status == .failed)
+        #expect(result.outcome.summary == "Jarvis asked you something and got no answer, so it stopped.")
+        #expect(updates.filter { if case .confirmationPending = $0 { true } else { false } }.count == 1)
+        #expect(h.phone.commands.isEmpty, "\(h.phone.commands)")
+        #expect(h.model.callCount == 1)
+    }
+
     @Test("an unanswered question stops the run as noAnswer")
     func questionFailure() async throws {
         var h = Harness()

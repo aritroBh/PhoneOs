@@ -264,7 +264,9 @@ pub fn run_spec(
             Effect::Infer(req) => {
                 out.requests.push(req);
                 match script.model.pop_front() {
-                    Some(text) => Event::ModelOutput(ModelOutput { text }),
+                    Some(text) => Event::ModelOutput(ModelOutput {
+                        text: by_name(&text, &phone.screen),
+                    }),
                     None => Event::ModelFailed {
                         error: "script exhausted".into(),
                     },
@@ -354,6 +356,36 @@ pub fn run_spec(
         };
     }
     panic!("session did not finish within {MAX_ITERATIONS} iterations");
+}
+
+/// A scripted reply that names its element instead of numbering it: `"element":"@Send"`,
+/// with the role when the label alone is not enough (`"@switch:Alarm"`) and `#2` for the
+/// second one on the screen. The name is turned into the number the element has on the screen
+/// in front; an element that is not there becomes 999. Other replies are left as they are.
+pub fn by_name(reply: &str, screen: &Screen) -> String {
+    let Some(at) = reply.find("\"@") else {
+        return reply.to_owned();
+    };
+    let (head, rest) = (&reply[..at], &reply[at + 2..]);
+    let end = rest.find('"').expect("a closed name");
+    let (name, tail) = (&rest[..end], &rest[end + 1..]);
+    let (name, nth) = match name.rsplit_once('#') {
+        Some((n, k)) if k.parse::<usize>().is_ok() => (n, k.parse::<usize>().unwrap()),
+        _ => (name, 1),
+    };
+    let view = compact(screen);
+    let index = view
+        .elements
+        .iter()
+        .filter(|e| {
+            e.label == name
+                || name.split_once(':').is_some_and(|(role, label)| {
+                    e.role.as_str().eq_ignore_ascii_case(role) && e.label == label
+                })
+        })
+        .nth(nth - 1)
+        .map_or(999, |e| e.index);
+    format!("{head}{index}{tail}")
 }
 
 /// Run 147: as on the device, a tap on a text input (a secure one too) focuses it — when the screen after the

@@ -117,6 +117,9 @@ pub enum Request {
     },
     /// `lockState()`.
     LockState,
+    /// `stayAwake()`: the lock state too, asked while the model computes. The runner then
+    /// keeps the phone from locking itself.
+    StayAwake,
     /// `viewerScreenshot()`.
     ViewerScreenshot,
     /// `frontBundleId()`.
@@ -147,7 +150,7 @@ impl Request {
             Request::Hello { .. } => ReplyKind::Hello,
             Request::Snapshot { .. } => ReplyKind::Snapshot,
             Request::Perform { .. } => ReplyKind::Performed,
-            Request::LockState => ReplyKind::LockState,
+            Request::LockState | Request::StayAwake => ReplyKind::LockState,
             Request::ViewerScreenshot => ReplyKind::ViewerScreenshot,
             Request::FrontBundleId => ReplyKind::FrontBundleId,
         }
@@ -168,7 +171,7 @@ pub enum Reply {
     Snapshot(Box<Snapshot>),
     /// Answer to [`Request::Perform`]: carried out, or refused with a reason.
     Performed(RunnerResult),
-    /// Answer to [`Request::LockState`].
+    /// Answer to [`Request::LockState`] and [`Request::StayAwake`].
     LockState(LockState),
     /// Answer to [`Request::ViewerScreenshot`].
     ViewerScreenshot(Option<Screenshot>),
@@ -214,6 +217,7 @@ const REQ_PERFORM: u8 = 0x03;
 const REQ_LOCK: u8 = 0x04;
 const REQ_VIEWER_SHOT: u8 = 0x05;
 const REQ_FRONT: u8 = 0x06;
+const REQ_AWAKE: u8 = 0x07;
 const REP_HELLO: u8 = 0x81;
 const REP_SNAPSHOT: u8 = 0x82;
 const REP_PERFORMED: u8 = 0x83;
@@ -235,6 +239,7 @@ pub fn encode_request(
         Request::Snapshot { .. } => REQ_SNAPSHOT,
         Request::Perform { .. } => REQ_PERFORM,
         Request::LockState => REQ_LOCK,
+        Request::StayAwake => REQ_AWAKE,
         Request::ViewerScreenshot => REQ_VIEWER_SHOT,
         Request::FrontBundleId => REQ_FRONT,
     };
@@ -245,7 +250,10 @@ pub fn encode_request(
         Request::Hello { protocol_version } => w.u8(*protocol_version),
         Request::Snapshot { include_screenshot } => w.bool(*include_screenshot),
         Request::Perform { command } => write_command(&mut w, command)?,
-        Request::LockState | Request::ViewerScreenshot | Request::FrontBundleId => {}
+        Request::LockState
+        | Request::StayAwake
+        | Request::ViewerScreenshot
+        | Request::FrontBundleId => {}
     }
     Ok(w.buf)
 }
@@ -267,6 +275,7 @@ pub fn decode_request(bytes: &[u8]) -> Result<(u64, u64, Request), MessageError>
             command: read_command(&mut r)?,
         },
         REQ_LOCK => Request::LockState,
+        REQ_AWAKE => Request::StayAwake,
         REQ_VIEWER_SHOT => Request::ViewerScreenshot,
         REQ_FRONT => Request::FrontBundleId,
         _ => return Err(MessageError::Unknown("request kind")),
@@ -519,7 +528,8 @@ fn write_result(w: &mut Writer, result: &RunnerResult) -> Result<(), MessageErro
         Some(RunnerFailure::Stale) => 2,
         Some(RunnerFailure::Other) => 3,
         Some(RunnerFailure::Unanswered) => 4,
-        Some(RunnerFailure::NotInstalled) => 5,
+        Some(RunnerFailure::BannerStays) => 5,
+        Some(RunnerFailure::NotInstalled) => 6,
     });
     Ok(())
 }
@@ -533,7 +543,8 @@ fn read_result(r: &mut Reader<'_>) -> Result<RunnerResult, MessageError> {
         2 => Some(RunnerFailure::Stale),
         3 => Some(RunnerFailure::Other),
         4 => Some(RunnerFailure::Unanswered),
-        5 => Some(RunnerFailure::NotInstalled),
+        5 => Some(RunnerFailure::BannerStays),
+        6 => Some(RunnerFailure::NotInstalled),
         _ => return Err(MessageError::Unknown("failure")),
     };
     Ok(RunnerResult { ok, error, failure })

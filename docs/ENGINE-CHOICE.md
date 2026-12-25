@@ -30,6 +30,8 @@ The same 14 recorded steps of Jarvis with 2 threads, always on the same type of 
 | Qwen3.5-2B | 8.1 with a workaround | 11.8 (Q4_0) | 15.6 | 1.5 times |
 | Qwen3.5-4B | 23.7 with a workaround | 24.3 (Q4_0) | 32.4 | 1.0 times |
 
+llama.cpp's optional KleidiAI kernels, which the app leaves out, change little: a step is 1 to 9 % cheaper with 2 threads; with 4 it lies between 8 % cheaper and 20 % dearer (Qwen3.5-4B as Q4_0).
+
 The workaround: the published library gives wrong replies with Qwen3.5 when the system prompt is kept (see the facts). A second copy of the state, one token longer, avoids that.
 
 ### E4B in the forms that matter for the phone

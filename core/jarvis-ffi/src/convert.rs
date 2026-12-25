@@ -627,6 +627,7 @@ impl From<p::RunnerFailure> for RunnerFailure {
             p::RunnerFailure::Unanswered => RunnerFailure::Unanswered,
             p::RunnerFailure::NotInstalled => RunnerFailure::NotInstalled,
             p::RunnerFailure::Other => RunnerFailure::Other,
+            p::RunnerFailure::BannerStays => RunnerFailure::BannerStays,
         }
     }
 }
@@ -639,6 +640,7 @@ impl From<RunnerFailure> for p::RunnerFailure {
             RunnerFailure::Unanswered => p::RunnerFailure::Unanswered,
             RunnerFailure::NotInstalled => p::RunnerFailure::NotInstalled,
             RunnerFailure::Other => p::RunnerFailure::Other,
+            RunnerFailure::BannerStays => p::RunnerFailure::BannerStays,
         }
     }
 }
@@ -1660,12 +1662,18 @@ impl TryFrom<SessionProgress> for p::Progress {
 
 impl From<p::TaskSpec> for TaskSpec {
     fn from(v: p::TaskSpec) -> Self {
-        let p::TaskSpec { id, text, origin } = v;
+        let p::TaskSpec {
+            id,
+            text,
+            origin,
+            wants_answer,
+        } = v;
         TaskSpec {
             id,
             text,
             remote: origin == p::TaskOrigin::Remote,
             voice: origin == p::TaskOrigin::Voice,
+            wants_answer,
         }
     }
 }
@@ -1677,10 +1685,12 @@ impl From<TaskSpec> for p::TaskSpec {
             text,
             remote,
             voice,
+            wants_answer,
         } = v;
         p::TaskSpec {
             id,
             text,
+            wants_answer,
             origin: if remote {
                 p::TaskOrigin::Remote
             } else if voice {

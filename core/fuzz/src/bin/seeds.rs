@@ -111,6 +111,7 @@ fn screens(out: &mut Out) {
             },
         ),
         ("lock-state", Request::LockState),
+        ("stay-awake", Request::StayAwake),
     ] {
         out.put(
             "runner",

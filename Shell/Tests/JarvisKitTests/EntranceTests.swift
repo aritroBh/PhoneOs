@@ -176,7 +176,7 @@ struct SpokenPhraseTests {
             Issue.record("refused")
             return
         }
-        #expect(try tapStart(h) == .refused(TaskCenter.Refusal.busy.description))
+        #expect(try tapStart(h) == .refused(StandingProblem(TaskCenter.Refusal.busy)))
         try await eventually("settled") { h.service.isSettled }
         #expect(h.service.transcript?.text == "goodnight", "a refused request has to be said again")
     }
@@ -253,5 +253,265 @@ struct ExternalFrontTests {
             return
         }
         #expect(!desk(h).needsFront("Morning", scene: .background, phoneLocked: false), "something runs already")
+    }
+}
+
+// MARK: - ENT-3
+
+@Suite("Two workflows with one word for Shortcuts (ENT-3)", .timeLimit(.minutes(1)))
+@MainActor
+struct SameWordTests {
+    private func external(_ name: String, _ key: String, id: String? = nil, enabled: Bool = true) -> WorkflowDraft {
+        WorkflowDraft(id: id, name: name, enabled: enabled, trigger: TriggerDraft(kind: .external, key: key), steps: note)
+    }
+
+    /// The line as the page and the editor show it.
+    private func shown(_ lines: [String]) -> [String] { lines.map { FormProblem.warning($0) { _ in nil } } }
+
+    @Test("both say that only one of them starts, saved or not")
+    func sameKey() throws {
+        let h = AppHarness("same-key")
+        defer { h.cleanUp() }
+        let heating = try h.library.save(external("Heating on", "arrive-home"))
+        #expect(h.library.warnings(for: heating).isEmpty)
+        var lights = external("Lights on", " arrive-home ")
+        #expect(shown(h.library.warnings(for: lights)) == ["“Heating on” uses the word “arrive-home” too, and only one of them starts."])
+        let saved = try h.library.save(lights)
+        #expect(h.library.warnings(for: saved).count == 1)
+        #expect(shown(h.library.warnings(for: heating)) == ["“Lights on” uses the word “arrive-home” too, and only one of them starts."])
+        // Editing one is no quarrel with itself, and one that is off takes nothing away.
+        lights = WorkflowDraft(workflow: saved)
+        lights.trigger.key = "leave-home"
+        #expect(h.library.warnings(for: lights).isEmpty)
+        try h.library.setEnabled(false, id: saved.id)
+        #expect(h.library.warnings(for: heating).isEmpty)
+        #expect(h.library.warnings(for: external("Off", "arrive-home", enabled: false)).isEmpty)
+    }
+
+    @Test("a workflow called Draft is told of a new one with its word, and the new one of it")
+    func calledDraft() throws {
+        let h = AppHarness("called-draft")
+        defer { h.cleanUp() }
+        let saved = try h.library.save(external("Draft", "write"))
+        #expect(saved.id == "draft")
+        #expect(h.library.warnings(for: external("Second", "write")).count == 1, "taken for the workflow being made")
+    }
+
+    @Test("the name of one with a schedule is its word: another with that name, or with that key, is said too")
+    func sameName() throws {
+        let h = AppHarness("same-name")
+        defer { h.cleanUp() }
+        let first = try h.library.save(WorkflowDraft(name: "Morning", trigger: everyDay, steps: note))
+        #expect(h.library.warnings(for: first).isEmpty)
+        let second = try h.library.save(WorkflowDraft(name: "morning", trigger: everyDay, steps: note))
+        #expect(shown(h.library.warnings(for: second)) == ["Another workflow is called “morning” too. An automation with this name starts only one of them."])
+        #expect(h.library.warnings(for: first).count == 1)
+        try h.library.setEnabled(false, id: second.id)
+        // One that starts by hand is never started by its name.
+        try h.library.save(WorkflowDraft(name: "Morning", steps: note))
+        #expect(h.library.warnings(for: first).isEmpty)
+        try h.library.save(external("Coffee", "morning"))
+        #expect(shown(h.library.warnings(for: first)) == ["“Morning” is the word of “Coffee” for Shortcuts. An automation with this name starts that one."])
+        #expect(h.library.find("Morning") == .starts(try #require(h.library.workflows.first { $0.name == "Coffee" })))
+    }
+
+    @Test("two with words of their own and one name: an automation that uses the name starts only one")
+    func sameNameOwnWords() throws {
+        let h = AppHarness("same-name-own-words")
+        defer { h.cleanUp() }
+        let first = try h.library.save(external("Lights", "lights-on"))
+        let second = try h.library.save(external("Lights", "lights-off"))
+        #expect(h.library.find("Lights") == .starts(first))
+        for workflow in [first, second] {
+            #expect(shown(h.library.warnings(for: workflow)) == ["Another workflow is called “Lights” too. An automation with this name starts only one of them."])
+        }
+        // A word that is its own name is no quarrel with itself.
+        #expect(h.library.warnings(for: try h.library.save(external("Coffee", "coffee"))).isEmpty)
+    }
+}
+
+// MARK: - ENT-4, ENT-8, ENT-10
+
+@Suite("What a shortcut gets and what Siri says (ENT-4, ENT-8, ENT-10)", .timeLimit(.minutes(1)))
+@MainActor
+struct ExternalReplyTests {
+    private func desk(_ h: AppHarness) -> ExternalDesk {
+        ExternalDesk(workflows: h.library, center: h.center, runner: h.runner, scheduler: WorkflowScheduler(library: h.library))
+    }
+
+    @Test("a task that is refused, fails or takes too long is no answer")
+    func noAnswer() async throws {
+        let h = AppHarness("no-answer", rules: ScriptedOwner.Rules(approve: []))
+        defer { h.cleanUp() }
+        // The first-use question stays open: longer than any intent may take.
+        let still = await desk(h).ask("Turn off Wi-Fi", limit: .milliseconds(50))
+        #expect(still == .running(workflow: nil) && still.isProblem)
+        let refused = await desk(h).ask("Turn off Bluetooth", limit: .milliseconds(50))
+        #expect(refused == .refused(StandingProblem(TaskCenter.Refusal.busy)) && refused.isProblem)
+        #expect(h.center.session?.text == "Turn off Wi-Fi", "the task was stopped by the limit")
+        let failing = AppHarness("fails", rules: ScriptedOwner.Rules(approve: [], decline: [.firstUse]))
+        defer { failing.cleanUp() }
+        let failed = await desk(failing).ask("Turn off Wi-Fi", limit: .seconds(60))
+        #expect(failed.isProblem, "\(failed)")
+    }
+
+    @Test("a task that is done is an answer; its value goes on to the next action")
+    func answer() async throws {
+        let h = AppHarness("answer", rules: ScriptedOwner.Rules(approve: [.firstUse, .systemSetting]))
+        defer { h.cleanUp() }
+        let answer = await desk(h).ask("Turn off Wi-Fi", limit: .seconds(60))
+        guard case .ended(workflow: nil, let summary, succeeded: true, _) = answer else {
+            Issue.record("\(answer)")
+            return
+        }
+        let reply = answer.reply(phoneLocked: false, mayReadAnswers: false)
+        #expect(!reply.isProblem && reply.value == summary)
+    }
+
+    @Test("a workflow that takes long, stops at its own condition or goes on after a failure is no error; one that fails is")
+    func workflows() async throws {
+        let h = AppHarness("workflow-ends", rules: ScriptedOwner.Rules(yes: false))
+        defer { h.cleanUp() }
+        func save(_ name: String, _ steps: [StepDraft], _ onFailure: OnFailure = .stop) throws {
+            try h.library.save(WorkflowDraft(name: name, trigger: everyDay, steps: steps, onFailure: onFailure))
+        }
+        let gone = StepDraft(kind: .runSkill, skillId: "gone")
+        try save("Asks", [StepDraft(kind: .askOwner, text: "Go on?"), StepDraft(kind: .stopUnless, condition: .ownerSaidYes), note[0]])
+        try save("Goes on", [gone, note[0]], .continue)
+        try save("Fails", [gone, note[0]])
+        for (name, isProblem) in [("Asks", false), ("Goes on", false), ("Fails", true)] {
+            let answer = await desk(h).runWorkflow(name, limit: .seconds(60))
+            guard case .ended = answer else {
+                Issue.record("\(name): \(answer)")
+                continue
+            }
+            #expect(answer.isProblem == isProblem, "\(name): \(answer)")
+        }
+        let open = AppHarness("workflow-open", rules: ScriptedOwner.Rules(yes: nil))
+        defer { open.cleanUp() }
+        try open.library.save(WorkflowDraft(name: "Asks", trigger: everyDay, steps: [StepDraft(kind: .askOwner, text: "Go on?")]))
+        let still = await desk(open).runWorkflow("Asks", limit: .milliseconds(50))
+        #expect(still == .running(workflow: "Asks") && !still.isProblem, "every healthy automation would report a failure")
+    }
+
+    @Test("a workflow that does not start is an error, except when its schedule has started it")
+    func notStarted() throws {
+        let h = AppHarness("not-started")
+        defer { h.cleanUp() }
+        let lunch = try h.library.save(WorkflowDraft(name: "Order lunch", steps: note))
+        for answer in [ExternalAnswer.unknown("x"), .startsOtherwise(lunch), .notReady("Not yet."), .refused(StandingProblem("Why."))] {
+            #expect(answer.isProblem, "\(answer)")
+            #expect(answer.reply(phoneLocked: false, mayReadAnswers: false).dialog == answer.text(phoneLocked: false))
+        }
+        #expect(!ExternalAnswer.startedBySchedule(workflow: "Morning").isProblem)
+    }
+
+    /// Text from the screen goes to the room only where Jarvis itself would read it aloud.
+    @Test("Siri says an answer, or why something failed, only when the owner lets answers be read aloud")
+    func spoken() {
+        let summary = "The doctor wrote: take two a day."
+        for (answer, words) in [
+            (ExternalAnswer.ended(workflow: nil, summary: summary, succeeded: true), "Done. The answer is in Jarvis."),
+            (.ended(workflow: "Morning", summary: summary, succeeded: true), "Done. The answer is in Jarvis."),
+            (.ended(workflow: "Morning", summary: summary, succeeded: false, asSet: true), "Jarvis is done. How it went is in Jarvis."),
+            (.ended(workflow: nil, summary: summary, succeeded: false), "Jarvis could not finish it. The reason is in Jarvis."),
+        ] {
+            let quiet = answer.reply(phoneLocked: false, mayReadAnswers: false)
+            #expect(quiet.dialog == words)
+            #expect(quiet.value.contains(summary), "the shortcut's next action gets the answer itself")
+            #expect(answer.reply(phoneLocked: false, mayReadAnswers: true).dialog.contains(summary))
+            // On a locked phone neither holds a word of it, whatever the setting says.
+            for may in [true, false] {
+                let locked = answer.reply(phoneLocked: true, mayReadAnswers: may)
+                #expect(!locked.dialog.contains(summary) && !locked.value.contains(summary))
+            }
+        }
+    }
+
+    @Test("a blank text is nothing to do, not a task that runs")
+    func blank() async {
+        let h = AppHarness("blank")
+        defer { h.cleanUp() }
+        #expect(await desk(h).ask(" \n ", limit: .seconds(1)).text(phoneLocked: false) == "There is nothing to do.")
+    }
+}
+
+// MARK: - ENT-9
+
+@Suite("The red line goes with its reason (ENT-9)", .timeLimit(.minutes(1)))
+@MainActor
+struct StandingProblemTests {
+    private func isOver(_ problem: StandingProblem, busy: Bool = false, model: String? = nil, rules: String? = nil, unsaved: String? = nil) -> Bool {
+        problem.isOver(isBusy: busy, model: model, rules: rules, unsaved: unsaved)
+    }
+
+    @Test("each refusal stands exactly as long as what it names")
+    func causes() {
+        for busy in [StandingProblem(TaskCenter.Refusal.busy), StandingProblem(TaskCenter.Refusal.workflowRunning("Morning")),
+                     StandingProblem(WorkflowRunner.StartRefusal.alreadyRunning("Morning")),
+                     StandingProblem(WorkflowRunner.StartRefusal.busy(TaskCenter.Refusal.busy.description))] {
+            #expect(!isOver(busy, busy: true) && isOver(busy), "\(busy)")
+        }
+        for model in [StandingProblem(TaskCenter.Refusal.modelUnavailable("No model.")),
+                      StandingProblem(WorkflowRunner.StartRefusal.modelUnavailable("No model."))] {
+            #expect(!isOver(model, model: "No model.") && isOver(model), "\(model)")
+        }
+        for rules in [StandingProblem(TaskCenter.Refusal.settingsUnavailable("Locked.")),
+                      StandingProblem(WorkflowRunner.StartRefusal.settingsUnavailable("Locked."))] {
+            #expect(!isOver(rules, rules: "Locked.") && isOver(rules), "\(rules)")
+        }
+        let unsaved = StandingProblem("Your change could not be saved.", .unsaved)
+        #expect(!isOver(unsaved, unsaved: "full") && isOver(unsaved))
+        // About the words themselves: true until other words are sent.
+        for request in [StandingProblem(TaskCenter.Refusal.taskTooLong(9_000, limit: 4_000)), StandingProblem("Why."),
+                        StandingProblem(WorkflowRunner.StartRefusal.notFound("x")), StandingProblem(WorkflowRunner.StartRefusal.core("x"))] {
+            #expect(!isOver(request), "\(request)")
+        }
+    }
+
+    @Test("a second request while a task runs: the refusal is over when the task is")
+    func overWithTheTask() async throws {
+        let h = AppHarness("problem-over")
+        defer { h.cleanUp() }
+        let desk = AskDesk(workflows: h.library, center: h.center, runner: h.runner)
+        #expect(desk.ask("Turn off Wi-Fi") == .startedTask(note: nil))
+        guard case .refused(let problem?) = desk.ask("Turn off Bluetooth") else {
+            Issue.record("not refused")
+            return
+        }
+        #expect(!isOver(problem, busy: h.center.isBusy))
+        try await eventually("the task to end") { !h.center.isBusy }
+        #expect(isOver(problem, busy: h.center.isBusy))
+    }
+}
+
+// MARK: - ENT-12
+
+@Suite("Started behind another app, voice knows it (ENT-12)", .timeLimit(.minutes(1)))
+@MainActor
+struct VoiceLaunchTests {
+    @Test("the microphone is left alone until Jarvis comes to the front")
+    func behind() async throws {
+        let h = VoiceHarness("voice-behind", settings: wakeOn())
+        defer { h.cleanUp() }
+        // As `startBackground` does it, before `start()`.
+        h.service.setScene(.background)
+        await h.service.start()
+        try await eventually("settled") { h.service.isSettled }
+        #expect(h.wake.arms.withLock { $0 }.isEmpty && h.audio.activations.withLock { $0 } == 0)
+        h.service.setScene(.active)
+        try await eventually("the wake word is armed") { h.wake.armed != nil }
+    }
+
+    /// The app's side of it compiles on a Mac only.
+    @Test("at launch the app tells voice the same as everything else")
+    func told() throws {
+        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("App/Jarvis/AppModel+Background.swift")
+        let source = try String(contentsOf: app, encoding: .utf8)
+        let start = try #require(source.range(of: "func startBackground() {"))
+        let end = try #require(source[start.upperBound...].range(of: "\n    }\n"))
+        let body = source[start.upperBound..<end.lowerBound]
+        #expect(body.contains("backgroundSceneChanged(phase)") && body.contains("voiceSceneChanged(phase)"))
     }
 }

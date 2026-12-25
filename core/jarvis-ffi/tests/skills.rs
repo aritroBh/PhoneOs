@@ -441,24 +441,14 @@ fn a_confined_skill_with_an_allow_listed_tool_carries_it_over_the_bridge() {
 fn memory_of(tasks: &[String]) -> (String, Vec<String>) {
     let mut memory = jarvis_memory::MemoryStore::new();
     for task in tasks {
-        memory.flows.upsert(jarvis_memory::Flow {
-            id: String::new(),
-            app_bundle_id: "com.apple.Preferences".into(),
-            intent_key: jarvis_memory::intent_key(task),
-            steps: vec![jarvis_memory::FlowStep {
-                fingerprint: None,
-                role: None,
-                label: String::new(),
-                app_bundle_id: "com.apple.Preferences".into(),
-                action: jarvis_memory::FlowAction::PressHome,
-                screen_hash_before: 0,
-                place: None,
-            }],
-            successes: 1,
-            failures: 0,
-            last_used_ms: 1,
-            retired: false,
-        });
+        memory.flows.upsert(jarvis_memory::Flow::new(
+            jarvis_memory::intent_key(task),
+            "com.apple.Preferences".into(),
+            vec![jarvis_memory::FlowStep::new(
+                "com.apple.Preferences",
+                jarvis_memory::FlowAction::PressHome,
+            )],
+        ));
     }
     let ids = memory.flows.flows().iter().map(|f| f.id.clone()).collect();
     (memory.to_json().unwrap(), ids)

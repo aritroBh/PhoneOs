@@ -310,6 +310,13 @@ pub(crate) fn divergence_note(reason: &str) -> String {
     )
 }
 
+/// Note when every step of a learned flow is done and the model has to look at the end.
+pub(crate) fn routine_end_note(reason: &str) -> String {
+    format!(
+        "A saved routine did its steps, marked (saved): {reason}. Read the current screen. If the task is done, use done and say what the owner wanted to know; if not, continue from here."
+    )
+}
+
 /// Hint when the same action keeps being chosen on an unchanged screen.
 pub(crate) const STUCK_HINT: &str =
     "You chose the same action on the same screen 3 times and nothing changed. Try something different, scroll, go back, or use fail.";
@@ -658,6 +665,14 @@ pub(crate) const RESULT_STALE_NOT_DONE: &str =
 /// app came to the front while it ran.
 pub(crate) const RESULT_STALE_PART: &str =
     "failed: another app came to the front while this ran; only part of it was done, check the screen";
+/// The runner refused the action because a notification lies over the app and does not go away
+/// (`RunnerFailure::BannerStays`). Nothing on the phone goes on before the owner has swiped it
+/// away, and the owner is told by the shell.
+pub(crate) const RESULT_BANNER_STAYS: &str =
+    "failed: not done, a notification is in the way and does not go away by itself; the owner was asked to swipe it away, wait for that";
+/// The same for a later command of the action.
+pub(crate) const RESULT_BANNER_PART: &str =
+    "failed: only part of it was done, then a notification was in the way that does not go away by itself; the owner was asked to swipe it away, wait for that and check the screen";
 /// Fifteenth review (F5): after the focusing tap another field had the focus (or the field
 /// changed), so nothing was typed.
 /// Review pass 30 (M3): after a step's focusing tap the field's page (or app, or place) was

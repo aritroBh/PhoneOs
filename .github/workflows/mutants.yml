@@ -20,6 +20,7 @@ on:
           - jarvis-remote
           - jarvis-runner
           - jarvis-voice
+          - jarvis-wake
           - jarvis-memory
           - jarvis-observe
           - jarvis-skills
@@ -162,6 +163,8 @@ jobs:
             --skip every_code_point --skip cost_several_times --skip costs_what_an_ordinary \
             --skip time_bounded_by --skip tap_points_match_the_reference \
             --skip render_matches_the_reference --skip changes_match_the_reference \
+            --skip mixed_up_sound_and_settings_never_panic --skip sound_that_is_no_sound \
+            --skip the_same_sound_gives_the_same_detections \
             || code=$?
           case "$code" in 0|2|3) ;; *) exit "$code";; esac
       - name: Summary

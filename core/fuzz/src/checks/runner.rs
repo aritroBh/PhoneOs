@@ -82,6 +82,7 @@ fn request(s: &mut Src<'_>) -> Request {
         2 | 3 => Request::Perform {
             command: command(s),
         },
+        4 if s.chance(50) => Request::StayAwake,
         4 => Request::LockState,
         5 => Request::ViewerScreenshot,
         _ => Request::FrontBundleId,
@@ -158,10 +159,11 @@ fn reply(s: &mut Src<'_>, to: &Request) -> Reply {
                 None,
                 Some(RunnerFailure::DeviceLocked),
                 Some(RunnerFailure::Stale),
+                Some(RunnerFailure::BannerStays),
                 Some(RunnerFailure::Other),
             ]),
         }),
-        Request::LockState => Reply::LockState(lock(s)),
+        Request::LockState | Request::StayAwake => Reply::LockState(lock(s)),
         Request::ViewerScreenshot => Reply::ViewerScreenshot(shot(s)),
         Request::FrontBundleId => Reply::FrontBundleId(opt_text(s, 80)),
     }
