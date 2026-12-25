@@ -15,13 +15,15 @@ public enum SessionConfigBuilder {
     /// `adjustPolicy` applied to the default policy (deny list, budgets). `driveOwnApp`
     /// (sixteenth review): whether the run drives Jarvis's own app (`agentBundleIds`); off,
     /// the model gets a one-line stub for Jarvis's own screens and cannot act there. Only
-    /// the simulator UI tests (the Playground) turn it on.
+    /// the simulator UI tests (the Playground) turn it on. `frontAppByChance`: the task need not
+    /// mean the app that is in front when it begins (`Entrance.meansFrontApp`).
     public static func make(
         capabilities: ModelCapabilities,
         tools: [ToolSpec] = [],
         knownApps: [AppInfo] = [],
         catalog: [CatalogApp] = [],
         agentBundleIds: [String] = [],
+        frontAppByChance: Bool = false,
         skill: SkillContext? = nil,
         driveOwnApp: Bool = false,
         adjustPolicy: (inout Policy) -> Void = { _ in }
@@ -33,6 +35,7 @@ public enum SessionConfigBuilder {
         config.catalog = catalog
         config.agentBundleIds = agentBundleIds
         config.driveOwnApp = driveOwnApp
+        config.frontAppByChance = frontAppByChance
         config.skill = skill
         adjustPolicy(&config.policy)
         return config
