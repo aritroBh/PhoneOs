@@ -13,8 +13,7 @@ fn populated() -> MemoryStore {
     let mut m = MemoryStore::new();
     m.flows
         .upsert(record_text_flow("text mom running late", "running late").unwrap());
-    m.flows
-        .upsert(record_text_flow("text dad hello", "zzz").unwrap());
+    m.flows.upsert(record_tap_flow("text dad hello").unwrap());
     m.profile.set("email", "a@b.c", false);
     m.profile.set("dob", "1990-01-01", true);
     m.log.push(LogEntry {
@@ -138,7 +137,7 @@ fn unreadable_items_are_skipped_not_fatal() {
 
 #[test]
 fn oversized_flow_list_is_trimmed_on_load() {
-    let f = record_text_flow("text mom hi", "zzz").unwrap();
+    let f = record_tap_flow("text mom hi").unwrap();
     let flows: Vec<String> = (0..MAX_FLOWS_TEST + 5)
         .map(|i| {
             let mut g = f.clone();
@@ -156,7 +155,7 @@ const MAX_FLOWS_TEST: usize = 200;
 
 #[test]
 fn fifty_thousand_flows_load_quickly_and_are_bounded() {
-    let f = record_text_flow("text mom hi", "zzz").unwrap();
+    let f = record_tap_flow("text mom hi").unwrap();
     let one = serde_json::to_string(&f).unwrap();
     let json = format!(
         r#"{{"flows":{{"flows":[{}]}}}}"#,
@@ -170,7 +169,7 @@ fn fifty_thousand_flows_load_quickly_and_are_bounded() {
 
 #[test]
 fn loaded_flows_are_revalidated() {
-    let f = record_text_flow("text mom hi", "zzz").unwrap();
+    let f = record_tap_flow("text mom hi").unwrap();
     let mut bad_id = f.clone();
     bad_id.id = "forged".into();
     bad_id.failures = 5; // should be retired
@@ -201,7 +200,7 @@ fn loaded_flows_are_revalidated() {
 #[test]
 fn a_flow_learned_with_a_filler_word_inside_a_phrase_survives_a_restart() {
     let task = "Turn, please, on the porch light";
-    let mut flow = record_text_flow("text mom hi", "zzz").unwrap();
+    let mut flow = record_tap_flow("text mom hi").unwrap();
     flow.intent_key = intent_key(task);
     let mut store = MemoryStore::new();
     store.flows.upsert(flow);
@@ -306,15 +305,19 @@ fn snapshot_from_before_first_use_approval_loads() {
 }
 
 /// A file an earlier version let grow: the flow with a name of megabytes is left out, the
-/// others stay, and the next save is small again.
+/// others stay, and the next save is small again. (The file is made by hand: names of controls
+/// are not written any more, which this test relied on before.)
 #[test]
 fn a_flow_with_too_much_text_is_left_out_when_the_file_is_read() {
-    let mut m = populated();
+    let m = populated();
     let small = m.to_json().unwrap().len();
-    let mut huge = record_text_flow("text mom the news", "zzz").unwrap();
-    huge.steps[1].label = "x".repeat(20_000_000);
-    m.flows.upsert(huge);
-    let json = m.to_json().unwrap();
+    let mut file: serde_json::Value = serde_json::from_str(&m.to_json().unwrap()).unwrap();
+    let mut huge = file["flows"]["flows"][0].clone();
+    huge["intent_key"] = serde_json::json!("text mom the news");
+    huge["steps"][1]["label"] = serde_json::json!("x".repeat(20_000_000));
+    let flows = file["flows"]["flows"].as_array_mut().unwrap();
+    flows.push(huge);
+    let json = file.to_string();
     assert!(json.len() > 20_000_000);
     let back = MemoryStore::from_json(&json).unwrap();
     assert_eq!(back, populated());

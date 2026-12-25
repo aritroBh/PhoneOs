@@ -172,6 +172,7 @@ pub fn task() -> TaskSpec {
         text: "Turn off Wi-Fi".to_owned(),
         remote: false,
         voice: false,
+        wants_answer: false,
     }
 }
 

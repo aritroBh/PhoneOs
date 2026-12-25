@@ -134,6 +134,11 @@
           "name": "notes",
           "description": "Notes.",
           "kind": "string"
+        },
+        {
+          "name": "calendar",
+          "description": "The calendar it goes to, if one is named; left out: the usual one.",
+          "kind": "string"
         }
       ],
       "tier": "native",
@@ -214,6 +219,11 @@
           "name": "start",
           "description": "When it starts, if two events that day have this title.",
           "kind": "date_time"
+        },
+        {
+          "name": "notify",
+          "description": "true when the owner wants the other people who are invited to be told.",
+          "kind": "boolean"
         }
       ],
       "tier": "native",
@@ -283,7 +293,9 @@
         "list",
         "open",
         "due",
-        "forget"
+        "forget",
+        "have",
+        "today"
       ]
     },
     "find": {
@@ -342,6 +354,13 @@
         "later",
         "tomorrow",
         "tonight",
+        "list",
+        "shopping",
+        "groceries",
+        "put",
+        "add",
+        "write",
+        "note",
         "monday",
         "tuesday",
         "wednesday",
@@ -375,7 +394,7 @@
     "app": "reminders",
     "spec": {
       "name": "reminders_done",
-      "description": "Marks one reminder as done: its title as reminders_find shows it, list only if two have that title.",
+      "description": "Marks one reminder as done: its title as reminders_find shows it, list or day only if two have that title.",
       "params": [
         {
           "name": "title",
@@ -387,6 +406,11 @@
           "name": "list",
           "description": "Its list, if two have this title.",
           "kind": "string"
+        },
+        {
+          "name": "day",
+          "description": "The day it is due, if two have this title or it repeats.",
+          "kind": "date"
         }
       ],
       "tier": "native",
@@ -612,7 +636,7 @@
     "app": "clock",
     "spec": {
       "name": "alarm_cancel",
-      "description": "Cancels one alarm or timer Jarvis set, by its title or time as alarms_list shows them.",
+      "description": "Cancels one alarm or timer Jarvis set, by its title or time as alarms_list shows them. A repeating one ends for all days.",
       "params": [
         {
           "name": "title",
@@ -623,6 +647,19 @@
           "name": "time",
           "description": "When it rings.",
           "kind": "date_time"
+        },
+        {
+          "name": "repeats",
+          "description": "How often it rings; needed to end one that repeats.",
+          "kind": {
+            "choice": [
+              "once",
+              "daily",
+              "weekdays",
+              "weekends",
+              "weekly"
+            ]
+          }
         }
       ],
       "tier": "native",

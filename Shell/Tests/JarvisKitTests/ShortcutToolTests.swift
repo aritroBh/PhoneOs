@@ -158,7 +158,7 @@ struct ShortcutToolTests {
         #expect(quiet.output == "The Shortcut “Log water” ran. It gave no answer.")
         #expect(!quiet.unanswered)
         let silent = await kit(answer: nil, limit: .milliseconds(5)).1.execute(ToolCall(name: "shortcut_run:Log water", argsJson: "{}"))
-        #expect(silent.error == "The Shortcut “Log water” was started but has not answered within 0 seconds. It may be running still; do not start it again.")
+        #expect(silent.error == "The Shortcut “Log water” has not answered within 0 seconds. It may have run or be running still; do not start it again before looking whether it did.")
         // Nobody knows whether it ran: the core asks the owner before it starts it a second time.
         #expect(silent.unanswered)
         for (outcome, want) in [("cancelled", "was cancelled before it ended"), ("failed?errorMessage=Not%20allowed", "stopped with an error: Not allowed.")] {
@@ -192,6 +192,75 @@ struct ShortcutToolTests {
         let both = await toolkit.host(base: ToolRegistry(), settings: settings, runner: broken).execute(call).error
         #expect(both?.hasSuffix("; the runner did not open it: no such app.") == true, "\(both ?? "")")
     }
+
+    /// Before, each of these was "did not run", also with the Shortcut's own answer in hand: the
+    /// owner, told that nothing had happened, let it run (and pay) a second time.
+    @Test("a runner that cannot say whether it opened the Shortcut never makes it one that did not run")
+    func unclear() async throws {
+        let call = ToolCall(name: "shortcut_run:Log water", argsJson: "{}")
+        let unclear: [(String, @Sendable () throws -> RunnerResult)] = [
+            ("the client's time limit", { throw JarvisRunnerError.timedOut(operation: "perform", after: .seconds(18)) }),
+            ("the server's time limit", { throw JarvisRunnerError.runnerFailed("act did not answer (timed out after 16.0 seconds)") }),
+            ("the connection", { throw JarvisRunnerError.unreachable("the connection closed") }),
+            ("the lock", { .deviceLocked("the phone locked as open_url ran") }),
+            ("no answer", { .unanswered("no answer") }),
+        ]
+        for (what, ending) in unclear {
+            for answers in [true, false] {
+                let returns = ShortcutReturns()
+                let runner = LinkRunner(ending: ending) { if answers { NativeToolsDemo.answer($0, as: "20 EUR sent", to: returns) } }
+                let result = await host(returns, limit: .milliseconds(answers ? 5_000 : 30), runner).execute(call)
+                if answers {
+                    #expect(result.output == "The Shortcut “Log water” ran. Its answer: 20 EUR sent", "\(what): \(result)")
+                } else {
+                    #expect(!result.ok && result.unanswered && result.error?.contains("It may have run") == true, "\(what): \(result)")
+                }
+                #expect(runner.opened.withLock { $0 }.count == 1, "\(what)")
+            }
+        }
+        // Only what certainly never left the phone's own side "did not run".
+        for certain in [CommandNotSent(JarvisRunnerError.unreachable("no connection")), CommandOutdated()] as [any Error] {
+            let result = await host(ShortcutReturns(), limit: .seconds(5), LinkRunner(ending: { throw certain }) { _ in }).execute(call)
+            #expect(result.error?.contains("did not run") == true && !result.unanswered, "\(result)")
+        }
+    }
+
+    /// Opening and answer share one limit, shorter than the 30 seconds the driver gives a tool.
+    @Test("the time the opening takes is taken from the wait for the answer")
+    func oneLimit() async throws {
+        let returns = ShortcutReturns()
+        // Opening takes the whole limit. An answer after that comes too late: before, the wait
+        // began anew with the opening done, and the driver gave the tool up in the middle of it.
+        let slow = SlowOpener(delay: .milliseconds(300)) { link in
+            Task {
+                try await Task.sleep(for: .milliseconds(450))
+                NativeToolsDemo.answer(link, as: "late", to: returns)
+            }
+        }
+        #expect(await ShortcutRunner(returns: returns, openers: [slow], limit: .milliseconds(300)).run(listed[0], text: nil) == .noAnswer)
+        // An answer that came while it was still opening is used, however long that took.
+        let answered = SlowOpener(delay: .milliseconds(300)) { NativeToolsDemo.answer($0, as: "done", to: returns) }
+        #expect(await ShortcutRunner(returns: returns, openers: [answered], limit: .milliseconds(100)).run(listed[0], text: nil) == .answered(.ran(text: "done")))
+    }
+
+    private func host(_ returns: ShortcutReturns, limit: Duration, _ runner: any PhoneRunner) -> any ToolHost {
+        let phone = InMemoryNativePhone()
+        phone.change { $0.opening = .refused("Jarvis is not in front") }
+        let toolkit = NativeToolkit(ports: phone.ports, alarms: URL(fileURLWithPath: "/dev/null"), returns: returns, shortcutLimit: limit)
+        return toolkit.host(base: ToolRegistry(), settings: ConnectionSettings(on: [.shortcuts], shortcuts: listed), runner: runner)
+    }
+}
+
+/// Opens a link and says so only after `delay`.
+private struct SlowOpener: LinkOpener {
+    var delay: Duration
+    var onOpen: @Sendable (URL) -> Void = { _ in }
+
+    func open(_ url: URL) async -> LinkOpening {
+        onOpen(url)
+        try? await Task.sleep(for: delay)
+        return .opened
+    }
 }
 
 /// A runner that only opens links.
@@ -199,9 +268,13 @@ private final class LinkRunner: PhoneRunner {
     let opened = Mutex<[URL]>([])
     private let works: Bool
     private let onOpen: @Sendable (URL) -> Void
+    /// What it says of a link that it has opened.
+    private let ending: @Sendable () throws -> RunnerResult
 
-    init(works: Bool = true, onOpen: @escaping @Sendable (URL) -> Void) {
+    init(works: Bool = true, ending: @escaping @Sendable () throws -> RunnerResult = { RunnerResult(ok: true, error: nil) },
+         onOpen: @escaping @Sendable (URL) -> Void) {
         self.works = works
+        self.ending = ending
         self.onOpen = onOpen
     }
 
@@ -211,6 +284,6 @@ private final class LinkRunner: PhoneRunner {
         guard works, case .openUrl(let text) = command, let url = URL(string: text) else { return RunnerResult(ok: false, error: "no such app") }
         opened.withLock { $0.append(url) }
         onOpen(url)
-        return RunnerResult(ok: true, error: nil)
+        return try ending()
     }
 }
