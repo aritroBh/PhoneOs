@@ -953,7 +953,19 @@ Silence plays whenever staying awake is claimed. A claim iOS refuses is not held
 
 **Questions reach the owner.** While Jarvis is behind another app or the phone is locked, an approval, a question or a workflow's yes or no posts one notification: "Jarvis needs your OK.", always these words. It has no action; a tap opens Jarvis on the sheet, where the owner's touch answers. It goes when the question is answered or withdrawn.
 
-**So does a run that begins behind another app** (an automation, a paired device): the owner may be using the phone, and iOS lets no app start a Live Activity from there. "Jarvis started a task. Open it to stop it." comes 2 s after the start, so not when the owner has just asked Siri and Jarvis is on its way to the front. The end's notification takes its place.
+**Before a run takes the phone that nobody has just touched it for** (`BeforeRun`; `UnaskedRun`, `TaskCenter.tellFirst`) the owner is told, and has the time to stop it:
+
+| Began by, or goes on after | Jarvis behind another app | Jarvis in front |
+|---|---|---|
+| a schedule, an automation, a paired device | "Jarvis starts a task in 10 seconds. Open it to stop it." | 5 s on the run's page, counted down over Stop |
+| an unlock, a suspension, a long Wait step | "Jarvis goes on with its task in 10 seconds. Open it to stop it." | goes on |
+| a voice (Jarvis answers it aloud), Siri (which opens Jarvis), a touch | begins | begins |
+
+- The words name neither the workflow nor an app nor a device. The notification has a button Stop, which stops this run and no other, and it is gone before the runner does anything. Whoever opens Jarvis from it has at least 5 s left for Stop.
+- Then Jarvis's own page comes to the front (*Workflows*), and from there iOS lets it show the Live Activity and start its sound. The run waits for both, for a second at most, before it leaves that page.
+- When no notification can be seen (not allowed, or no banners), the page comes first and counts 10 s. When it cannot come either, the run begins. iOS does not say when a Focus holds a notification back.
+- Siri says that it opens Jarvis; when Jarvis is not there within 3 s, the notification comes after all. In Away mode with Jarvis in front nobody holds the phone, so nobody is waited for.
+- When the phone locks or iOS suspends Jarvis in these seconds, the owner is told again.
 
 **So does a notification that is in the way** and stays until it is swiped away: Jarvis touches nothing under it. "A notification is in the way. Swipe it away, then Jarvis goes on.", once in a run; it goes when the run goes on or ends.
 
@@ -990,7 +1002,7 @@ What a request asks for is read from its first word that says so, and from a que
 
 **Not used: `BGContinuedProcessingTask`.** It has to be started by a touch, adds iOS's own Live Activity with a second Stop and a "continue?" question whose missing answer ends the run, and gives nothing the silence does not give as far as known (`docs/research/iphone/continued-task.md`).
 
-**Tests.** `AwakeForARunTests` ends a run in eight ways (done, declined, stopped, its task cancelled, a phone that throws, not started, refused, the question withdrawn) and a workflow in three, and finds everything given back each time. `KeepAliveTests`: calls, losses nobody reports, a deaf player, the granted seconds. `DriverSuspensionTests`: after a suspension no command decided before leaves and nothing is done on the old screen. `QuestionNoticeTests`, `StartNoticeTests` and `EndNoticeTests`: what the owner is told, and what not. `ComeBackTests`: what is in front after a run, and Away mode through a workflow. `BackgroundUITests` (`-jarvis-background-qa`): the state in words, Stop through the intent, the claim released. `-jarvis-real-background` does the same with the simulator's own ActivityKit and audio session: the island is drawn and says nothing of the task, and Stop is pressed on the lock screen, through iOS.
+**Tests.** `AwakeForARunTests` ends a run in eight ways (done, declined, stopped, its task cancelled, a phone that throws, not started, refused, the question withdrawn) and a workflow in three, and finds everything given back each time. `KeepAliveTests`: calls, losses nobody reports, a deaf player, the granted seconds. `DriverSuspensionTests`: after a suspension no command decided before leaves and nothing is done on the old screen. `BeforeRunTests`: a run nobody touched the phone for, announced and stopped in time. `QuestionNoticeTests` and `EndNoticeTests`: what the owner is told, and what not. `ComeBackTests`: what is in front after a run, and Away mode through a workflow. `BackgroundUITests` (`-jarvis-background-qa`): the state in words, Stop through the intent, the claim released. `-jarvis-real-background` does the same with the simulator's own ActivityKit and audio session: the island is drawn and says nothing of the task, and Stop is pressed on the lock screen, through iOS.
 
 ## Signing in
 
@@ -1126,7 +1138,7 @@ The checks, the rules and all words are in `Shell/Sources/JarvisKit/Readiness` (
 
 **A run that no touch began** (`UnaskedRun`, `Entrance`). A schedule, a Shortcuts automation or a paired device starts a run while the owner has some app open. `TaskOrigin` says whose words a run has and decides the gates; what began it stands beside it (`UnaskedRun`: schedule, shortcut, Siri, device, voice, going on), opens no gate, and has no default: a start that does not say it does not compile. Two things follow, both in the driver, right before the look that begins the run:
 - *It does not mean that app.* Jarvis brings itself to the front first. Its own page is neither read nor shown to the model and is no source, so nothing of the open app gets into the task, no question about it follows, and an app on "Never" does not end the run. This goes for tasks from a paired device and for every task and skill of a workflow, whoever started it, unless the step says that it means what is on the screen (`on_screen`, "Start with the app that is open"). Typed and spoken tasks take the screen as it is: they can mean it, and typed ones begin in Jarvis. Only with a runner that opens a running app as it is (`PhoneRunner.opensAppsAsTheyAre`, Jarvis's own): another could start Jarvis anew and end the run with it.
-- *It takes the phone from the owner, so they are told first* (`TaskCenter.tellFirst`; nobody has set it yet, then nothing waits). Asked before the first look of such a run, before the look after an unlock or a suspension in every run, and before the first task after a Wait step of a minute or more. Not on a locked phone: there the look tells the core of the lock, and after the unlock the owner is told. "Not now" is no yes: the run does nothing and asks again. Stop and a lock end the waiting.
+- *It takes the phone from the owner, so they are told first* (`TaskCenter.tellFirst`, which `BackgroundRunning` sets: `BeforeRun` under *Background running and Live Activity*). Asked before the first look of such a run, before the look after an unlock or a suspension in every run, and before the first task after a Wait step of a minute or more. Not on a locked phone: there the look tells the core of the lock, and after the unlock the owner is told. "Not now" is no yes: the run does nothing and asks again. Stop and a lock end the waiting.
 
 **The first run** (`SetupProgress`, `SetupService`): what Jarvis is and what it never does, the runner, a model, a first task. It comes up by itself once, can be closed on every page, and goes on from Ask or from Setup on the page it was left on, or the next one that still has something to do. Its place is kept in the settings, because the runner's first start starts Jarvis anew.
 
