@@ -45,12 +45,13 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `model-io.md` | 17 | 2 | 17 | 0 | 0 | 0 |
 | `native-tools.md` | 22 | 2 | 22 | 0 | 0 | 0 |
 | `observe.md` | 22 | 3 | 20 | 0 | 2 | 0 |
+| `pass42-unasked.md` | 6 | 0 | 0 | 0 | 6 | 0 |
 | `phone-model.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `pictures.md` | 32 | 3 | 32 | 0 | 0 | 0 |
 | `privacy.md` | 8 | 0 | 4 | 0 | 4 | 0 |
 | `product-gaps.md` | 23 | 3 | 6 | 0 | 17 | 3 |
 | `real-iphone.md` | 20 | 7 | 9 | 0 | 11 | 4 |
-| `real-tasks.md` | 10 | 3 | 1 | 0 | 9 | 3 |
+| `real-tasks.md` | 10 | 3 | 2 | 0 | 8 | 2 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
 | `restart.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `runner.md` | 12 | 2 | 9 | 1 | 2 | 0 |
@@ -62,7 +63,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 490 | 62 | 417 | 2 | 71 | 13 |
+| **all** | 496 | 62 | 418 | 2 | 76 | 12 |
 
 ### High findings still open
 
@@ -77,7 +78,6 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | IPH-7 | Deeply nested pages cannot be read at all: read to depth 56, then on from where it was cut | built, its simulator test has not run yet (`BoundedReader`) |
 | REAL-1 | In Contacts the rows vanish from what the model sees as soon as their photos have loaded: "Tove Lindqvist" is then a text and a photo button, no row to open | reported |
 | REAL-2 | On a contact card "Back" and "Edit" count as covered by the poster behind them and every tap on them is refused: Jarvis cannot change or leave a contact | reported |
-| REAL-3 | `clear` never works in Safari's address field: the edit menu that the tap opens or closes makes the field look like another one, and the run gives up after four tries | reported |
 | SMA-1 | The grammar offers the same element numbers to every action: `type` can name a button, `tap` a greyed-out control, `clear` an empty field | open |
 | SMA-2 | A step that changed nothing stays on offer, is chosen again and ends the run as "Stuck" | open |
 | SMA-3 | What the pressed control did is lost when much else changed: "ok; screen changed: 0 new, 7 gone" after Wi-Fi went off, so it is switched on again | open |

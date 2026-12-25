@@ -373,9 +373,10 @@ while [ "$round" -le "$rounds" ]; do
   fi
   rc=0
   # A step of the model takes from seconds to a minute, a task up to about 25 steps: the time
-  # limits are the class's own, not those of the scripted tests.
+  # limits are the class's own, not those of the scripted tests. The longest is that of the model
+  # inside Jarvis: its download and a task at half speed (65 minutes).
   TEST_RUNNER_JARVIS_MODEL_URL="$url" TEST_RUNNER_JARVIS_MODEL_NAME="$model" TEST_RUNNER_JARVIS_MODEL_UNTIL="$until" \
-    "$here/sim-qa.sh" --skip-build --no-diagnostics --time-limits 900 1800 --out "$dir" "${only[@]}" ${pass[@]+"${pass[@]}"} || rc=$?
+    "$here/sim-qa.sh" --skip-build --no-diagnostics --time-limits 900 4200 --out "$dir" "${only[@]}" ${pass[@]+"${pass[@]}"} || rc=$?
   if [ -n "$film_pid" ]; then kill -INT "$film_pid" 2>/dev/null || true; wait "$film_pid" 2>/dev/null || true; fi
   [ "$rc" -eq 0 ] || result="$rc"
   if ! kill -0 "$server_pid" 2>/dev/null; then
