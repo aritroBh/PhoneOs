@@ -86,7 +86,7 @@ struct RootView: View {
         .modifier(BackgroundScene(tab: $tab))
         .modifier(PhoneTestScene())
         .setupScreens(tab: $tab)
-        .modifier(OpenedBackupScene(active: !model.showingRun && !model.showingWorkflowRun && model.awayPhase == .off
+        .modifier(OpenedBackupScene(above: 0, active: !model.showingRun && !model.showingWorkflowRun && model.awayPhase == .off
             && !model.setup.isFirstRunOpen))
         .task {
             await model.refresh()
@@ -106,9 +106,9 @@ struct RunCover: ViewModifier {
     var active: Bool
     /// How many covers there are below it.
     var above = 0
-    /// iOS is asked for it. Never while something else is up: iOS 26 closes a sheet to make room for
-    /// a cover, and what the owner was typing in it is gone (seen on a recording of the UI tests).
-    /// The bar at the sheet's foot stands in until then (`runBehindSheet`).
+    /// iOS is asked for it. Only while nothing else is up: for the cover of an outer view iOS takes
+    /// an open sheet away, with everything that was typed into it, and its own questions
+    /// ("Delete?") as well (iOS 26.5, run 51686808243).
     @State private var asked = false
 
     private var wanted: Bool { active && model.covers.shown != nil }
@@ -130,20 +130,16 @@ struct RunCover: ViewModifier {
                 .preferredColorScheme(.dark)
             }
             .onChange(of: wanted, initial: true) { _, wanted in asked = wanted && Presented.count == above }
-            // Asked for once nothing else is up any more (a sheet, "Delete?", the file picker). And
-            // asked for again when it is not there all the same: iOS drops a cover that something
-            // came before, and does not come back to it. The run would go on with no view, no
-            // question and no Stop, and so would every later one.
+            // What was up goes, or iOS dropped the cover (it does when it is asked for while
+            // something is on its way out, and does not come back to it: the run would go on with
+            // no view, no question and no Stop). Then it is asked for, or asked for anew.
             .task(id: wanted && model.appIsActive) {
                 while wanted, model.appIsActive, !Task.isCancelled {
-                    // Soon after a sheet has gone; the second look is for a rare case.
-                    try? await Task.sleep(for: asked ? .seconds(1) : .milliseconds(250))
+                    try? await Task.sleep(for: .milliseconds(asked ? 1000 : 250))
                     guard !Task.isCancelled, wanted, Presented.count == above else { continue }
-                    if asked {
-                        asked = false
-                        try? await Task.sleep(for: .milliseconds(50))
-                    }
-                    asked = Presented.count == above
+                    asked = false
+                    try? await Task.sleep(for: .milliseconds(50))
+                    asked = wanted
                 }
             }
     }

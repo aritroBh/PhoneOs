@@ -79,6 +79,7 @@ pub enum VoiceEvent {
     ForegroundChanged { active: bool },
     SceneChanged { scene: VoiceScene },
     AudioInterrupted { began: bool, should_resume: bool },
+    AudioRefused,
     RouteChanged,
     SettingsChanged { settings: VoiceSettings },
     TranscriptConfirmed { text: String },
@@ -119,6 +120,8 @@ pub enum VoiceTaskOrigin {
 
 /// One output (`jarvis_voice::VoiceEffect`), carried out in order. `StartTask.request`: a fresh
 /// id; every event of the task started for it goes back as `VoiceEvent.requestTask`.
+/// `RetryAudioSession` is `ActivateAudioSession` that nobody asked for just now: it is refused
+/// (`VoiceEvent.audioRefused`) while another app plays sound.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum VoiceEffect {
     ArmWakeWord,
@@ -149,7 +152,12 @@ pub enum VoiceEffect {
     },
     StopTask,
     ActivateAudioSession,
+    RetryAudioSession,
     DeactivateAudioSession,
+    ListeningFailed {
+        reason: String,
+    },
+    ListeningWorks,
 }
 
 /// Where the exchange stands.
@@ -286,6 +294,7 @@ impl From<VoiceEvent> for v::VoiceEvent {
                 began,
                 should_resume,
             },
+            VoiceEvent::AudioRefused => v::VoiceEvent::AudioRefused,
             VoiceEvent::RouteChanged => v::VoiceEvent::RouteChanged,
             VoiceEvent::SettingsChanged { settings } => {
                 v::VoiceEvent::SettingsChanged(settings.into())
@@ -352,7 +361,10 @@ impl From<v::VoiceEffect> for VoiceEffect {
             },
             v::VoiceEffect::StopTask => VoiceEffect::StopTask,
             v::VoiceEffect::ActivateAudioSession => VoiceEffect::ActivateAudioSession,
+            v::VoiceEffect::RetryAudioSession => VoiceEffect::RetryAudioSession,
             v::VoiceEffect::DeactivateAudioSession => VoiceEffect::DeactivateAudioSession,
+            v::VoiceEffect::ListeningFailed { reason } => VoiceEffect::ListeningFailed { reason },
+            v::VoiceEffect::ListeningWorks => VoiceEffect::ListeningWorks,
         }
     }
 }

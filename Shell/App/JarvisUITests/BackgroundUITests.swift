@@ -119,7 +119,9 @@ final class BackgroundUITests: QATestCase {
     }
 
     /// The island's part of such a tree: its container with everything in it. Without the
-    /// address of an object in the container's name, which says nothing about what is shown.
+    /// address of an object in the container's name, which says nothing about what is shown, and
+    /// without the words iOS itself puts on the pill (`regular.view`) once the large island has
+    /// been open: those of the large one, for VoiceOver.
     private static func island(of tree: String) -> [String] {
         var part: [String] = []
         var container: Int?
@@ -127,7 +129,10 @@ final class BackgroundUITests: QATestCase {
             let indent = line.prefix { $0 == " " }.count
             if let depth = container, indent <= depth { container = nil }
             if container == nil, line.contains("jindo-container-view") { container = indent }
-            if container != nil { part.append(line.replacingOccurrences(of: ":0x[0-9a-f]+", with: "", options: .regularExpression)) }
+            if container != nil {
+                part.append(line.replacingOccurrences(of: ":0x[0-9a-f]+", with: "", options: .regularExpression)
+                    .replacingOccurrences(of: "\"[^\"]*\" (?=id=regular\\.view )", with: "", options: .regularExpression))
+            }
         }
         return part
     }

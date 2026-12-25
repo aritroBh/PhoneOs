@@ -387,6 +387,8 @@ private struct ShortcutEditorView: View {
     }
 
     private func runTest() {
+        // The result stands under the button, where the keyboard would lie over it.
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         isTesting = true
         testResult = nil
         let shortcut = draft

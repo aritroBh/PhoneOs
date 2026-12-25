@@ -45,7 +45,7 @@ use crate::parse::{
 };
 use crate::phrases::{
     answer_line, clean_spoken, APPROVAL_ON_PHONE, BUSY, COULD_NOT, DONE, DONE_ANSWER_ON_PHONE,
-    NOT_CAUGHT, NOT_READY, ON_IT, STOPPED, TOO_LONG,
+    NOT_CAUGHT, NOT_LISTENING, NOT_READY, ON_IT, STOPPED, TOO_LONG,
 };
 use crate::stream::Stream;
 use crate::types::{
@@ -88,9 +88,22 @@ pub const MAX_SPEAKING_MS: u64 = 60_000;
 /// counts as failed ("I could not do that.", once); a later start of that request is
 /// stopped.
 pub const START_TIMEOUT_MS: u64 = 10_000;
-/// After the wake word or the barge-in recogniser failed, it is started again no sooner
-/// than this (and again after every failure, for as long as it is wanted).
+/// When the wake word or the barge-in recogniser failed soon after it was started
+/// ([`FAILED_START_MS`]), it is started again no sooner than this (and again after every
+/// failure, for as long as it is wanted; but see [`MAX_FAILED_STARTS`]).
 pub const WAKE_RETRY_MS: u64 = 5_000;
+/// What fails sooner than this after it was started, with nothing heard, may not be able to
+/// listen at all (a permission is missing, Siri and Dictation are switched off). What fails
+/// later has listened ("No speech detected" in a quiet room) and is started again at once.
+pub const FAILED_START_MS: u64 = 3_000;
+/// So many failed starts in a row, and the wake word is not armed again before the owner does
+/// something: every try takes the audio session from other apps.
+pub const MAX_FAILED_STARTS: u32 = 3;
+/// After the audio session was taken (a call, Siri, an alarm) or refused, it is asked for again
+/// by itself after these times, each counted from the one before: 1, 3, 7, 12 and 20 seconds
+/// after it was lost. The end of an interruption is not always reported, and sometimes too
+/// early. Only while Jarvis is in front and something would listen.
+pub const SESSION_RETRY_MS: [u64; 5] = [1_000, 2_000, 4_000, 5_000, 8_000];
 
 /// Requests remembered as "a stop was heard while it was starting" after their start
 /// timed out (so their late start says "Stopped."): the most recent ones.
@@ -249,6 +262,19 @@ pub struct VoiceSession {
     barge_in_retry_at: u64,
     /// The wake word may not be armed before this time (it failed).
     wake_retry_at: u64,
+    /// When what listens now was started.
+    mic_since_ms: u64,
+    /// How often in a row what listens failed as soon as it was started.
+    failed_starts: u32,
+    /// The phone shows why nothing listens ([`VoiceEffect::ListeningFailed`]).
+    shows_failure: bool,
+    /// The audio session was lost: when it is asked for again, and how often it was already.
+    session_retry: Option<(u64, usize)>,
+    /// It is asked for again in this step.
+    asks_again: bool,
+    /// It was last asked for by itself: `interrupted` and `resume_blocked` as they were before,
+    /// for the case that it is refused.
+    asked_again: Option<(bool, bool)>,
     /// A partial stop outside Listening, waiting for the endpoint.
     pending_stop: Option<PendingStop>,
     /// The wake-word engine reported the wake phrase, and the recogniser is looking for it (or
@@ -304,6 +330,12 @@ impl VoiceSession {
             late: None,
             barge_in_retry_at: 0,
             wake_retry_at: 0,
+            mic_since_ms: 0,
+            failed_starts: 0,
+            shows_failure: false,
+            session_retry: None,
+            asks_again: false,
+            asked_again: None,
             pending_stop: None,
             check: None,
             stream: Stream::default(),
@@ -340,6 +372,7 @@ impl VoiceSession {
     pub fn step(&mut self, now_ms: u64, event: VoiceEvent) -> Vec<VoiceEffect> {
         self.now = self.now.max(now_ms);
         let mut out = Out::default();
+        self.asks_again = false;
         self.expire();
         // Time alone may have ended what made the words count for nothing (an answer's echo).
         self.drop_spent_recognition(&mut out);
@@ -350,7 +383,7 @@ impl VoiceSession {
             VoiceEvent::PushToTalk { pressed } => self.on_push_to_talk(&mut out, pressed),
             VoiceEvent::PartialTranscript { text } => self.on_partial(&mut out, &text),
             VoiceEvent::FinalTranscript { text } => self.on_final(&mut out, &text),
-            VoiceEvent::RecognizerFailed { .. } => self.on_recognizer_failed(&mut out),
+            VoiceEvent::RecognizerFailed { reason } => self.on_recognizer_failed(&mut out, reason),
             VoiceEvent::SpeechFinished { utterance_id } => self.on_speech_finished(utterance_id),
             VoiceEvent::Tick => self.on_tick(&mut out),
             VoiceEvent::Task(task) => self.on_task(&mut out, None, task),
@@ -371,6 +404,7 @@ impl VoiceSession {
                 began,
                 should_resume,
             } => self.on_interruption(&mut out, began, should_resume),
+            VoiceEvent::AudioRefused => self.on_audio_refused(&mut out),
             VoiceEvent::RouteChanged => self.stop_speaking(&mut out),
             VoiceEvent::SettingsChanged(settings) => self.on_settings(&mut out, settings),
             VoiceEvent::TranscriptConfirmed { text } => self.on_confirmed(&mut out, &text),
@@ -398,6 +432,7 @@ impl VoiceSession {
         {
             // A new recognition (or arming) starts with nothing heard.
             self.reset_stream();
+            self.mic_since_ms = self.now;
         }
         out.0
     }
@@ -457,6 +492,7 @@ impl VoiceSession {
         if self.mic != Mic::Wake || !(idle || self.row_waits_while_another_runs()) {
             return;
         }
+        self.it_listens(out);
         // Something to stop is heard for, covered or not.
         let stops_only = self.other_task || !self.speaking.is_empty();
         if !stops_only && (self.quiet() || self.answer_window() || !self.hands_free()) {
@@ -532,7 +568,7 @@ impl VoiceSession {
         }
         // A new exchange only while Jarvis is active (a touch cannot land on it while it is
         // covered or in the background).
-        if self.locked || self.interrupted || !self.active() {
+        if self.locked || !self.active() {
             return;
         }
         match self.phase {
@@ -540,8 +576,7 @@ impl VoiceSession {
                 if matches!(self.phase, Phase::Confirming { .. }) {
                     out.push(VoiceEffect::ClearTranscript);
                 }
-                // A touch is the owner's own action: it may also clear a blocked resume.
-                self.resume_blocked = false;
+                self.owner_acts();
                 self.stop_speaking(out);
                 self.listen_for_request(out, true);
             }
@@ -586,6 +621,9 @@ impl VoiceSession {
         }
         let open = matches!(self.phase, Phase::Listening(_));
         let started_over = self.stream.hear(self.now, text, open);
+        if !self.stream.is_empty() {
+            self.it_listens(out);
+        }
         let counts = self.wake_phrase_counts();
         if !counts && !open && !self.stream.is_empty() {
             self.stream.stale = true;
@@ -671,6 +709,9 @@ impl VoiceSession {
         }
         let open = matches!(self.phase, Phase::Listening(_));
         let started_over = self.stream.hear(self.now, text, open);
+        if !self.stream.is_empty() {
+            self.it_listens(out);
+        }
         self.begin_at_wake_phrase();
         let stops_the_line = self.stops_the_line(&self.stream);
         if stops_the_line {
@@ -1087,15 +1128,34 @@ impl VoiceSession {
         }
     }
 
-    fn on_recognizer_failed(&mut self, out: &mut Out) {
+    fn on_recognizer_failed(&mut self, out: &mut Out, reason: String) {
+        if self.mic == Mic::Off {
+            return;
+        }
+        let soon = self.now.saturating_sub(self.mic_since_ms) < FAILED_START_MS;
+        let retry_at = if soon {
+            self.now.saturating_add(WAKE_RETRY_MS)
+        } else {
+            self.now
+        };
+        // (After the second tap "nothing was said" comes as soon.)
+        let let_go = matches!(&self.phase, Phase::Listening(l) if l.released_ms.is_some());
+        let failed_start = soon && !let_go && self.stream.is_empty();
         match self.mic {
             Mic::Off => {}
             Mic::Wake => {
                 self.mic = Mic::Off;
                 self.reset_stream();
-                self.wake_retry_at = self.now.saturating_add(WAKE_RETRY_MS);
+                self.wake_retry_at = retry_at;
                 if matches!(self.phase, Phase::Listening(_)) {
                     self.end_exchange(out, Some(NOT_CAUGHT));
+                }
+                // (Behind another app the audio session is kept meanwhile, and is given to no
+                // app that begins there: it is tried again without end.)
+                if self.fails_for_good(failed_start) && self.scene != AppScene::Background {
+                    self.failed_starts = 0;
+                    self.resume_blocked = true;
+                    self.show_failure(out, reason);
                 }
             }
             Mic::Recognizer => {
@@ -1103,16 +1163,54 @@ impl VoiceSession {
                 self.reset_stream();
                 // The wake word is armed again; the owner can say it again.
                 self.check = None;
+                let shown = match self.phase {
+                    Phase::Starting { .. } | Phase::TaskRunning { .. } => {
+                        self.fails_for_good(failed_start)
+                    }
+                    Phase::Listening(_) => failed_start,
+                    // (A noise that the wake-word engine took for the phrase has no words.)
+                    Phase::Idle | Phase::Confirming { .. } => false,
+                };
+                if shown {
+                    self.show_failure(out, reason);
+                }
                 match self.phase {
+                    Phase::Listening(_) if failed_start => {
+                        self.end_exchange(out, Some(NOT_LISTENING));
+                    }
                     Phase::Listening(_) => self.listening_failed(out),
                     Phase::TaskRunning { .. } | Phase::Starting { .. } => {
-                        // Barge-in comes back after the delay, as often as it fails.
-                        self.barge_in_retry_at = self.now.saturating_add(WAKE_RETRY_MS);
+                        // Barge-in comes back as often as it fails.
+                        self.barge_in_retry_at = retry_at;
                     }
                     Phase::Idle | Phase::Confirming { .. } => {}
                 }
             }
         }
+    }
+
+    fn show_failure(&mut self, out: &mut Out, reason: String) {
+        self.shows_failure = true;
+        out.push(VoiceEffect::ListeningFailed { reason });
+    }
+
+    /// What was started has heard something, or has not failed for a while.
+    fn it_listens(&mut self, out: &mut Out) {
+        self.failed_starts = 0;
+        if std::mem::take(&mut self.shows_failure) {
+            out.push(VoiceEffect::ListeningWorks);
+        }
+    }
+
+    /// What is started again and again by itself failed, `at_once` or later: whether that was
+    /// once too often.
+    fn fails_for_good(&mut self, at_once: bool) -> bool {
+        self.failed_starts = if at_once {
+            self.failed_starts.saturating_add(1)
+        } else {
+            0
+        };
+        self.failed_starts >= MAX_FAILED_STARTS
     }
 
     /// The recogniser failed in an exchange. What push to talk has heard waits for Start
@@ -1263,6 +1361,10 @@ impl VoiceSession {
             self.close_check(out);
         }
         self.answer_busy(out);
+        if self.mic != Mic::Off && now.saturating_sub(self.mic_since_ms) >= FAILED_START_MS {
+            self.it_listens(out);
+        }
+        self.ask_for_the_session_again();
         match &self.phase {
             Phase::Listening(l) => {
                 let l = l.clone();
@@ -1616,7 +1718,7 @@ impl VoiceSession {
     fn on_scene(&mut self, out: &mut Out, scene: AppScene) {
         self.scene = scene;
         if scene == AppScene::Active {
-            self.resume_blocked = false;
+            self.owner_acts();
             return;
         }
         // An answer is read only while Jarvis is active (fixed phrases may finish).
@@ -1660,14 +1762,68 @@ impl VoiceSession {
         }
     }
 
+    /// The owner came back to Jarvis, touched the microphone button or changed the voice
+    /// settings: whatever kept voice off is tried anew. (When a call still has the audio
+    /// session, it is refused.)
+    fn owner_acts(&mut self) {
+        self.interrupted = false;
+        self.resume_blocked = false;
+        self.session_retry = None;
+        self.failed_starts = 0;
+    }
+
     fn on_interruption(&mut self, out: &mut Out, began: bool, should_resume: bool) {
         if !began {
-            self.interrupted = false;
-            if !should_resume {
-                self.resume_blocked = true;
+            // (One that has already ended with something the owner did is over: "do not go on"
+            // says nothing about now.)
+            if self.interrupted || should_resume {
+                self.resume_blocked = !should_resume;
             }
+            self.interrupted = false;
+            self.session_retry = None;
             return;
         }
+        self.session_is_gone(out);
+        self.session_retry = first_retry(self.now);
+    }
+
+    /// The audio session could not be activated. It is asked for again as after an
+    /// interruption; until then only the owner brings the microphone back.
+    fn on_audio_refused(&mut self, out: &mut Out) {
+        let before = self.asked_again.take();
+        self.session_is_gone(out);
+        if let Some((interrupted, resume_blocked)) = before {
+            self.interrupted = interrupted;
+            self.resume_blocked = resume_blocked;
+        } else {
+            self.interrupted = false;
+            self.resume_blocked = true;
+            self.session_retry = first_retry(self.now);
+        }
+    }
+
+    /// Asks for the audio session again when it is time: `reconcile` then starts what listens.
+    fn ask_for_the_session_again(&mut self) {
+        let Some((at, times)) = self.session_retry else {
+            return;
+        };
+        if !(self.interrupted || self.resume_blocked) {
+            // It is there.
+            self.session_retry = None;
+        } else if self.now >= at && self.active() && !self.locked && self.would_listen() {
+            let next = times.saturating_add(1);
+            self.session_retry = SESSION_RETRY_MS
+                .get(next)
+                .map(|after| (self.now.saturating_add(*after), next));
+            self.asks_again = true;
+            self.asked_again = Some((self.interrupted, self.resume_blocked));
+            self.interrupted = false;
+            self.resume_blocked = false;
+        }
+    }
+
+    /// The system has taken the audio session, or does not give it.
+    fn session_is_gone(&mut self, out: &mut Out) {
         self.interrupted = true;
         // A Listening exchange cut by an interruption is discarded, never started later.
         if matches!(self.phase, Phase::Listening(_)) {
@@ -1685,7 +1841,7 @@ impl VoiceSession {
 
     fn on_settings(&mut self, out: &mut Out, settings: VoiceSettings) {
         self.settings = settings;
-        self.resume_blocked = false;
+        self.owner_acts();
         if settings.speak_answers == SpeakAnswers::Never && self.speaking_answer() {
             self.stop_speaking(out);
         }
@@ -1712,6 +1868,20 @@ impl VoiceSession {
     /// on the wake word's stream (only "Jarvis, stop" acts).
     fn other_task_blocks_listening(&self) -> bool {
         self.other_task
+    }
+
+    /// With the audio session something would listen by itself now: the wake word, or the
+    /// barge-in recogniser.
+    fn would_listen(&self) -> bool {
+        let wake = self.settings.wake_word && self.now >= self.wake_retry_at;
+        match self.phase {
+            Phase::Idle => wake,
+            Phase::Confirming { .. } => wake && self.other_task,
+            Phase::Listening(_) => false,
+            Phase::Starting { .. } | Phase::TaskRunning { .. } => {
+                !self.other_task && self.now >= self.barge_in_retry_at
+            }
+        }
     }
 
     /// Brings the wake word, the barge-in recogniser and the audio session in line with the
@@ -1779,13 +1949,26 @@ impl VoiceSession {
         let goes_on = self.audio_active && self.scene == AppScene::Background && self.hands_free();
         let audio_wanted = self.mic != Mic::Off || !self.speaking.is_empty() || goes_on;
         if audio_wanted && !self.audio_active && !self.interrupted {
-            out.0.insert(0, VoiceEffect::ActivateAudioSession);
+            let effect = if self.asks_again {
+                VoiceEffect::RetryAudioSession
+            } else {
+                self.asked_again = None;
+                VoiceEffect::ActivateAudioSession
+            };
+            out.0.insert(0, effect);
             self.audio_active = true;
         } else if !audio_wanted && self.audio_active {
             out.push(VoiceEffect::DeactivateAudioSession);
             self.audio_active = false;
         }
     }
+}
+
+/// The audio session was lost at `now`.
+fn first_retry(now: u64) -> Option<(u64, usize)> {
+    SESSION_RETRY_MS
+        .first()
+        .map(|after| (now.saturating_add(*after), 0))
 }
 
 fn show(text: &str, is_final: bool, needs_confirm: bool, endpointed: bool) -> VoiceEffect {
