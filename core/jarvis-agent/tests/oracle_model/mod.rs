@@ -2712,6 +2712,13 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
             && rng.chance(t.lock);
         if inject_lock {
             x.locked = true;
+            log.push(format!("the phone locks instead of answering {}", effect.name()));
+            // Rule 15, changed (SEC-17): "this action only" ends with a lock too (before:
+            // only with the next model step, so a step that a lock had kept from running
+            // still had its yes after the unlock and went ahead without a question).
+            if mutation() != 6 {
+                o.scope.clear();
+            }
         }
         event = match effect {
             Effect::Observe { screenshot } => {
@@ -3181,8 +3188,9 @@ fn on_question(
 }
 
 /// Oracle self-test: `ORACLE26_MUTATE=1` keeps no approval beyond its action, `2` drops
-/// the observers (R23), `3` makes covering classes no source for themselves; each must make
-/// the fuzzer report mismatches.
+/// the observers (R23), `3` makes covering classes no source for themselves, `6` lets what
+/// was allowed for one action outlive a lock (as before SEC-17); each must make the fuzzer
+/// report mismatches.
 pub fn mutation() -> u8 {
     std::env::var("ORACLE26_MUTATE")
         .ok()

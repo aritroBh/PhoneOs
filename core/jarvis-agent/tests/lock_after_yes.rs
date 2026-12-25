@@ -227,13 +227,20 @@ fn a_yes_is_asked_for_again_after_a_sheet_of_the_systems() {
     assert_eq!(question(t.look(&shop("Deals"))), first);
 }
 
-/// A question that does not fit is asked in parts. The phone locks while the second part is on
-/// the screen: the yes to the first one is gone with it, and the asking starts at the first.
+/// A question that does not fit is asked in parts, each on a look of its own. The phone locks
+/// during that look, or while the second part is on the screen: the yes to the first one is gone
+/// with it, and the asking starts at the first.
 #[test]
 fn a_yes_to_the_first_part_of_a_question_does_not_outlive_a_lock_either() {
-    let (mut t, first) = Task::asked(&three_places());
-    let second = question(t.step(Event::phone_decision(true)));
-    assert_ne!(second.summary, first.summary);
-    waits_for_unlock(&t.step(Event::DeviceLocked));
-    assert_eq!(question(t.unlocked_on(&three_places())), first);
+    for second_was_asked in [false, true] {
+        let (mut t, first) = Task::asked(&three_places());
+        t.yes();
+        if second_was_asked {
+            let second = question(t.look(&three_places()));
+            assert_ne!(second.summary, first.summary);
+        }
+        waits_for_unlock(&t.step(Event::DeviceLocked));
+        let again = question(t.unlocked_on(&three_places()));
+        assert_eq!(again, first, "second part asked: {second_was_asked}");
+    }
 }
