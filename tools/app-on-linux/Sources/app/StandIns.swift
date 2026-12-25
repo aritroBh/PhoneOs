@@ -37,6 +37,8 @@ struct UserNotificationWorkflowNotifier: WorkflowNotifier { func post(_ text: St
 struct UnlockNotifier: OwnerAttention {
     func awaitUnlock(reason: String, waitedMs: UInt64) async {}
     func unlockWaitEnded() async {}
+    func awaitOwner(need: OwnerNeed, waitedMs: UInt64) async {}
+    func ownerWaitEnded() async {}
 }
 
 enum NotificationPermission {
@@ -190,6 +192,7 @@ struct GalleryStates {
 
     var demoDelay: Duration { .milliseconds(20) }
     func demoLockedPolls(startsLocked: Bool) -> Int { 0 }
+    var demoOwnerLooks: Int { 0 }
     var demoPicture: DemoPhone.Picture? { nil }
     func seed(_ paths: JarvisPaths) {}
 }

@@ -22,6 +22,8 @@ pub const SCREEN_SIZE: Size = Size::new(SCREEN_W, SCREEN_H);
 const NAV_Y: f64 = 59.0;
 const NAV_H: f64 = 85.0;
 const KEYBOARD_Y: f64 = 516.0;
+/// Height of the bar above the keyboard (44 pt in every iOS 26 capture).
+const BAR_H: f64 = 44.0;
 const ALERT_W: f64 = 300.0;
 
 /// A running app: definition, state and navigation.
@@ -83,6 +85,8 @@ pub enum HitAction {
     Key(String),
     /// Nothing; the region only absorbs the tap.
     Swallow,
+    /// Uses the app's offer with this position (`AppDef::offers`).
+    Offer(usize),
 }
 
 /// One tappable region.
@@ -744,6 +748,70 @@ impl<'a> Builder<'a> {
         UiNode::new(Role::Alert, rect(x, y, ALERT_W, h)).with_children(kids)
     }
 
+    /// The bar above the keyboard with what iOS offers for the field with the cursor, shaped
+    /// like the real one (iOS 26.5: `Other id=SystemInputAssistantView` > … > `Button` holding
+    /// `Image id=kb-autofill-key`); `None` when nothing is offered.
+    fn offer_bar(&mut self) -> Option<UiNode> {
+        let focus = self.focus?.to_owned();
+        let empty = Value::Object(serde_json::Map::new());
+        let shown: Vec<(usize, String, bool)> = self
+            .rt
+            .def
+            .offers
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| o.fields.contains(&focus))
+            .filter(|(_, o)| {
+                o.when
+                    .as_deref()
+                    .is_none_or(|w| self.truth(w, &empty, false))
+            })
+            .map(|(i, o)| (i, self.text(&o.label, &empty), o.key))
+            .collect();
+        if shown.is_empty() {
+            return None;
+        }
+        let bar = rect(0.0, KEYBOARD_Y - BAR_H, SCREEN_W, BAR_H);
+        let other = |frame| UiNode::new(Role::Other("Other".to_owned()), frame);
+        let w = (SCREEN_W - 60.0) / shown.len() as f64;
+        let mut buttons = Vec::new();
+        for (n, (i, label, key)) in shown.into_iter().enumerate() {
+            let f = rect(30.0 + w * n as f64, bar.y, w, BAR_H);
+            let mut b = UiNode::new(Role::Button, f)
+                .with_label(label.clone())
+                .hittable(true);
+            if key {
+                b = b.push_child(
+                    UiNode::new(Role::Image, rect(f.x + 8.0, bar.y + 14.0, 13.0, 23.0))
+                        .with_identifier("kb-autofill-key"),
+                );
+            }
+            buttons.push(b);
+            self.push_hit(Hit {
+                frame: f,
+                role: Role::Button,
+                label: "an entry iOS offers".to_owned(),
+                key: None,
+                action: HitAction::Offer(i),
+                on_tap: Vec::new(),
+                on_submit: Vec::new(),
+                bind: None,
+                input: InputDef::default(),
+                enabled: true,
+                scope: Value::Null,
+            });
+        }
+        Some(
+            other(bar)
+                .with_identifier("SystemInputAssistantView")
+                .push_child(
+                    other(bar)
+                        .with_label("Typing Predictions")
+                        .with_children(buttons),
+                ),
+        )
+    }
+
     fn keyboard(&mut self) -> UiNode {
         let frame = rect(0.0, KEYBOARD_Y, SCREEN_W, SCREEN_H - KEYBOARD_Y);
         self.push_hit(Hit {
@@ -872,6 +940,7 @@ fn render_plain(rt: &AppRuntime, focus: Option<&str>) -> Rendered {
         kids.push(node);
     } else if b.focus_found {
         keyboard = true;
+        kids.extend(b.offer_bar());
         let node = b.keyboard();
         kids.push(node);
     }

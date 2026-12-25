@@ -46,6 +46,17 @@
 //! `SystemInputAssistantView` and draw a control over the app's Send button). The test is
 //! per node: an escaped node's children inside the root's frame stay reduced.
 //!
+//! # Suggestions
+//!
+//! One thing in the prediction bar is listed: iOS's own suggestion to fill in a saved password,
+//! a passkey or a one-time code (`jarvis_safety::signin::Suggestion`). A button of the bar is
+//! one only when the bar is the system's as far as a tree can say (`suggestion_bar`): the one
+//! input assistant of the keyboard's window, outside every web view, full width and directly on
+//! top of the one plausible system keyboard, and that window is the last one, drawn over the
+//! app's. Such a node is hashed and listed under the label Jarvis composes for it, which names
+//! the account and never holds a password or a code (`Quiet::Offer`); its own text and its
+//! subtree stay unread. It is the one element that lies in the keyboard's area.
+//!
 //! # Shown
 //!
 //! A node is shown when no ancestor (nor itself) is pruned (hidden with a real frame, see
@@ -56,7 +67,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use jarvis_proto::{Rect, Role, Screen, UiNode, SPRINGBOARD_BUNDLE_ID};
+use jarvis_proto::{OfferKind, Rect, Role, Screen, UiNode, SPRINGBOARD_BUNDLE_ID};
+use jarvis_safety::Suggestion;
 
 use crate::compact::{is_pruned, MAX_DEPTH};
 
@@ -115,6 +127,9 @@ pub(crate) enum Quiet {
     Keyboard,
     /// Inside the input assistant next to a keyboard: no labels, values or placeholders.
     Assistant,
+    /// A button of the input assistant that is iOS's own suggestion for a sign-in: hashed and
+    /// listed under the label [`Layout::offer`] composes, never its own.
+    Offer,
 }
 
 /// What [`Layout::walk`] knows of a node besides the node itself.
@@ -181,7 +196,7 @@ fn keyboard_parts(screen: &Screen, excluded: &HashSet<usize>) -> HashMap<usize, 
             if n.role == Role::Keyboard {
                 keyboards.push(addr(n));
             }
-            if !web && n.identifier.as_deref() == Some(INPUT_ASSISTANT_ID) {
+            if !web && is_input_assistant(n) {
                 assistants.push(addr(n));
             }
             let web = web || is_web(&n.role);
@@ -412,6 +427,85 @@ fn system_keyboard(kb: Rect, bounds: Rect) -> bool {
     false
 }
 
+/// How far (points) the suggestion bar's bottom edge may lie from the keyboard's top. Every
+/// real capture (iOS 26.5): bar `{{0, 611}, {440, 44}}`, keyboard `{{0, 655}, {440, 243}}`.
+const BAR_TOLERANCE: f64 = 2.0;
+/// The tallest a suggestion bar may be, in its real height's multiples: twice the 44 points of
+/// every capture (two accounts can take two lines).
+const BAR_MAX_HEIGHT: f64 = 88.0;
+
+/// The bar iOS draws its suggestions in above the keyboard `k`, if the tree holds exactly one
+/// that can be it (see the module docs, *Suggestions*); `quiet` are the quiet roots.
+fn suggestion_bar<'a>(
+    screen: &'a Screen,
+    k: &UiNode,
+    quiet: &HashMap<usize, Quiet>,
+) -> Option<&'a UiNode> {
+    // The keyboard's window is the last one: nothing of the app is drawn over it.
+    let window = screen
+        .root
+        .children
+        .iter()
+        .rfind(|w| w.role == Role::Window && !is_pruned(w))?;
+    let mut bars = window
+        .iter()
+        .filter(|n| quiet.get(&addr(n)) == Some(&Quiet::Assistant));
+    let bar = bars.next()?;
+    if bars.next().is_some() || !window.iter().any(|n| std::ptr::eq(n, k)) {
+        return None;
+    }
+    let (f, bounds) = (bar.frame, screen.bounds());
+    let full_width = (f.x - bounds.x).abs() <= BAR_TOLERANCE
+        && (f.max_x() - bounds.max_x()).abs() <= BAR_TOLERANCE;
+    let on_top = (f.max_y() - k.frame.y).abs() <= BAR_TOLERANCE;
+    (full_width && on_top && f.height <= BAR_MAX_HEIGHT && f.height > 0.0).then_some(bar)
+}
+
+/// The sign-in suggestions among the buttons of `bar`, in tree order. What is inside a
+/// suggestion belongs to it.
+fn suggestions(bar: &UiNode) -> Vec<(&UiNode, Suggestion)> {
+    let mut out = Vec::new();
+    let mut stack = vec![(bar, 0usize)];
+    while let Some((n, depth)) = stack.pop() {
+        if is_pruned(n) || depth > MAX_DEPTH {
+            continue;
+        }
+        if let Some(s) = Suggestion::read(n).filter(|_| !n.frame.is_empty()) {
+            out.push((n, s));
+            continue;
+        }
+        stack.extend(n.children.iter().rev().map(|c| (c, depth + 1)));
+    }
+    out
+}
+
+/// Whether `node` is the root of an input assistant (the bar above the keyboard) by its
+/// identifier alone: what whoever draws the raw tree shows no text of, whether or not it is
+/// the system's.
+pub fn is_input_assistant(node: &UiNode) -> bool {
+    node.identifier.as_deref() == Some(INPUT_ASSISTANT_ID)
+}
+
+/// iOS's own suggestions for a sign-in in `screen` (the ones `ScreenCues::offers` lists), each
+/// by its place in the whole tree (parents first, counting every node from 0), with what it
+/// fills in: for whoever draws the raw tree, whose own text names the account, or is the code.
+pub fn offered(screen: &Screen) -> Vec<(usize, OfferKind)> {
+    // Most screens have no such bar: no need to read the layout.
+    if !screen.root.iter().any(is_input_assistant) {
+        return Vec::new();
+    }
+    let layout = Layout::of(screen);
+    if layout.offers.is_empty() {
+        return Vec::new();
+    }
+    screen
+        .root
+        .iter()
+        .enumerate()
+        .filter_map(|(at, n)| layout.offer(n).map(|s| (at, s.kind)))
+        .collect()
+}
+
 /// One screen as both the digest and compaction read it (see the module docs).
 pub(crate) struct Layout<'a> {
     excluded: HashSet<usize>,
@@ -420,6 +514,8 @@ pub(crate) struct Layout<'a> {
     /// Every node whose text is not hashed: the quiet subtrees' nodes inside their root's
     /// frame (ninth review; see the module docs).
     quiet_nodes: HashMap<usize, Quiet>,
+    /// iOS's own suggestions for a sign-in, by address (see the module docs, *Suggestions*).
+    offers: HashMap<usize, Suggestion>,
     /// The topmost shown Alert/Sheet (last in document order), outside excluded subtrees.
     pub alert: Option<&'a UiNode>,
     /// The first shown keyboard: its node is drawn over the keyboards' whole area.
@@ -441,6 +537,15 @@ pub(crate) struct Layout<'a> {
 }
 
 impl<'a> Layout<'a> {
+    /// [`Layout::of`] with nothing in the prediction bar taken for iOS's own suggestion.
+    pub fn without_offers(screen: &'a Screen) -> Layout<'a> {
+        let mut out = Layout::of(screen);
+        for a in std::mem::take(&mut out.offers).into_keys() {
+            out.quiet_nodes.insert(a, Quiet::Assistant);
+        }
+        out
+    }
+
     /// Reads `screen`'s exclusions and overlays.
     pub fn of(screen: &'a Screen) -> Layout<'a> {
         let excluded = exclusions(screen);
@@ -480,11 +585,24 @@ impl<'a> Layout<'a> {
             .reduce(bounding);
         let occluder = if alert.is_some() { None } else { keyboard_area };
         let quiet = keyboard_parts(screen, &excluded);
-        let quiet_nodes = quiet_nodes(screen, &quiet, &excluded);
+        let mut quiet_nodes = quiet_nodes(screen, &quiet, &excluded);
+        let mut offers = HashMap::new();
+        if let ([k], false) = (keyboards.as_slice(), odd_keyboards) {
+            if let Some(bar) = suggestion_bar(screen, k, &quiet) {
+                for (node, s) in suggestions(bar) {
+                    // Only a node the bar holds: one drawn outside it is ordinary content.
+                    if let Some(q) = quiet_nodes.get_mut(&addr(node)) {
+                        *q = Quiet::Offer;
+                        offers.insert(addr(node), s);
+                    }
+                }
+            }
+        }
         Layout {
             excluded,
             quiet,
             quiet_nodes,
+            offers,
             alert,
             keyboard,
             keyboards,
@@ -525,6 +643,15 @@ impl<'a> Layout<'a> {
             .get(&addr(node))
             .copied()
             .unwrap_or(Quiet::No)
+    }
+
+    /// What `node` fills in, when it is one of iOS's own suggestions for a sign-in (see the
+    /// module docs, *Suggestions*).
+    pub fn offer(&self, node: &UiNode) -> Option<&Suggestion> {
+        if self.offers.is_empty() {
+            return None;
+        }
+        self.offers.get(&addr(node))
     }
 
     /// Whether `node`'s own text is left out (see [`Layout::quiet_of`]): it is never

@@ -5,9 +5,9 @@ import JarvisCore
 ///
 /// Order within a run: `.started` first; then for every effect `.effect`, `.progress`, and
 /// unless the effect is `.finished`, the effect's own updates (`.confirmationPending`,
-/// `.questionPending`, `.awaitingUnlock`, `.lockDetected`, `.ioFailed`, `.note`) and
-/// `.effectCompleted`; `.unlockWaitEnded` comes right after the `.effect` that ends a wait (or
-/// before `.finished`); `.finished` last, after
+/// `.questionPending`, `.awaitingUnlock`, `.awaitingOwner`, `.lockDetected`, `.ioFailed`,
+/// `.note`) and `.effectCompleted`; `.unlockWaitEnded` and `.ownerWaitEnded` come right after
+/// the `.effect` that ends a wait (or before `.finished`); `.finished` last, after
 /// which the stream ends.
 public enum DriverUpdate: Sendable, Equatable {
     /// The run began.
@@ -33,6 +33,12 @@ public enum DriverUpdate: Sendable, Equatable {
     case lockDetected(IOKind)
     /// A wait for an unlock ended (the next effect is not `awaitUnlock`, or the run ended).
     case unlockWaitEnded
+    /// The session waits for something only the owner can do (every `Effect.awaitOwner`, with
+    /// the time waited so far). `reason` is the core's sentence ("Face ID or your passcode is
+    /// needed in Acme."): for Jarvis's own screen, never for the lock screen.
+    case awaitingOwner(need: OwnerNeed, reason: String, waitedMs: UInt64)
+    /// That wait ended: the owner did it, closed the sheet, or the run ended.
+    case ownerWaitEnded
     /// The effect was carried out and `event` goes back to the core (unless Jarvis was
     /// suspended meanwhile: a `.note` follows, and the core is told to look again instead).
     case effectCompleted(Effect, event: Event)
@@ -53,6 +59,8 @@ public enum IOKind: String, Sendable, Equatable, CaseIterable {
     case lockState
     /// Waiting between unlock polls.
     case awaitUnlock
+    /// Waiting between two looks for what the owner does.
+    case awaitOwner
     /// Telling the owner (`OwnerAttention`).
     case attention
     /// The Live view's best-effort screenshot (never reported as an IO failure).
@@ -64,7 +72,7 @@ public enum IOKind: String, Sendable, Equatable, CaseIterable {
         case .observe, .act, .lockState, .viewerScreenshot: "the runner"
         case .infer: "the model"
         case .tool: "the tool"
-        case .confirm, .answer, .attention: "the owner"
+        case .confirm, .answer, .awaitOwner, .attention: "the owner"
         case .saveMemory: "the memory file"
         case .awaitUnlock: "the lock"
         }
@@ -76,7 +84,7 @@ public enum IOKind: String, Sendable, Equatable, CaseIterable {
     var isOldAfterSuspension: Bool {
         switch self {
         case .observe, .act, .infer, .tool: true
-        case .confirm, .answer, .saveMemory, .lockState, .awaitUnlock, .attention, .viewerScreenshot: false
+        case .confirm, .answer, .saveMemory, .lockState, .awaitUnlock, .awaitOwner, .attention, .viewerScreenshot: false
         }
     }
 }

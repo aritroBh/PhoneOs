@@ -27,7 +27,7 @@ Rules:
 - "… more below" means the list continues: scroll before deciding something is missing.
 - A line ending "(under the tab bar: scroll)" or "(covered)" is hidden: scroll to bring it clear before tapping it.
 - For saved personal data type {{profile.KEY}} with a key from Profile keys; never invent it.
-- Never guess passwords or codes. For Face ID, passcode, CAPTCHA or a missing detail use ask_user.
+- Password or code: type "" in its field, iOS or the owner fills it in. CAPTCHA or missing detail: ask_user.
 - When the task is finished use done; if it cannot be done use fail.
 
 === USER ===

@@ -1239,6 +1239,12 @@ fn one_case(seed: u64) -> (u32, u32, u32) {
                 look_owed = true;
                 Event::DeviceUnlocked
             }
+            // The owner's part of a sign-in: the shell's timer, nothing done. The look that
+            // follows is the session's to owe, whatever was read.
+            Effect::AwaitOwner { .. } => {
+                look_owed = true;
+                Event::Tick
+            }
             Effect::Finished(_) => return (asked, declined, sent),
         };
     }

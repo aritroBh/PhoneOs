@@ -35,6 +35,7 @@ pub fn node(role: p::Role, label: Option<&str>, frame: p::Rect) -> N {
         focused: false,
         selected: false,
         secure: false,
+        filled: None,
         children: Vec::new(),
     })
 }

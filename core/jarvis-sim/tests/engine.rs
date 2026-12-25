@@ -566,7 +566,8 @@ fn both_modes_agree_on_roles_labels_and_frames() {
 
 #[test]
 fn every_builtin_app_file_parses_and_validates() {
-    assert_eq!(APP_SOURCES.len(), 16);
+    // Five more with the sign-in tasks: Club, Forum, Ledger, Parcel, Arcade.
+    assert_eq!(APP_SOURCES.len(), 21);
     let phone = SimPhone::new().unwrap();
     let ids = phone.app_ids();
     for id in [

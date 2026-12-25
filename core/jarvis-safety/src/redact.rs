@@ -182,6 +182,8 @@ fn find_spans(chars: &[char]) -> Vec<(usize, usize, &'static str)> {
     card_spans(chars, &mut spans);
     iban_spans(chars, &mut spans);
     code_spans(chars, &ws, &mut spans);
+    bound_code_spans(chars, &mut spans);
+    repeated_code_spans(chars, &ws, &mut spans);
     labelled_secret_spans(chars, &mut spans);
     key_spans(chars, &mut spans);
     seed_spans(chars, &ws, &mut spans);
@@ -963,6 +965,61 @@ fn code_spans(chars: &[char], ws: &[Word], spans: &mut Vec<(usize, usize, &'stat
     }
 }
 
+/// A code in the form iOS reads to offer it in the right place, the last line of a message:
+/// `@acme.example #482913` (the domain-bound format; letters are allowed in the code). It has no
+/// keyword of its own, and `#` before a number means anything but a code elsewhere.
+fn bound_code_spans(chars: &[char], spans: &mut Vec<(usize, usize, &'static str)>) {
+    let run = |mut i: usize, ok: fn(char) -> bool| {
+        while at(chars, i).is_some_and(ok) {
+            i += 1;
+        }
+        i
+    };
+    for (i, _) in chars.iter().enumerate().filter(|(_, c)| **c == '@') {
+        let host_end = run(i + 1, |c| c.is_alphanumeric() || matches!(c, '.' | '-'));
+        if !chars
+            .get(i + 1..host_end)
+            .is_some_and(|host| host.contains(&'.'))
+        {
+            continue;
+        }
+        let mark = run(host_end, char::is_whitespace);
+        if mark == host_end || at(chars, mark) != Some('#') {
+            continue;
+        }
+        let end = run(mark + 1, char::is_alphanumeric);
+        // A word without a digit is a hashtag.
+        let code = chars.get(mark + 1..end).unwrap_or_default();
+        if (4..=10).contains(&code.len()) && code.iter().any(|c| digit(*c).is_some()) {
+            spans.push((mark + 1, end, CODE_MASK));
+        }
+    }
+}
+
+/// The same code again elsewhere in the text, where no keyword is near it.
+fn repeated_code_spans(chars: &[char], ws: &[Word], spans: &mut Vec<(usize, usize, &'static str)>) {
+    let digits = |s: usize, e: usize| -> String {
+        chars
+            .get(s..e)
+            .unwrap_or_default()
+            .iter()
+            .filter(|c| digit(**c).is_some())
+            .collect()
+    };
+    let codes: Vec<String> = spans
+        .iter()
+        .filter(|(_, _, mask)| *mask == CODE_MASK)
+        .map(|(s, e, _)| digits(*s, *e))
+        .filter(|d| d.len() >= 4)
+        .collect();
+    for (s, e, w) in ws {
+        let known = spans.iter().any(|(from, to, _)| from <= s && e <= to);
+        if !known && codes.iter().any(|c| c == w) {
+            spans.push((*s, *e, CODE_MASK));
+        }
+    }
+}
+
 /// Words that rarely occur in a seed phrase but often in lowercase chat.
 const STOPWORDS: &[&str] = &[
     "the", "and", "you", "are", "for", "with", "that", "this", "have", "was", "but", "not", "our",
@@ -1108,12 +1165,15 @@ mod differential {
     use super::*;
     use jarvis_proto::fixtures::random::{random_compact_screen, random_text, Rng};
 
-    /// [`find_spans`] as it was, each detector reading the words of `chars` on its own.
+    /// [`find_spans`] as it was, each detector reading the words of `chars` on its own (and the
+    /// two detectors added since: the code line of a message, a code repeated in the text).
     fn reference_find_spans(chars: &[char]) -> Vec<(usize, usize, &'static str)> {
         let mut spans = Vec::new();
         card_spans(chars, &mut spans);
         iban_spans(chars, &mut spans);
         code_spans(chars, &words(chars), &mut spans);
+        bound_code_spans(chars, &mut spans);
+        repeated_code_spans(chars, &words(chars), &mut spans);
         labelled_secret_spans(chars, &mut spans);
         key_spans(chars, &mut spans);
         seed_spans(chars, &words(chars), &mut spans);

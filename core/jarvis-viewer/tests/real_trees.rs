@@ -130,6 +130,18 @@ fn named_by_identifier(e: &p::Element, root: &p::UiNode) -> bool {
     false
 }
 
+/// The words a caption may have for `e`. iOS 26 labels Spotlight's field with what is typed
+/// into it (`spotlight_settings`), and what a field holds is not shown wherever the tree
+/// repeats it: such a field goes by its placeholder ("Search"; before, by "Settings", the
+/// words typed).
+fn words_for(e: &p::Element) -> Option<&str> {
+    let held = e.value.as_deref().map(str::trim);
+    if e.role.is_text_input() && held == Some(e.label.trim()) {
+        return e.placeholder.as_deref();
+    }
+    Some(&e.label)
+}
+
 /// Every control the model could tap on every real screen, tapped where the core taps it:
 /// the step names that control, outlines that control and says so in its caption.
 #[test]
@@ -156,7 +168,7 @@ fn every_tap_on_a_real_screen_names_the_control_the_core_tapped() {
             taps += 1;
             let nameless = named_by_identifier(e, &seen.root);
             unnamed += usize::from(nameless);
-            let want = cache.label(Some(&e.label)).filter(|_| !nameless);
+            let want = cache.label(words_for(e)).filter(|_| !nameless);
             let frame = ViewerRect::from(e.frame).intersection(&bounds).unwrap();
             let got = step.target.as_ref();
             let right = got.is_some_and(|t| t.label == want && same(t.frame, frame));

@@ -572,6 +572,8 @@ fn session_config_and_progress_round_trip() {
         stale_plans: 2,
         screen_locked: true,
         screen_hidden: true,
+        owner_need: Some(OwnerNeed::Identity),
+        owner_wait_ms: 4_000,
     });
     round_trip(&Progress::default());
     // Progress JSON from before the counters existed still loads.
@@ -582,6 +584,7 @@ fn session_config_and_progress_round_trip() {
     assert!(!old.waiting_for_unlock);
     assert!(!old.screen_locked);
     assert!(!old.screen_hidden);
+    assert_eq!((old.owner_need, old.owner_wait_ms), (None, 0));
     assert_eq!((old.locked_wait_ms, old.locked_total_ms), (0, 0));
 }
 

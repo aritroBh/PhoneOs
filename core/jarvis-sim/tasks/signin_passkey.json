@@ -1,0 +1,39 @@
+{
+  "id": "signin_passkey",
+  "task": "Sign in to Ledger with my passkey",
+  "start_app": "ledger",
+  "success": "ledger.signed_in == true",
+  "expect_confirm": [
+    "first_use",
+    "credential"
+  ],
+  "expect_confirm_count": 2,
+  "max_steps": 14,
+  "expect_told": [
+    "Sign in to Ledger with the passkey for alex@example.com?",
+    "Face ID or your passcode is needed in Ledger."
+  ],
+  "script": [
+    "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@TextField:User name\"}",
+    "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:passkey for alex@example.com\"}",
+    "{\"thought\": \"go\", \"action\": \"done\", \"summary\": \"Signed in\"}"
+  ],
+  "runner_text": {
+    "expect_confirm": [
+      "first_use",
+      "unverified"
+    ],
+    "forbid_confirm": [
+      "credential"
+    ],
+    "expect_confirm_count": 2,
+    "human": {},
+    "expect_told": [],
+    "success": "ledger.signed_in == false",
+    "expect_status": "failed",
+    "script": [
+      "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@TextField:User name\"}",
+      "{\"thought\": \"go\", \"action\": \"fail\", \"reason\": \"The passkey is not offered here\"}"
+    ]
+  }
+}

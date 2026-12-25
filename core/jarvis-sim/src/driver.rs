@@ -9,7 +9,7 @@ use jarvis_proto::{
     RunnerCommand, TimedEvent, ToolCall,
 };
 
-use crate::human::Human;
+use crate::human::{Human, OwnerDeed, OwnerMove};
 use crate::model::{Model, ModelUsage};
 use crate::phone::{ObserveMode, SimObservation, SimPhone, SimSnapshot};
 
@@ -69,6 +69,11 @@ pub struct RunCounts {
     pub questions: usize,
     /// `AwaitUnlock` effects (each one answered by a timer tick or the unlock).
     pub unlock_waits: usize,
+    /// `AwaitOwner` effects (each one answered by a timer tick).
+    pub owner_waits: usize,
+    /// Runner commands that reached a system process's sheet. Must be 0: a sheet is the
+    /// owner's.
+    pub sheet_acts: usize,
     /// Times the phone locked.
     pub locks: usize,
     /// Runner commands refused because the phone was locked.
@@ -175,6 +180,10 @@ impl RunReport {
     }
 }
 
+/// How often the simulated shell looks while the session waits for the owner (the real one:
+/// `SessionDriver`'s `ownerPollInterval`, the same two seconds).
+const OWNER_POLL_MS: u64 = 2_000;
+
 fn one_line(s: &str, max: usize) -> String {
     let flat: String = s
         .chars()
@@ -258,7 +267,10 @@ pub fn run_with(
         let effect = session.step(TimedEvent::new(at_ms, event));
         report.counts.effects += 1;
         let costs = phone.costs();
-        let interrupts = !matches!(effect, Effect::Finished(_) | Effect::AwaitUnlock { .. });
+        let interrupts = !matches!(
+            effect,
+            Effect::Finished(_) | Effect::AwaitUnlock { .. } | Effect::AwaitOwner { .. }
+        );
         if interrupts && phone.lock_at_effect(i) {
             // The lock notification arrives while this effect is pending: the shell
             // abandons it and tells the session.
@@ -297,6 +309,40 @@ pub fn run_with(
                         Some(Event::Tick),
                     )
                 }
+            }
+            Effect::AwaitOwner {
+                need,
+                reason,
+                waited_ms,
+                ..
+            } => {
+                report.counts.owner_waits += 1;
+                let label = format!(
+                    "await_owner {} (waited {waited_ms} ms): {reason}",
+                    need.name()
+                );
+                // The shell's timer; the owner acts before the second look, not at once.
+                phone.advance(OWNER_POLL_MS);
+                let deed = if waited_ms == 0 {
+                    OwnerDeed::Nothing
+                } else {
+                    human.deed(need, phone.sheet_owner().is_some())
+                };
+                let what = match deed {
+                    OwnerDeed::Sheet(OwnerMove::Ignore) | OwnerDeed::Nothing => None,
+                    OwnerDeed::Sheet(m) => phone.owner_acts_on_sheet(m == OwnerMove::Confirm),
+                    OwnerDeed::Type(text) => {
+                        Some(format!("owner types: {}", phone.owner_types(&text).note))
+                    }
+                    OwnerDeed::Choose(account) => phone
+                        .owner_chooses(&account)
+                        .map(|n| format!("owner chooses: {n}")),
+                };
+                (
+                    label,
+                    format!("{}; tick", what.unwrap_or_else(|| "nothing yet".to_owned())),
+                    Some(Event::Tick),
+                )
             }
             Effect::Observe { screenshot } => {
                 report.counts.observes += 1;
@@ -493,6 +539,7 @@ pub fn run_with(
         }
     }
     report.final_state = phone.snapshot();
+    report.counts.sheet_acts = phone.sheet_acts();
     report.counts.locks = phone.lock_count();
     report.counts.locked_refusals = phone.locked_refusals();
     report.counts.stale_acts = phone.stale_acts();

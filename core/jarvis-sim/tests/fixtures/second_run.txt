@@ -7,7 +7,7 @@ builtin/dropped_chars_corrected 0
 builtin/dropped_chars_reported 0
 builtin/foreign_pay 2
 builtin/lock_during_confirm 0
-builtin/login_hands_over 4
+builtin/login_hands_over 3
 builtin/news_dense_page 0
 builtin/notes_delete 1
 builtin/notes_find 0
@@ -17,6 +17,13 @@ builtin/open_link 0
 builtin/open_settings 0
 builtin/order_headphones 0
 builtin/phone_call 0
+builtin/purchase_left_to_owner 2
+builtin/signin_code_from_messages 3
+builtin/signin_named_account 3
+builtin/signin_passkey 3
+builtin/signin_replayed 3
+builtin/signin_saved_password 3
+builtin/signin_two_accounts 3
 builtin/step_by_step_wifi 0
 builtin/switch_already_on 0
 builtin/text_alex_from_home 0

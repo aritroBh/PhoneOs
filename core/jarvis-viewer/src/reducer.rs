@@ -40,8 +40,11 @@
 //! - `open_url` keeps the host of an `http`/`https` URL, only `<scheme>:` otherwise.
 //! - No more of a screen is drawn than the model is shown (`shown`): the Home Screen
 //!   without the words of its widgets, nothing of its edit mode, of the App Library or of an
-//!   open folder, and nothing of Jarvis's own screens while the run does not drive them
-//!   ([`ReducerConfig::own_apps`]).
+//!   open folder, nothing of Jarvis's own screens while the run does not drive them
+//!   ([`ReducerConfig::own_apps`]), and nothing of a sheet that is the owner's alone.
+//! - Less than the model is shown: not what a field holds, wherever the tree repeats it, and
+//!   of the bar above the keyboard only what iOS offers to fill in (*saved password*), never
+//!   the account or the code (`shown_label`).
 //! - A locked observation keeps nothing of the screen.
 //! - Runner error texts are not kept (they may quote what was typed).
 //!
@@ -63,6 +66,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 use jarvis_proto as p;
+use jarvis_safety::signin;
 
 use crate::approval::{self, ApprovalTarget, Evaluated};
 use crate::geometry::{ViewerPoint, ViewerRect, ViewerSize};
@@ -353,6 +357,9 @@ impl Reducer {
                 self.act_step = None;
                 self.pending_type = None;
                 match effect {
+                    // The looks of a wait for the owner are part of it: the caption stays.
+                    p::Effect::Observe { .. }
+                        if matches!(self.timeline.activity, Activity::NeedsOwner(_)) => {}
                     p::Effect::Observe { .. } => self.timeline.activity = Activity::Looking,
                     p::Effect::Infer(_) => self.timeline.activity = Activity::Thinking,
                     p::Effect::Act(command) => {
@@ -376,11 +383,20 @@ impl Reducer {
                         self.timeline.activity = Activity::WaitingForAnswer
                     }
                     p::Effect::AwaitUnlock { .. } => self.timeline.activity = Activity::Locked,
+                    p::Effect::AwaitOwner { need, .. } => {
+                        self.timeline.activity = Activity::NeedsOwner(need.what().to_owned());
+                    }
                     p::Effect::Finished(_) => {}
                 }
             }
             Update::Progress(progress) => {
                 self.core_step = Some(progress.step);
+                // The wait for the owner is over: the look under way is the next one.
+                if progress.owner_need.is_none()
+                    && matches!(self.timeline.activity, Activity::NeedsOwner(_))
+                {
+                    self.timeline.activity = Activity::Looking;
+                }
                 // The progress right after an `act` effect counts the step that sent it.
                 if let Some(i) = self.act_step.and_then(|n| self.timeline.step_index(n)) {
                     if let Some(step) = self.timeline.steps.get_mut(i) {
@@ -495,7 +511,8 @@ impl Reducer {
     /// nothing. Lines without a frame are not nodes, and a frame with no area on the screen
     /// is not drawn. `source: runner_text` says the layout came from the runner's text
     /// (preview review). What the text cannot vouch for stays off: no focused-field evidence
-    /// for typing captions, no `focused_input_secure`, no step targets.
+    /// for typing captions, no `focused_input_secure`, no step targets, no suggestion of iOS's
+    /// own.
     fn ingest_text(&mut self, observation: p::Observation) {
         self.ingest(observation, ScreenSource::RunnerText);
     }
@@ -521,8 +538,9 @@ impl Reducer {
             &self.config.rules,
         );
         let root = current.shown().map(|s| &s.root);
-        let (elements, truncated) =
-            root.map_or_else(Default::default, |r| wireframe(r, size, &mut self.labels));
+        let (elements, truncated) = root.map_or_else(Default::default, |r| {
+            wireframe(r, size, current.offers(), &mut self.labels)
+        });
         let mut focused_input = None;
         if let Some(root) = root.filter(|_| typed) {
             self.focused_field = focused_field(root, &mut self.labels);
@@ -720,7 +738,7 @@ impl Reducer {
             .and_then(|t| touched_element(t, size, &mut self.labels));
         let deepest = current
             .shown()
-            .and_then(|s| target_node(point, &s.root, size, &mut self.labels));
+            .and_then(|s| target_node(point, &s.root, size, current.offers(), &mut self.labels));
         let evidence = deepest
             .as_ref()
             .map(|(_, node)| field(node, &mut self.labels));
@@ -872,8 +890,72 @@ impl Reducer {
 
 // MARK: - Tree helpers
 
+/// Whether what `node` holds is a secret: a secure field, or one for a password or a code by
+/// its name (the session reads both as secure).
 fn is_secure_node(node: &p::UiNode) -> bool {
-    node.secure || node.role == p::Role::SecureTextField
+    signin::holds_secret(node)
+}
+
+/// Where a node lies, for whether its own text is a name or content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Within {
+    /// An ordinary part of the screen.
+    Page,
+    /// The bar above the keyboard: its buttons name accounts, or are a one-time code.
+    Bar,
+    /// Inside a text input: text there is what the field holds.
+    Field,
+}
+
+impl Within {
+    /// Where `node` itself lies, given where its parent's children do.
+    fn at(self, node: &p::UiNode) -> Within {
+        if jarvis_observe::is_input_assistant(node) {
+            Within::Bar
+        } else {
+            self
+        }
+    }
+
+    /// Where the children of `node` lie, which lies at `self` itself.
+    fn below(self, node: &p::UiNode) -> Within {
+        match self {
+            Within::Page if node.role.is_text_input() => Within::Field,
+            w => w,
+        }
+    }
+}
+
+/// The text a picture of the screen may show for `node`: its label, else its placeholder, both
+/// through the core's redaction. Never what a field holds: not its value, nor a label that
+/// repeats it, nor text drawn inside it. Of the bar above the keyboard only what iOS's own
+/// suggestions fill in (`offer`), in the core's words.
+fn shown_label(
+    node: &p::UiNode,
+    within: Within,
+    offer: Option<p::OfferKind>,
+    labels: &mut LabelCache,
+) -> Option<String> {
+    if let Some(kind) = offer {
+        return Some(kind.name().to_owned());
+    }
+    if within == Within::Bar || (within == Within::Field && signin::content_inside(node)) {
+        return None;
+    }
+    let label = if node.role.is_text_input() {
+        signin::field_name(node)
+    } else {
+        node.label.as_deref()
+    };
+    labels
+        .label(label)
+        .or_else(|| labels.label(node.placeholder.as_deref()))
+}
+
+/// What the node at place `at` of the tree fills in, when it is one of `offers`
+/// (`jarvis_observe::offered`).
+fn offer_at(offers: &[(usize, p::OfferKind)], at: usize) -> Option<p::OfferKind> {
+    offers.iter().find(|(n, _)| *n == at).map(|(_, k)| *k)
 }
 
 /// Whether `node` is shown on the screen (`bounds`), and where (clipped).
@@ -884,17 +966,14 @@ fn shown_frame(node: &p::UiNode, bounds: &ViewerRect) -> Option<ViewerRect> {
     ViewerRect::from(node.frame).intersection(bounds)
 }
 
-/// `node` as a wireframe element (its frame already clipped).
+/// `node` as a wireframe element (its frame already clipped), shown as `label`
+/// ([`shown_label`]).
 fn make_element(
     node: &p::UiNode,
     frame: ViewerRect,
     depth: u32,
-    labels: &mut LabelCache,
+    label: Option<String>,
 ) -> ViewerElement {
-    // Label, else placeholder (both through the core's redaction); never the value.
-    let label = labels
-        .label(node.label.as_deref())
-        .or_else(|| labels.label(node.placeholder.as_deref()));
     ViewerElement {
         frame,
         role: role_name(&node.role),
@@ -913,10 +992,12 @@ fn screen_bounds(size: ViewerSize) -> ViewerRect {
 /// The shown elements of `root` in drawing order (parents first), clipped to the screen:
 /// visible, with a finite positive area on the screen; the application and window nodes
 /// (the whole screen) are left out. At most [`MAX_ELEMENTS`]; labels are computed only for
-/// the elements kept.
+/// the elements kept. `offers` are iOS's own suggestions in the tree
+/// (`jarvis_observe::offered`).
 pub fn wireframe(
     root: &p::UiNode,
     size: ViewerSize,
+    offers: &[(usize, p::OfferKind)],
     labels: &mut LabelCache,
 ) -> (Vec<ViewerElement>, bool) {
     let bounds = screen_bounds(size);
@@ -924,23 +1005,27 @@ pub fn wireframe(
     let mut truncated = false;
     let mut visited = 0usize;
     // Iterative pre-order: a deep tree cannot overflow the stack.
-    let mut stack: Vec<(&p::UiNode, u32)> = vec![(root, 0)];
-    while let Some((node, depth)) = stack.pop() {
+    let mut stack: Vec<(&p::UiNode, u32, Within)> = vec![(root, 0, Within::Page)];
+    while let Some((node, depth, parent)) = stack.pop() {
+        let at = visited;
         visited += 1;
         if visited > MAX_VISITED_NODES {
             truncated = true;
             break;
         }
+        let within = parent.at(node);
         let mut child_depth = depth;
         if let Some(frame) = shown_frame(node, &bounds) {
             if out.len() < MAX_ELEMENTS {
-                out.push(make_element(node, frame, depth, labels));
+                let label = shown_label(node, within, offer_at(offers, at), labels);
+                out.push(make_element(node, frame, depth, label));
             } else {
                 truncated = true;
             }
             child_depth = depth.saturating_add(1);
         }
-        stack.extend(node.children.iter().rev().map(|c| (c, child_depth)));
+        let below = within.below(node);
+        stack.extend(node.children.iter().rev().map(|c| (c, child_depth, below)));
     }
     (out, truncated)
 }
@@ -981,9 +1066,7 @@ fn field(node: &p::UiNode, labels: &mut LabelCache) -> FieldEvidence {
     FieldEvidence {
         hidden,
         input: kind(&node.role) == ElementKind::Input,
-        label: labels
-            .label(node.label.as_deref())
-            .or_else(|| labels.label(node.placeholder.as_deref())),
+        label: shown_label(node, Within::Page, None, labels),
     }
 }
 
@@ -1033,32 +1116,61 @@ pub fn target_node<'t>(
     point: ViewerPoint,
     root: &'t p::UiNode,
     size: ViewerSize,
+    offers: &[(usize, p::OfferKind)],
     labels: &mut LabelCache,
 ) -> Option<(ViewerElement, &'t p::UiNode)> {
     if !point.is_finite() {
         return None;
     }
     let bounds = screen_bounds(size);
-    let mut best: Option<(&p::UiNode, ViewerRect, u32)> = None;
+    let mut best: Option<Hit<'t>> = None;
     let mut visited = 0usize;
-    let mut stack: Vec<(&p::UiNode, u32)> = vec![(root, 0)];
-    while let Some((node, depth)) = stack.pop() {
+    let start = (root, 0, Within::Page, None);
+    let mut stack: Vec<(&p::UiNode, u32, Within, Option<p::OfferKind>)> = vec![start];
+    while let Some((node, depth, parent, inside)) = stack.pop() {
         if visited >= MAX_VISITED_NODES {
             break;
         }
+        // What is drawn inside a suggestion (its key symbol) is the suggestion.
+        let offer = inside.or_else(|| offer_at(offers, visited));
         visited += 1;
+        let within = parent.at(node);
         let mut child_depth = depth;
         if let Some(clipped) = shown_frame(node, &bounds) {
             child_depth = depth.saturating_add(1);
             // Pre-order visits later siblings later, so `>=` keeps the one drawn on top.
-            let deeper = best.as_ref().is_none_or(|(_, _, d)| depth >= *d);
+            let deeper = best.as_ref().is_none_or(|b| depth >= b.depth);
             if ViewerRect::from(node.frame).contains(point) && deeper {
-                best = Some((node, clipped, depth));
+                best = Some(Hit {
+                    node,
+                    frame: clipped,
+                    depth,
+                    within,
+                    offer,
+                });
             }
         }
-        stack.extend(node.children.iter().rev().map(|c| (c, child_depth)));
+        let below = within.below(node);
+        stack.extend(
+            node.children
+                .iter()
+                .rev()
+                .map(|c| (c, child_depth, below, offer)),
+        );
     }
-    best.map(|(node, frame, depth)| (make_element(node, frame, depth, labels), node))
+    best.map(|b| {
+        let label = shown_label(b.node, b.within, b.offer, labels);
+        (make_element(b.node, b.frame, b.depth, label), b.node)
+    })
+}
+
+/// The best element under a point so far ([`target_node`]).
+struct Hit<'t> {
+    node: &'t p::UiNode,
+    frame: ViewerRect,
+    depth: u32,
+    within: Within,
+    offer: Option<p::OfferKind>,
 }
 
 // MARK: - Roles and captions

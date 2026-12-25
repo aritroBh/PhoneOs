@@ -293,10 +293,20 @@ fn the_ios26_keyboard_fixture_lists_and_hashes() {
     }
     relabel(&mut b.root, "Dictate", "Stop");
     assert!(!same(&a, &b));
-    let mut p = a.clone();
+    // Signing in: a button with iOS's key symbol and a name is a saved password, which counts
+    // (was: the "Passwords" button relabelled with its symbol). A predicted word has none.
+    fn no_symbol(n: &mut UiNode) {
+        if n.identifier.as_deref() == Some("kb-autofill-key") {
+            n.identifier = None;
+        }
+        n.children.iter_mut().for_each(no_symbol);
+    }
+    let mut plain = a.clone();
+    no_symbol(&mut plain.root);
+    let mut p = plain.clone();
     relabel(&mut p.root, "Passwords", "Ada");
     relabel(&mut p.root, "shift", "Shift");
-    assert!(same(&a, &p));
+    assert!(same(&plain, &p));
 }
 
 /// A tab bar inside web content (WebKit's ARIA `tablist`) is not a bar for precedence;
