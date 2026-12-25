@@ -587,8 +587,9 @@ public final class RemoteControlService {
     }
 
     /// "Watch the screen layout" for a device: it may see the Live view (outlines of the
-    /// screen, where Jarvis taps, step captions; never pictures of the screen, passwords
-    /// or the lock screen). Off by default; stored with the device. Off ends its stream at
+    /// screen, where Jarvis taps, the kind of each step; the words on the screen only with
+    /// "See what Jarvis sees"; never pictures of the screen, passwords or the lock screen).
+    /// Off by default; stored with the device. Off ends its stream at
     /// once. Never changes what may be approved.
     public func setWatchScreen(deviceId: String, _ allowed: Bool) throws {
         try ownerAction { try $0.setWatchScreen(nowMs: self.clock(), deviceId: deviceId, allowed: allowed) }
