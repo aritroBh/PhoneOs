@@ -359,10 +359,9 @@ struct BeforeRunTests {
         try await eventually("the lock") { h.app.owner.broker.pending == nil }
         h.app.owner.rules.withLock { $0.approve.insert(.none) }
         phone.setLocked(false)
-        while h.running.startsAt == nil {
-            try #require(!phone.launches.contains(App.weather.id), "the run went on without a word")
-            try await h.beat()
-        }
+        // Half a minute, or until the run has gone on without a word.
+        for _ in 0..<30 where h.running.startsAt == nil && h.app.center.isBusy { try await h.beat() }
+        try #require(h.running.startsAt != nil, "nobody was told: \(phone.calls)")
         #expect(phone.launches == [App.jarvis.id])
         try await h.beat(9)
         #expect(h.running.startsAt != nil && phone.launches == [App.jarvis.id])
