@@ -7326,7 +7326,7 @@ fn tried(gate: &Action, stage: Stage, risk: RiskCategory, screen: &CompactScreen
         key,
         risk,
         app: match gate {
-            Action::CallTool { name, .. } => format!("tool {name}"),
+            Action::CallTool { name, .. } => Tried::tool(name),
             _ => screen.app_bundle_id.clone(),
         },
     }

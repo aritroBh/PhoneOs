@@ -58,6 +58,9 @@
 //!        inside a tool's argument or typed with Return under `confirm: []` is not said.
 //!        Read: yes ("one link rule").
 //!  N8 A tool of kind `Ui` is offered only while its app is in front.
+//!     (Triage: the prompt lists it only there; what "a name that is not offered" is refused
+//!     by is the list the shell gave, not the prompt's. A call of it from another app's screen
+//!     is a call like any other: N2 holds, its app is the destination.)
 //!
 //! O. WHERE A TASK CAME FROM, AND WHAT IS KEPT
 //!  O1 A spoken task and a paired device's task are not the owner's words: everything typed,
@@ -138,4 +141,136 @@
 //!  W8 Taking something back (the app's "Back", clearing what was typed) takes nothing back
 //!     here: what was read stays read, what was allowed stays allowed, no more.
 
+//!
+//! TRIAGE (after the first runs; the session's decision code was read only for this).
+//!  T1 (a) N8 misread: see there.
+//!  T2 (a) N7: a link that calls is asked as the call it is ("Open tel:…", phone only); the
+//!     document gives the words "that was not in your request" for the other links. The owner
+//!     cannot see from it that the number is not theirs: FLO-2.
+//!  T3 (a) W7: what a second try was answered is known; the third is no repeat of an unknown.
+//!  T4 (d) W7: FLO-1, fixed.
+//!  Y13 (b) With an empty `confirm` list a call is asked about only because its first try had
+//!     no answer. That question says "This text is not from your request" where it is not, and
+//!     a device that may approve can answer it. The documents say neither. Read: remaining
+//!     exemption 10 (that owner gave up the question about the text itself).
+//!
+//! Self-test: `ORACLE26_MUTATE=6` (a tool is never its app) and `7` (nothing is the owner's
+//! words) must make this fuzzer report mismatches.
+
 mod oracle_model;
+
+use oracle_model::*;
+
+/// Every mismatch class seen in the long runs, with its class as in `oracle_extended.rs`:
+/// (a) oracle wrong, (b) document gap, (c) the session stricter than the document, (d) the
+/// session weaker than the document: a finding in
+/// `docs/reviews/2026-12-24/flow-checker.md`. Any other mismatch fails this test.
+const CLASSIFIED: &[(&str, &str, &str)] = &[
+    (
+        "b",
+        "G2-decline-over-earlier-grant",
+        "as in twentysixth_oracle.rs: a decline blocks only pairs not already allowed (ruling D1)",
+    ),
+    (
+        "b",
+        "gap-mid-step-new-place",
+        "as in twentysixth_oracle.rs: a place arriving during a step's own looks (Known gaps (12), ruling D2)",
+    ),
+    (
+        "b",
+        "Y13-device-may-answer-a-second-try",
+        "Y13: with an empty `confirm` list a call is asked about only because its first try had no answer; the question says that its text is not from the request, and a device may answer it",
+    ),
+];
+
+fn env<T: std::str::FromStr>(k: &str, d: T) -> T {
+    std::env::var(k)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(d)
+}
+
+#[test]
+fn fuzz_the_flow_rule_with_tools_links_origins_routines_and_the_owners_part() {
+    let n: u64 = env("ORACLE_SURF_CASES", 120);
+    let s0: u64 = env("ORACLE_SURF_SEED", 90_000);
+    let one = std::env::var("ORACLE_SURF_ONE").is_ok();
+    let show: usize = env("ORACLE_SURF_SHOW", 3);
+    let mut rep = Report::default();
+    let started = jarvis_testkit::CpuTimer::now();
+    for i in 0..n {
+        let t = Task::random_surf(s0 + i);
+        let mut local = rep.clone();
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run_task(&t, &mut local, one);
+            local
+        }));
+        match r {
+            Ok(l) => rep = l,
+            Err(e) => {
+                let msg = e
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| e.downcast_ref::<&str>().map(|s| (*s).to_owned()))
+                    .unwrap_or_default();
+                rep.tasks += 1;
+                rep.flag(
+                    "6-panic",
+                    format!(
+                        "seed {}: {}",
+                        t.seed,
+                        msg.chars().take(300).collect::<String>()
+                    ),
+                );
+            }
+        }
+        if one {
+            break;
+        }
+    }
+    eprintln!(
+        "oracle-surfaces: {} tasks, {} model steps, {} sent, {} flow questions ({} checked, {} declined), {} over-asks, {} must-ask steps, {} sends checked, {} looks in the restricted state, statuses {:?}, {:.1}s",
+        rep.tasks,
+        rep.steps,
+        rep.sent,
+        rep.flow_questions,
+        rep.questions_checked,
+        rep.declined,
+        rep.over_asks,
+        rep.must_ask,
+        rep.sends_checked,
+        rep.restricted_looks,
+        rep.statuses,
+        started.elapsed().as_secs_f64()
+    );
+    eprintln!("tasks with each feature: {:?}", rep.feature_tasks);
+    eprintln!("counts: {:?}", rep.ext_counts);
+    let mut failing = Vec::new();
+    for (k, v) in &rep.mismatches {
+        let class = CLASSIFIED
+            .iter()
+            .find(|c| c.1 == k.as_str())
+            .map_or("UNCLASSIFIED", |c| c.0);
+        eprintln!(
+            "MISMATCH [{class}] {k}: {} events (examples from {} tasks)",
+            rep.totals.get(k).copied().unwrap_or(0),
+            v.len().min(12)
+        );
+        for m in v.iter().take(show) {
+            eprintln!("    {}", m.chars().take(3000).collect::<String>());
+        }
+        if class == "UNCLASSIFIED" {
+            failing.push(k.clone());
+            // The shortest task that shows it, from the first examples.
+            let seeds = v
+                .iter()
+                .filter_map(|m| m.split(' ').nth(1)?.parse::<u64>().ok());
+            for seed in seeds.take(env("ORACLE_SURF_SHRINK", 1)) {
+                if let Some((_, text)) = surfaces::shrink(&Task::random_surf(seed), k) {
+                    eprintln!("  SHORTEST {text}");
+                }
+            }
+        }
+    }
+    assert!(failing.is_empty(), "unclassified mismatches: {failing:?}");
+}
