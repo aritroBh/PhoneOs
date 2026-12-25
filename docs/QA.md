@@ -39,6 +39,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `entrances.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `ffi-scripts.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `first-hour.md` | 12 | 0 | 12 | 0 | 0 | 0 |
+| `flow-checker.md` | 2 | 0 | 1 | 0 | 1 | 0 |
 | `install.md` | 21 | 0 | 21 | 0 | 0 | 0 |
 | `ios27-tests.md` | 15 | 1 | 14 | 1 | 0 | 0 |
 | `memory-replay.md` | 30 | 12 | 29 | 0 | 1 | 0 |
@@ -63,7 +64,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 496 | 62 | 420 | 2 | 74 | 12 |
+| **all** | 498 | 62 | 421 | 2 | 75 | 12 |
 
 ### High findings still open
 
