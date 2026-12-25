@@ -477,18 +477,19 @@ public final class JarvisCoordinator: Sendable {
         // The groups and Shortcuts as they are on now; this run's runner opens a Shortcut
         // while Jarvis is behind another app.
         let tools = toolHost(settings.connections, runner: runner)
+        let rules = settings.forTask(of: origin)
         let config: SessionConfig
         do {
             config = try SessionConfigBuilder.make(
                 capabilities: model.capabilities,
-                tools: await tools.toolSpecs(),
+                tools: await tools.toolSpecs().map { $0.offered(toTaskOf: origin) },
                 knownApps: knownApps,
                 // [app catalog] apps `open_app` can name; never listed in a prompt.
                 catalog: selection == .demo ? [] : KnownApps.catalogApps,
                 agentBundleIds: agentBundleIds,
                 skill: skill,
                 adjustPolicy: { [maxLockedWaitOverrideMs] policy in
-                    settings.apply(to: &policy)
+                    rules.apply(to: &policy)
                     // The app's UI tests: a lock that never clears must end the run in seconds.
                     if let maxLockedWaitOverrideMs { policy.maxLockedWaitMs = maxLockedWaitOverrideMs }
                 }

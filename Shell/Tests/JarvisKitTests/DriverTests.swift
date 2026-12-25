@@ -103,8 +103,10 @@ struct DriverTests {
         let (result, updates) = try await h.run()
 
         #expect(result.outcome.status == .success)
-        #expect(h.gate.questions == ["Which network?"])
-        #expect(updates.contains(.questionPending("Which network?")))
+        // Before SEC-2 the bare question: the owner did not hear where their answer can go.
+        let asked = "Jarvis is in Settings; what you answer may be entered there.\nWhich network?"
+        #expect(h.gate.questions == [asked])
+        #expect(updates.contains(.questionPending(asked)))
         #expect(h.model.callCount == 2)
         #expect(h.memory.saves.count == 1)
     }

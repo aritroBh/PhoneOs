@@ -513,6 +513,18 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
             + suggestedRules()
     }
 
+    /// The settings a task of `origin` runs under. A question the owner has switched off is
+    /// switched off for what they ask for themselves. Whose voice it was, or who holds a paired
+    /// device, nobody can tell, so in such a task every question is asked again. What Jarvis
+    /// must never do, the levels of the apps and the limits stay as the owner set them.
+    func forTask(of origin: TaskOrigin) -> JarvisSettings {
+        guard !origin.isOwnersWords else { return self }
+        var asking = self
+        asking.relaxedCategories = []
+        asking.firstUseApproval = true
+        return asking
+    }
+
     /// The catalog's proposal for `app` that applies under these settings, `nil` when none
     /// does. An entry of `appTrust` for this very id is the owner's word and ends it. A wider
     /// one (`com`, `com.bank`) ends it only when it is stricter: the owner did not say of this
