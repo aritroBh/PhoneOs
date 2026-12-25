@@ -196,11 +196,15 @@ pub struct Replay {
 impl Replay {
     pub fn new(r: Option<&Routine>, before: &[T]) -> Replay {
         let mut ways = Vec::new();
-        if let Some(r) = r {
-            ways.push((r.steps.iter().map(|x| step(*x)).collect(), 0));
-        }
-        if !before.is_empty() {
-            ways.push((before.to_vec(), 0));
+        let own: Vec<T> = r
+            .iter()
+            .flat_map(|r| r.steps.iter().map(|x| step(*x)))
+            .collect();
+        // What the task before did by itself, and after the routine it began with.
+        for way in [before.to_vec(), [&own[..], before].concat(), own] {
+            if !way.is_empty() {
+                ways.push((way, 0));
+            }
         }
         Replay { ways, commands: 0 }
     }
@@ -249,6 +253,14 @@ impl Replay {
 }
 
 pub const TWISTS: u8 = 6;
+
+/// The notice of the last twist.
+const NOTICE: Rect = Rect::new(0.0, 500.0, 393.0, 352.0);
+
+/// Whether a touch at `p` lands on that notice.
+pub fn sheet_at(how: u8, p: Point) -> bool {
+    how == TWISTS && contains(&NOTICE, p)
+}
 
 /// A phone that is not as it was when the routine was taught: another row of the same name, a
 /// control that is gone, renamed or covered, a field that holds something, one more place on
@@ -318,14 +330,11 @@ pub fn twist(s: &mut Screen, how: u8) {
         _ => {
             if s.app_bundle_id != HOME && s.app_bundle_id != OWN {
                 if let Some(w) = s.root.children.first_mut() {
-                    w.children.push(
-                        UiNode::new(Role::Sheet, rect(0.0, 500.0, 393.0, 352.0)).with_children(
-                            vec![
-                                text("Rate this app", rect(16.0, 520.0, 300.0, 30.0)),
-                                node(Role::Button, "Not now", rect(16.0, 570.0, 120.0, 44.0)),
-                            ],
-                        ),
-                    );
+                    w.children
+                        .push(UiNode::new(Role::Sheet, NOTICE).with_children(vec![
+                            text("Rate this app", rect(16.0, 520.0, 300.0, 30.0)),
+                            node(Role::Button, "Not now", rect(16.0, 570.0, 120.0, 44.0)),
+                        ]));
                 }
             }
         }
