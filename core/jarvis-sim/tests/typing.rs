@@ -16,12 +16,13 @@ mod common;
 
 use common::*;
 use jarvis_memory::MemoryStore;
-use jarvis_proto::{Key, OutcomeStatus, RunnerCommand};
+use jarvis_proto::{Key, ModelOutput, ModelRequest, OutcomeStatus, RunnerCommand};
 use jarvis_sim::app::AppDef;
 use jarvis_sim::builtin::builtin_apps;
+use jarvis_sim::model::{parse_screen_lines, resolve_reference};
 use jarvis_sim::{
-    AutoCorrect, CutTyping, Faults, Human, NoAnswer, ObserveMode, RunReport, RunSetup,
-    ScriptedModel, SimPhone,
+    run_with, AutoCorrect, CutTyping, DropChars, Faults, Human, Model, ModelError, NoAnswer,
+    ObserveMode, RunReport, RunSetup, ScriptedModel, SimPhone,
 };
 use serde_json::{json, Value};
 
@@ -370,6 +371,21 @@ fn a_field_that_shows_nothing_is_not_typed_into_twice() {
         r.requests[1].user
     );
     succeeded(&r);
+    // Nor does anybody claim that it did: without another sign the task is not confirmed.
+    let r = run(
+        forms(json!({"input": {"shows": "nothing"}}), ""),
+        Faults::default(),
+        "Enter Ada",
+        &[entry("Ada"), done("Entered")],
+    );
+    assert_eq!(r.outcome.status, OutcomeStatus::Failed);
+    assert!(
+        r.outcome
+            .summary
+            .contains("could not be checked, because the field does not show it"),
+        "{}",
+        r.outcome.summary
+    );
 }
 
 /// One dot for every character is all such a field says, and it is enough.
@@ -752,5 +768,377 @@ fn typing_that_happens_after_the_time_out_is_there_once() {
         assert_eq!(typed(&r), ["Ada"]);
         let after = &r.requests[1].user;
         assert_eq!(after.contains("no answer"), unknown, "{after}");
+    }
+}
+
+// ---- Whatever happens ------------------------------------------------------------------------
+
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        usize::try_from(self.0 % u64::try_from(n).unwrap()).unwrap()
+    }
+    fn one<'a, T>(&mut self, of: &'a [T]) -> &'a T {
+        &of[self.below(of.len())]
+    }
+    fn chance(&mut self, percent: usize) -> bool {
+        self.below(100) < percent
+    }
+}
+
+/// Words with everything typing trips over: accents, composed emoji, quotes the keyboard may
+/// bend, letters that repeat.
+const WORDS: [&str; 16] = [
+    "milk",
+    "Bread",
+    "caf\u{e9}",
+    "na\u{ef}ve",
+    "Jos\u{e9}'s",
+    "aaa",
+    "7:30",
+    "\u{1F44D}\u{1F3FD}",
+    "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}",
+    "really?",
+    "\"quoted\"",
+    "Stra\u{df}e",
+    "e\u{301}t\u{e9}",
+    "10,25",
+    "well-known",
+    "\u{65E5}\u{672C}",
+];
+
+/// One typing with everything about it drawn at random: what the field holds and shows, how
+/// the keyboard fails, whether the runner answers. Checked against what the phone holds.
+fn anything(seed: u64) {
+    let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    let words = |rng: &mut Rng, n: usize| -> String {
+        let mut out = String::new();
+        for i in 0..n {
+            if i > 0 {
+                out.push_str(rng.one(&[" ", " ", " ", "  "]));
+            }
+            out.push_str(rng.one(&WORDS));
+        }
+        out
+    };
+    let lines = rng.chance(40);
+    let mut held = if rng.chance(50) {
+        let n = 1 + rng.below(3);
+        words(&mut rng, n)
+    } else {
+        String::new()
+    };
+    if !held.is_empty() {
+        held.push_str(rng.one(&["", " ", ", ", "  "]));
+        if lines && rng.chance(50) {
+            held.push_str("\n\n");
+        }
+    }
+    let n = 1 + rng.below(6);
+    let wanted = words(&mut rng, n);
+
+    let mut faults = Faults::default();
+    match rng.below(5) {
+        0 => {
+            faults.cut_typing = Some(CutTyping {
+                after: rng.below(6),
+                times: 1 + rng.below(12),
+            });
+        }
+        1 => {
+            faults.drop_chars = Some(DropChars {
+                every: 2 + rng.below(4),
+                times: 1 + rng.below(7),
+            });
+        }
+        2 => {
+            let from = rng.one(&WORDS);
+            faults.autocorrect.push(AutoCorrect {
+                from: (*from).to_owned(),
+                to: (*rng.one(&["broad", "x", "somethingelse"])).to_owned(),
+            });
+        }
+        _ => {}
+    }
+    if rng.chance(25) {
+        faults.no_answer.push(NoAnswer {
+            act: rng.below(5),
+            done_after_ms: *rng.one(&[Some(300), Some(18_000), Some(40_000), None]),
+        });
+    }
+    let mut field = json!({"role": if lines {"text_view"} else {"text_field"}});
+    if lines {
+        field["h"] = json!(300);
+    }
+    if rng.chance(40) {
+        field["placeholder"] = json!("Write here");
+    }
+    let unseen = rng.chance(10);
+    let max = rng.chance(15).then(|| {
+        let already = held.chars().count();
+        already + rng.below(wanted.chars().count() + 2)
+    });
+    field["input"] = json!({"shows": if unseen {"nothing"} else {"text"}, "max": max});
+    let what = format!("seed {seed}: {held:?} + {wanted:?}, {field}, {faults:?}");
+    let typing = json!({"thought": "t", "action": "type", "element": "@Entry", "text": wanted});
+    let silent = !faults.no_answer.is_empty();
+    let r = run(
+        forms(field, &held),
+        faults,
+        &format!("Enter {wanted}"),
+        &[typing.to_string(), done("Entered")],
+    );
+    let what = format!("{what}\n{}", r.transcript());
+
+    // What the owner had written stands there, untouched, whatever happened behind it.
+    let now = text(&r);
+    let behind = now
+        .strip_prefix(held.as_str())
+        .unwrap_or_else(|| panic!("the owner's text: {what}"));
+    // Never twice, not even in part: a beginning, or a wrong end that is told.
+    assert!(
+        behind.chars().count() <= wanted.chars().count() + "somethingelse".len(),
+        "{what}"
+    );
+    assert!(typed(&r).len() <= 1 + 8, "{what}");
+    let told = told(&r);
+    let line = told
+        .lines()
+        .find(|l| l.contains("type ["))
+        .unwrap_or_else(|| panic!("no step: {what}"));
+    if line.contains("the text is in the field already") {
+        assert_eq!((now, held.trim()), (held.as_str(), wanted.trim()), "{what}");
+        return;
+    }
+    // "ok" means that it is there, unless the line says that nobody could look.
+    // (Capitals, which the keyboard sets by itself, and a second space are no difference.)
+    let ok = line.contains("-> ok");
+    let plain = |s: &str| {
+        s.to_lowercase()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let there = plain(behind) == plain(&wanted);
+    if ok && !line.contains("could not be checked") {
+        assert!(there, "told ok: {behind:?}, {what}");
+    }
+    if !there && !silent {
+        assert!(
+            !ok || line.contains("could not be checked"),
+            "nobody was told: {line}\n{what}"
+        );
+        assert_ne!(r.outcome.status, OutcomeStatus::Success, "claimed: {what}");
+    }
+}
+
+/// The owner's text is never touched, a text is never typed twice, and "ok" is true.
+/// `TYPING_SEEDS` runs more of them.
+#[test]
+fn whatever_happens_the_text_is_there_or_the_model_knows() {
+    let seeds = std::env::var("TYPING_SEEDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(400);
+    for seed in 1..=seeds {
+        anything(seed);
+    }
+}
+
+/// A number typed into a field that writes it its own way, while the keyboard loses some of it:
+/// "ok" means that every digit is there, in order, and nothing but the field's own signs with
+/// it. Else the model is told, and what is right of it stays.
+fn any_number(seed: u64) {
+    let mut rng = Rng(seed.wrapping_mul(0xD1B5_4A32_D192_ED03) | 1);
+    let format = *rng.one(&["phone", "card", "date", "iban"]);
+    let digits = |rng: &mut Rng, n: usize| -> String {
+        (0..n)
+            .map(|_| char::from_digit(u32::try_from(rng.below(10)).unwrap(), 10).unwrap())
+            .collect()
+    };
+    let bare = match format {
+        "phone" => digits(&mut rng, 10),
+        "card" => digits(&mut rng, 16),
+        "date" => format!(
+            "{:02}{:02}20{}",
+            1 + rng.below(12),
+            1 + rng.below(28),
+            digits(&mut rng, 2)
+        ),
+        _ => format!("DE{}", digits(&mut rng, 20)),
+    };
+    // As a person or a model writes it: with signs of its own, or without.
+    let wanted = match (format, rng.below(3)) {
+        ("phone", 0) => format!("{}-{}-{}", &bare[..3], &bare[3..6], &bare[6..]),
+        ("card", 0) => format!(
+            "{} {} {} {}",
+            &bare[..4],
+            &bare[4..8],
+            &bare[8..12],
+            &bare[12..]
+        ),
+        ("date", 0) => format!("{}/{}/{}", &bare[..2], &bare[2..4], &bare[4..]),
+        _ => bare.clone(),
+    };
+    let faults = match rng.below(3) {
+        0 => cut(1 + rng.below(6), 1 + rng.below(9)),
+        1 => Faults {
+            drop_chars: Some(DropChars {
+                every: 2 + rng.below(6),
+                times: 1 + rng.below(3),
+            }),
+            ..Faults::default()
+        },
+        _ => Faults::default(),
+    };
+    let field = json!({"input": {"format": format}, "placeholder": "Number"});
+    let r = run(
+        forms(field, ""),
+        faults.clone(),
+        &format!("Enter {wanted}"),
+        &[entry(&wanted), done("Entered")],
+    );
+    let what = format!(
+        "seed {seed}: {wanted}, {format}, {faults:?}\n{}",
+        r.transcript()
+    );
+    let plain = |s: &str| -> String { s.chars().filter(char::is_ascii_alphanumeric).collect() };
+    let line = told(&r).lines().find(|l| l.contains("type ["));
+    let ok = line.is_some_and(|l| l.contains("-> ok"));
+    let right = plain(text(&r)) == bare;
+    assert_eq!(ok, right, "{line:?}, {what}");
+    assert_eq!(r.outcome.status == OutcomeStatus::Success, right, "{what}");
+    assert!(typed(&r).len() <= 1 + 8, "{what}");
+}
+
+#[test]
+fn a_formatted_number_is_right_or_the_model_knows() {
+    let seeds = std::env::var("TYPING_SEEDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(300);
+    for seed in 1..=seeds {
+        any_number(seed);
+    }
+}
+
+/// A model that reads what it is told: waits when nobody knows, clears a field that shows
+/// something else, presses Return when only that is missing.
+struct Careful {
+    wanted: String,
+    waited: bool,
+    tries: usize,
+}
+
+impl Model for Careful {
+    fn generate(&mut self, request: &ModelRequest) -> Result<ModelOutput, ModelError> {
+        let user = &request.user;
+        let last = user.lines().rfind(|l| l.contains(" -> "));
+        let on_screen = |l: &&str| l.starts_with('[') && l.contains(" \"Entry\"");
+        let entry = user.lines().find(on_screen);
+        let holds = entry
+            .and_then(|l| l.split_once(" value=\""))
+            .and_then(|(_, v)| v.rsplit_once('"'))
+            .map(|(v, _)| v.replace("\\\"", "\""));
+        let unknown = last.is_some_and(|l| l.contains("no answer")) && !self.waited;
+        self.waited = unknown;
+        self.tries += 1;
+        let text = if user.contains("\"Sent: ") {
+            done("Sent")
+        } else if self.tries > 12 {
+            fail("it does not work")
+        } else if unknown {
+            r#"{"action":"wait","ms":3000}"#.to_owned()
+        } else {
+            let number = resolve_reference("Entry", &parse_screen_lines(user)).unwrap_or(1);
+            let step = |action: &str, text: &str| json!({"action": action, "element": number, "text": text, "submit": true});
+            let plain = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+            match holds {
+                None => step("type", &self.wanted).to_string(),
+                Some(v) if plain(&v) == plain(&self.wanted) => step("type", "").to_string(),
+                Some(_) => json!({"action": "clear", "element": number}).to_string(),
+            }
+        };
+        Ok(ModelOutput { text })
+    }
+}
+
+fn sent_once(seed: u64) {
+    let mut rng = Rng(seed.wrapping_mul(0xA24B_AED4_963E_E407) | 1);
+    let n = 1 + rng.below(4);
+    let wanted: Vec<&str> = (0..n).map(|_| *rng.one(&WORDS)).collect();
+    let wanted = wanted.join(" ");
+    let mut faults = match rng.below(4) {
+        0 => cut(rng.below(6), 1 + rng.below(4)),
+        1 => Faults {
+            drop_chars: Some(DropChars {
+                every: 2 + rng.below(4),
+                times: 1 + rng.below(4),
+            }),
+            ..Faults::default()
+        },
+        _ => Faults::default(),
+    };
+    for _ in 0..rng.below(3) {
+        faults.no_answer.push(NoAnswer {
+            act: rng.below(8),
+            done_after_ms: *rng.one(&[Some(300), Some(18_000), None]),
+        });
+    }
+    // (A field without a placeholder that shows nothing may just not say what it holds.)
+    let mut field = sends_on_return();
+    field["placeholder"] = json!("Message");
+    let mut setup = RunSetup {
+        faults: faults.clone(),
+        ..setup(ObserveMode::Structured)
+    };
+    setup.approved_apps.push(FORMS.to_owned());
+    let mut apps = builtin_apps().unwrap();
+    apps.push(forms(field, ""));
+    let mut phone = SimPhone::from_apps(apps).unwrap();
+    phone.set_faults(faults.clone());
+    phone.launch("forms").unwrap();
+    let session = setup.session(&phone, "t", &format!("Send {wanted}"), MemoryStore::new());
+    let mut model = Careful {
+        wanted: wanted.clone(),
+        waited: false,
+        tries: 0,
+    };
+    let r = run_with(
+        session,
+        &mut phone,
+        &mut model,
+        &mut Human::approve_all(),
+        &setup.options,
+    );
+    let what = format!("seed {seed}: {wanted:?}, {faults:?}\n{}", r.transcript());
+    let plain = |s: &str| {
+        s.to_lowercase()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let out: Vec<String> = sent(&r).iter().map(|s| plain(s)).collect();
+    if r.outcome.status == OutcomeStatus::Success {
+        assert_eq!(out, [plain(&wanted)], "{what}");
+    } else {
+        assert!(out.is_empty(), "sent, but not told: {what}");
+    }
+}
+
+/// Whatever fails on the way, the right text goes out exactly once, or nothing does and the
+/// task does not say so.
+#[test]
+fn a_text_is_sent_exactly_once_or_not_at_all() {
+    let seeds = std::env::var("TYPING_SEEDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(300);
+    for seed in 1..=seeds {
+        sent_once(seed);
     }
 }
