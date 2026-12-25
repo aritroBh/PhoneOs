@@ -207,6 +207,8 @@ These are drawn from other captures or from Apple's user guide, and may be wrong
   their order (the menu's shape, and all of an icon's menu, are captured); the preview of a held
   row is as large as the row, a phone shows more of its contents;
 * where a pressed button's menu stands (its list is the one of a page's `select`);
+* what a tap on the browser's small bar does while a web page has the keyboard (nothing here; the
+  bar itself and the keyboard's "Previous", "Next" and "Done" are captured);
 * the lists behind Reminders' tiles, a reminder's second line and its swipe actions;
 * the system's search: where "No Results" stands, the field without the keyboard, and the
   suggestions before anything is typed, which are those of iOS 27;
