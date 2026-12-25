@@ -135,7 +135,6 @@ struct ProximityRow: View {
 /// hold 2 seconds to leave.
 private struct AwayBlackScreen: View {
     @EnvironmentObject private var model: AppModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var statusVisible = true
 
     var body: some View {
@@ -170,11 +169,7 @@ private struct AwayBlackScreen: View {
         .persistentSystemOverlays(.hidden)
         .task {
             try? await Task.sleep(for: .seconds(4))
-            if reduceMotion {
-                statusVisible = false
-            } else {
-                withAnimation(.easeOut(duration: 1.2)) { statusVisible = false }
-            }
+            withMotion(.easeOut(duration: 1.2)) { statusVisible = false }
         }
     }
 }
