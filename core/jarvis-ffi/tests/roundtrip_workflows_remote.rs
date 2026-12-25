@@ -165,6 +165,7 @@ fn steps() -> Vec<sk::Step> {
         },
         sk::Step::Notify {
             text: "Done".into(),
+            with_result: false,
         },
         sk::Step::Wait { ms: 60_000 },
     ];
@@ -376,7 +377,10 @@ fn run_and_resolution_types_round_trip() {
         sk::WorkflowEffect::AskOwner {
             question: "?".into(),
         },
-        sk::WorkflowEffect::Notify { text: "n".into() },
+        sk::WorkflowEffect::Notify {
+            text: "n".into(),
+            locked_text: None,
+        },
         sk::WorkflowEffect::Wait { until_ms: 99 },
         sk::WorkflowEffect::Finished {
             outcome: outcome(sk::WorkflowStatus::Stopped),

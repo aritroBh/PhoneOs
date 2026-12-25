@@ -477,18 +477,19 @@ public final class JarvisCoordinator: Sendable {
         // The groups and Shortcuts as they are on now; this run's runner opens a Shortcut
         // while Jarvis is behind another app.
         let tools = toolHost(settings.connections, runner: runner)
+        let rules = settings.forTask(of: origin)
         let config: SessionConfig
         do {
             config = try SessionConfigBuilder.make(
                 capabilities: model.capabilities,
-                tools: await tools.toolSpecs(),
+                tools: await tools.toolSpecs().map { $0.offered(toTaskOf: origin) },
                 knownApps: knownApps,
                 // [app catalog] apps `open_app` can name; never listed in a prompt.
                 catalog: selection == .demo ? [] : KnownApps.catalogApps,
                 agentBundleIds: agentBundleIds,
                 skill: skill,
                 adjustPolicy: { [maxLockedWaitOverrideMs] policy in
-                    settings.apply(to: &policy)
+                    rules.apply(to: &policy)
                     // The app's UI tests: a lock that never clears must end the run in seconds.
                     if let maxLockedWaitOverrideMs { policy.maxLockedWaitMs = maxLockedWaitOverrideMs }
                 }
@@ -545,9 +546,13 @@ public final class JarvisCoordinator: Sendable {
         let entry = TaskRecord.unfinished(task, skill: skill, origin: origin, at: Date())
         ledger.open(entry)
         let started = ContinuousClock.now
+        let toolApps = Dictionary(config.tools.compactMap { tool in tool.app.map { (tool.name, $0) } }, uniquingKeysWith: { first, _ in first })
         let forward = Task { [ledger] in
             var entry = entry
+            // The apps it read or changed through a tool, without being in them.
+            var throughTools: [String] = []
             for await event in events {
+                if case .update(.effect(.callTool(let call), _)) = event, let app = toolApps[call.name] { throughTools.append(app) }
                 if case .update(.progress(let p)) = event {
                     if let app = p.app, !entry.apps.contains(app) { entry.apps.append(app) }
                     // Once per step (at most `maxSteps` times), before anyone hears of it.
@@ -561,15 +566,16 @@ public final class JarvisCoordinator: Sendable {
                 }
                 onEvent(event)
             }
-            return entry.apps
+            return (entry.apps, throughTools)
         }
-        let result = await withTaskCancellationHandler {
+        var result = await withTaskCancellationHandler {
             await driver.run()
         } onCancel: {
             Task { await driver.cancel() }
         }
         line.finish()
-        let apps = await forward.value
+        let (apps, throughTools) = await forward.value
+        result.apps = apps + throughTools.filter { !apps.contains($0) }
         // Nobody watches this run's Live view (started remotely or by a schedule, or the app
         // is in the background): its real-screen frames go now; the wireframe stays.
         viewerFrames.runEnded()

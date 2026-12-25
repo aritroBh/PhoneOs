@@ -271,8 +271,10 @@ fn drive(
     panic!("did not finish");
 }
 
-const LONG_APP: &str = "com.example.longname";
-/// 40 characters, no ", " / " and " (shown as is).
+/// Review pass 41 (F4): the app's display name below is not plain (sums and signs), so a flow
+/// question names the app by its bundle id: this one is long now (was 20 characters, and the
+/// name stood in the question, cut to 40).
+const LONG_APP: &str = "com.example.shop-a-long-name-1";
 const LONG_NAME: &str = "Shop $1000.00 $2000.00 $3000.00 $4000.00";
 
 /// A third-party app (not a browser) whose web content holds a nested web view (an

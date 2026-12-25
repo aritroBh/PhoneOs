@@ -35,6 +35,17 @@ public enum TaskOrigin: Sendable, Equatable {
     public var isRemote: Bool { remoteTaskId != nil }
     public var isVoice: Bool { self == .voice }
 
+    /// Whether such a task runs on the owner's own words (the core's
+    /// `TaskOrigin::is_owner_words`): typed or confirmed by touch here, or written by them as a
+    /// workflow's step. Nobody can tell from a voice, or from a paired device, that it is the
+    /// owner. A full match, so that a new origin has to choose.
+    public var isOwnersWords: Bool {
+        switch self {
+        case .owner, .workflow: true
+        case .remote, .voice: false
+        }
+    }
+
     public var workflow: WorkflowRunTag? {
         if case .workflow(let tag) = self { return tag }
         return nil
@@ -239,6 +250,15 @@ public final class TaskCenter {
     }
 
     public var isBusy: Bool { session != nil || workflow != nil }
+
+    /// Whether the owner set `app` to "Step by step" or "Denied" themselves: what a task says about
+    /// it then stays in Jarvis.
+    func isStrict(about app: String) -> Bool {
+        switch settings().trust(for: app) {
+        case .stepByStep, .denied: true
+        case .trusted, .guarded, nil: false
+        }
+    }
 
     /// Who asked for what runs now. `nil` while nothing does, and while Jarvis still looks
     /// whether something a start needs is missing: that start holds the slot, but no observer

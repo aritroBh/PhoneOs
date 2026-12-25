@@ -1898,7 +1898,8 @@ fn large_pages_compose_in_bounded_time() {
         assert!(sum.contains("$512.40"), "{ctx}");
         assert!(sum.contains("Pay to: Northwind"), "{ctx}");
         assert!(
-            sum.contains("Screen says (2 different): To: Eve Decoy; Pay to: Northwind"),
+            // Review pass 41 (F4): each in quotes (was without).
+            sum.contains("Screen says (2 different): \"To: Eve Decoy\"; \"Pay to: Northwind"),
             "{ctx}"
         );
         assert!(sum.contains("Facts from the 250 nearest elements"), "{ctx}");
