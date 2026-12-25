@@ -89,6 +89,8 @@ enum GalleryScreens {
         .start("apps", pages: true, .tab("Apps"), .wait("apps.title")),
         .start("apps-details", .tab("Apps"), .tap("apps.row.com.apple.MobileSMS"), .wait("apps.trust.com.apple.MobileSMS")),
         .then("apps-denied", .tap("apps.row.com.apple.Passbook"), .wait("apps.waysDetail.com.apple.Passbook")),
+        .start("apps-search", .tab("Apps"), .type("mail", into: "apps.search"), .show("apps.searchResult.com.google.Gmail")),
+        .then("apps-search-nothing", .type("xyz", into: "apps.search"), .show("apps.searchNothing")),
         .start("apps-endpoints", .tab("Apps"), .tap("apps.endpointsToggle"), .wait("apps.runnerURL")),
     ]
 
