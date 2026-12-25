@@ -210,6 +210,9 @@ final class AppModel: ObservableObject {
     var showingRun: Bool { covers.shown == .task }
     /// Something runs (a task or a workflow): the composer and suggestions are disabled.
     private(set) var isRunning = false
+    /// A start was taken and Jarvis looks whether everything it needs is there. The run view comes
+    /// up after that: after a moment, or after some seconds when the runner says nothing.
+    var isStarting: Bool { isRunning && covers.shown == nil }
 
     // Skills
     private(set) var skillList: [Skill] = []
@@ -240,6 +243,8 @@ final class AppModel: ObservableObject {
     private(set) var remoteError: String?
     /// A change could not be saved: remote control is paused until it is.
     private(set) var remoteUnsaved = false
+    /// The saved list of paired devices cannot be used; the owner may go on without it.
+    private(set) var remoteDevicesRefused = false
     private(set) var remoteAudit: [RemoteAuditRecord] = []
     /// Seconds until pairing is possible again after wrong codes (0: it is).
     private(set) var pairingLockedForSeconds = 0
@@ -324,6 +329,8 @@ final class AppModel: ObservableObject {
     /// The words sent from Ask, until what they ask for has begun. When it does not begin
     /// because something is missing, they go back into the field (`unstartedText`).
     @ObservationIgnored var askedText: String?
+    /// iOS kept Jarvis out of the local network at the last look at a model there.
+    @ObservationIgnored var modelNetworkIsRefused = false
     var unstartedText: String?
 
     // Away mode
@@ -1308,6 +1315,7 @@ final class AppModel: ObservableObject {
         update(\.remotePairing, to: remote.pairing)
         update(\.remoteError, to: remote.lastError)
         update(\.remoteUnsaved, to: remote.changesUnsaved)
+        update(\.remoteDevicesRefused, to: remote.savedStateRefused)
         update(\.remoteAudit, to: remote.audit.entries)
         update(\.remoteConnected, to: Set(remote.connected.values))
         update(\.remoteWatching, to: remote.watching)
@@ -1347,6 +1355,11 @@ final class AppModel: ObservableObject {
         guard let offer = remotePairing else { return 0 }
         let now = remote.nowMs()
         return offer.expiresAtMs > now ? Int((offer.expiresAtMs - now + 999) / 1_000) : 0
+    }
+
+    /// Goes on without the paired devices whose saved list cannot be used.
+    func startRemoteAgainWithoutDevices() -> String? {
+        remoteAction { try remote.startAgainWithoutDevices() }
     }
 
     func renameDevice(_ id: String, to name: String) -> String? {

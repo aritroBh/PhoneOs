@@ -324,6 +324,8 @@ impl<'a> Builder<'a> {
     ) -> Vec<UiNode> {
         let mut out = Vec::new();
         let mut slot = 0usize;
+        // Repeated rows drawn so far: a list may be made of several `for_each`.
+        let mut items = 0usize;
         for def in defs {
             for sc in self.instances(def, scope) {
                 if let Some(w) = &def.when {
@@ -331,6 +333,7 @@ impl<'a> Builder<'a> {
                         continue;
                     }
                 }
+                items += usize::from(def.for_each.is_some());
                 let frame = match def.frame {
                     Some([x, y, w, h]) => rect(area.x + x, area.y + y, w, h),
                     None if columns > 1 => {
@@ -359,6 +362,18 @@ impl<'a> Builder<'a> {
                 } else {
                     out.extend(self.element(def, frame, &sc));
                 }
+            }
+            let empty = def.empty.as_ref().filter(|_| items == 0);
+            if let Some(words) = empty.map(|t| self.text(t, scope)).filter(|t| !t.is_empty()) {
+                let note = ElementDef {
+                    kind: Some("note".to_owned()),
+                    label: Some(words),
+                    ..ElementDef::default()
+                };
+                let h = self.default_h(&note, scope, area.width);
+                let frame = rect(area.x, area.y + *cursor, area.width, h);
+                *cursor += h + gap;
+                out.extend(self.element(&note, frame, scope));
             }
         }
         if columns > 1 && !slot.is_multiple_of(columns) {

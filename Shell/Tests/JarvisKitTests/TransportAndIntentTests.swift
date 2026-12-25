@@ -324,7 +324,10 @@ struct RemoteListenerRecoveryTests {
 struct OwnerStateTests {
     @Test("the Control warning shows only when notifications are denied")
     func notificationWarning() {
-        #expect(NotificationAccess.denied.warning == "Notifications are off for Jarvis, so it cannot tell you when it needs an unlock.")
+        // (Before: "…, so it cannot tell you when it needs an unlock." An owner who does not lock
+        // the phone took from it that nothing was missed, and questions went unseen.)
+        #expect(NotificationAccess.denied.warning?.contains("a question") == true)
+        #expect(NotificationAccess.denied.warning?.contains("Settings > Notifications > Jarvis") == true)
         for access in [NotificationAccess.unknown, .notDetermined, .allowed] {
             #expect(access.warning == nil)
         }

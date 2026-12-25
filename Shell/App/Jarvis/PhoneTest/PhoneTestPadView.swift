@@ -38,12 +38,62 @@ struct PhoneTestPadView: View {
                     .modifier(Bezeled(fill: Theme.well, radius: Theme.radiusElement, stroke: Theme.fieldBezel))
                     .padding(.horizontal, 20)
                     .padding(.top, Self.fieldTop)
+            case .deep:
+                DeepViews()
             }
         }
         // Not moved by the keyboard, and from edge to edge.
         .ignoresSafeArea(.all)
         .accessibilityIdentifier("phoneTest.pad")
     }
+}
+
+/// An alert that comes up by itself while the runner touches the page. Nobody has to press anything:
+/// the test looks whether somebody did, and takes the alert away.
+struct PhoneTestAlert: ViewModifier {
+    let pad: PhoneTestPad
+    var alert: PhoneTestPad.Alert
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: alert) {
+                guard case .coming(let after) = alert else { return }
+                try? await Task.sleep(for: after)
+                if !Task.isCancelled { pad.alertComes() }
+            }
+            // Only the test and its two buttons change it.
+            .alert("Phone test", isPresented: Binding(get: { alert == .up }, set: { _ in })) {
+                Button("Cancel", role: .cancel) { pad.alertAnswered() }
+                Button("OK") { pad.alertAnswered() }
+            } message: {
+                Text("This belongs to the test. It goes away by itself.")
+            }
+    }
+}
+
+/// Views inside each other, each a level of what a test runner reads. Views of UIKit: SwiftUI
+/// leaves out of the tree what only arranges other views.
+private struct DeepViews: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView {
+        let outermost = UIView()
+        var view = outermost
+        for level in 1...PhoneTestPad.levels {
+            let inner = UIView(frame: view.bounds)
+            inner.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            view.addSubview(inner)
+            view = inner
+            guard let row = PhoneTestPad.namedLevels.firstIndex(of: level) else { continue }
+            let name = UILabel()
+            name.text = PhoneTestPad.levelText(level)
+            name.textColor = UIColor(Theme.textSoft)
+            name.font = .preferredFont(forTextStyle: .body)
+            name.frame = CGRect(x: 40, y: 200 + 60 * CGFloat(row), width: 240, height: 40)
+            inner.addSubview(name)
+        }
+        return outermost
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {}
 }
 
 /// Says where on the screen a touch goes down.

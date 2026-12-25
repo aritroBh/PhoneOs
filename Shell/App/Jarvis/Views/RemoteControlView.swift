@@ -40,6 +40,7 @@ struct RemoteControlView: View {
                 }
                 .card()
 
+                if model.remoteDevicesRefused { refusedSection }
                 if model.remoteUnsaved {
                     InlineError(text: RemoteControlService.unsavedMessage, identifier: "remote.unsaved")
                 }
@@ -83,6 +84,20 @@ struct RemoteControlView: View {
                 .runBehindSheet()
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
+        }
+    }
+
+    /// The saved list of devices cannot be used (damaged, or from a newer Jarvis). Only the owner
+    /// goes on without it.
+    private var refusedSection: some View {
+        VStack(alignment: .leading, spacing: Theme.gapSmall) {
+            Text("No device can connect, because the list of your paired devices cannot be used. You can start again without it and pair your devices once more. The old list is kept.")
+                .font(Theme.meta)
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Start again without devices") { error = model.startRemoteAgainWithoutDevices() }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("remote.startAgain")
         }
     }
 

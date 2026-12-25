@@ -45,7 +45,7 @@
         "on_end": [{ "do": "if", "cond": "!loaded && !loading", "then": [{ "do": "set", "var": "loading", "value": true }, { "do": "after", "ms": 1200, "then": [{ "do": "append", "to": "mails", "value": "{older[0]}" }, { "do": "append", "to": "mails", "value": "{older[1]}" }, { "do": "append", "to": "mails", "value": "{older[2]}" }, { "do": "set", "var": "loaded", "value": true }, { "do": "set", "var": "loading", "value": false }] }] }],
         "children": [
           {
-            "kind": "cell", "for_each": "mails", "item": "m", "h": 98, "when": "query == '' || finds(m.from, query) || finds(m.subject, query)",
+            "kind": "cell", "for_each": "mails", "item": "m", "h": 98, "empty": "{query == '' ? '' : 'No Results'}", "when": "query == '' || finds(m.from, query) || finds(m.subject, query)",
             "label": "{m.unread ? 'Unread, ' : ''}{m.from}", "subtitle": "{m.subject}, {m.body[0]} {m.body[1]}", "detail": "{m.time}",
             "reveal": "shown_{index}",
             "actions": [

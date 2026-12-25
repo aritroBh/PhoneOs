@@ -153,7 +153,7 @@ use jarvis_safety::{
 };
 
 use crate::act::{Out, TypedState};
-use crate::changes::describe_change;
+use crate::changes::{describe_change, describe_return, place};
 use crate::commands::{
     home_launch, is_widget, launcher_launch, launches, plan, resolve_app, should_change,
     spotlight_launch, type_commands, AppTarget, HomeLaunch, PlanError, MAX_CLEAR_DELETES,
@@ -293,6 +293,8 @@ pub(crate) struct Current {
     /// What those inputs hold, character for character (unmasked, like `screen`): for reading
     /// back what was typed.
     texts: Vec<InputText>,
+    /// Where the content of what scrolls stands (`jarvis_observe::CompactView::position`).
+    position: u64,
     /// Where the tree came from: a typed tree, or runner text (unverified, see
     /// `jarvis_safety::ScreenSource`).
     source: ScreenSource,
@@ -339,6 +341,7 @@ impl Default for Current {
             nodes: Vec::new(),
             inputs: Vec::new(),
             texts: Vec::new(),
+            position: 0,
             source: ScreenSource::Typed,
             hash: 0,
             digest: ScreenDigest::default(),
@@ -361,6 +364,42 @@ fn settles(pending: &Pending) -> bool {
             pending.action,
             Action::Scroll { .. } | Action::Swipe { .. } | Action::Type { .. }
         )
+}
+
+/// Whether `summary` only says the question `task` asks once more.
+fn is_echo(task: &str, summary: &str) -> bool {
+    let words = |t: &str| -> Vec<String> {
+        t.split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    };
+    task.trim_end().ends_with('?') && words(task) == words(summary)
+}
+
+/// The number of the field a `type` or `clear` names.
+fn typed_into(action: &Action) -> Option<u32> {
+    match action {
+        Action::Type { element, .. } => *element,
+        Action::Clear { element } => Some(*element),
+        _ => None,
+    }
+}
+
+/// Whether the field a `type` goes into already holds its text and nothing else.
+fn holds_exactly(screen: &CompactScreen, action: &Action) -> bool {
+    let Action::Type { element, text, .. } = action else {
+        return false;
+    };
+    let field = match element {
+        Some(i) => screen.get(*i),
+        None => screen.elements.iter().find(|e| e.focused),
+    };
+    !text.trim().is_empty()
+        && field
+            .filter(|e| e.role.is_text_input() && !e.secure)
+            .and_then(|e| e.value.as_deref())
+            .is_some_and(|v| v.trim() == text.trim())
 }
 
 /// Twenty-third review (R23): one destination of a model-chosen step under Rule T — the
@@ -443,6 +482,14 @@ pub struct Session {
     app_denials: u32,
     /// How often each action was chosen on each exact screen.
     tries: BTreeMap<(u64, String), Tries>,
+    /// What the model did on each screen it has left since (by [`screen_hash`]), told when it
+    /// is back on one ([`prompt::back_note`]).
+    left: BTreeMap<u64, Vec<String>>,
+    /// The screens the model has read, the last one of each place (`Settings > Wi-Fi`): a step
+    /// that leads back to one says what is different there ([`describe_return`]).
+    read: BTreeMap<String, Arc<CompactScreen>>,
+    /// The model was told that the question it gave back as its summary is no answer.
+    echo_told: bool,
     stuck_hinted: bool,
     vision_hash: Option<u64>,
     last_request_vision: bool,
@@ -744,6 +791,9 @@ impl Session {
             declined: BTreeSet::new(),
             app_denials: 0,
             tries: BTreeMap::new(),
+            left: BTreeMap::new(),
+            read: BTreeMap::new(),
+            echo_told: false,
             stuck_hinted: false,
             vision_hash: None,
             last_request_vision: false,
@@ -1176,7 +1226,7 @@ impl Session {
         }
         match purpose {
             ObservePurpose::Decide => self.decide(now),
-            ObservePurpose::Vision => self.infer(RequestKind::Vision),
+            ObservePurpose::Vision => self.infer(now, RequestKind::Vision),
             ObservePurpose::Verify(pending) => self.verify(now, *pending),
             ObservePurpose::Reconsider(pending) => self.reconsider(now, *pending),
             ObservePurpose::Approved(look) => self.act_approved(now, *look),
@@ -1315,7 +1365,7 @@ impl Session {
         } else {
             prompt::correction(e, last)
         });
-        self.infer(kind)
+        self.infer(now, kind)
     }
 
     fn on_act(
@@ -2239,6 +2289,7 @@ impl Session {
             fresh.bound = screen.clone();
             fresh.bound_safe = self.current.safe.clone();
             fresh.before_digest = self.current.digest;
+            fresh.position = self.current.position;
             fresh.before_target_source = None;
             return Some(fresh);
         }
@@ -2341,6 +2392,7 @@ impl Session {
         fresh.bound = screen.clone();
         fresh.bound_safe = self.current.safe.clone();
         fresh.before_digest = self.current.digest;
+        fresh.position = self.current.position;
         fresh.before_target_source = self.target_source(&gate);
         fresh.exec = Exec::Runner(queue);
         fresh.check = check;
@@ -2701,10 +2753,11 @@ impl Session {
     fn after_focus_tap(&mut self, now: u64, check: FocusCheck) -> Out {
         let FocusCheck {
             queue,
-            pending,
+            mut pending,
             settled,
             retapped,
         } = check;
+        self.follow_field(&mut pending);
         // Review pass 30 (M3): the text (or Deletes, or Return) of a step goes only to the
         // place it was decided and approved on: the field's places on this look must be the
         // step's (`Pending::places`: app, host, frame or page place, picker, top layer).
@@ -2778,6 +2831,40 @@ impl Session {
             self.record_failure(&pending, prompt::RESULT_FOCUS_MOVED);
         }
         self.decide(now)
+    }
+
+    /// The focusing tap brings up the keyboard: the rows under it leave the list, and a field
+    /// below them (a search field or a message composer at the bottom of the screen, where
+    /// iOS 26 has them) is listed under another number. The number is only the line it stands
+    /// on: when exactly one input is the planned one (its fingerprint, from the same raw node),
+    /// `gate` names it by its number on this screen. Anything else stays as it is, for
+    /// [`Self::focus_holds`] to refuse.
+    fn follow_field(&self, pending: &mut Pending) {
+        let Some(planned) = typed_into(&pending.action).and_then(|i| pending.before.get(i)) else {
+            return;
+        };
+        let mut same = self
+            .current
+            .screen
+            .elements
+            .iter()
+            .filter(|e| e.role.is_text_input() && e.fingerprint == planned.fingerprint);
+        let (Some(field), None) = (same.next(), same.next()) else {
+            return;
+        };
+        let mut gate = pending.gate.clone();
+        match &mut gate {
+            Action::Type {
+                element: Some(number),
+                ..
+            }
+            | Action::Clear { element: number } => *number = field.index,
+            Action::Tap { element: number } if pending.only_return => *number = field.index,
+            _ => return,
+        }
+        if self.target_source(&gate) == pending.before_target_source {
+            pending.gate = gate;
+        }
     }
 
     /// Run 147: the typing's field did not take focus: a failed step, nothing typed.
@@ -2882,9 +2969,9 @@ impl Session {
 
     /// Whether the typing of `pending` may go to the focused field of the current screen:
     /// its target (a `type`'s or `clear`'s element) is the same control as planned (the same
-    /// number, identity and raw node), and no other text input has focus. A screen that
-    /// shows no focused input at all (focus not readable) does not refuse: the runner's own
-    /// typing check and the typed-text check after typing stay.
+    /// identity and raw node, see [`Self::follow_field`]), and no other text input has focus.
+    /// A screen that shows no focused input at all (focus not readable) does not refuse: the
+    /// runner's own typing check and the typed-text check after typing stay.
     fn focus_holds(&self, pending: &Pending) -> bool {
         let Some(i) = focus_target(pending) else {
             return true;
@@ -2893,9 +2980,9 @@ impl Session {
         let Some(field) = screen.get(i) else {
             return false;
         };
-        let same = pending
-            .before
-            .get(i)
+        // `action` numbers the field as it was planned, `gate` as this screen lists it.
+        let same = typed_into(&pending.action)
+            .and_then(|planned| pending.before.get(planned))
             .is_some_and(|e| e.fingerprint == field.fingerprint)
             && self.target_source(&pending.gate) == pending.before_target_source;
         same && focus_is(screen, field.fingerprint)
@@ -3095,6 +3182,7 @@ impl Session {
             view.nodes.clear();
             view.inputs.clear();
             view.texts.clear();
+            view.position = 0;
             view.bars.clear();
         }
         let screen = view.screen;
@@ -3114,7 +3202,7 @@ impl Session {
             self.incoming_source
         };
         let hash = screen_hash(&screen);
-        self.rounds.saw(&screen, hash);
+        self.rounds.saw(&screen, hash ^ view.position);
         self.current = Current {
             hash,
             digest,
@@ -3127,6 +3215,7 @@ impl Session {
             nodes: view.nodes,
             inputs: masked_inputs(view.inputs, &self.memory),
             texts: view.texts,
+            position: view.position,
             source,
             screen: Arc::new(screen),
             screenshot: obs.screenshot.filter(|_| !at_home),
@@ -3386,7 +3475,7 @@ impl Session {
                 return out;
             }
         }
-        self.infer(RequestKind::Text)
+        self.infer(now, RequestKind::Text)
     }
 
     /// The tree is too thin to act on, the model can see, and this screen has not had a
@@ -3409,7 +3498,8 @@ impl Session {
         }
     }
 
-    fn infer(&mut self, kind: RequestKind) -> Out {
+    /// Asks the model for the next action; ends the task when the question does not fit it.
+    fn infer(&mut self, now: u64, kind: RequestKind) -> Out {
         // Sixteenth review (Rule T): everything this prompt carries — the screen, history
         // lines and notes derived from earlier screens, tool results — is now read.
         // Seventeenth review: the places of the screen in front are read last (a question
@@ -3418,7 +3508,7 @@ impl Session {
         // first), after the embedded content it shows.
         let front = self.places.read_places();
         let exposed = std::mem::take(&mut self.exposed);
-        let (now, earlier): (Vec<FlowContext>, Vec<FlowContext>) =
+        let (in_front, earlier): (Vec<FlowContext>, Vec<FlowContext>) =
             exposed.into_iter().partition(|c| front.contains(c));
         for context in earlier {
             self.confine.read(context);
@@ -3444,10 +3534,26 @@ impl Session {
         if vision {
             self.confine.read(FlowContext::ScreenPicture);
         }
-        for context in front.iter().rev().filter(|c| now.contains(c)) {
+        for context in front.iter().rev().filter(|c| in_front.contains(c)) {
             self.confine.read(context.clone());
         }
-        let request = self.build_request(screenshot);
+        let longest = prompt::reply_tokens(
+            &self.config.model,
+            self.truncation_retried,
+            self.texts_of_owner(),
+        );
+        let mut request = self.build_request(screenshot.clone(), longest);
+        let window = self.config.model.context_tokens;
+        let problem = |r: &ModelRequest| prompt::does_not_fit(r, &self.current.safe, window);
+        if longest > prompt::ACTION_MAX_TOKENS && problem(&request).is_some() {
+            // No room for the longer reply: the usual one then.
+            request = self.build_request(screenshot, prompt::ACTION_MAX_TOKENS);
+        }
+        if let Some(why) = problem(&request) {
+            return self.finish(now, OutcomeStatus::Failed, &why);
+        }
+        self.read
+            .insert(place(&self.current.safe), self.current.safe.clone());
         self.last_request_vision = vision;
         self.model_calls = self.model_calls.saturating_add(1);
         self.last_request = Some(request.clone());
@@ -3465,7 +3571,8 @@ impl Session {
         )
     }
 
-    fn build_request(&self, screenshot: Option<ImageRef>) -> ModelRequest {
+    /// The request for the current screen, with room for a reply of `max_tokens`.
+    fn build_request(&self, screenshot: Option<ImageRef>, max_tokens: u32) -> ModelRequest {
         let cur = &self.current;
         let offered = self.offered_tools();
         let tools: Vec<String> = offered
@@ -3478,6 +3585,10 @@ impl Session {
         }
         if self.own_hidden {
             notes.push(prompt::OWN_APP_STUB.to_owned());
+        } else if jarvis_safety::is_unidentified_app(&cur.safe.app_bundle_id) {
+            notes.push(prompt::UNREADABLE_APP_NOTE.to_owned());
+        } else if let Some(did) = self.left.get(&cur.hash) {
+            notes.push(prompt::back_note(did));
         }
         let vision = screenshot.is_some();
         let parts = PromptParts {
@@ -3492,11 +3603,6 @@ impl Session {
             vision,
             guidance: self.guidance.as_deref(),
         };
-        let max_tokens = prompt::reply_tokens(
-            &self.config.model,
-            self.truncation_retried,
-            self.texts_of_owner(),
-        );
         let (system, user) = prompt::build(&parts, &self.config.model, max_tokens);
         let marks = if vision {
             marks(&cur.screen)
@@ -3560,6 +3666,19 @@ impl Session {
         self.budget.record_step(now);
         self.last_action = Some(action.clone());
         match &action {
+            // The question again is no answer: said once, then taken as it is.
+            Action::Done { summary } if !self.echo_told && is_echo(&self.task.text, summary) => {
+                self.echo_told = true;
+                let described = describe(&action, &self.current.safe);
+                self.history.push(
+                    described,
+                    prompt::RESULT_NO_ANSWER,
+                    source == Source::Replay,
+                );
+                self.budget.record_failure();
+                self.log_step(&action, false);
+                return self.decide(now);
+            }
             Action::Done { summary } => {
                 let s = if summary.trim().is_empty() {
                     "Done."
@@ -3612,7 +3731,7 @@ impl Session {
         // The owner's question counts too: a model that keeps asking the same thing on the same
         // screen had the owner answer it once per step, 40 times, until the budget ended it.
         if action.is_ui() || matches!(action, Action::Look | Action::AskUser { .. }) {
-            let key = (self.current.hash, asked);
+            let key = (self.place_for(&action), asked);
             self.last_try = Some(key.clone());
             let tries = self.tries.entry(key).or_default();
             tries.times = tries.times.saturating_add(1);
@@ -3661,11 +3780,13 @@ impl Session {
                 return self.decide(now);
             }
         }
-        // The same text once more, without Return, after a Return that was not carried out: it
-        // is in the field, so typing it would double it.
+        // The same text once more, without Return, after a Return that was not carried out, or
+        // while the field holds exactly this text: typing it would double it. (A small model
+        // that did not notice that a text arrived typed "NadiaNadia", then a third time.)
         if source == Source::Model
             && !matches!(action, Action::Type { submit: true, .. })
-            && self.typed_already(&action).is_some_and(|f| f.unsent)
+            && (self.typed_already(&action).is_some_and(|f| f.unsent)
+                || holds_exactly(&self.current.screen, &action))
         {
             let described = describe(&action, &self.current.safe);
             self.history
@@ -4318,6 +4439,7 @@ impl Session {
             bound: screen.clone(),
             bound_safe: self.current.safe.clone(),
             before_digest: self.current.digest,
+            position: self.current.position,
             described,
             exec,
             check,
@@ -5381,7 +5503,8 @@ impl Session {
     }
 
     /// The field of a `type … submit` of which only the Return is left: its text is empty, or
-    /// Jarvis typed it into this field before and all of it is still there.
+    /// Jarvis typed it into this field before and all of it is still there, or the field holds
+    /// this text and nothing else.
     fn return_alone(&self, action: &Action) -> Option<&Element> {
         let Action::Type {
             element,
@@ -5398,7 +5521,11 @@ impl Session {
         };
         field
             .filter(|e| e.role.is_text_input() && !e.secure)
-            .filter(|_| text.is_empty() || self.typed_already(action).is_some())
+            .filter(|_| {
+                text.is_empty()
+                    || self.typed_already(action).is_some()
+                    || holds_exactly(screen, action)
+            })
     }
 
     /// The text of `action` (a `type`) when it is what Jarvis typed last and its field still
@@ -5848,13 +5975,30 @@ impl Session {
             &pending.before
         };
         let mut changed = diff(base, &self.current.screen).changed;
-        let risky = is_return && self.tried_step(&pending).risk != RiskCategory::None;
+        // A search sends nothing that could be missing. Where the list follows the typing, its
+        // Return only puts the keyboard away.
+        let field = pending.gate.element().and_then(|i| pending.bound.get(i));
+        let searches = field.is_some_and(|e| e.role == jarvis_proto::Role::SearchField)
+            && pending.bound.cues.return_key_type.as_deref() == Some("search");
+        let risky = is_return && !searches && self.tried_step(&pending).risk != RiskCategory::None;
         let left = self.left_by_return(&pending);
         if risky && left == Some(Left::AsItWas) {
             // The whole text is still in its field: only something else on the screen (more
             // than the keyboard going away) says that it was sent.
             let field = pending.sends.as_ref().map(|(field, _)| *field);
             changed = changed_beside(base, &self.current.screen, field);
+        }
+        // A page that moved under a scroll, and a field that has the keyboard after a tap on
+        // it, may show nothing else that is different.
+        match &pending.action {
+            Action::Scroll { .. } | Action::Swipe { .. } => {
+                changed |= self.current.position != pending.position;
+            }
+            Action::Tap { element } if !changed && self.has_keyboard(&pending, *element) => {
+                changed = true;
+                pending.note = Some(prompt::FIELD_FOCUSED);
+            }
+            _ => {}
         }
         let must_show = !known && (pending.expect_change || pending.unanswered);
         let new_line = left == Some(Left::OneLineMore);
@@ -5887,11 +6031,18 @@ impl Session {
             self.record_failure(&pending, msg);
             return self.decide(now);
         }
+        let is = &self.current.safe;
         let mut result = format!(
             "{}; {}",
             prompt::RESULT_OK,
-            describe_change(&pending.action, &pending.before_safe, &self.current.safe)
+            describe_change(&pending.action, &pending.before_safe, is)
         );
+        let here = place(is);
+        if here != place(&pending.before_safe) && !is_launcher(&is.app_bundle_id) {
+            if let Some(last) = self.read.get(&here) {
+                result.push_str(&describe_return(last, is));
+            }
+        }
         if let Some(note) = pending.note {
             result.push_str("; ");
             result.push_str(note);
@@ -5899,6 +6050,14 @@ impl Session {
         result.push_str(&self.went_round(&pending));
         self.record_success(&pending, &result);
         self.decide(now)
+    }
+
+    /// Whether the text input a step chose as element `i` has the keyboard now.
+    fn has_keyboard(&self, pending: &Pending, i: u32) -> bool {
+        let field = pending.before.get(i).filter(|e| e.role.is_text_input());
+        field
+            .and_then(|e| self.current.screen.find_by_fingerprint(e.fingerprint))
+            .is_some_and(|e| e.focused)
     }
 
     /// What Return left in the field it was pressed in (`None`: something else, or the step
@@ -5972,6 +6131,17 @@ impl Session {
         }
     }
 
+    /// The exact screen an action is tried on. For a scroll that includes how far the page is
+    /// scrolled: in a text taller than the screen nothing else tells one place from another.
+    fn place_for(&self, action: &Action) -> u64 {
+        match action {
+            Action::Scroll { .. } | Action::Swipe { .. } => {
+                self.current.hash ^ self.current.position
+            }
+            _ => self.current.hash,
+        }
+    }
+
     /// `action` on the current screen as the circle rule knows it.
     fn chosen_step(&self, action: &Action) -> Option<Step> {
         Step::of(action, &self.current.screen, &self.config.tools)
@@ -6007,7 +6177,8 @@ impl Session {
     /// Notes a step that worked in the rounds of the task (`crate::rounds`): the words behind
     /// its result when the task goes round in circles with it, else none.
     fn went_round(&mut self, pending: &Pending) -> String {
-        if let Some(key) = self.last_try.as_ref().filter(|k| k.0 != self.current.hash) {
+        let here = self.place_for(&pending.action);
+        if let Some(key) = self.last_try.as_ref().filter(|k| k.0 != here) {
             if let Some(tries) = self.tries.get_mut(key) {
                 tries.worked = true;
             }
@@ -6094,6 +6265,12 @@ impl Session {
             self.budget.record_success();
         }
         self.log_step(&pending.action, true);
+        let from = screen_hash(&pending.before);
+        if pending.source == Source::Model && from != self.current.hash {
+            let did = self.left.entry(from).or_default();
+            did.retain(|d| *d != pending.described);
+            did.push(pending.described.clone());
+        }
         let element = pending.action.element().and_then(|i| pending.before.get(i));
         let place = (!pending.places.is_empty()).then(|| place_key(&pending.places));
         self.recorder.record_at(

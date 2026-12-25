@@ -151,6 +151,9 @@ public final class RemoteControlService {
     /// The port the listener had last. Not a secret; it is kept where the hub's state is,
     /// because the two are read at the same moment.
     public static let portKey = "remote-port"
+    /// The newest saved state that could not be used and that the owner went on without
+    /// (`startAgainWithoutDevices`): kept, never read.
+    public static let refusedKey = "remote-hub-refused"
 
     public private(set) var status: Status = .off
     public private(set) var devices: [DeviceInfo] = []
@@ -172,6 +175,11 @@ public final class RemoteControlService {
     public private(set) var changesUnsaved = false
     /// What the Remote control screen shows while `changesUnsaved`.
     public static let unsavedMessage = "Changes could not be saved; remote control is paused until they are."
+    /// The saved devices were read and the core refuses them: damaged, or saved by a newer
+    /// Jarvis. Reading them again changes nothing, so the owner may start again without them.
+    public private(set) var savedStateRefused = false
+    /// The owner's switch, which stays on while the saved state cannot be used.
+    private var isWanted = false
     /// Connections that finished their handshake, by connection id → device id.
     public private(set) var connected: [UInt64: String] = [:]
     /// Devices that watch the Live view now (on at least one connection).
@@ -276,7 +284,26 @@ public final class RemoteControlService {
     /// Turns remote control on (loads the hub from the secret store, starts the listener
     /// and the tick timer) or off (closes every connection, stops the listener).
     public func setEnabled(_ on: Bool) {
+        isWanted = on
         on ? start() : stop()
+        changed()
+    }
+
+    /// The owner goes on without the devices of a saved state that cannot be used
+    /// (`savedStateRefused`): it is kept under `refusedKey`, and remote control starts with no
+    /// device paired. Throws when the Keychain does not take it; nothing has changed then.
+    public func startAgainWithoutDevices() throws {
+        guard hub == nil, savedStateRefused else { return }
+        do {
+            // Jarvis closed in between: both are there, and the owner is asked again.
+            if let refused = try secrets.read(Self.secretKey) { try secrets.write(Self.refusedKey, refused) }
+            try secrets.delete(Self.secretKey)
+        } catch {
+            throw RemoteControlError.store("the list of paired devices could not be set aside (\(error))")
+        }
+        savedStateRefused = false
+        note("Started again without the paired devices; the list that could not be used was kept", device: nil, warning: true)
+        if isWanted { start() }
         changed()
     }
 
@@ -387,8 +414,16 @@ public final class RemoteControlService {
     /// Restarts the transport when remote control is on but its listener failed (an
     /// `NWListener` commonly fails while the app is suspended). The app calls it whenever it
     /// becomes active. Returns whether it restarted the transport.
+    ///
+    /// It also starts remote control when the saved devices could not be read at the time it was
+    /// switched on (the Keychain does not answer before the first unlock).
     @discardableResult
     public func ensureListening() -> Bool {
+        if hub == nil, isWanted, !savedStateRefused {
+            start()
+            changed()
+            return hub != nil
+        }
         guard hub != nil, case .failed = status else { return false }
         stopTransport()
         startTransport()
@@ -408,7 +443,9 @@ public final class RemoteControlService {
         }
         do {
             hub = try makeHub(json, phoneName)
+            savedStateRefused = false
         } catch {
+            savedStateRefused = true
             status = .storeProblem(RemoteControlError(core: error).description)
             return false
         }
