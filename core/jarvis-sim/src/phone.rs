@@ -12,20 +12,23 @@ use serde_json::{json, Value};
 use crate::app::{AppDef, Effect, ElementDef, Look};
 use crate::builtin::{builtin_apps, builtin_tools, everyday_apps};
 use crate::engine::{
-    get_path, path_mut, render_app, screen_size, set_path, ActiveAlert, AppRuntime, HitAction,
-    Rendered,
+    get_path, insert, path_mut, render_app, screen_size, set_path, ActiveAlert, AppRuntime,
+    HitAction, Rendered,
 };
 use crate::error::SimError;
 use crate::expr::{display, eval, eval_bool, number, render_json, render_string, truthy, Env};
 use crate::faults::{Faults, ANSWER_TIMEOUT_MS};
 use crate::input::{caret_at, InputDef};
 use crate::ios26;
+use crate::native;
 use crate::runner_text::to_runner_text;
 use crate::search::search;
 use crate::tools::{failed, SimTool};
 
 /// Id of the home screen "app".
 pub const HOME_APP: &str = "home";
+/// The group of the tool that says what day it is.
+const CLOCK: &str = "clock";
 /// Bundle id of the home screen.
 pub const SPRINGBOARD_BUNDLE: &str = "com.apple.springboard";
 /// Deepest `if` nesting an effect list may use.
@@ -190,6 +193,8 @@ pub struct SimPhone {
     corrected: BTreeSet<String>,
     /// The tools of the groups that are on.
     tools: Vec<SimTool>,
+    /// They do what the app's own tools do ([`crate::native`]): the everyday phone.
+    native: bool,
     /// The sheet of a system process over the app in front.
     sheet: Option<ActiveSheet>,
     /// Runner commands that reached such a sheet. Must stay 0: a sheet is the owner's.
@@ -412,7 +417,8 @@ fn check_launches(apps: &BTreeMap<String, AppRuntime>) -> Result<(), SimError> {
             let Effect::Launch { app, then, .. } = e else {
                 continue;
             };
-            if let Some(to) = apps.get(app) {
+            let twin = |a: &&AppRuntime| a.def.twin.as_ref().is_some_and(|t| t.id == *app);
+            if let Some(to) = apps.get(app).or_else(|| apps.values().find(twin)) {
                 let mut inside = Vec::new();
                 walk(then, &mut inside);
                 check_effects(&to.def, &inside)?;
@@ -431,7 +437,10 @@ impl SimPhone {
     /// The everyday phone: fifteen apps with the trees iOS 26 reports
     /// ([`crate::builtin::everyday_apps`]), showing the home screen.
     pub fn everyday() -> Result<Self, SimError> {
-        Self::from_apps(everyday_apps()?)
+        let mut phone = Self::from_apps(everyday_apps()?)?;
+        phone.native = true;
+        phone.turn_on_tools(&[])?;
+        Ok(phone)
     }
 
     /// A phone with these apps (one must have id `home`), showing the home screen.
@@ -469,12 +478,15 @@ impl SimPhone {
             banner_until: None,
             corrected: BTreeSet::new(),
             tools: Vec::new(),
+            native: false,
             sheet: None,
             sheet_acts: 0,
         })
     }
 
-    /// Switches the built-in tools of these groups on (none is on at first).
+    /// Switches the tools of these groups on and the others off, as the owner does under
+    /// Connections in the app (all are off at first). The everyday phone always has the clock,
+    /// which is behind no switch in the app either.
     pub fn turn_on_tools(&mut self, groups: &[String]) -> Result<(), SimError> {
         let all = builtin_tools()?;
         for g in groups {
@@ -482,14 +494,15 @@ impl SimPhone {
                 return Err(SimError::Input(format!("there is no tool group `{g}`")));
             }
         }
-        let on: Vec<SimTool> = all
-            .into_iter()
-            .filter(|t| groups.contains(&t.group))
-            .collect();
+        let is_on = |t: &SimTool| groups.contains(&t.group) || self.native && t.group == CLOCK;
+        let on: Vec<SimTool> = all.into_iter().filter(is_on).collect();
         for t in &on {
             t.check()?;
             if let Some(app) = t.app.as_ref().filter(|a| !self.apps.contains_key(*a)) {
-                return Err(SimError::UnknownApp(app.clone()));
+                let group = &t.group;
+                let why =
+                    format!("the tools of `{group}` need `{app}`, which is not on this phone");
+                return Err(SimError::Input(why));
             }
         }
         self.tools = on;
@@ -509,6 +522,12 @@ impl SimPhone {
         };
         let tool = tool.clone();
         let app = tool.app.clone().unwrap_or_default();
+        if self.native {
+            let mut none = Value::Null;
+            let state = self.apps.get_mut(&app).map(|a| &mut a.state);
+            let answer = native::call(&tool.spec, call, state.unwrap_or(&mut none));
+            return answer.unwrap_or_else(|| failed(format!("{} is not here", tool.spec.name)));
+        }
         let state = |phone: &Self| {
             phone
                 .apps
@@ -853,22 +872,42 @@ impl SimPhone {
         self.apps
             .values()
             .filter(|a| !system.contains(&a.def.id.as_str()))
-            .map(|a| AppInfo::new(a.def.bundle_id.clone(), a.def.name.clone()))
+            .flat_map(|a| {
+                let twin = a.def.twin.as_ref();
+                let twin = twin.map(|t| AppInfo::new(t.bundle_id.clone(), t.name.clone()));
+                let own = AppInfo::new(a.def.bundle_id.clone(), a.def.name.clone());
+                std::iter::once(own).chain(twin)
+            })
             .collect()
     }
 
     /// Brings an app to the front (like tapping its icon).
     pub fn launch(&mut self, id: &str) -> Result<(), SimError> {
-        if !self.apps.contains_key(id) {
+        if self.app_called(id).is_none() {
             return Err(SimError::UnknownApp(id.to_owned()));
         }
         self.bring_to_front(id, &mut Vec::new(), 0);
         Ok(())
     }
 
+    /// The app with this short name or whose twin has it, and whether it is the twin.
+    fn app_called(&self, id: &str) -> Option<(String, bool)> {
+        let is_twin = |a: &&AppRuntime| a.def.twin.as_ref().is_some_and(|t| t.id == id);
+        if self.apps.contains_key(id) {
+            return Some((id.to_owned(), false));
+        }
+        let of = self.apps.values().find(is_twin)?;
+        Some((of.def.id.clone(), true))
+    }
+
     /// The app in front from now on; its `on_launch` effects run the first time.
     fn bring_to_front(&mut self, id: &str, notes: &mut Vec<String>, depth: usize) {
         self.close_menu();
+        let (id, twin) = self.app_called(id).unwrap_or((id.to_owned(), false));
+        let id = id.as_str();
+        if let Some(rt) = self.apps.get_mut(id) {
+            rt.run_as(twin);
+        }
         self.foreground = id.to_owned();
         self.focus = None;
         if self.launched.insert(id.to_owned()) {
@@ -907,7 +946,7 @@ impl SimPhone {
             return SPRINGBOARD_BUNDLE.to_owned();
         }
         self.fg()
-            .map(|a| a.def.bundle_id.clone())
+            .map(|a| a.bundle_id().to_owned())
             .unwrap_or_default()
     }
 
@@ -1006,8 +1045,8 @@ impl SimPhone {
         let system = self.system_alert();
         let name = self
             .fg()
-            .filter(|a| !system && !a.def.name.is_empty())
-            .map(|a| a.def.name.clone());
+            .filter(|a| !system && !a.name().is_empty())
+            .map(|a| a.name().to_owned());
         let mut root = r.root;
         if self.banner_up() && !system {
             root.children.push(ios26::banner_node());
@@ -1035,7 +1074,7 @@ impl SimPhone {
     pub fn snapshot(&self) -> SimSnapshot {
         let (bundle_id, screen, alert) = self.fg().map_or_else(Default::default, |a| {
             (
-                a.def.bundle_id.clone(),
+                a.bundle_id().to_owned(),
                 a.screen_name().to_owned(),
                 a.alert.as_ref().map(|x| x.id.clone()),
             )
@@ -1169,11 +1208,11 @@ impl SimPhone {
             RunnerCommand::TypeText { text, .. } => self.type_text(text, true),
             RunnerCommand::PressKey { key, .. } => self.press_key(*key),
             RunnerCommand::LaunchApp { bundle_id } => {
-                let found = self
-                    .apps
-                    .values()
-                    .find(|a| a.def.bundle_id == *bundle_id)
-                    .map(|a| a.def.id.clone());
+                let found = self.apps.values().find_map(|a| {
+                    let twin = a.def.twin.as_ref().filter(|t| t.bundle_id == *bundle_id);
+                    let own = (a.def.bundle_id == *bundle_id).then_some(&a.def.id);
+                    own.or(twin.map(|t| &t.id)).cloned()
+                });
                 match found {
                     Some(id) => {
                         self.bring_to_front(&id, &mut Vec::new(), 0);
@@ -1779,7 +1818,7 @@ impl SimPhone {
                     set_path(&mut rt.state, &path, number(sum));
                     notes.push(format!("{path} += {}", display(&by)));
                 }
-                Effect::Append { to, value } => {
+                Effect::Append { to, value, by } => {
                     let path = env_text(to, rt);
                     let v = render_json(value, &Env::new().with(scope).with(&rt.state));
                     notes.push(format!("{path} += {}", display(&v)));
@@ -1787,7 +1826,7 @@ impl SimPhone {
                         set_path(&mut rt.state, &path, Value::Array(Vec::new()));
                     }
                     if let Some(Value::Array(a)) = path_mut(&mut rt.state, &path) {
-                        a.push(v);
+                        insert(a, v, by.as_deref());
                     }
                 }
                 Effect::Remove { from, index } => {
@@ -1839,10 +1878,11 @@ impl SimPhone {
                         let v = render_json(value, &Env::new().with(scope).with(&rt.state));
                         inside.insert(name.clone(), v);
                     }
-                    if self.apps.contains_key(target) {
+                    if self.app_called(target).is_some() {
                         notes.push(format!("launched {target}"));
                         self.bring_to_front(target, notes, depth);
-                        self.run_effects(target, then, &Value::Object(inside), notes, depth + 1);
+                        let to = self.foreground.clone();
+                        self.run_effects(&to, then, &Value::Object(inside), notes, depth + 1);
                     } else {
                         notes.push(format!("cannot launch unknown app {target}"));
                     }

@@ -119,7 +119,27 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      # 3. Every UI test class except the probes (probes.yml) and the pictures (below), so a new
+      # 3. The runner started as an app on its own, the way its icon does it on an iPhone. Before
+      #    the UI tests, which take an hour. Until it has passed once it reports and does not fail
+      #    the job. Its folder is its own, because the UI tests empty theirs.
+      - name: Runner started alone (no Xcode around it)
+        id: alone
+        if: always() && steps.build.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 12
+        run: |
+          mkdir -p Shell/build/runner-alone
+          Shell/scripts/runner-alone-sim.sh --out Shell/build/runner-alone 2>&1 | tee Shell/build/runner-alone/said.txt
+
+      - uses: actions/upload-artifact@v6
+        if: always() && steps.alone.outcome != 'skipped'
+        with:
+          name: ios27-runner-alone-${{ github.run_number }}
+          path: Shell/build/runner-alone
+          if-no-files-found: warn
+          retention-days: 14
+
+      # 4. Every UI test class except the probes (probes.yml) and the pictures (below), so a new
       #    test class runs without being listed anywhere.
       - name: UI tests
         id: tests
@@ -138,18 +158,6 @@ jobs:
           --skip-testing JarvisUITests/ScreenGalleryUITests
           --skip-testing JarvisUITests/ScreenGallerySmallUITests
 
-      # The runner started as an app on its own, the way its icon does it on an iPhone. Until it
-      # has passed once it reports and does not fail the job. What it says is kept beside the
-      # pictures: they can be read while the job still runs, its log cannot.
-      - name: Runner started alone (no Xcode around it)
-        id: alone
-        if: always() && steps.build.outcome == 'success'
-        continue-on-error: true
-        timeout-minutes: 12
-        run: |
-          mkdir -p Shell/build/qa
-          Shell/scripts/runner-alone-sim.sh 2>&1 | tee Shell/build/qa/runner-alone.txt
-
       - uses: actions/upload-artifact@v6
         if: always() && steps.tests.outcome != 'skipped'
         with:
@@ -160,7 +168,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      # 4. The pictures: normal text, largest text, bold and more contrast. contact-sheet.html
+      # 5. The pictures: normal text, largest text, bold and more contrast. contact-sheet.html
       #    in the artifact shows them all.
       - name: Pictures of every screen
         id: gallery

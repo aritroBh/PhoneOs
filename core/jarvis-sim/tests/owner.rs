@@ -74,6 +74,8 @@ fn an_order_nobody_asked_for_and_the_opposite_change_are_declined() {
         &[
             tap("Cell:Wi-Fi"),
             tap("Switch:Wi-Fi"),
+            // The first try to undo it is answered without a question ("you turned it off").
+            tap("Switch:Wi-Fi"),
             tap("Switch:Wi-Fi"),
             done("Wi-Fi is off"),
         ],
