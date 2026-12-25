@@ -120,7 +120,7 @@ public final class KeepAlive {
     private var retryAtMs: UInt64 = 0
     private var working = false
     private var workAgain = false
-    private var loop: Task<Void, Never>?
+    private var loop: SteadyBeat?
     private var reader: Task<Void, Never>?
     /// The seconds iOS granted, and when they were asked for.
     private var granted: (id: Int, atMs: UInt64)?
@@ -153,7 +153,6 @@ public final class KeepAlive {
     }
 
     deinit {
-        loop?.cancel()
         reader?.cancel()
     }
 
@@ -287,17 +286,12 @@ public final class KeepAlive {
 
     private func startBeating() {
         guard beats, loop == nil else { return }
-        let every = watch.beat
-        loop = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: every)
-                guard let self, !Task.isCancelled else { return }
+        loop = SteadyBeat(every: watch.beat, on: .main) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
                 self.beat()
                 // Nothing needs it and the session is given back: no timer until next time.
-                if !self.isNeeded, !self.working, self.state == .off {
-                    self.loop = nil
-                    return
-                }
+                if !self.isNeeded, !self.working, self.state == .off { self.loop = nil }
             }
         }
     }

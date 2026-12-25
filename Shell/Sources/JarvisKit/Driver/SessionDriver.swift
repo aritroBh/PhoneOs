@@ -1,3 +1,4 @@
+import Dispatch
 import Foundation
 import JarvisCore
 
@@ -224,7 +225,7 @@ public actor SessionDriver {
 
     private func drive() async -> RunResult {
         let beat = watchForSuspension()
-        defer { beat.cancel() }
+        defer { beat.stop() }
         emit(.started(task))
         var event = Event.start
         var effectCount = 0
@@ -595,19 +596,14 @@ public actor SessionDriver {
 
     /// Calls the watch at its beat while the run goes on, and gives up the IO in flight as
     /// soon as a suspension was noticed (whoever noticed it first).
-    private func watchForSuspension() -> Task<Void, Never> {
+    private func watchForSuspension() -> SteadyBeat {
         let watch = deps.suspension
         watch.start()
         decidedAt = watch.check()
-        return Task { [weak self] in
-            var seen = watch.check().count
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: watch.beat) } catch { return }
-                let count = watch.check().count
-                guard count != seen else { continue }
-                seen = count
-                await self?.giveUpInFlightIO()
-            }
+        let queue = DispatchQueue(label: "jarvis.driver.beat", qos: .userInitiated)
+        return SteadyBeat(every: watch.beat, on: queue) { [weak self] in
+            guard watch.isNews() else { return }
+            Task { await self?.giveUpInFlightIO() }
         }
     }
 

@@ -24,6 +24,8 @@ public final class SuspensionWatch: Sendable {
     private struct State {
         var lastMs: UInt64
         var reading = Reading()
+        /// Suspensions that `isNews()` has told of.
+        var told = 0
     }
 
     /// How often `check()` is called while it matters.
@@ -67,6 +69,18 @@ public final class SuspensionWatch: Sendable {
                 s.reading.totalMs &+= silent
             }
             return s.reading
+        }
+    }
+}
+
+extension SuspensionWatch {
+    /// `check()` for whoever keeps the beat: whether a suspension was noticed since the last
+    /// call, no matter who noticed it first.
+    func isNews() -> Bool {
+        let count = check().count
+        return state.withLock { s in
+            defer { s.told = count }
+            return count != s.told
         }
     }
 }

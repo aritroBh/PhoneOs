@@ -291,6 +291,14 @@ struct DriverSuspensionTests {
         clock.advance(by: .seconds(3_600))
         watch.start()
         #expect(watch.check() == .init(), "the time before the start is nobody's")
+
+        // Whoever beats hears of each one once, also when somebody else noticed it first.
+        watch.start()
+        #expect(!watch.isNews())
+        clock.advance(by: .seconds(60))
+        watch.check()
+        #expect(watch.isNews())
+        #expect(!watch.isNews())
     }
 
     @Test("times in words", arguments: [
