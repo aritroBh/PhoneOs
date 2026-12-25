@@ -13,10 +13,14 @@ mod common;
 
 use common::ios::{capture, fixture};
 use common::*;
-use jarvis_observe::{compact, compact_view, diff, role_name, screen_digest};
+use jarvis_observe::{compact, compact_view, diff, render, role_name, screen_digest, CompactView};
 use jarvis_proto::fixtures::{node, text};
-use jarvis_proto::{Element, Point, Rect, Role, Screen, UiNode};
-use jarvis_safety::{takes_taps, tap_spot, CoveredBy, ScreenTree};
+use jarvis_proto::{
+    Action, CompactScreen, Element, Point, Rect, RiskCategory, Role, Screen, UiNode,
+};
+use jarvis_safety::{
+    classify, control_at, point_is_clear, takes_taps, tap_spot, CoveredBy, ScreenTree,
+};
 
 /// The folders with the same probes' captures: iOS 26.5, and iOS 27.2 (what the phone runs).
 const BOTH_SYSTEMS: [&str; 2] = ["ios26_probes3", "ios27_probes"];
@@ -190,14 +194,7 @@ fn obs3_a_text_holds_no_secret_and_loses_nothing() {
 /// Where a tap on each listed control of `s` lands, or what takes it.
 fn taps(s: &Screen) -> Vec<(Element, Result<Point, String>)> {
     let v = compact_view(s);
-    let tree = ScreenTree {
-        sources: &v.sources,
-        parents: &v.parents,
-        ends: &v.ends,
-        bars: &v.bars,
-        nodes: &v.nodes,
-        inputs: &v.inputs,
-    };
+    let tree = tree_of(&v);
     let name = |c: CoveredBy| match c {
         CoveredBy::Control(i) => v.screen.elements[(i - 1) as usize].label.clone(),
         CoveredBy::Node(i) | CoveredBy::Inner(i) => v
@@ -208,6 +205,7 @@ fn taps(s: &Screen) -> Vec<(Element, Result<Point, String>)> {
             .unwrap_or_default(),
         CoveredBy::Bar(b) => b.name().to_owned(),
         CoveredBy::Keyboard => "the keyboard".to_owned(),
+        CoveredBy::OutOfView => "out of view".to_owned(),
     };
     v.screen
         .elements
@@ -218,6 +216,17 @@ fn taps(s: &Screen) -> Vec<(Element, Result<Point, String>)> {
             (e.clone(), spot.map_err(|c| name(c.by)))
         })
         .collect()
+}
+
+fn tree_of(v: &CompactView) -> ScreenTree<'_> {
+    ScreenTree {
+        sources: &v.sources,
+        parents: &v.parents,
+        ends: &v.ends,
+        bars: &v.bars,
+        nodes: &v.nodes,
+        inputs: &v.inputs,
+    }
 }
 
 /// [`taps`] of the first control called `label`.
@@ -1357,4 +1366,271 @@ fn the_large_title_of_a_bar_does_not_cover_its_back_button() {
             "{name}"
         );
     }
+}
+
+// ---- OBS-7, OBS-17: what a scroll view does not show ----------------------------------------
+
+/// The screens with a table of 320 points and a collection view under it.
+const SHORT_LISTS: [&str; 2] = [
+    "ios26_probes3/p13h-uikit-01-table-trailing-rest-tree",
+    "ios27/p13h-uikit-01-table-trailing-rest",
+];
+/// Where they lie: the table's row 7 shows 2 points of its 53, row 8 nothing.
+const TABLE: Rect = Rect::new(0.0, 148.3, 440.0, 320.0);
+const COLLECTION: Rect = Rect::new(0.0, 476.3, 440.0, 320.0);
+
+/// OBS-7: a row is tapped where its list shows it, or not at all. The tap for "Table row 7"
+/// went 24 points below the end of the table, onto whatever lies there.
+#[test]
+fn obs7_a_row_is_tapped_inside_its_list() {
+    for name in SHORT_LISTS {
+        let s = capture(name);
+        let mut rows = 0;
+        for (e, spot) in taps(&s) {
+            let list = match e.label.split(" row ").next() {
+                Some("Table") => TABLE,
+                Some("Collection") => COLLECTION,
+                _ => continue,
+            };
+            rows += 1;
+            match spot {
+                Ok(at) => assert!(list.contains(at), "{name}: {} at {at:?}", e.label),
+                Err(by) => assert_eq!(by, "out of view", "{name}: {}", e.label),
+            }
+        }
+        assert_eq!(rows, 14, "{name}");
+        for (row, spot) in [
+            ("Table row 6", Ok(Point::new(220.0, 439.8))),
+            ("Table row 7", Err("out of view".to_owned())),
+            ("Table row 8", Err("out of view".to_owned())),
+            ("Collection row 1", Ok(Point::new(220.0, 537.3))),
+            // Half of it shows.
+            ("Collection row 6", Ok(Point::new(220.0, 783.8))),
+        ] {
+            let got = tap(&s, row).map(|p| Point::new(p.x, (p.y * 10.0).round() / 10.0));
+            assert_eq!(got, spot, "{name}: {row}");
+        }
+        let text = render(&compact(&s), u32::MAX);
+        for row in ["Table row 7", "Table row 8"] {
+            let line = format!("Cell \"{row}\" (under the edge of its list: scroll)");
+            assert!(text.contains(&line), "{name}: {text}");
+        }
+    }
+}
+
+/// OBS-7: with a second table under the first, the tap named "Table row 7" landed on the
+/// second one's first row, and that is what the owner saw happen.
+#[test]
+fn obs7_a_list_below_another_gets_its_own_taps() {
+    let s = changed(
+        &capture(SHORT_LISTS[0]),
+        |n| n.children.iter().any(|c| has_id(c, "uikit.table")),
+        |n| {
+            let mut second = n.children[0].clone();
+            edit(&mut second, &mut |n| {
+                n.frame.y += TABLE.height;
+                if let Some(l) = &mut n.label {
+                    *l = l.replace("Table row", "Second row");
+                }
+            });
+            n.children.push(second);
+        },
+    );
+    assert_eq!(tap(&s, "Table row 7"), Err("out of view".to_owned()));
+    let at = tap(&s, "Second row 1").unwrap();
+    assert!(!TABLE.contains(at) && at.y < TABLE.max_y() + 53.0, "{at:?}");
+}
+
+/// An app can draw a row beyond the edge of its list, where the tree says that it does not
+/// show. A model that sees the picture and taps there is asked for what the row does, and not
+/// only for what the button under it does, whether the list shows a part of the row or
+/// nothing.
+#[test]
+fn obs7_a_point_beyond_the_list_is_judged_by_the_row_too() {
+    for name in SHORT_LISTS {
+        // Each point is below the end of the row's list and still on the row.
+        for (row, below) in [("Table row 7", 500.0), ("Collection row 6", 815.0)] {
+            let help = Rect::new(20.0, below - 10.0, 400.0, 20.0);
+            let s = changed(
+                &capture(name),
+                |n| n.label.as_deref() == Some(row),
+                |n| n.label = Some("Delete account".into()),
+            );
+            let s = changed(
+                &s,
+                |n| n.children.iter().any(|c| has_id(c, "uikit.table")),
+                |n| n.children.push(node(Role::Button, "Help", help)),
+            );
+            let y = below / s.size.height;
+            let point = classify(&Action::TapPoint { x: 0.5, y }, &compact(&s), None);
+            assert_eq!(point, RiskCategory::Delete, "{name}: {row}");
+        }
+    }
+}
+
+/// OBS-7: what is out of view keeps its words. The gate reads them in the listing: a price
+/// below the fold of a page that ends above the "Continue" button is one it asks for.
+#[test]
+fn obs7_a_text_below_the_fold_is_still_read_by_the_gate() {
+    // The page ends at 580; its second text lies under the button's area.
+    let page = r(0.0, 62.0, IPHONE_SIZE.width, 518.0);
+    let offer = |then: &str| {
+        compact(&app_screen(vec![
+            UiNode::new(Role::ScrollView, page).with_children(vec![
+                label("Try it for a week", 20.0, 90.0),
+                label(then, 20.0, 590.0),
+            ]),
+            button("Continue", 20.0, 640.0, 300.0, 50.0),
+        ]))
+    };
+    let risk = |c: &CompactScreen| {
+        let element = by_label(c, "Continue").index;
+        classify(&Action::Tap { element }, c, None)
+    };
+    let c = offer("Then $49.99 per week");
+    let shown = render(&c, u32::MAX);
+    assert!(
+        shown.contains("StaticText \"Then $49.99 per week\" (under the edge of its list: scroll)"),
+        "{shown}"
+    );
+    assert_eq!(risk(&c), RiskCategory::Payment);
+    assert_eq!(risk(&offer("Then the next step")), RiskCategory::None);
+}
+
+/// OBS-17: rows scrolled out of their list cover nothing beside it: a button under the table
+/// was refused because of row 7, and the first row of the next list because of row 8. In a
+/// web view too: iOS 27 has the page's groups in the tree above its web view, over the app's
+/// own button.
+#[test]
+fn obs17_what_a_list_does_not_show_covers_nothing() {
+    for name in SHORT_LISTS {
+        // As an app does that makes its rows accessible: the words are the row's own.
+        let labelled = changed(
+            &capture(name),
+            |n| n.role == Role::Cell,
+            |n| n.label = Some(format!("Row at {}", n.frame.y)),
+        );
+        let under = Rect::new(20.0, 474.0, 400.0, 34.0);
+        let s = changed(
+            &labelled,
+            |n| n.children.iter().any(|c| has_id(c, "uikit.table")),
+            |n| n.children.insert(0, node(Role::Button, "Continue", under)),
+        );
+        assert_eq!(tap(&s, "Continue"), Ok(under.center()), "{name}");
+        assert!(tap(&s, "Row at 511.3").is_ok(), "{name}");
+        // Row 6, which shows, still covers what lies under it.
+        let above = Rect::new(20.0, 415.0, 400.0, 18.0);
+        let s = changed(
+            &labelled,
+            |n| n.children.iter().any(|c| has_id(c, "uikit.table")),
+            |n| n.children.insert(0, node(Role::Button, "Continue", above)),
+        );
+        assert_eq!(
+            tap(&s, "Continue"),
+            Err("Row at 413.3".to_owned()),
+            "{name}"
+        );
+    }
+    let s = capture("ios27/p6c-webview-05-form-keyboard");
+    let button = Rect::new(319.0, 116.0, 105.0, 20.0);
+    let at = tap(&s, "Host button 0").unwrap();
+    assert!(button.contains(at), "{at:?}");
+}
+
+/// A menu that opened from a row, or a sheet the tree has inside a list, is drawn over the
+/// list and beyond its edges: it is no part of what the list shows, and covers as before.
+#[test]
+fn obs17_a_menu_in_a_list_reaches_beyond_it() {
+    let over = Rect::new(20.0, 440.0, 400.0, 120.0);
+    let s = changed(
+        &capture(SHORT_LISTS[0]),
+        |n| has_id(n, "uikit.table"),
+        |n| {
+            n.children.push(
+                UiNode::new(Role::Other("Menu".into()), over).with_children(vec![node(
+                    Role::Button,
+                    "Delete",
+                    over,
+                )]),
+            );
+        },
+    );
+    assert_eq!(tap(&s, "Delete"), Ok(over.center()));
+    assert_eq!(tap(&s, "Collection row 1"), Err("Delete".to_owned()));
+}
+
+// ---- Relatives of OBS-22 and OBS-6: a tap on a group, a point on what floats -------------------
+
+/// The photo picker is a group "Photos" around its photos, and its middle is a photo: a tap on
+/// the group chose that photo. The tap lands beside everything listed in it, while a drag may
+/// start anywhere, since it moves the group. A group that is filled by one thing is refused and
+/// names it: an open context menu's "Preview", which is the card that was held.
+#[test]
+fn a_tap_on_a_group_is_no_tap_on_what_is_in_it() {
+    let s = capture("ios26_probes3/p2-pickers-01-photo-picker-tree");
+    let v = compact_view(&s);
+    let tree = tree_of(&v);
+    let group = by_label(&v.screen, "Photos");
+    assert_eq!(group.role, Role::Other("Other".into()));
+    let photo_at = |p: Point| {
+        let mut photos = v.screen.elements.iter().filter(|e| e.role == Role::Image);
+        photos.any(|e| e.frame.contains(p))
+    };
+    let middle = group.frame.center();
+    assert!(photo_at(middle));
+    let at = tap_spot(group, &v.screen, Some(&tree), None).unwrap();
+    assert!(!photo_at(at), "{at:?}");
+    assert!(point_is_clear(middle, group, &v.screen, Some(&tree)).is_ok());
+
+    for name in ["ios26_probes/context_menu", "ios27/fact-c-menus-03"] {
+        let s = capture(name);
+        let v = compact_view(&s);
+        let group = by_label(&v.screen, "Preview");
+        let card = by_label(&v.screen, "Hold for the context menu");
+        let refused = tap_spot(group, &v.screen, Some(&tree_of(&v)), None).unwrap_err();
+        assert_eq!(refused.by, CoveredBy::Control(card.index), "{name}");
+        assert!(tap_spot(card, &v.screen, Some(&tree_of(&v)), None).is_ok());
+    }
+}
+
+/// A row that runs behind Spotlight's field: a point on the field is the field's, wherever the
+/// row behind it is the smaller of the two; a tap on the picture of the screen was refused
+/// there. Beside the field the row has its own points, and where two controls lie over each
+/// other as far as the tree says, neither has them.
+#[test]
+fn a_point_on_what_floats_over_a_row_is_not_the_rows() {
+    let s = capture("ios26_probes/spotlight_settings_134");
+    let at = |s: &Screen, x: f64, y: f64| {
+        let v = compact_view(s);
+        let found = control_at(Point::new(x, y), &v.screen, Some(&tree_of(&v)));
+        found
+            .map(|e| e.map(|e| e.label.clone()))
+            .map_err(|_| "refused")
+    };
+    let row = "Always On Display";
+    let v = compact_view(&s);
+    let field = (v.screen.elements.iter()).find(|e| e.role == Role::TextField);
+    let (field, behind) = (field.unwrap(), by_label(&v.screen, row));
+    assert_eq!(field.label, "Settings");
+    assert!(behind.frame.area() < field.frame.area());
+    // In the middle, and on the words in it, which are nodes of their own.
+    for x in [220.0, 60.0] {
+        assert_eq!(at(&s, x, 610.0), Ok(Some("Settings".to_owned())), "{x}");
+    }
+    assert_eq!(at(&s, 404.0, 606.0), Ok(Some("Clear text".to_owned())));
+    assert_eq!(at(&s, 4.0, 610.0), Ok(Some(row.to_owned())));
+
+    // The same field listed before the page: the page may lie over it.
+    let before = changed(
+        &s,
+        |n| {
+            n.children.len() > 1
+                && holds(n, &Role::CollectionView)
+                && n.children
+                    .last()
+                    .is_some_and(|c| holds(c, &Role::TextField))
+        },
+        |n| n.children.rotate_right(1),
+    );
+    assert_eq!(at(&before, 220.0, 610.0), Err("refused"));
 }

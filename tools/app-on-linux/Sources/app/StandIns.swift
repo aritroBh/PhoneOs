@@ -108,6 +108,11 @@ struct PhoneNetwork: ModelNetworkReading {
     func changes() -> AsyncStream<ModelNetwork> { AsyncStream { _ in } }
 }
 
+extension PhoneHeat {
+    static let changed = Notification.Name("thermalStateDidChange")
+    static var now: PhoneHeat { .nominal }
+}
+
 struct ProcessMemory: ModelMemoryReading {
     func availableBytes() -> Int64? { nil }
     func limitBytes() -> Int64? { nil }

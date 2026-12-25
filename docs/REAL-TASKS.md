@@ -1,6 +1,6 @@
 # Real tasks with a real model in real iOS apps
 
-Status: one whole run on iOS 27.2 is in. 3 of 15 tasks finished; most of the others were stopped by Jarvis, not by the model. The causes are being fixed (`docs/reviews/2026-12-24/real-tasks.md`), then the run is repeated.
+Status: first whole run on 25 December 2026 (iOS 27.2 simulator, Qwen3.5-4B, core `bfe393b`): 3 of 15 tasks finished; the table is below. Most of the others were stopped by Jarvis, not by the model. What stopped them is written down in `docs/reviews/2026-12-24/real-tasks.md` (REAL-1 to REAL-10) and is being fixed; then the run is repeated.
 
 ## What runs
 

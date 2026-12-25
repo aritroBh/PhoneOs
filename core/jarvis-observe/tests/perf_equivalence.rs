@@ -595,16 +595,16 @@ fn the_cover_marker_is_the_tap_refusal() {
                 .lines()
                 .find(|l| l.starts_with(&format!("[{}] ", e.index)))
                 .unwrap_or_else(|| panic!("seed {seed}: no line for [{}]", e.index));
-            let refused = if takes_taps(&e.role) {
-                tap_spot(e, &view.screen, Some(&tree), None).err()
-            } else {
-                None
-            };
+            // A text is marked only when its scroll view does not show it (OBS-7).
+            let refused = tap_spot(e, &view.screen, Some(&tree), None)
+                .err()
+                .filter(|c| takes_taps(&e.role) || c.by == CoveredBy::OutOfView);
             let expect = refused.map(|c| match c.by {
                 CoveredBy::Bar(Bar::Navigation) => CoverKind::NavigationBar,
                 CoveredBy::Bar(Bar::Tab) => CoverKind::TabBar,
                 CoveredBy::Bar(Bar::Tool) => CoverKind::Toolbar,
                 CoveredBy::Keyboard => CoverKind::Keyboard,
+                CoveredBy::OutOfView => CoverKind::OutOfView,
                 _ => CoverKind::Other,
             });
             assert_eq!(
@@ -621,6 +621,7 @@ fn the_cover_marker_is_the_tap_refusal() {
                 CoverKind::Toolbar,
                 CoverKind::Keyboard,
                 CoverKind::Other,
+                CoverKind::OutOfView,
             ]
             .into_iter()
             .find(|k| line.ends_with(cover_marker(*k)));

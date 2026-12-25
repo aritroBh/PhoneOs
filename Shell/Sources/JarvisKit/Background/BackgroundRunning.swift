@@ -38,6 +38,9 @@ public final class BackgroundRunning {
     private let settings: @MainActor () -> JarvisSettings
     private let stopRun: @MainActor () -> Void
     private let workflowNotified: @MainActor () -> Bool
+    private let away: AwayModeController?
+    /// The model on this phone.
+    private let model: (any RunningModel)?
     private let clock: any MonotonicClock
 
     private var tracker = RunActivityTracker()
@@ -51,15 +54,19 @@ public final class BackgroundRunning {
 
     /// `settings`: read at every use, the owner may change them in the middle of a run.
     /// `stopRun`: the app's Stop (the workflow with its task, or the task). `workflowNotified`:
-    /// whether the workflow that ran last had a Notify step carried out. `beats`: whether the
-    /// one-second beat runs by itself (tests drive it).
+    /// whether the workflow that ran last had a Notify step carried out. `model`: hears that the
+    /// microphone is open and that no run goes on, and says when it rests. `away`: is told what
+    /// runs. `beats`: whether the one-second beat runs by itself (tests drive it).
     public init(center: TaskCenter, ports: BackgroundPorts, settings: @escaping @MainActor () -> JarvisSettings,
                 stopRun: @escaping @MainActor () -> Void, workflowNotified: @escaping @MainActor () -> Bool = { false },
+                model: (any RunningModel)? = nil, away: AwayModeController? = nil,
                 clock: any MonotonicClock = SystemMonotonicClock(), beats: Bool = true) {
         self.center = center
+        self.model = model
         self.settings = settings
         self.stopRun = stopRun
         self.workflowNotified = workflowNotified
+        self.away = away
         self.clock = clock
         audio = ports.audio
         notices = OwnerNotices(port: ports.notices)
@@ -78,6 +85,8 @@ public final class BackgroundRunning {
         guard observer == nil else { return }
         observer = center.observe { [weak self] event in self?.taskEvent(event) }
         center.beforeLeaving = { [keepAlive] in await keepAlive.silencePlays() }
+        center.opensItself = { [away] in away?.opensItself() }
+        center.beforeEnding = { [weak self] in await self?.comeBack(after: $0) }
         Task { [audio] in await audio.start() }
         activity.isOn = settings().liveActivity
         activity.start()
@@ -94,7 +103,9 @@ public final class BackgroundRunning {
     // MARK: - What is reported
 
     public func setScene(_ scene: AppScene) {
+        if scene == .background { away?.appWentBehind() }
         keepAlive.setScene(scene)
+        if scene == .background, !center.isBusy { model?.rest() }
         followQuestion()
         guard scene == .front else { return }
         activity.cameToFront()
@@ -146,11 +157,49 @@ public final class BackgroundRunning {
     /// The run that Stop on the Live Activity would stop now.
     public var currentRun: String? { tracker.ended == nil ? tracker.run : nil }
 
+    // MARK: - Back in front
+
+    /// How long Jarvis's own page may take to be in front once it was opened. The end of the run
+    /// is announced then in any case.
+    static let arrival: Duration = .seconds(3)
+
+    /// Brings Jarvis's own page to the front behind a run that has ended, when the result is what
+    /// the owner waits for (`AfterRun`). The run still counts as going on, so Jarvis stays awake for
+    /// it. Whoever hears of the end then finds Jarvis in front: voice may read the answer, and no
+    /// notification tells what is on the screen.
+    private func comeBack(after ending: TaskCenter.Ending) async {
+        guard keepAlive.scene != .front, wantsJarvis(after: ending) else { return }
+        // In a workflow the last app is not known any more: its tasks have ended before.
+        guard await center.coordinator.comeForward(from: tracker.bundleId, settings: settings(), willOpen: { away?.opensItself() })
+        else { return }
+        let deadline = ContinuousClock.now + Self.arrival
+        while keepAlive.scene != .front, ContinuousClock.now < deadline, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    private func wantsJarvis(after ending: TaskCenter.Ending) -> Bool {
+        let isAway = away?.phase == .working
+        switch ending {
+        case .task(let session, let outcome):
+            // Whoever stopped it has the phone in their hand.
+            guard outcome.outcome.status != .cancelled else { return false }
+            return AfterRun.showsJarvis(words: session.text, byVoice: session.origin.isVoice, forAnother: session.origin.isRemote,
+                                        succeeded: outcome.outcome.status == .success, inAwayMode: isAway)
+        case .workflow(let slot, let outcome):
+            guard outcome.status != .cancelled else { return false }
+            return AfterRun.showsJarvis(words: nil, byVoice: slot.origin.isVoice, forAnother: slot.origin.isRemote,
+                                        succeeded: outcome.status == .succeeded, inAwayMode: isAway)
+        }
+    }
+
     // MARK: - Following
 
     private func taskEvent(_ event: TaskCenter.Event) {
         let before = tracker
         tracker.apply(event, maxSteps: Int(settings().clampedMaxSteps))
+        if tracker.run != before.run { away?.runBegan() }
+        if before.ended == nil, tracker.ended != nil { away?.runEnded() }
         if tracker.run != before.run { tell(.started) }
         if before.ended == nil, tracker.ended != nil { endedAtMs = clock.nowMs() }
         if before.ended == nil, let end = tracker.ended.flatMap(OwnerNotice.end) {
@@ -187,11 +236,14 @@ public final class BackgroundRunning {
 
     private func follow() {
         let asking = center.broker.pending != nil
+        if let model { Task { [audio] in model.setMicrophoneOpen(await audio.isListening) } }
+        // The model gives its memory back first, then the sound stops: iOS suspends Jarvis then.
+        if !center.isBusy, keepAlive.scene == .background { model?.rest() }
         keepAlive.set(.run, center.isBusy)
         keepAlive.set(.question, asking)
         keepAlive.set(.unlock, tracker.awaitingUnlock && center.isBusy)
         followQuestion()
-        guard let run = tracker.run, let state = tracker.state(asking: asking, appName: appName) else { return }
+        guard let run = tracker.run, let state = tracker.state(asking: asking, appName: appName, pause: model?.pause) else { return }
         // A stop takes the question away before the run has ended. What the activity showed stays
         // until then: "Working" in between would tell the owner that the stop did not work.
         if center.isStopping, tracker.ended == nil { return }

@@ -54,6 +54,11 @@ struct HeavyUseTests {
         let memory = await coordinator.memorySnapshot()
         #expect(memory.flows.count == 200 && memory.log.count == 100 && memory.approvedApps.count == 8)
         #expect(Set(memory.flows.map(\.id)).count == 200)
+        // They are routines as this version keeps them: there is nothing to clean, and all of them
+        // are on the owner's list with the owner's words.
+        #expect(await coordinator.cleanMemory() == false)
+        let listed = try await coordinator.routines()
+        #expect(listed.count == 200 && listed[0].words.hasPrefix("Order number 199:") && listed[0].steps.count == 8, "\(listed[0])")
         // A routine of the file is one the core replays: the words of its task find it.
         let id = try #require(memory.flows.first { $0.intentKey == HeavyUse.routineKey(3) }?.id)
         #expect(SkillLibrary.learnedFlowIDs(forTasks: [HeavyUse.task(3)], memoryJSON: await coordinator.memoryJSON(), flowIDs: [id]) == [HeavyUse.task(3): id])

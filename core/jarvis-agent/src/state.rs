@@ -236,6 +236,9 @@ pub(crate) struct OwnerWait {
     pub unexpected: bool,
     /// iOS offers no saved entry for this place: the owner is told so.
     pub no_offer: bool,
+    /// What else the owner has to know before they type something secret there (whose page it
+    /// is, whether they asked for this at all); empty when nothing.
+    pub warnings: String,
     /// What ends it.
     pub until: Until,
     /// A sheet is up, or was during this wait.
@@ -700,10 +703,12 @@ pub(crate) enum State {
     },
     /// `Effect::AskUser` is outstanding.
     AwaitingAnswer {
-        /// The question as the owner sees it.
+        /// The question alone, as the history and the prompt keep it.
         question: String,
         /// History description of the question.
         described: String,
+        /// The place said before it (`Session::question_place`).
+        place: Option<String>,
     },
     /// `Effect::AwaitUnlock` is outstanding: the phone is locked.
     AwaitingUnlock {
