@@ -1024,13 +1024,11 @@ fn violation(
         let labelled = n.label.as_deref().is_some_and(|l| !l.trim().is_empty())
             || (!n.secure && n.value.as_deref().is_some_and(|v| !v.trim().is_empty()));
         let later = i >= w.flat[t].end;
-        if labelled && later && !container(&n.role) {
-            if !excused {
-                return Some(format!(
-                    "{p:?} is on labelled content #{i} {:?} {:?} drawn later",
-                    n.role, n.label
-                ));
-            }
+        if labelled && later && !container(&n.role) && !excused {
+            return Some(format!(
+                "{p:?} is on labelled content #{i} {:?} {:?} drawn later",
+                n.role, n.label
+            ));
         }
     }
     None
