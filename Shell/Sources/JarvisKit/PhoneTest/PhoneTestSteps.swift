@@ -499,14 +499,21 @@ extension PhoneTest {
     private func page() async throws {
         keep(PhoneTestReading("open_ms", try await show(.page)))
         // The page was opened by its address, so the runner has to find out by itself which app
-        // that brought to the front.
+        // that brought to the front. A minute: the very first start of Safari showed only its
+        // start page for more than 20 seconds (simulator, iOS 26.5).
         var named: PhoneTestRunner.NamedBy?
-        let there = try await wait(.seconds(20), every: .milliseconds(500)) {
+        let opened = now()
+        let there = try await wait(.seconds(60), every: .milliseconds(500)) {
             let look = try await self.runner.look()
             if look.place == .page || look.place == .other, named == nil { named = look.namedBy }
             return look.place == .page
         }
-        keep(PhoneTestReading("named_by", (named ?? .unknown).word), PhoneTestReading("page_seen", there))
+        keep(
+            PhoneTestReading("named_by", (named ?? .unknown).word), PhoneTestReading("page_seen", there),
+            PhoneTestReading("page_after_ms", there ? seconds(since: opened) * 1_000 : .nan)
+        )
+        // Not seen, but asked for: then the runner does not read what Safari shows.
+        if let asked = ports.pageAsked() { keep(PhoneTestReading("page_asked", asked)) }
         guard there else { throw PhoneTestProblem.notThere }
         _ = try await read { $0.place == .page }
     }

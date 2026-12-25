@@ -21,6 +21,8 @@ final class ListeningPhone {
     let keeper: MicrophoneKeeper<FakeMicrophone>
     let recogniser: KeptRecogniser
     let voice: VoiceService
+    /// iOS lists a call.
+    let isInCall: Shared<Bool>
     private var tenths = 0
 
     static var everywhere: VoiceSettings {
@@ -28,7 +30,8 @@ final class ListeningPhone {
     }
 
     init(_ name: String, _ settings: VoiceSettings = ListeningPhone.everywhere) async throws {
-        let (engine, fallback) = (engine, fallback)
+        let (engine, fallback, isInCall) = (engine, fallback, Shared(false))
+        self.isInCall = isInCall
         app = AppHarness(name, rules: ScriptedOwner.Rules(approve: [.firstUse, .systemSetting], decline: [], yes: true))
         let coordinator = AudioSessionCoordinator(port: audio, clock: clock)
         await coordinator.start()
@@ -37,7 +40,8 @@ final class ListeningPhone {
         voice = VoiceService(
             ports: VoicePorts(recognizer: recogniser, synthesizer: synth,
                               wakeWord: KeywordWakeWord(engine: engine, microphone: keeper, fallback: fallback),
-                              audio: CoordinatedVoiceAudio(coordinator: coordinator), microphone: keeper),
+                              audio: CoordinatedVoiceAudio(coordinator: coordinator), microphone: keeper,
+                              isInCall: { isInCall.now }),
             center: app.center, settings: settings, clock: clock, tickInterval: nil
         )
         voice.notices = OwnerNotices(port: notices)
@@ -95,6 +99,12 @@ final class ListeningPhone {
     }
 
     func callBegins() async throws {
+        isInCall.change { $0 = true }
+        try await isTaken()
+    }
+
+    /// Something has the sound for itself: a call, Siri, a timer that rings.
+    func isTaken() async throws {
         microphone.breaksDown(taken: true)
         audio.interrupt()
         try await until("the call has the microphone") { !self.voice.status.wakeArmed && self.voice.status.interrupted }
@@ -102,6 +112,7 @@ final class ListeningPhone {
 
     /// `resumes`: iOS lets the microphone go on behind another app.
     func callEnds(resumes: Bool = true) async throws {
+        isInCall.change { $0 = false }
         microphone.set { ($0.isTaken, $0.mayComeBack) = (false, resumes) }
         audio.endInterruption(shouldResume: true)
         try await settle()
@@ -443,6 +454,9 @@ struct OneMicrophoneTests {
             let status = phone.voice.status
             let says = status.wakeArmed || status.recognizing || status.keepsMicrophone
             #expect(!phone.dot || says, "\(step) \(told): the dot is on, and Jarvis says that it does not listen")
+            let line = phone.voice.listeningState
+            if case .notListening = line { #expect(!phone.dot, "\(step) \(told): the dot is on, and Control says: \(line.text)") }
+            #expect(!line.hears || phone.dot, "\(step) \(told): the microphone is off, and Control says: \(line.text)")
             #expect(!phone.dot || !locked, "\(step) \(told): on while the phone is locked")
             #expect(!(phone.dot && status.needsOwner), "\(step) \(told)")
             if status.needsOwner { #expect(!phone.audio.now.isActive || status.speaking, "\(step) \(told)") }

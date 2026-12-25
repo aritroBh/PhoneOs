@@ -34,7 +34,6 @@ mod owner;
 mod parser;
 mod profile;
 mod prompt;
-mod question;
 mod reply;
 mod rounds;
 mod schema;
@@ -42,6 +41,7 @@ mod session;
 mod state;
 mod tools;
 pub mod typing;
+mod wording;
 
 /// Gesture geometry (where scrolls and swipes start and end); it lives in `jarvis-safety`
 /// so the classifier reads the very path the command will take.

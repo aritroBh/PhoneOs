@@ -1947,7 +1947,7 @@ impl<'a> Builder<'a> {
             }
         }
         let mut stack = vec![wrapped(view, 4, parts)];
-        if screen.tab_bar && !self.keyboard {
+        if screen.tab_bar && !self.keyboard && self.rt.twin().is_none() {
             stack.push(self.tab_bar());
         }
         stack.push(wrapped(view, 2, Vec::new()));
@@ -2030,11 +2030,7 @@ fn draw(rt: &AppRuntime, focus: Option<&str>, keyboard: bool, found: &[Section])
         } else {
             vec![b.alert_window(def, scope)]
         };
-        let name = if def.system || home {
-            " "
-        } else {
-            rt.def.name.as_str()
-        };
+        let name = if def.system || home { " " } else { rt.name() };
         (name.to_owned(), windows)
     } else if rt.def.id == ELSEWHERE {
         (String::new(), Vec::new())
@@ -2043,7 +2039,7 @@ fn draw(rt: &AppRuntime, focus: Option<&str>, keyboard: bool, found: &[Section])
     } else if home {
         (" ".to_owned(), b.springboard())
     } else {
-        (rt.def.name.clone(), b.windows())
+        (rt.name().to_owned(), b.windows())
     };
     let root = UiNode::new(Role::Application, full())
         .with_label(name)

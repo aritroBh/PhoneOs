@@ -171,6 +171,13 @@ pub enum VoiceEvent {
     },
     /// The owner dismissed the transcript row.
     TranscriptDiscarded,
+    /// "Try it": the owner wants to see whether the wake phrase is heard. While it goes on
+    /// ([`VoiceStatus::trying`]) the phrase is reported ([`VoiceEffect::WakeWordHeard`]), and
+    /// nothing that is heard starts, stops or shows anything, then or later.
+    TryWakeWord {
+        /// Begin (when [`VoiceStatus::can_try`]), or end.
+        on: bool,
+    },
 }
 
 /// Where Jarvis is on the screen, as the shell's scene reports it.
@@ -279,6 +286,12 @@ pub enum VoiceEffect {
     },
     /// What [`VoiceEffect::ListeningFailed`] said is over: Jarvis listens.
     ListeningWorks,
+    /// The wake phrase was heard while the owner tries it.
+    WakeWordHeard {
+        /// Clearly. When not, Jarvis would look for the words in the sound before it listens
+        /// ([`VoiceEvent::WakeDetected`]).
+        sure: bool,
+    },
 }
 
 /// Where a voice exchange stands (for the shell's UI).
@@ -324,4 +337,10 @@ pub struct VoiceStatus {
     /// The wake word is on, nothing listens for it, and nothing will by itself: only when the
     /// owner is back in Jarvis, touches the microphone button or changes the voice settings.
     pub needs_owner: bool,
+    /// The wake word is on, nothing listens for it, and it is tried again by itself soon.
+    pub tries_again: bool,
+    /// The wake word can be tried now ([`VoiceEvent::TryWakeWord`]).
+    pub can_try: bool,
+    /// The owner tries it.
+    pub trying: bool,
 }
