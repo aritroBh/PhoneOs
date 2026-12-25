@@ -18,7 +18,8 @@ pub struct PromptElement {
     pub label: String,
     /// The placeholder, when rendered (only for elements without a value).
     pub placeholder: Option<String>,
-    /// Flags (`focused`, `selected`, `disabled`), without a switch's `on`/`off`.
+    /// Flags (`focused`, `selected`, `disabled`, `back` for the navigation bar's back button),
+    /// without a switch's `on`/`off`.
     pub flags: Vec<String>,
 }
 

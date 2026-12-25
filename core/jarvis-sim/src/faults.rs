@@ -4,6 +4,7 @@
 //! Everything is keyed to counters or the simulated clock, never to randomness, so a run
 //! with the same faults replays exactly.
 
+use jarvis_proto::RiskCategory;
 use serde::{Deserialize, Serialize};
 
 /// One time the phone locks.
@@ -22,6 +23,10 @@ pub struct LockSpec {
     /// Lock instead of answering the n-th effect (0-based): the shell reports
     /// `Event::DeviceLocked` (the lock notification arrived while the effect was pending).
     pub at_effect: Option<usize>,
+    /// Lock instead of answering the first question about this risk (not one about where
+    /// something read may go), whatever came before it: a model takes its own number of steps
+    /// to get there.
+    pub at_confirm: Option<RiskCategory>,
     /// The owner unlocks this long after the lock; `None` leaves the phone locked.
     pub unlock_after_ms: Option<u64>,
 }

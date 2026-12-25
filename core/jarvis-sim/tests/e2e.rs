@@ -43,7 +43,11 @@ fn assert_success(r: &RunReport, ctx: &str) {
 
 /// The rendered screen inside a prompt (after the data-block delimiter).
 fn screen_part(user: &str) -> &str {
-    user.split_once(SCREEN_BLOCK_START).map_or(user, |(_, s)| s)
+    let screen = user.split_once(SCREEN_BLOCK_START).map_or(user, |(_, s)| s);
+    // The last lines repeat the task, which can name what is not on the screen.
+    screen
+        .split_once(SCREEN_BLOCK_END)
+        .map_or(screen, |(s, _)| s)
 }
 
 fn index_of_step(r: &RunReport, f: impl Fn(&str, &str) -> bool) -> usize {

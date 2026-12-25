@@ -8,7 +8,7 @@ App: Jarvis (dev.jarvis.app)
 == login_keyboard
 App: Jarvis (dev.jarvis.app)
 Keyboard: visible
-[1] Button "Playground" @ 20,62 44x44
+[1] Button "Playground" (back) @ 20,62 44x44
 [2] StaticText "Login form" @ 20,120 168x41
 [3] TextField "Username" value="Ada" (focused) @ 40,183 360x22
 [4] SecureTextField "Password" @ 40,236 360x21
@@ -20,7 +20,7 @@ App: Jarvis (dev.jarvis.app)
 … more above; scroll up
 [1] Button "Item 6" @ 20,0 400x24
 [2] Button "Item 7" @ 20,24 400x52
-[3] Button "Playground" @ 20,62 44x44
+[3] Button "Playground" (back) @ 20,62 44x44
 [4] StaticText "Long list" @ 186,74 67x21
 [5] Button "Item 8" @ 20,76 400x52 tap 220,119
 [6] Button "Item 9" @ 20,128 400x52
@@ -82,7 +82,7 @@ App: Safari (com.apple.mobilesafari)
 
 == settings_about
 App: Settings (com.apple.Preferences)
-[1] Button "General" @ 20,62 44x44
+[1] Button "General" (back) @ 20,62 44x44
 [2] StaticText "About" @ 196,74 48x21
 [3] Button "Name, iPhone" @ 40,150 360x20
 [4] Button "iOS Version, 26.5" @ 40,203 342x20
@@ -101,7 +101,7 @@ App: Settings (com.apple.Preferences)
 
 == settings_general
 App: Settings (com.apple.Preferences)
-[1] Button "Settings" @ 20,62 44x44
+[1] Button "Settings" (back) @ 20,62 44x44
 [2] StaticText "General" @ 189,74 62x21
 [3] Cell "General, Manage your overall setup and preferences for iPhone, such as software updates, device language, CarPlay, AirDrop, and more." @ 20,134 400x201
 [4] Button "About" @ 38,382 88x28
@@ -160,7 +160,7 @@ Page 1 of 2 (scroll right for the next page)
 
 == toggles_off
 App: Jarvis (dev.jarvis.app)
-[1] Button "Playground" @ 20,62 44x44
+[1] Button "Playground" (back) @ 20,62 44x44
 [2] StaticText "Toggles" @ 20,120 124x41
 [3] Switch "Show tips" (off) @ 339,183 63x28
 [4] Cell "Tips are off" @ 20,226 400x52

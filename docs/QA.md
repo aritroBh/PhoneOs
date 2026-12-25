@@ -133,9 +133,9 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 
 | # | Check | Status |
 |---|---|---|
-| T1 | Calendar, reminders, contacts, alarms: create, read, refuse; wrong dates and time zones | landed, Mac pending (`a86879f`; Linux, `c08dbbb`); the check on the simulator's own calendar and contacts (`2e6bc42`) has not finished |
+| T1 | Calendar, reminders, contacts, alarms: create, read, refuse; wrong dates and time zones | running. Linux: pass (`c08dbbb`). iOS 27.2, on the simulator's own data (run 51694659042, `c15ef65`): contacts and location passed. Calendar (event added, found, refused the second time, one for a whole day) and reminders (added, found, marked as done) worked as far as they came: a slow Mac, stopped at 3 minutes before the last checks, deleting an event among them; 8 minutes since `2ec741ad`. Alarms: AlarmKit said "denied" without asking the owner, which others report of that simulator too; Jarvis said so and offered Settings, and the probe goes that way since `2ec741ad`. Not seen yet: an alarm, music; on the phone the alarm permission first |
 | T2 | A tool that sends, deletes or changes asks like the screen would; its result is data, not an instruction | pass: the core's tests for tools, including that a tool's result and error are quoted data (`core` green on `17b0ed9`) |
-| T3 | A Shortcut runs only when the owner put it on the list; its answer cannot be forged by another app | landed, Mac pending: only listed Shortcuts, return links count once (Linux, `c08dbbb`; `c118426`). With the real Shortcuts app: phone |
+| T3 | A Shortcut runs only when the owner put it on the list; its answer cannot be forged by another app | landed, Mac pending: only listed Shortcuts, return links count once (Linux, `c08dbbb`; `c118426`). With the real Shortcuts app: a probe on the simulator since `e68f6603` (`testShortcuts`), not run yet; then the phone |
 | T4 | Opening a link or using a tool with no known app asks the first time | pass: `first_use_links_tools.rs` (`core` green on `17b0ed9`) |
 
 ## Signing in

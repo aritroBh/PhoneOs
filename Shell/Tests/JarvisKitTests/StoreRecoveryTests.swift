@@ -305,19 +305,15 @@ struct StorageNoticeTests {
     func savedWithoutALook() async throws {
         let h = AppHarness("history-again")
         defer { h.cleanUp() }
-        // Room for the file of the run as it begins, and for nothing from then on. Counted: a run
-        // on this phone can be over, and its file gone, before anybody has looked for it.
-        let written = Mutex(0)
+        // Room for the file of the run as it begins, and for nothing from then on. Decided at each
+        // write: the whole run can be over, and its file gone, before a test looks once.
+        let running = h.coordinator.paths.running
         h.files.setFault { _, call in
-            guard case .write = call else { return nil }
-            return written.withLock { count in
-                count += 1
-                return count == 1 ? nil : .full
-            }
+            guard case .write = call, names(in: running).contains(where: { !$0.hasPrefix(".") }) else { return nil }
+            return .full
         }
         guard case .success(let task) = h.center.start("Turn off Wi-Fi") else { Issue.record("refused"); return }
         #expect(try await value(of: task, "the task").outcome.status == .success)
-        #expect(!names(in: h.coordinator.paths.running).filter { !$0.hasPrefix(".") }.isEmpty, "there was no room for the run's file")
         let ledger = h.coordinator.ledger
         ledger.saveAgain()
         #expect(ledger.problem != nil, "there is still no room")

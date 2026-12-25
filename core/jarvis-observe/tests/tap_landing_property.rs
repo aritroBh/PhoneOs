@@ -16,7 +16,9 @@
 //! rule ([`jarvis_safety::tap_spot`]) returns a point p, an oracle written here, from the
 //! raw tree and without the rule's helpers, checks that:
 //!
-//! * p lies inside T's listed frame and on the screen;
+//! * p lies inside T's listed frame and on the screen, and between the top and the bottom of
+//!   every scroll view around T; what lies above or below those edges covers nothing, and a
+//!   target refused as out of view shows less than 24 points of itself (OBS-7, OBS-17);
 //! * no other node that takes taps and is not T or T's ancestor contains p (T's own refined
 //!   inner control — the same role, holding T's frame — excepted), and no labelled content
 //!   drawn after T does, and nothing of the keyboard does;
@@ -50,7 +52,7 @@
 use jarvis_observe::compact_view;
 use jarvis_proto::fixtures::{node, screen, text};
 use jarvis_proto::{Rect, Role, Screen, UiNode};
-use jarvis_safety::{tap_spot, ScreenTree};
+use jarvis_safety::{tap_spot, CoveredBy, ScreenTree};
 
 /// Screens checked by default (about 15 s in a debug build); `TAP_SCREENS` overrides.
 const DEFAULT_SCREENS: u64 = 50_000;
@@ -602,6 +604,17 @@ fn clip(f: Rect) -> Option<Rect> {
     f.intersection(&Rect::new(0.0, 0.0, sw(), sh()))
 }
 
+/// The part of raw node `i`'s frame that the screen and the scroll views around it show.
+fn part_shown(w: &World<'_>, i: usize) -> Option<Rect> {
+    clip(w.flat[i].node.frame).and_then(|f| between(f, w.band[i]))
+}
+
+/// The part of `f` between two heights.
+fn between(f: Rect, (from, to): (f64, f64)) -> Option<Rect> {
+    let (y, bottom) = (f.y.max(from), f.max_y().min(to));
+    (bottom > y).then(|| Rect::new(f.x, y, f.width, bottom - y))
+}
+
 fn holds(outer: &Rect, inner: &Rect) -> bool {
     inner.x >= outer.x - 1.0
         && inner.y >= outer.y - 1.0
@@ -621,6 +634,9 @@ struct World<'a> {
     bars: Vec<(usize, Rect, bool)>,
     /// Those of them that float in a container as tall as the screen (iOS 27).
     floating: Vec<(usize, Rect)>,
+    /// Between which heights the scroll views around each node show it. A menu or a sheet is
+    /// not in them.
+    band: Vec<(f64, f64)>,
 }
 
 fn world(s: &Screen) -> World<'_> {
@@ -660,6 +676,18 @@ fn world(s: &Screen) -> World<'_> {
                 }
             }
         }
+    }
+    let uncut = (f64::NEG_INFINITY, f64::INFINITY);
+    let mut band = vec![uncut; n];
+    for i in 1..n {
+        let above = flat[i].parent.unwrap();
+        let (from, to) = band[above];
+        let edges = clip(flat[above].node.frame).filter(|_| scroller(&flat[above].node.role));
+        band[i] = match edges {
+            _ if modal(&flat[i].node.role) => uncut,
+            Some(f) => (from.max(f.y), to.min(f.max_y())),
+            None => (from, to),
+        };
     }
     // The keyboard's top, for "shown".
     let kb_top = if alert.is_some() {
@@ -738,6 +766,7 @@ fn world(s: &Screen) -> World<'_> {
         keyboard,
         bars,
         floating,
+        band,
     }
 }
 
@@ -789,7 +818,7 @@ fn scrolled_under(w: &World<'_>, n: usize, b: (usize, Rect, bool)) -> Vec<usize>
             let s = w.flat[a].node;
             scroller(&s.role)
                 && w.drawn[a]
-                && clip(s.frame)
+                && part_shown(w, a)
                     .is_some_and(|f| f.width >= 0.9 * sw() && f.height >= 2.0 * bf.height)
                 && (!bottom || (a < bi && !inside(&w.flat, bi, a)))
         })
@@ -822,7 +851,7 @@ fn floats_over(w: &World<'_>, t: usize, n: usize) -> bool {
     let anc = ancestors(&w.flat, n);
     let role = |i: usize| &w.flat[i].node.role;
     let page = |i: usize| {
-        let on_screen = clip(w.flat[i].node.frame);
+        let on_screen = part_shown(w, i);
         let web = ancestors(&w.flat, i)
             .into_iter()
             .any(|a| name(role(a)) == "webview");
@@ -863,6 +892,12 @@ fn violation(
     if !tf.contains(p) || p.x < 0.0 || p.y < 0.0 || p.x > sw() || p.y > sh() {
         return Some(format!("{p:?} outside the target {tf:?} or the screen"));
     }
+    let (from, to) = w.band[t];
+    if p.y < from - 1.0 || p.y > to + 1.0 {
+        return Some(format!(
+            "{p:?} is not between {from} and {to}, where its list shows it"
+        ));
+    }
     let home = w
         .bars
         .iter()
@@ -891,7 +926,7 @@ fn violation(
             }
             continue;
         }
-        if !clip(n.frame).is_some_and(|f| f.contains(p)) {
+        if !part_shown(w, i).is_some_and(|f| f.contains(p)) {
             continue;
         }
         let mut why = excuse(w, i, home);
@@ -985,6 +1020,9 @@ struct Tally {
     gap_screens: usize,
     /// Controls of a page under the point of a control that floats over it (OBS-6).
     floats: usize,
+    /// Controls their scroll view does not show (OBS-7), and those it shows a part of.
+    out_of_view: usize,
+    cut: usize,
     /// Screens of other sizes than iPhone portrait.
     other_sizes: usize,
     /// Points inside iOS 27's floating bars.
@@ -1019,6 +1057,7 @@ fn check(seed: u64, tally: &mut Tally) {
         match spot(e, &view.screen, &tree) {
             Ok(p) => {
                 tally.points += 1;
+                tally.cut += usize::from(part_shown(&w, t) != clip(w.flat[t].node.frame));
                 if let Some((bi, _, _)) = w
                     .bars
                     .iter()
@@ -1046,7 +1085,20 @@ fn check(seed: u64, tally: &mut Tally) {
                     );
                 }
             }
-            Err(_) => tally.refused += 1,
+            Err(c) => {
+                tally.refused += 1;
+                if c.by == CoveredBy::OutOfView {
+                    tally.out_of_view += 1;
+                    let part = between(e.frame, w.band[t]);
+                    assert!(
+                        part.is_none_or(|f| f.width < 24.0 || f.height < 24.0),
+                        "seed {seed}: [{}] {:?} shows {part:?} of {:?}",
+                        e.index,
+                        e.label,
+                        e.frame
+                    );
+                }
+            }
         }
     }
     if tally.known_gap > gap_before {
@@ -1081,7 +1133,8 @@ fn every_tap_point_lands_on_its_control_alone() {
         "{screens} screens ({} landscape or iPad): {} controls, {} points ({} inside their \
          bar, {} of them iOS 27's floating ones; {} moved up, clear of such a bar), {} refused; \
          the known gap (an overlay's page-sized scroller under a bar) let {} nodes through on \
-         {} screens; {} controls of a page lay under a point of what floats over it",
+         {} screens; {} controls of a page lay under a point of what floats over it; {} \
+         controls were out of view, {} cut at the edge of their list",
         tally.other_sizes,
         tally.controls,
         tally.points,
@@ -1091,11 +1144,14 @@ fn every_tap_point_lands_on_its_control_alone() {
         tally.refused,
         tally.known_gap,
         tally.gap_screens,
-        tally.floats
+        tally.floats,
+        tally.out_of_view,
+        tally.cut
     );
     assert!(tally.points > tally.refused && tally.in_bars > 0 && tally.refused > 0);
     assert!(tally.other_sizes > 0 && tally.known_gap > 0 && tally.in_floating > 0);
     assert!(tally.kept_clear > 0 && tally.floats > 0);
+    assert!(tally.out_of_view > 0 && tally.cut > 0);
 }
 
 /// The converse: where nothing overlaps (a grid of controls, no bars, no keyboard, no
