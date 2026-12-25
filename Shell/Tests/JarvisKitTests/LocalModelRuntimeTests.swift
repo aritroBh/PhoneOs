@@ -51,12 +51,19 @@ struct LocalModelProviderTests {
                                                    temperature: 0, seed: 0)])
         let open = try #require(h.engine.state.withLock { $0.opens.first })
         #expect(open.path == h.model.file.path)
-        #expect(open.options == LocalModelOptions(contextTokens: 6_400, threads: 0, template: .chatMl))
+        #expect(open.options == LocalModelOptions(contextTokens: 4_608, threads: 0, template: .chatMl))
+
+        // What was said before reaches it too: it goes on from there.
+        var next = JarvisKitTests.request("MORE")
+        next.turns = [ChatTurn(user: "USER", reply: "reply")]
+        _ = try await provider.generate(next)
+        #expect(h.engine.requests.last?.turns == next.turns)
+        #expect(h.engine.requests.last?.user == "MORE")
 
         var withImage = JarvisKitTests.request()
         withImage.image = ImageRef(id: "shot", width: 1, height: 1)
         await #expect(throws: ModelError.visionUnsupported) { _ = try await provider.generate(withImage) }
-        #expect(h.engine.requests.count == 1)
+        #expect(h.engine.requests.count == 2)
     }
 
     /// TIME-3: whoever waits for the model hears that it works, also while it still does what

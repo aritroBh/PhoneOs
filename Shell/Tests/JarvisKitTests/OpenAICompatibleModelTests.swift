@@ -88,6 +88,27 @@ struct OpenAICompatibleModelTests {
         #expect(body["grammar"] == nil, "schema mode sends no grammar")
     }
 
+    @Test("what was said before goes along, word for word and in order, before the new user part")
+    func conversation() async throws {
+        let server = try StubHTTPServer { _ in completion("x") }
+        defer { server.stop() }
+        var asked = request()
+        asked.turns = [
+            ChatTurn(user: "first\n<<<SCREEN_DATA>>>", reply: #"{"action":"tap", "element":3}"#),
+            ChatTurn(user: "second", reply: "  not JSON\n"),
+        ]
+        _ = try await model(server).generate(asked)
+        let body = try #require(try server.requests.first?.json())
+        #expect(body["messages"] == [
+            ["role": "system", "content": "SYSTEM"],
+            ["role": "user", "content": "first\n<<<SCREEN_DATA>>>"],
+            ["role": "assistant", "content": #"{"action":"tap", "element":3}"#],
+            ["role": "user", "content": "second"],
+            ["role": "assistant", "content": "  not JSON\n"],
+            ["role": "user", "content": "USER"],
+        ])
+    }
+
     /// llama.cpp makes a model write its reply in the order in which the schema's keys stand,
     /// so the server must get the core's own text. A copy with sorted keys makes the model
     /// choose its action before it has thought.

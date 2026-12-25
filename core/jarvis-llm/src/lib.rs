@@ -1,8 +1,8 @@
 //! The engine that runs a language model inside the Jarvis app.
 //!
 //! [`LocalModel`] opens one model file and answers one request at a time. A request is what
-//! the core asks for at every step: a system prompt that is identical at every step, a user
-//! part, and the grammar the reply must follow.
+//! the core asks for at every step: a system prompt that is identical at every step, what was
+//! said before, a user part, and the grammar the reply must follow.
 //!
 //! * The system prompt is evaluated once and reused at every later step (`engine.rs`).
 //! * The reply follows the grammar and ends when the grammar is complete (`sampler.rs`).
@@ -63,5 +63,5 @@ pub use calls::Beat;
 pub use model::{built_in, LocalModel};
 pub use types::{
     CpuLimit, CpuScope, LlmError, MemoryNeed, ModelInfo, ModelOptions, Phase, PrefixReuse,
-    Progress, Reply, Request, Stop, Template,
+    Progress, Reply, Request, Stop, Template, Turn,
 };

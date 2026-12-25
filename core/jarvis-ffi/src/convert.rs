@@ -913,6 +913,7 @@ impl From<p::ModelRequest> for ModelRequest {
     fn from(v: p::ModelRequest) -> Self {
         let p::ModelRequest {
             system,
+            turns,
             user,
             image,
             marks,
@@ -930,7 +931,22 @@ impl From<p::ModelRequest> for ModelRequest {
             grammar,
             json_schema,
             kind: kind.into(),
+            turns: turns.into_iter().map(Into::into).collect(),
         }
+    }
+}
+
+impl From<p::ChatTurn> for ChatTurn {
+    fn from(v: p::ChatTurn) -> Self {
+        let p::ChatTurn { user, reply } = v;
+        ChatTurn { user, reply }
+    }
+}
+
+impl From<ChatTurn> for p::ChatTurn {
+    fn from(v: ChatTurn) -> Self {
+        let ChatTurn { user, reply } = v;
+        p::ChatTurn { user, reply }
     }
 }
 
@@ -945,9 +961,11 @@ impl From<ModelRequest> for p::ModelRequest {
             grammar,
             json_schema,
             kind,
+            turns,
         } = v;
         p::ModelRequest {
             system,
+            turns: turns.into_iter().map(Into::into).collect(),
             user,
             image: image.map(Into::into),
             marks: marks.into_iter().map(Into::into).collect(),
@@ -1387,6 +1405,7 @@ impl From<p::ConfirmTarget> for ConfirmTarget {
             frame,
             point,
             digest,
+            row,
         } = v;
         ConfirmTarget {
             element,
@@ -1394,6 +1413,7 @@ impl From<p::ConfirmTarget> for ConfirmTarget {
             frame: frame.map(Into::into),
             point: point.map(Into::into),
             digest,
+            row,
         }
     }
 }
@@ -1406,6 +1426,7 @@ impl From<ConfirmTarget> for p::ConfirmTarget {
             frame,
             point,
             digest,
+            row,
         } = v;
         p::ConfirmTarget {
             element,
@@ -1413,6 +1434,7 @@ impl From<ConfirmTarget> for p::ConfirmTarget {
             frame: frame.map(Into::into),
             point: point.map(Into::into),
             digest,
+            row,
         }
     }
 }

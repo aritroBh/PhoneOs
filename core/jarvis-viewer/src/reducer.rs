@@ -88,7 +88,8 @@ pub enum Update {
         /// The task id.
         task_id: String,
     },
-    /// The user part of a model request (what the model is shown).
+    /// The user parts of a model request's conversation, one after the other (what the model
+    /// is shown), see [`prompt_elements`].
     Prompt(String),
     /// The core asked for `effect`; `number` counts effects from 1.
     Effect {

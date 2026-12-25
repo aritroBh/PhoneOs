@@ -80,6 +80,7 @@ fn in_the_background_the_model_keeps_to_the_limit() {
     )
     .unwrap();
     let request = |start: &str| Request {
+        turns: Vec::new(),
         // Another start each time, so that all of it has to be evaluated.
         system: format!(
             "{start}. {}",

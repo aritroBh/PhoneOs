@@ -166,7 +166,7 @@ struct LiveViewModelTests {
         let request = ConfirmRequest(category: .delete, summary: "Delete", app: "com.apple.mobilemail", phoneOnly: false)
         var events = tapRun(3)
         events += [
-            .prompt("<<<SCREEN_DATA>>>\nApp: Mail (com.apple.mobilemail)\n<<<END_SCREEN_DATA>>>"),
+            .prompt(["<<<SCREEN_DATA>>>\nApp: Mail (com.apple.mobilemail)\n<<<END_SCREEN_DATA>>>"]),
             .reply("{}"),
             .update(.confirmationPending(request)),
             .update(.questionPending("Which one?")),

@@ -348,7 +348,7 @@ public final class LocalModelProvider: ModelProvider, PromptWarming {
         guard request.image == nil else { throw ModelError.visionUnsupported }
         // Temperature 0, the likeliest token each time: the same screen gives the same action.
         let asked = LocalRequest(system: request.system, user: request.user, grammar: request.grammar,
-                                 maxReplyTokens: request.maxTokens, temperature: 0, seed: 0)
+                                 maxReplyTokens: request.maxTokens, temperature: 0, seed: 0, turns: request.turns)
         do {
             return try await runtime.call(lease) { try $0.generate(request: asked) }
         } catch let error as LocalModelError {

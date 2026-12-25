@@ -27,6 +27,7 @@ use jarvis_llm as l;
 
 use crate::error::JarvisError;
 use crate::guard::guarded;
+use crate::types::ChatTurn;
 
 /// How the system and user texts are wrapped into the prompt the model was trained on.
 // New cases go last: UniFFI encodes variants by position.
@@ -89,8 +90,8 @@ pub struct LocalModelMemory {
 pub enum PrefixReuse {
     /// Everything up to the first token that differs is kept.
     Truncate,
-    /// The state after the system prompt is saved once and restored for each call
-    /// (recurrent, hybrid and sliding-window models).
+    /// The state after the system prompt is saved once and restored for each call that does not
+    /// go on from the last one (recurrent, hybrid and sliding-window models).
     SavedState,
 }
 
@@ -184,6 +185,10 @@ pub struct LocalRequest {
     pub temperature: f32,
     /// Seed of the sampler, used when the temperature is above 0.
     pub seed: u64,
+    /// What was said before in this conversation, oldest first (`ModelRequest.turns`): it is
+    /// not evaluated again.
+    #[uniffi(default = [])]
+    pub turns: Vec<ChatTurn>,
 }
 
 /// Why the reply ended.
@@ -508,8 +513,13 @@ impl From<l::ModelInfo> for LocalModelInfo {
 
 impl From<LocalRequest> for l::Request {
     fn from(r: LocalRequest) -> Self {
+        let turn = |t: ChatTurn| l::Turn {
+            user: t.user,
+            reply: t.reply,
+        };
         Self {
             system: r.system,
+            turns: r.turns.into_iter().map(turn).collect(),
             user: r.user,
             grammar: r.grammar,
             max_reply_tokens: r.max_reply_tokens,

@@ -20,6 +20,14 @@ struct PlaygroundView: View {
     @State private var path: [Route] = []
 
     var body: some View {
+        if let page = ReadingPage.current {
+            ReadingFixture(page: page).ignoresSafeArea()
+        } else {
+            index
+        }
+    }
+
+    private var index: some View {
         NavigationStack(path: $path) {
             List {
                 fixture("Login form", .login, "playground.login")

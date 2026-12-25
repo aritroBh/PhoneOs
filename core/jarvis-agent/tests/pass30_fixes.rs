@@ -154,7 +154,7 @@ fn a_tree_past_the_one_depth_bound_is_an_incomplete_screen() {
 }
 
 /// Pass 30 (M1): the render budget hides elements from the model only — the gate still sees
-/// them. A "Delete account" button the prompt does not list (a 1,024-token budget over 600
+/// them. A "Delete account" button the prompt does not list (a 1,280-token window over 600
 /// rows): a `tap_point` on it is refused while the owner denies `Delete` (nothing is sent,
 /// nothing asked), and asked as a delete when the owner does not.
 #[test]
@@ -176,7 +176,7 @@ fn the_render_budget_hides_nothing_from_the_gate() {
         let mut c = vision_config();
         // Before: 1,024. The fixed part of the prompt with the rules for pictures leaves that
         // window no room for a screen any more, and nothing would be asked of the model.
-        c.model.context_tokens = 1_280;
+        c.model.context_tokens = 1_536;
         if deny {
             c.policy.deny_categories = vec![RiskCategory::Delete, RiskCategory::AccountChange];
         }
@@ -243,7 +243,7 @@ fn the_render_budget_hides_no_money_from_the_gate() {
         .unwrap()
         .index;
     let mut c = config();
-    c.model.context_tokens = 1_024;
+    c.model.context_tokens = 1_536;
     let r = run(
         c,
         "Send it",

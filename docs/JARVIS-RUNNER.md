@@ -74,6 +74,15 @@ nonce = direction (0x43 c→s, 0x53 s→c) || 0 0 0 || counter     aad = "JRUN" 
   - A look that took too long is not made again: the next request for the same look gets the answer of the first when it comes. Nothing was done on the phone in between, so it is as good as that of any slow look.
   - Directly before every event, in the same step on the main thread, the runner takes the command's `GesturePermit`. The server gives the permit up when the command's time is over or its client is gone. Whoever comes first decides, so there is no moment in between: a command without an event is reported as not carried out and never is, and one that had begun as `unanswered`: it may have happened, and Jarvis looks before anything else.
   - The server reads the connection while it carries a request out, so it learns at once when the client is gone (Stop, Jarvis closed), and gives up what that one asked for.
+- **How a screen is read** (`BoundedReader`; `DirectTree` asks XCTest). `XCUIElement.snapshot()` asks for the whole tree at once. It knows no time limit, and it fails on a page nested deeper than about 56 to 64 levels (`docs/research/iphone/what-it-means.md`, 1.3 and 1.7). So the runner asks XCTest's accessibility client itself, by a private method, for eight facts about each element.
+  - One request goes 56 levels deep, brings at most 50 children of an element, and ends after 5 s (20 s for the first tree after a start). An app that refuses so many levels is asked for 40, 24 and 12; what worked is remembered.
+  - XCTest does not say where it cut. So an element on the last level is asked again, and so is one that has as many children as were asked for: first with 200; then a list for its cells on the screen, anything else with 2000. What is on the screen comes first. Further requests end after 5 s or 100 of them.
+  - What was not read in the end is marked, and the core treats the screen as incomplete.
+  - The names in the request are Apple's and can change. The first answer is compared with `snapshot()`, on SpringBoard. When a kind of fact is missing, or the method is, the runner reads with `snapshot()` as before, and the notes of the look say so.
+- **An app that hangs** (`HungApp`). Its tree does not come within the 5 s. The runner is free after that, and SpringBoard can be read while the app hangs.
+  - Jarvis hears which app does not answer and since when, and looks again. After 20 s the runner goes to the Home Screen, within the same look: the core ends a task after four looks in a row that failed. When that brings no tree either, it opens Settings past XCTest (`WayOut`). Then only the owner can help.
+  - An app that is just starting is asked again every 250 ms for 5 s.
+  - A call that hangs in XCTest itself for 25 s (Jarvis has given up on it 9 s before) gets the same help from another thread (`RunnerCalls`, `PhoneRunner.leaveHungApp`). *Device check: whether iOS lets the runner open an app that way, and whether the call then comes back.*
 - **Deadlines** (`JarvisRunnerTiming`, derived from `DriverConfiguration()`; a test asserts the order): server 16 s < client 18 s < driver 20 s, for reads and for commands (a `wait` adds its own duration on both runner layers). The driver's deadlines are unchanged. Connecting takes at most 5 s, inside the client's deadline; when it took long, the server answers earlier than its 16 s, so that its answer still comes before the client gives up.
 - **Who is served.** One client: the connection that proved the key last. Only Jarvis has the key and it has one client, so a second connection with the key is Jarvis started anew, or Jarvis after it gave the first one up; the first one is closed. Connections without the key wait beside the client, 8 at most (`RunnerServer.maxUnproven`) and each for 5 s at most; one more closes the oldest. So a program that only connects keeps nobody out. (Until 2026-12-24 whoever connected first had the one place, and Jarvis was turned away.) A connection that already knows its peer closed it (`isKnownClosed`) does not count. Each connection has a number, so a serving task that ends late never closes or reports a newer one.
 - **Idle connections.** The server closes an authenticated connection with no request for 120 s (`serverIdle`). An active run talks to the runner every few seconds (lock watch every 3 s, unlock polls every 2 s), and the client replaces a connection it has not used for 100 s before using it, so the server's cut never meets a request in normal use; an idle or paused app simply connects again. The idle check runs on the server's injected clock (`checkIdle()`), so tests move a clock instead of waiting. A connect that completes after the client gave up closes its own stream at once.
@@ -170,9 +179,10 @@ Nothing starts the runner again but the owner: neither app has code for it, and 
 
 **What is on the screen is not kept.** XCTest films UI tests by default. The runner turns that off before the first test, and its own log holds kinds of events only.
 
-**What XCTest does by itself.** Two things that Jarvis cannot use (`docs/research/iphone/what-it-means.md`, 1.4 and 1.5). The runner switches both off for its own calls (`XCTestHabits`: private methods, each looked up by name and compared with the form it is written for; one that is missing changes nothing and is named in the notes of a look).
+**What XCTest does by itself.** Three things that Jarvis cannot use (`docs/research/iphone/what-it-means.md`, 1.4 and 1.5). The runner changes them for its own calls (`XCTestHabits`: private methods, each looked up by name and compared with the form it is written for; one that is missing changes nothing and is named in the notes of a look).
 
 - It answers an alert that is in the way of a touch, with the alert's cancel or default button. An alert that came up between the runner's last check and the touch would be answered without the owner. Now it stays, and the next look finds it.
+- It waits 30 s for the answer to a question about an element. For the runner's own questions 10 s.
 - It waits for the app to be idle before and after every touch and before every question, up to a minute. A tap with the keyboard up took 26 s that way, and one that still waited there when Jarvis gave up landed later. The runner waits itself, before the look that follows a command (`StillScreen`): until pictures of the screen, taken every 150 ms and made as small as 32 × 64 fields of brightness, have shown no movement for 0.6 s, at most 2 s. They are compared and forgotten.
 
 **Left as it is:** a third app can take the port, or crowd it. Then Jarvis has no runner and says so (section 4, denial of service).
@@ -207,16 +217,16 @@ Point 18 is a rule for the workflows: the Xcode that builds the packages must no
 
 Proven here:
 
-- Rust: 33 new tests, plus 19 review probes and 7 expiry tests (twenty-first review).
-- Shell, Swift Testing on Linux: 15 new tests over in-memory pipes with the real core channels, plus 11 for the twenty-first review (runner-side stale check, timeouts, leaked connections, idle timeout, expiry), plus 38 for the runner that starts by itself (leaving the front, order of the start, a kept key and a lost one, a running task left alone, a taken port, a port the system closed, an unknown installation, a permission iOS took away, the statuses, finding it again).
-- `cargo check` for `aarch64-apple-ios`.
-- The Swift smoke test of the bindings.
+- Rust, `core/jarvis-runner`: the handshake against known answers computed apart from this code, every length and kind of a refused frame, both keys, the launch key used twice or too late, expiry, a peer that does not know the key.
+- Swift on Linux, over in-memory pipes with the real core channels: the server and the client (time limits, strangers on the port, a phone that is busy, a connection lost at every step), and the runner that starts by itself (leaving the front, order of the start, a kept key and a lost one, a running task left alone, a taken port, a port the system closed, an unknown installation, a permission iOS took away, the statuses, finding it again).
+- `cargo check` for `aarch64-apple-ios`, and the Swift smoke test of the bindings.
+- On a Mac: both apps compile for an iPhone with Xcode 26 and 27, unsigned, and their packages pass `Shell/scripts/check-packages.py`: right ids, signatures a signing tool can replace, no test libraries inside, search paths into the disk image.
 - Simulator: `JarvisRunnerLoopbackTests` (both ends in one process).
 
 Not proven:
 
 - **Not run on a phone.** Nothing.
-- Written on 2026-12-24 and not run when this was written: `RunnerHandoverTests` and `Shell/scripts/runner-alone-sim.sh` (simulator). The newest `ios` and `ios27` runs say how they went.
+- Simulator, the two apps apart: `RunnerHandoverTests` and `Shell/scripts/runner-alone-sim.sh`. Their first run (iOS 27, 2026-12-24) failed: Jarvis called a runner it had no key for "Not running" instead of "Not started yet", and the runner ended at once because Xcode 27 no longer puts Apple's test libraries into it, which a simulator, unlike an iPhone, does not have either. Both are changed; the newest `ios` and `ios27` runs say whether that was all.
 
 Device spikes, numbered R1 to R5 so they do not collide with PLAN.md's S1 to S8. The phone test (`docs/PHONE-TEST.md`) measures R1 but for the restart, R2 (a) and (d), and R3 by itself:
 

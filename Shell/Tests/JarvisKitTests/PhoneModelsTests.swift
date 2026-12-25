@@ -314,13 +314,13 @@ struct AppleModelTests {
         // models: see `LocalModelCatalogTests.window`.
         let planned = AppleModelProblem.plannedTokens(of: 4_096)
         // In typed steps: as one expression inside #expect, the Mac's compiler gives up on it.
-        let screens: Double = Double(planned) - 256 - 573
-        let tokens: Double = screens * 1.63 + 628 + 256
+        let prompt: Double = Double(planned) - 256
+        let tokens: Double = prompt * 1.2 + 256
         #expect(tokens <= 4_096)
         // The core works with that: its fixed prompt and the reply take a small part of it.
         let request = ModelCapabilities(contextTokens: planned, supportsVision: false, constrainedDecoding: .jsonSchema)
         #expect(try request.modelProfile().contextTokens == planned)
-        #expect(try systemPrompt().utf8.count / 4 + 256 < Int(planned) / 2)
+        #expect(try systemPrompt().utf8.count / 3 + 256 < Int(planned) / 2)
     }
 
     @Test("every reason is one sentence for the owner")
@@ -408,9 +408,9 @@ struct GuidedSchemaTests {
 struct ModelTaskTests {
     /// Reads the demo phone's screen like a model and turns Wi-Fi off.
     private nonisolated static let wifiOff: FakeEngine.Answer = { request in
-        let screen = PromptScreen(prompt: request.user)
+        let screen = PromptScreen(conversation: request.turns.map(\.user) + [request.user])
         if let sw = ElementQuery("Wi-Fi", match: .exact, roles: ["Switch"], isOn: true).find(in: screen) { return tapJSON(sw.index) }
-        if let cell = elementIndex(request.user, role: "Cell", label: "Wi-Fi") { return tapJSON(cell) }
+        if let cell = screen.elements.first(where: { $0.role == "Cell" && $0.label.hasPrefix("Wi-Fi") }) { return tapJSON(cell.index) }
         return doneJSON
     }
 
