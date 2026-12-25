@@ -32,6 +32,9 @@ struct GalleryStates {
     var demoSlow = false
     /// `-jarvis-demo-stays-locked`: the demo phone never unlocks, so a run gives up waiting.
     var demoStaysLocked = false
+    /// `-jarvis-demo-owner-step`: the demo phone's first tap brings up a sheet that is the
+    /// owner's alone (Face ID), which goes by itself after a few seconds.
+    var demoOwnerStep = false
     /// `-jarvis-demo-pictures`: the demo phone has a screen to photograph, and the Live view
     /// shows it.
     var demoPictures = false
@@ -57,6 +60,7 @@ struct GalleryStates {
         seedUnreadableMemory = arguments.contains("-jarvis-seed-unreadable-memory")
         demoSlow = arguments.contains("-jarvis-demo-slow")
         demoStaysLocked = arguments.contains("-jarvis-demo-stays-locked")
+        demoOwnerStep = arguments.contains("-jarvis-demo-owner-step")
         demoPictures = arguments.contains("-jarvis-demo-pictures")
         remoteStarts = arguments.contains("-jarvis-remote-starts")
         asksLongQuestion = arguments.contains("-jarvis-ask-long-question")
@@ -74,6 +78,10 @@ struct GalleryStates {
 
     /// Seconds.
     var strayTapWait: Double { longTapGuard ? 8 : Theme.strayTapWait }
+
+    /// Looks (every 0.5 s in playground mode, plus the demo phone's own delay) before that sheet
+    /// goes: 8 show "Needs you" for about 7 s.
+    var demoOwnerLooks: Int { demoOwnerStep ? 8 : 0 }
 
     var demoPicture: DemoPhone.Picture? { demoPictures ? DemoPagePicture.draw : nil }
 

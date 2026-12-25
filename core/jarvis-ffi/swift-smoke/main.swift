@@ -183,6 +183,9 @@ func drive(memoryJson: String, config: SessionConfig? = nil,
             // Not expected in these scenarios; a real shell shows "Unlock to continue".
             run.unlockWaits += 1
             event = .deviceUnlocked
+        case .awaitOwner(let need, _, _, _):
+            run.error = "unexpected wait for the owner: \(need)"
+            return run
         case .finished(let outcome):
             run.outcome = outcome
             do {
@@ -662,6 +665,52 @@ do {
     check("lock awareness checks", false, "\(error)")
 }
 
+// 9b. What only the owner can do: a sheet of a listed process, and the wait for it.
+do {
+    let owners = systemSheetProcesses()
+    check("systemSheetProcesses() names the processes", !owners.isEmpty && Set(owners).count == owners.count, "\(owners)")
+    let p = try defaultPolicy()
+    check("defaultPolicy() waits at most 10 minutes for the owner", p.maxOwnerWaitMs == 600_000, "\(p.maxOwnerWaitMs)")
+    let s = try JarvisSession(config: try makeConfig(), task: task, memoryJson: "")
+    _ = s.step(nowMs: 1_000, event: .start)
+    var sheet = settingsScreen()
+    sheet.appBundleId = owners.first ?? ""
+    sheet.appName = nil
+    let up = Event.observed(observation: ScreenObservation(screen: sheet, screenshot: nil))
+    var effect = s.step(nowMs: 1_010, event: up)
+    if case let .awaitOwner(need, _, reason, waitedMs) = effect {
+        check("a sheet that is the owner's makes the session wait",
+              need == .identity && waitedMs == 0 && reason.contains("Face ID"), reason)
+    } else {
+        check("a sheet that is the owner's makes the session wait", false, "\(effect)")
+    }
+    let progress = try s.progress()
+    check("progress() says what is needed",
+          progress.phase == .waitingForOwner && progress.ownerNeed == .identity, "\(progress)")
+    effect = s.step(nowMs: 3_010, event: .tick)
+    if case .observe(let shot) = effect { check("tick looks again", !shot) }
+    else { check("tick looks again", false, "\(effect)") }
+    effect = s.step(nowMs: 3_020, event: up)
+    if case let .awaitOwner(_, _, _, waitedMs) = effect {
+        check("the wait goes on with the time waited", waitedMs == 2_010, "\(waitedMs)")
+    } else {
+        check("the wait goes on with the time waited", false, "\(effect)")
+    }
+    _ = s.step(nowMs: 5_020, event: .tick)
+    effect = s.step(nowMs: 5_030, event: .observed(observation: ScreenObservation(screen: settingsScreen(), screenshot: nil)))
+    if case .infer = effect { check("the task goes on by itself when the sheet is gone", true) }
+    else { check("the task goes on by itself when the sheet is gone", false, "\(effect)") }
+    let after = try s.progress()
+    check("progress() says that nothing is needed any more", after.ownerNeed == nil && after.ownerWaitMs == 0, "\(after)")
+    // Initializers written before the new field still compile (default).
+    let field = UiNode(role: .secureTextField, label: "Password", value: nil, identifier: nil, placeholder: nil,
+                       frame: Rect(x: 0, y: 0, width: 1, height: 1), enabled: true, visible: true, hittable: true,
+                       focused: false, selected: false, secure: true, children: [])
+    check("UiNode init without filled: defaults to nil", field.filled == nil)
+} catch {
+    check("owner wait checks", false, "\(error)")
+}
+
 // 10. Workflows: the store, utterance resolution and a short run driven end to end.
 do {
     let skills = try JarvisSkills(json: "")
@@ -700,7 +749,7 @@ do {
 
     let run = try JarvisWorkflowRun(workflow: morning, limits: try defaultRunLimits())
     var effect = try run.step(nowMs: 100, event: .start, skills: skills)
-    if case let .startSession(task, skill) = effect {
+    if case let .startSession(task, skill, _) = effect {
         check("a skill step starts a session with its SkillContext",
               task == "turn off wi-fi" && skill?.id == "wifi-off" && skill?.confineToApps == true,
               "\(effect)")

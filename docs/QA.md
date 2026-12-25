@@ -46,7 +46,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `native-tools.md` | 22 | 2 | 21 | 0 | 1 | 0 |
 | `observe.md` | 22 | 3 | 9 | 0 | 13 | 0 |
 | `phone-model.md` | 7 | 0 | 0 | 0 | 7 | 0 |
-| `privacy.md` | 8 | 0 | 1 | 0 | 7 | 0 |
+| `privacy.md` | 8 | 0 | 2 | 0 | 6 | 0 |
 | `product-gaps.md` | 23 | 3 | 2 | 0 | 21 | 3 |
 | `real-iphone.md` | 20 | 7 | 8 | 0 | 12 | 4 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
@@ -57,8 +57,8 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `time-limits.md` | 12 | 0 | 8 | 0 | 4 | 0 |
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
-| `voice.md` | 25 | 3 | 15 | 0 | 10 | 0 |
-| **all** | 419 | 53 | 301 | 2 | 116 | 12 |
+| `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
+| **all** | 419 | 53 | 312 | 2 | 105 | 12 |
 
 ### High findings still open
 
@@ -84,7 +84,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 |---|---|---|
 | I1 | One command on a Mac builds, signs with a free Apple ID, installs both apps and starts the runner | running: the script landed (`083da23`, `d4c74fb`); on a Mac one of its tests failed on `57dd1b9` (`test_folder_names`, run 51682116656), not seen green there since. Never run with a real Apple ID and iPhone |
 | I2 | The unsigned `.ipa` files install through a sideloading tool | phone |
-| I3 | The runner starts by tapping its icon, without a Mac | phone |
+| I3 | The runner starts by tapping its icon, without a Mac | running: in a simulator it closed at once (iOS 27.2: Apple's test libraries were not found; iOS 26.5, run 51686808243: no reason said). Both get the path to them since `0ef7e99`; a check of its own, `runner-alone`, looks at it from now on. On the iPhone: phone |
 | I4 | Another bundle id than `dev.jarvis.app` works everywhere (free accounts need their own) | landed, Mac pending: one setting for the id (`d015f05`) |
 | I5 | The guide is followed word for word by someone who has not seen it | running: a reviewer new to it went through the guide and it was changed (`d4c74fb`). Nobody has followed it on a Mac with an iPhone |
 | I6 | An Apple ID that Apple has blocked for signing ("The provisioning profile is banned") is named as the cause, instead of "refresh" | landed, Mac pending: the script names the blocked Apple ID and has a test for it (Linux, `c08dbbb`) |

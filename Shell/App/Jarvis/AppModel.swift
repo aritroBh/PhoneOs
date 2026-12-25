@@ -409,7 +409,7 @@ final class AppModel: ObservableObject {
                                               settings: { [weak self] in self?.settings ?? JarvisSettings() },
                                               settingsProblem: { [weak self] in self?.phoneTest.refusal ?? self?.settingsGate.refusal },
                                               modelProblem: { [weak self] in self?.modelProblem },
-                                              missing: { [weak self] in await self?.missingBeforeStart($0) })
+                                              missing: { [weak self] in await self?.missingBeforeStart($0, unasked: $1) })
     @ObservationIgnored private(set) lazy var workflowRunner: WorkflowRunner = {
         let runner = WorkflowRunner(library: workflows, center: center,
                                     notifier: launch.playground ? SilentWorkflowNotifier() as any WorkflowNotifier : UserNotificationWorkflowNotifier())
@@ -571,10 +571,12 @@ final class AppModel: ObservableObject {
             agentBundleIds: JarvisOwnBundles.ids(JarvisBundleFacts(app: .main, builtIdIn: .main)),
             native: native,
             configuration: launch.playground
-                ? DriverConfiguration(humanTimeout: .seconds(120), unlockPollInterval: .milliseconds(500), lockWatchInterval: .seconds(1))
+                ? DriverConfiguration(humanTimeout: .seconds(120), unlockPollInterval: .milliseconds(500),
+                                      ownerPollInterval: .milliseconds(500), lockWatchInterval: .seconds(1))
                 : DriverConfiguration(),
             demoDelay: launch.gallery.demoDelay,
             demoLockedPolls: launch.gallery.demoLockedPolls(startsLocked: launch.playground && launch.demoLocked),
+            demoOwnerLooks: launch.gallery.demoOwnerLooks,
             demoPicture: launch.gallery.demoPicture,
             maxLockedWaitOverrideMs: launch.playground ? 20_000 : nil,
             // No key on this phone: the run does not start (never the text runner instead).
@@ -647,7 +649,12 @@ final class AppModel: ObservableObject {
         if launch.playground && launch.seedRemoteDevice { seedRemoteDevice() }
         refreshNotificationAccess()
         // "Unlock to continue" of a run Jarvis did not live to finish: nothing continues.
-        if !launch.playground { Task { await UnlockNotifier().unlockWaitEnded() } }
+        if !launch.playground {
+            Task {
+                await UnlockNotifier().unlockWaitEnded()
+                await UnlockNotifier().ownerWaitEnded()
+            }
+        }
         // The lock state at launch (the notifications only report changes): no answer is
         // read and nothing listens on a phone that launched locked.
         voice.setLocked(!UIApplication.shared.isProtectedDataAvailable)
@@ -868,11 +875,12 @@ final class AppModel: ObservableObject {
                             mayReadAnswers: settings.voiceSpeakAnswers == .whenUnlocked && background.keepAlive.scene == .front)
     }
 
-    /// Starts a task through `TaskCenter`; the run view follows its events.
+    /// Starts a task that a touch on this phone asked for, through `TaskCenter`; the run view
+    /// follows its events.
     @discardableResult
     private func startRun(_ text: String, skill: SkillContext?) -> Task<TaskRunOutcome, Never>? {
         standingProblem = nil
-        switch center.start(text, skill: skill, origin: .owner) {
+        switch center.start(text, skill: skill, origin: .owner, unasked: nil) {
         case .success(let task):
             update(\.isRunning, to: center.isBusy)
             return task
@@ -1250,12 +1258,12 @@ final class AppModel: ObservableObject {
         return check().map { line in FormProblem.warning(line) { id in skills.first { $0.id == id }?.name } }
     }
 
-    /// "Run now", a phrase on Ask or a schedule: starts workflow `id`. Returns why it did
-    /// not start.
+    /// "Run now", or the owner's choice between workflows: starts workflow `id` for a touch.
+    /// Returns why it did not start.
     @discardableResult
     func startWorkflow(_ id: String) -> String? {
         standingProblem = nil
-        switch workflowRunner.start(id: id) {
+        switch workflowRunner.start(id: id, unasked: nil) {
         case .success:
             update(\.isRunning, to: center.isBusy)
             return nil

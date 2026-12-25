@@ -43,6 +43,17 @@ pub fn shortcut_tool_prefix() -> String {
     jarvis_proto::SHORTCUT_TOOL_PREFIX.to_owned()
 }
 
+/// The system processes whose sheets only the owner may act on (Face ID, a purchase, Apple
+/// Pay, an Apple Account), by bundle id: the runner reports one of them as the app in front,
+/// with the application node alone (`jarvis_safety::SHEET_OWNERS`, the one list).
+#[uniffi::export]
+pub fn system_sheet_processes() -> Vec<String> {
+    jarvis_safety::SHEET_OWNERS
+        .iter()
+        .map(|(owner, _)| (*owner).to_owned())
+        .collect()
+}
+
 /// Parses a runner snapshot into a typed `Screen` (what `Event.observedRunnerText` does
 /// inside the session), e.g. to show or log the tree. Throws when no line is a node.
 #[uniffi::export]

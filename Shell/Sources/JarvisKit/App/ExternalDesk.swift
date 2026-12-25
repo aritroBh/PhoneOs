@@ -40,11 +40,11 @@ public struct ExternalDesk {
         let task = text.trimmingCharacters(in: .whitespacesAndNewlines)
         var skill: SkillContext?
         switch try? workflows.resolve(task) {
-        case .runWorkflow(let workflow)?: return await run(workflow, limit: limit)
+        case .runWorkflow(let workflow)?: return await run(workflow, unasked: .siri, limit: limit)
         case .runSkill(_, let context)?: skill = context
         default: break
         }
-        switch center.start(task, skill: skill, origin: .owner) {
+        switch center.start(task, skill: skill, origin: .owner, unasked: .siri) {
         case .failure(let refusal):
             return .refused(StandingProblem(refusal))
         case .success(let run):
@@ -80,12 +80,12 @@ public struct ExternalDesk {
         case .starts(let workflow):
             // The app recommends an automation for the time of a schedule: one run for that minute.
             if let started = scheduler.externalRefusal(workflow, at: now()) { return started }
-            return await run(workflow, limit: limit)
+            return await run(workflow, unasked: .shortcut, limit: limit)
         }
     }
 
-    private func run(_ workflow: Workflow, limit: Duration) async -> ExternalAnswer {
-        switch runner.start(id: workflow.id) {
+    private func run(_ workflow: Workflow, unasked: UnaskedRun, limit: Duration) async -> ExternalAnswer {
+        switch runner.start(id: workflow.id, unasked: unasked) {
         case .failure(let refusal):
             return .refused(StandingProblem(refusal))
         case .success(let task):

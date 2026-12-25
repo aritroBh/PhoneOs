@@ -43,17 +43,24 @@ extension HumanGate {
 }
 
 /// Getting the owner's attention when the run cannot go on without them physically: the
-/// phone is locked and only they can unlock it (Face ID / passcode; Jarvis never tries).
+/// phone is locked and only they can unlock it (Face ID / passcode; Jarvis never tries), or
+/// the next step is theirs alone (Face ID in an app, a password, a purchase).
 ///
 /// The driver calls `awaitUnlock` once when a wait starts and `unlockWaitEnded` once when it
-/// ends (unlocked, cancelled, interrupted or the run ended). Both must return promptly (post
-/// a notification, update a Live Activity); the driver bounds them with a short deadline
-/// and ignores failures.
+/// ends (unlocked, cancelled, interrupted or the run ended); `awaitOwner` once when a wait for
+/// the owner has lasted `DriverConfiguration.ownerNoticeAfter`, and `ownerWaitEnded` once when
+/// that wait ends. All must return promptly (post a notification, update a Live Activity); the
+/// driver bounds them with a short deadline and ignores failures.
 public protocol OwnerAttention: Sendable {
     /// The session is waiting for an unlock (`reason` is the core's text).
     func awaitUnlock(reason: String, waitedMs: UInt64) async
     /// The wait is over.
     func unlockWaitEnded() async
+    /// The session is waiting for something only the owner can do. What is needed is for the
+    /// app's own screen: a notification can be read on the locked phone, so its words are fixed.
+    func awaitOwner(need: OwnerNeed, waitedMs: UInt64) async
+    /// That wait is over.
+    func ownerWaitEnded() async
 }
 
 /// No attention channel (tests, the app in the foreground).
@@ -61,4 +68,6 @@ public struct NoOwnerAttention: OwnerAttention {
     public init() {}
     public func awaitUnlock(reason: String, waitedMs: UInt64) async {}
     public func unlockWaitEnded() async {}
+    public func awaitOwner(need: OwnerNeed, waitedMs: UInt64) async {}
+    public func ownerWaitEnded() async {}
 }

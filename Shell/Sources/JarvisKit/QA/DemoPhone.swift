@@ -28,6 +28,9 @@ public final class DemoPhone: PhoneRunner {
         var snapshots = 0
         /// Lock-state polls left before the simulated phone unlocks (0: unlocked).
         var lockedPolls = 0
+        /// Looks at the owner's sheet left: it comes up with the first tap.
+        var ownerLooks = 0
+        var ownerSheetUp: Bool { ownerLooks > 0 && !commands.isEmpty }
     }
 
     /// Draws a page as the picture a phone would send with its tree (`nil`: no picture).
@@ -41,12 +44,15 @@ public final class DemoPhone: PhoneRunner {
     /// phone starts locked and unlocks itself after that many lock-state polls (the app's
     /// "Unlock to continue" demo and its UI test). With `picture` it answers a request for a
     /// screenshot like a real phone; without, it has none (its screens show as outlines).
-    /// `page` is the one in front at the start.
-    public init(delay: Duration = .zero, lockedPolls: Int = 0, picture: Picture? = nil, page: Page = .home) {
+    /// With `ownerLooks > 0` the first tap brings up a sheet of the system that is the owner's
+    /// alone (Face ID), as the runner reports one, and it goes after that many looks (the app's
+    /// "Needs you" demo and its UI test). `page` is the one in front at the start.
+    public init(delay: Duration = .zero, lockedPolls: Int = 0, ownerLooks: Int = 0, picture: Picture? = nil, page: Page = .home) {
         self.delay = delay
         self.picture = picture
         state.withLock {
             $0.lockedPolls = max(0, lockedPolls)
+            $0.ownerLooks = max(0, ownerLooks)
             $0.page = page
         }
     }
@@ -67,14 +73,23 @@ public final class DemoPhone: PhoneRunner {
 
     public func snapshot(includeScreenshot: Bool) async throws -> RunnerObservation {
         if delay > .zero { try await Task.sleep(for: delay) }
-        let (page, locked) = state.withLock { s -> (Page, Bool) in
+        let (page, locked, sheet) = state.withLock { s -> (Page, Bool, Bool) in
             s.snapshots += 1
-            return (s.page, s.lockedPolls > 0)
+            let sheet = s.ownerSheetUp
+            if sheet { s.ownerLooks -= 1 }
+            return (s.page, s.lockedPolls > 0, sheet)
         }
         if locked {
             return RunnerObservation(
                 root: Self.node(.application, "SpringBoard", Rect(x: 0, y: 0, width: Self.screenSize.width, height: Self.screenSize.height)),
                 appBundleId: "com.apple.springboard", appName: nil, screenSize: Self.screenSize, deviceLocked: true
+            )
+        }
+        if sheet {
+            return RunnerObservation(
+                root: Self.node(.application, nil, Rect(x: 0, y: 0, width: Self.screenSize.width, height: Self.screenSize.height)),
+                appBundleId: systemSheetProcesses().first ?? FrontApp.unidentified, appName: nil, screenSize: Self.screenSize,
+                lockState: .unlocked
             )
         }
         let tree = Self.tree(for: page)
@@ -101,6 +116,10 @@ public final class DemoPhone: PhoneRunner {
         if delay > .zero { try await Task.sleep(for: delay) }
         return state.withLock { s in
             if s.lockedPolls > 0 { return .deviceLocked() }
+            // The sheet is the owner's: whatever reached it would be a mistake of Jarvis's.
+            if s.ownerSheetUp, case .tap = command {
+                return RunnerResult(ok: false, error: "the demo phone shows a sheet that only the owner may use")
+            }
             s.commands.append(command)
             guard case .tap(let x, let y) = command else {
                 if case .wait = command { return RunnerResult(ok: true, error: nil) }

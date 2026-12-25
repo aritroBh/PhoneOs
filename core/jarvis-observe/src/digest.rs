@@ -49,6 +49,11 @@
 //! assistant's identifier and drawing a control over the app's Send button) is ordinary
 //! content — hashed whole, listed and contesting taps (see `crate::layout`).
 //!
+//! **Suggestions.** iOS's own suggestion for a sign-in in the prediction bar is listed, so it is
+//! hashed (a record of its own, `O`): the label Jarvis composes for it — which entry, for which
+//! account, never the password or the code —, the site, its frame and its state. A suggestion
+//! that comes, goes or names another account voids an approval.
+//!
 //! Not part of it:
 //!
 //! * `focused` and the raw `hittable` flag;
@@ -449,6 +454,16 @@ fn feed(screen: &Screen, sink: &mut impl Sink) {
         if v.quiet == Quiet::Assistant && layout.quiet_root(node) != Some(Quiet::Assistant) {
             return true;
         }
+        // iOS's own suggestion for a sign-in is listed, so it is hashed: under the label Jarvis
+        // composes (the account, never a password or a code), with its place and its state.
+        if let Some(offer) = layout.offer(node) {
+            sink.put(b"O");
+            put_str(sink, &offer.label());
+            put_opt(sink, offer.site.as_deref());
+            put_frame(sink, layout.on_screen(node.frame));
+            sink.put(&[u8::from(node.enabled), u8::from(node.visible)]);
+            return true;
+        }
         let secure = node.secure || node.role == Role::SecureTextField;
         sink.put(b"N");
         sink.put(&v.depth.to_le_bytes());
@@ -480,6 +495,8 @@ fn feed(screen: &Screen, sink: &mut impl Sink) {
                 ]);
                 return true;
             }
+            // Written above.
+            Quiet::Offer => return true,
             Quiet::No => sink.put(b"T"),
         }
         put_content(sink, node, springboard, v.shown);

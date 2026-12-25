@@ -61,6 +61,7 @@ fn node(role: Role, label: Option<&str>, frame: Rect, children: Vec<UiNode>) -> 
         focused: false,
         selected: false,
         secure: false,
+        filled: None,
         children,
     }
 }
