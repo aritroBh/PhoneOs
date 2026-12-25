@@ -7,7 +7,7 @@
 mod common;
 
 use common::*;
-use jarvis_observe::compact;
+use jarvis_observe::{compact, compact_view, screen_hash};
 use jarvis_proto::fixtures::{compose_screen, login_screen, node, rect, settings_screen, text};
 use jarvis_proto::{Role, UiNode};
 
@@ -967,5 +967,39 @@ fn in_a_flat_list_the_text_beside_a_button_names_it() {
     assert_eq!(
         names,
         [Some("Oat milk"), Some("Rye bread"), Some("Butter"), None]
+    );
+}
+
+/// Where a page is scrolled to, for a text taller than the screen: the elements and their
+/// places on the screen are the same everywhere. Something that moves without reaching off the
+/// screen, or outside of what scrolls, is no scrolling.
+#[test]
+fn a_page_that_scrolls_is_told_by_its_position() {
+    let page = |offset: f64, percent: Option<u32>, badge: f64| {
+        let mut kids = vec![label("Terms", 16.0, 110.0 - offset)];
+        kids[0].frame.height = 5_000.0;
+        kids.push(label("New", 200.0, 400.0 + badge));
+        if let Some(p) = percent {
+            kids.push(
+                UiNode::new(Role::Other("Other".into()), r(387.0, 100.0, 3.0, 700.0))
+                    .with_label("Vertical scroll bar, 7 pages")
+                    .with_value(format!("{p}%")),
+            );
+        }
+        let view = UiNode::new(Role::ScrollView, r(0.0, 100.0, 393.0, 700.0)).with_children(kids);
+        compact_view(&app_screen(vec![view]))
+    };
+    let at = |offset, percent| page(offset, percent, 0.0).position;
+    // The list is the same, the place is another one.
+    let (top, down) = (page(0.0, None, 0.0), page(300.0, None, 0.0));
+    assert_eq!(screen_hash(&top.screen), screen_hash(&down.screen));
+    assert_ne!(top.position, down.position);
+    // The indicator alone tells it too, and the same place is the same position.
+    assert_ne!(at(300.0, Some(7)), at(300.0, Some(8)));
+    assert_eq!(at(300.0, Some(7)), at(300.0, Some(7)));
+    // A badge that moves about on the screen.
+    assert_eq!(
+        page(0.0, None, 0.0).position,
+        page(0.0, None, 30.0).position
     );
 }

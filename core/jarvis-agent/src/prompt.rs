@@ -373,6 +373,8 @@ pub(crate) const RESULT_RETURN_NEW_LINE: &str =
 pub(crate) const RETURN_IDLE: &str = "pressing Return changed nothing on the screen";
 /// The same when Return only wrote a line into the text.
 pub(crate) const RETURN_NEW_LINE: &str = "Return only added a line to the text";
+/// Behind the result of a tap that gave a field the keyboard and changed nothing else.
+pub(crate) const FIELD_FOCUSED: &str = "the field has the keyboard now";
 /// Behind the result of a typing into a field that reports no value.
 pub(crate) const TYPED_UNSEEN: &str =
     "typed, but this field does not show its text, so it could not be checked: do not type it again";
