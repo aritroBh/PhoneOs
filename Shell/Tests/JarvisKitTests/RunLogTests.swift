@@ -99,7 +99,7 @@ struct RunLogTests {
             sink.finish()
             for await event in events { screen.apply(event) }
             guard case .finished(let task, _) = outcome else { Issue.record("not started: \(outcome)"); return }
-            coordinator.keepLog(screen.log(appName: name), of: task.id)
+            coordinator.keepLog(screen.log(appName: name), of: task)
 
             let lines = try #require(coordinator.log(of: task.id))
             // The app was allowed in the first run and is not asked about again.

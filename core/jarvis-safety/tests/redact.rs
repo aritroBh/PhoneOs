@@ -285,3 +285,38 @@ fn elements_and_screens_are_redacted() {
     assert_eq!(rs.elements[3], email);
     assert_eq!(rs.app_bundle_id, s.app_bundle_id);
 }
+
+/// What a page or the core says of a password is no password: "is needed", "is incorrect". The
+/// model has to read why it could not sign in, and the owner why a task stopped.
+#[test]
+fn what_is_said_of_a_password_is_not_the_password() {
+    for text in [
+        "Face ID or your passcode is needed in Acme.",
+        "The password is incorrect.",
+        "Your password is not correct, try again",
+        "The password was changed",
+        "Your PIN is still required.",
+        "The password is already saved!",
+    ] {
+        assert_eq!(redact(text), text);
+    }
+    for (text, masked) in [
+        ("password is swordfish", "password is [redacted secret]"),
+        (
+            "the password is needed2",
+            "the password is [redacted secret]",
+        ),
+        (
+            "the password is not swordfish",
+            "the password is not [redacted secret]",
+        ),
+        (
+            "The password is now swordfish.",
+            "The password is now [redacted secret].",
+        ),
+        ("the password is now", "the password is [redacted secret]"),
+        ("PIN is", "PIN is"),
+    ] {
+        assert_eq!(redact(text), masked);
+    }
+}

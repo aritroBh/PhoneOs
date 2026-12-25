@@ -1040,7 +1040,7 @@ final class AppModel: ObservableObject {
     }
 
     /// What Jarvis did in the run that ended, for the task's page in Activity.
-    private func keepLog(of task: String) {
+    private func keepLog(of task: TaskSpec) {
         let lines = run.log(appName: name(ofApp:))
         Task.detached(priority: .utility) { [coordinator] in coordinator.keepLog(lines, of: task) }
     }
@@ -1048,6 +1048,21 @@ final class AppModel: ObservableObject {
     /// What Jarvis did in a past task; `nil` when it is not kept (any more).
     func log(of record: TaskRecord) async -> [RunLog.Line]? {
         await Task.detached(priority: .userInitiated) { [coordinator] in coordinator.log(of: record.id) }.value
+    }
+
+    /// Deletes a past task for good, or all of them (`nil`). Why not, in the owner's words; `nil`
+    /// when it is gone.
+    func deletePastTask(_ record: TaskRecord?) async -> String? {
+        let problem = await Task.detached(priority: .userInitiated) { [coordinator] () -> String? in
+            do {
+                if let record { try await coordinator.delete(record) } else { try await coordinator.deleteAllTasks() }
+                return nil
+            } catch {
+                return TaskRecord.notDeleted(error)
+            }
+        }.value
+        await refresh()
+        return problem
     }
 
     // MARK: - Approval preview
@@ -1108,7 +1123,7 @@ final class AppModel: ObservableObject {
             showRun(runEvent)
         case .sessionFinished(let session, let outcome):
             if case .notStarted(let why) = outcome { standingProblem = StandingProblem(why) }
-            if case .finished(let task, _) = outcome { keepLog(of: task.id) }
+            if case .finished(let task, _) = outcome { keepLog(of: task) }
             if let end = outcome.endOfNoRun { showRun(end) }
             let ran: String? = if case .finished = outcome { session.skill?.id } else { nil }
             Task {
