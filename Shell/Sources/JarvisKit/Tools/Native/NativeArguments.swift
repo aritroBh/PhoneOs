@@ -74,6 +74,22 @@ struct NativeArguments {
     }
 }
 
+/// The one of the owner's lists or calendars that is called `given`, or a refusal that says
+/// which there are.
+func oneOf(_ names: [String], called given: String, _ what: String) throws(ToolError) -> String {
+    let exact = names.filter { $0 == given }
+    let meant = exact.isEmpty ? names.filter { PlainText.key($0) == PlainText.key(given) } : exact
+    guard let name = meant.first else {
+        let all = names.isEmpty ? "none" : ResultList.fitting(names.map { "“\(PlainText.line($0, max: 60))”" }).text
+        throw .invalidArguments("there is no \(what) “\(PlainText.line(given, max: 60))”; the \(what)s are \(all)")
+    }
+    // In different accounts, say: whoever takes one of them guesses.
+    guard meant.count == 1 else {
+        throw .invalidArguments("\(meant.count) \(what)s are called “\(PlainText.line(name, max: 60))”, and Jarvis cannot tell them apart")
+    }
+    return name
+}
+
 /// Entries of a result, as many as fit: a result says how many there are and how many it
 /// lists, so a list that was cut never reads as the whole.
 enum ResultList {

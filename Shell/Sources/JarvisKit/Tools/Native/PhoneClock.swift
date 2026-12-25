@@ -274,9 +274,35 @@ enum PlainText {
         return text[..<(cut > text.startIndex ? cut : end)]
     }
 
-    /// `text` as names are compared: without case, accents and width, spaces made one.
+    /// `text` as names are compared: without case, accents and width, spaces made one, and
+    /// without the brackets, arrows, quotes, runs of signs and characters nobody sees that the
+    /// core changes before a model reads a result (`sanitize_screen_text`): a title has to be
+    /// found by the text the model was shown. (`ToolWordingTests` sends titles through both.)
     static func key(_ text: String) -> String {
-        line(text, max: 1_000).folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+        let folded = line(text, max: 1_000).folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+        var out = String.UnicodeScalarView()
+        for scalar in folded.unicodeScalars {
+            var scalar = scalar
+            switch scalar.properties.generalCategory {
+            case .openPunctuation, .closePunctuation, .initialPunctuation, .finalPunctuation, .format: continue
+            case .dashPunctuation: scalar = "-"
+            default: break
+            }
+            if "<>`'\"\u{2C2}\u{2C3}".unicodeScalars.contains(scalar) || isFiller(scalar) { continue }
+            // Of several signs or spaces in a row one counts.
+            if " ~#=*_-".unicodeScalars.contains(scalar), out.last == scalar || (scalar == " " && out.isEmpty) { continue }
+            out.append(scalar)
+        }
+        let key = String(out).trimmingCharacters(in: .whitespaces)
+        return key.isEmpty ? folded : key
+    }
+
+    /// Characters that are no format characters by their class and still draw nothing.
+    private static func isFiller(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180B...0x180F, 0x2800, 0x3164, 0xFE00...0xFE0F, 0xFFA0, 0xE0100...0xE01EF: true
+        default: false
+        }
     }
 
     /// Whether `given` names `title`: the same, or a start of it cut with `…` (as a list shows

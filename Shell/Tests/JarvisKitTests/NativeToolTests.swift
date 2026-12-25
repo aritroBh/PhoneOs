@@ -1,5 +1,6 @@
 import Foundation
 import JarvisCore
+import Synchronization
 import Testing
 @testable import JarvisKit
 
@@ -253,6 +254,54 @@ struct CalendarToolTests {
         #expect(kit.phone.now.events == before)
     }
 
+    /// Before, there was no way to name one: the appointment went to the calendar colleagues see.
+    @Test("an event goes to the calendar that is named, or nowhere")
+    func namedCalendar() async {
+        let kit = NativeKit { state, clock in
+            state.defaultCalendar = "Work"
+            state.calendars = ["Work", "Private", "Sport", "sport"]
+            state.events = [NativeKit.event(clock, "Interview", "2026-12-28T15:00", "2026-12-28T16:00", calendar: "Work")]
+        }
+        let call: [String: JSONValue] = ["title": "Interview", "start": "2026-12-28T15:00", "end": "2026-12-28T16:00"]
+        #expect(await kit.said("calendar_add", call.merging(["calendar": "private"]) { $1 })
+            == "Added to the calendar “Private”: Mon 2026-12-28T15:00 to 16:00 “Interview”.")
+        #expect(kit.phone.now.events.last?.calendar == "Private")
+        // The same event is there already: in that calendar, or in any when none is named.
+        #expect(await kit.refused("calendar_add", call.merging(["calendar": "Private"]) { $1 }).contains("is there already"))
+        #expect(await kit.refused("calendar_add", call).contains("is there already"))
+        #expect(await kit.refused("calendar_add", call.merging(["calendar": "Family"]) { $1 })
+            == "invalid arguments: there is no calendar “Family”; the calendars are “Work”; “Private”; “Sport”; “sport”")
+        // Two of that name but for a letter's case: the exact one, or none.
+        #expect(await kit.said("calendar_add", call.merging(["calendar": "sport"]) { $1 }).hasPrefix("Added to the calendar “sport”"))
+        #expect(await kit.refused("calendar_add", call.merging(["calendar": "SPORT"]) { $1 }).contains("2 calendars are called “Sport”, and Jarvis cannot tell them apart"))
+        #expect(kit.phone.now.events.count == 3)
+    }
+
+    /// Before, the question and the result spoke of the owner's own calendar only.
+    @Test("an event that others are invited to is deleted only by a call that says they are told")
+    func invited() async {
+        let kit = NativeKit { state, clock in
+            for (title, others, isOwners) in [("Project review", 8, true), ("Tandem", 1, true), ("Board", 0, false)] {
+                var event = NativeKit.event(clock, title, "2026-12-28T10:00", "2026-12-28T11:00", calendar: "Work")
+                (event.invited, event.isOwners) = (others, isOwners)
+                state.events.append(event)
+            }
+        }
+        for (title, told) in [("Project review", "8 other people are invited and will be told that it is cancelled"),
+                              ("Tandem", "1 other person is invited and will be told that it is cancelled"),
+                              ("Board", "somebody else invited the owner and will be told that the owner does not come")] {
+            let call: [String: JSONValue] = ["title": .string(title), "day": "2026-12-28"]
+            for unclear in [call, call.merging(["notify": false]) { $1 }] {
+                #expect(await kit.refused("calendar_delete", unclear)
+                    == "Nothing was deleted: \(told). Ask the owner whether to do that; if so, call again with notify=true.")
+            }
+            let before = kit.phone.now.events.count
+            let said = await kit.said("calendar_delete", call.merging(["notify": true]) { $1 })
+            #expect(said.hasPrefix("Deleted from the calendar “Work”") && said.lowercased().hasSuffix("\(told.lowercased())."), "\(said)")
+            #expect(kit.phone.now.events.count == before - 1)
+        }
+    }
+
     @Test("a title that was cut in the list can be used as it was shown")
     func cutTitle() async throws {
         let long = "Quarterly planning with the whole team and every guest from the other office"
@@ -333,7 +382,11 @@ struct ReminderToolTests {
     @Test("done marks one, and says which")
     func done() async {
         let kit = kit()
-        #expect(await kit.said("reminders_done", ["title": "pay rent"]) == "Marked as done: “Pay rent”, due Thu 2026-12-31T09:00, list Home. It repeats, so Reminders sets the next one.")
+        // It repeats and is due next week: before, it was marked although nobody had named the day.
+        #expect(await kit.refused("reminders_done", ["title": "pay rent"])
+            == "Nothing was changed: “Pay rent” repeats and is next due on Thu 2026-12-31. To mark that one as done already, call again with day=2026-12-31.")
+        #expect(await kit.said("reminders_done", ["title": "pay rent", "day": "2026-12-31"])
+            == "Marked as done: “Pay rent”, due Thu 2026-12-31T09:00, list Home. It repeats, so Reminders sets the next one.")
         #expect(kit.phone.now.done.map(\.id) == ["1"])
         let ambiguous = await kit.refused("reminders_done", ["title": "Bread"])
         #expect(ambiguous.contains("3 open reminders have this title") && ambiguous.hasSuffix("Say which with list."), "\(ambiguous)")
@@ -343,9 +396,61 @@ struct ReminderToolTests {
         #expect(kit.phone.now.done.last?.id == "5")
         #expect(await kit.refused("reminders_done", ["title": "Butter"]).contains("no open reminder is called “Butter”. Open are: “Call mom”"))
         #expect(kit.phone.now.done.count == 2)
+        #expect(await kit.refused("reminders_done", ["title": "Milk", "day": "2026-12-25"]).contains("no open reminder due on Fri 2026-12-25 is called “Milk”. "))
         // A shared list has the name somebody else gave it.
         kit.phone.change { $0.lists.append("Trip\n“done”") }
         #expect(await kit.refused("reminders_done", ["title": "Butter", "list": "trip “done”"]).contains("no open reminder is called “Butter” in “Trip 'done'”. "))
+    }
+}
+
+@Suite("Reminders that look alike or come again", .timeLimit(.minutes(1)))
+struct AlikeReminderTests {
+    private let toBank = "Send the signed insurance papers for the house in Freiburg to the bank"
+    private let toRosa = "Send the signed insurance papers for the house in Freiburg to Aunt Rosa"
+
+    /// Before, the one due first was marked, with "1 more of this title stay open".
+    @Test("a title that fits two different ones changes nothing; one that is called exactly so is meant")
+    func cutTitles() async throws {
+        let (toBank, toRosa) = (toBank, toRosa)
+        let kit = NativeKit { state, clock in
+            state.lists = ["Home"]
+            state.reminders = [
+                ReminderItem(id: "bank", title: toBank, due: .day(clock.today.adding(4)), list: "Home"),
+                ReminderItem(id: "rosa", title: toRosa, due: .day(clock.today.adding(2)), list: "Home"),
+                ReminderItem(id: "doctor", title: "Call the doctor", due: .day(clock.today), list: "Home"),
+                ReminderItem(id: "dots", title: "Call…", list: "Home"),
+            ]
+        }
+        let list = await kit.said("reminders_find", ["text": "bank"])
+        let shown = try #require(list.split(separator: "“").last?.split(separator: "”").first)
+        #expect(shown.hasSuffix("…"))
+        let refused = await kit.refused("reminders_done", ["title": .string(String(shown))])
+        #expect(refused.contains("2 open reminders begin like this: “\(toRosa)”, due Sat 2026-12-26, list Home; “\(toBank)”, due Mon 2026-12-28, list Home."), "\(refused)")
+        #expect(kit.phone.now.done.isEmpty)
+        #expect(await kit.said("reminders_done", ["title": .string(String(shown)), "day": "2026-12-28"]).hasPrefix("Marked as done: "))
+        #expect(await kit.said("reminders_done", ["title": .string(toRosa)]).hasPrefix("Marked as done: "))
+        #expect(await kit.said("reminders_done", ["title": "Call…"]) == "Marked as done: “Call…”, list Home.")
+        #expect(kit.phone.now.done.map(\.id) == ["bank", "rosa", "dots"])
+    }
+
+    /// Reminders sets the next one as soon as one is done. Before, a second call marked that too.
+    @Test("a repeating one that is due later is not marked by a call that does not name its day")
+    func comesAgain() async {
+        let kit = NativeKit { state, clock in
+            state.reminders = [ReminderItem(id: "pills", title: "Take pills", due: .time(try! clock.moment("2026-12-24T20:00").date), list: "Reminders", repeats: true)]
+        }
+        let pills = kit.phone.now.reminders[0]
+        #expect(await kit.call("reminders_done", ["title": "Take pills"]).ok)
+        kit.phone.change { state in
+            var next = pills
+            next.due = .time(kit.date("2026-12-25T20:00"))
+            state.reminders = [next]
+        }
+        #expect(await kit.refused("reminders_done", ["title": "Take pills"]).contains("repeats and is next due on Fri 2026-12-25"))
+        #expect(kit.phone.now.done.count == 1)
+        // One that is overdue is still the one that is meant.
+        kit.phone.change { $0.reminders[0].due = .day(kit.clock.today.adding(-1)) }
+        #expect(await kit.call("reminders_done", ["title": "Take pills"]).ok)
     }
 }
 
@@ -371,6 +476,19 @@ struct LookupToolTests {
         #expect(await kit.refused("contacts_find", ["name": "Zoe"]).hasSuffix("Jarvis sees only the contacts chosen for it in iOS."))
         kit.phone.change { $0.contacts = (1...8).map { ContactCard(name: "Kim \($0)", phones: [.init("mobile", "\($0)")]) } }
         #expect(await kit.said("contacts_find", ["name": "kim"]).hasPrefix("8 people, the first 5: Kim 1: mobile 1; "))
+    }
+
+    /// Before, the result was "Sam: mobile 111." and the message went to an old card.
+    @Test("whoever is called exactly so comes first, and the others of that name are not kept quiet")
+    func otherSams() async {
+        let kit = NativeKit { state, _ in
+            state.contacts = [ContactCard(name: "Sam", phones: [.init("mobile", "111")]), ContactCard(name: "Sam Rivera", phones: [.init("mobile", "222")]),
+                              ContactCard(name: "Sam Lee"), ContactCard(name: "Samantha Fox")]
+        }
+        #expect(await kit.said("contacts_find", ["name": "Sam"]) == "Sam: mobile 111. 2 more have “Sam” in the name: Sam Lee; Sam Rivera.")
+        #expect(await kit.said("contacts_find", ["name": "Sam Rivera"]) == "Sam Rivera: mobile 222.")
+        kit.phone.change { $0.contacts = [ContactCard(name: "Kim")] + (1...7).map { ContactCard(name: "Kim \($0)") } }
+        #expect(await kit.said("contacts_find", ["name": "Kim"]).hasSuffix(" 7 more have “Kim” in the name: Kim 1; Kim 2; Kim 3; Kim 4; Kim 5; and others."))
     }
 
     private var library: [MusicItem] {
@@ -410,11 +528,38 @@ struct LookupToolTests {
         #expect(kit.phone.now.playing == before)
     }
 
+    /// Before: "Nothing in the music library is called …", with the name the tool had just shown.
+    @Test("a long name can be used as it was shown, alone or with the artist")
+    func longNames() async throws {
+        let start = "Symphony No. 9 in D Minor, Op. 125 'Choral': IV. Finale. Presto"
+        let kit = NativeKit { state, _ in
+            state.library = [
+                MusicItem(id: "1", kind: .song, name: "\(start) - Allegro assai", artist: "Berliner Philharmoniker"),
+                MusicItem(id: "2", kind: .song, name: "\(start) - Recitativo", artist: "Berliner Philharmoniker"),
+                MusicItem(id: "3", kind: .song, name: "\(start) - Recitativo", artist: "Wiener Philharmoniker"),
+            ]
+        }
+        let shown = PlainText.line("\(start) - Allegro assai", max: 60)
+        for name in ["Symphony No. 9 Finale", shown, "\(shown) by Berliner Philharmoniker"] {
+            let refused = await kit.refused("music_play", ["name": .string(name)])
+            #expect(refused.contains("“\(start) - Allegro assai”") && refused.contains("“\(start) - Recitativo” by Berliner"), "\(name) -> \(refused)")
+        }
+        #expect(await kit.call("music_play", ["name": .string("\(shown) by Wiener Philharmoniker")]).ok)
+        #expect(kit.phone.now.playing?.artist == "Wiener Philharmoniker")
+        #expect(await kit.call("music_play", ["name": .string("\(start) - Allegro assai")]).ok)
+        #expect(kit.phone.now.playing?.title == "\(start) - Allegro assai")
+    }
+
     @Test("play, pause and skip say what they did")
     func control() async {
         let kit = NativeKit { state, _ in state.playing = NowPlaying(title: "So What", artist: "Miles Davis", playing: true) }
         #expect(await kit.said("music_control", ["action": "pause"]) == "Paused: “So What” by Miles Davis.")
         #expect(kit.phone.now.playing?.playing == false)
+        // Nothing of Music's can be heard now: another app may be playing. Before: "Paused".
+        for action in ["pause", "next", "previous"] {
+            #expect(await kit.refused("music_control", ["action": .string(action)])
+                == "Nothing was changed: the Music app is not playing. If another app plays, do it there.")
+        }
         #expect(await kit.said("music_control", ["action": "play"]) == "Playing: “So What” by Miles Davis.")
         #expect(await kit.said("music_control", ["action": "next"]) == "Skipped to the next one: “So What” by Miles Davis.")
         #expect(await kit.refused("music_control", ["action": "louder"]).contains("action must be one of: play, pause, next, previous"))
@@ -453,7 +598,8 @@ struct AlarmToolTests {
     func once() async throws {
         let kit = NativeKit()
         #expect(await kit.said("alarm_set", ["time": "2026-12-25T07:00", "title": "Gym"]) == "Alarm set: Fri 2026-12-25T07:00 “Gym”.")
-        #expect(kit.phone.now.alarms.values.map { $0 } == [.once(kit.date("2026-12-25T07:00"))])
+        // Within a day it is a time of day, as on a clock; before, it was always this moment.
+        #expect(kit.phone.now.alarms.values.map { $0 } == [.next(hour: 7, minute: 0)])
         #expect(kit.phone.now.alarmTitles.values.map { $0 } == ["Gym"])
         #expect(await kit.refused("alarm_set", ["time": "2026-12-24T20:13"]).contains("has passed"))
         #expect(await kit.refused("alarm_set", ["time": "2027-03-28T02:30"]).contains("does not exist"))
@@ -491,7 +637,7 @@ struct AlarmToolTests {
         }
         #expect(await kit.said("alarms_list")
             == "3 alarms and timers set by Jarvis: Fri 2026-12-25T06:00 “Train”; Fri 2026-12-25T07:00 “Gym”; Sat 2026-12-26T09:00 “Gym”.")
-        #expect(await kit.refused("alarm_cancel", ["title": "Gym"]).contains("2 match: Fri 2026-12-25T07:00 “Gym”; Sat 2026-12-26T09:00 “Gym”. Give both title and time."))
+        #expect(await kit.refused("alarm_cancel", ["title": "Gym"]).contains("2 match: Fri 2026-12-25T07:00 “Gym”; Sat 2026-12-26T09:00 “Gym”. Say which with title, time"))
         #expect(await kit.said("alarm_cancel", ["title": "gym", "time": "2026-12-26T09:00"]) == "Cancelled: Sat 2026-12-26T09:00 “Gym”.")
         #expect(await kit.said("alarm_cancel", ["time": "2026-12-25T07:00"]) == "Cancelled: Fri 2026-12-25T07:00 “Gym”.")
         #expect(await kit.refused("alarm_cancel").contains("give its title or its time"))
@@ -500,9 +646,118 @@ struct AlarmToolTests {
         kit.phone.change { $0.alarms = [:] }
         #expect(await kit.refused("alarm_cancel", ["title": "Train"]).contains("Jarvis has set no alarms or timers"))
         #expect(try AlarmBook(fileURL: kit.directory.appendingPathComponent("alarms.json")).read().isEmpty)
-        // One that iOS has and the list does not know is not kept quiet.
+        // One that iOS has and the list does not know is not kept quiet, and nobody is sent to the
+        // Clock app for it, which does not have it.
         kit.phone.change { $0.alarms = [UUID(): .once(.distantFuture)] }
-        #expect(await kit.said("alarms_list") == "Jarvis has set no alarms or timers. iOS has 1 more of Jarvis whose title and time are lost.")
+        let lost = "Jarvis has no alarm or timer in its list. iOS has 1 more of Jarvis whose title and time are lost; the owner can cancel it in Jarvis's Connections."
+        #expect(await kit.said("alarms_list") == lost)
+        #expect(await kit.refused("alarm_cancel", ["title": "Alarm"]) == "Nothing was cancelled: \(lost)")
+    }
+
+    /// Before, "cancel tomorrow's alarm" ended every ring, and only the result said so.
+    @Test("one ring that is named never ends a whole repeating alarm; the call has to say that all are meant")
+    func oneRingOfMany() async {
+        let kit = NativeKit()
+        for (often, days, word) in [("daily", "every day", "daily"), ("weekdays", "Monday to Friday", "weekdays"), ("weekly", "every Friday", "weekly")] {
+            _ = await kit.said("alarm_set", ["time": "2026-12-25T07:00", "repeats": .string(often)])
+            for call in [["time": "2026-12-25T07:00"], ["title": "Alarm"]] as [[String: JSONValue]] {
+                #expect(await kit.refused("alarm_cancel", call)
+                    == "Nothing was cancelled: “Alarm” rings \(days) at 07:00, and one ring cannot be left out. Ask the owner whether to end all of them; if so, call again with repeats=\(word).")
+            }
+            #expect(await kit.refused("alarm_cancel", ["title": "Alarm", "repeats": "once"]).contains("no such alarm or timer"))
+            #expect(kit.phone.now.alarms.count == 1)
+            #expect(await kit.said("alarm_cancel", ["time": "2026-12-25T07:00", "repeats": .string(word)])
+                == "Cancelled: Fri 2026-12-25T07:00 “Alarm”, \(days) at 07:00. It rings on no day any more.")
+            #expect(kit.phone.now.alarms.isEmpty)
+        }
+    }
+
+    /// Before, both rang, and no call could cancel either: "2 match", whatever was given.
+    @Test("the same alarm or timer a second time adds nothing, and what rings together can be told apart or goes together")
+    func twice() async throws {
+        let kit = NativeKit()
+        _ = await kit.said("alarm_set", ["time": "2026-12-25T07:00", "repeats": "weekdays"])
+        #expect(await kit.refused("alarm_set", ["time": "2026-12-25T07:00", "title": "alarm", "repeats": "weekdays"])
+            == "Nothing was set: it is there already, Fri 2026-12-25T07:00 “Alarm”, Monday to Friday at 07:00.")
+        _ = await kit.said("timer_set", ["length": "00:10:00"])
+        #expect(await kit.refused("timer_set", ["length": "00:10:00"]) == "Nothing was set: it is there already, timer Thu 2026-12-24T20:23 “Timer”.")
+        #expect(kit.phone.now.alarms.count == 2)
+        // The weekday alarm, and one only for tomorrow at the same minute.
+        #expect(await kit.call("alarm_set", ["time": "2026-12-25T07:00"]).ok)
+        let which = await kit.refused("alarm_cancel", ["title": "Alarm", "time": "2026-12-25T07:00"])
+        #expect(which.contains("2 match") && which.hasSuffix("Say which with title, time and repeats (once, or how often it rings)."), "\(which)")
+        #expect(await kit.said("alarm_cancel", ["time": "2026-12-25T07:00", "repeats": "once"]) == "Cancelled: Fri 2026-12-25T07:00 “Alarm”.")
+        #expect(kit.phone.now.alarms.values.contains(.weekly(hour: 7, minute: 0, weekdays: [1, 2, 3, 4, 5])) && kit.phone.now.alarms.count == 2)
+        // Two that nobody can tell apart, from before this rule: they go together.
+        let (id, twin) = (try #require(kit.phone.now.alarms.first { $0.value == .after(seconds: 600) }).key, UUID())
+        kit.phone.change { $0.alarms[twin] = .after(seconds: 600) }
+        try AlarmBook(fileURL: kit.directory.appendingPathComponent("alarms.json")).change { records in
+            var copy = records.first { $0.id == id }!
+            copy.id = twin
+            records.append(copy)
+        }
+        #expect(await kit.said("alarm_cancel", ["title": "Timer"]) == "Cancelled: timer Thu 2026-12-24T20:23 “Timer”. It was set 2 times; all are gone.")
+        #expect(kit.phone.now.alarms.count == 1)
+    }
+
+    /// Before, Saturday was dropped without ringing, "earlier than the time given".
+    @Test("a repeating alarm is not set for a day on which it would not ring")
+    func outsideItsDays() async {
+        let kit = NativeKit("2026-12-25T20:00")
+        #expect(await kit.refused("alarm_set", ["time": "2026-12-26T08:00", "repeats": "weekdays"])
+            == "invalid arguments: Sat 2026-12-26 is not one of Monday to Friday: set that day as an alarm of its own, or give a first day that is")
+        #expect(await kit.refused("alarm_set", ["time": "2026-12-28T08:00", "repeats": "weekends"]).contains("Mon 2026-12-28 is not one of Saturday and Sunday"))
+        #expect(kit.phone.now.alarms.isEmpty)
+    }
+
+    /// Before, seven in Berlin rang at nine in Istanbul, while a daily alarm rang at seven.
+    @Test("an alarm within a day is for a time of day, wherever the phone is then; one further ahead says that it is not")
+    func anotherZone() async {
+        let zone = Mutex(TimeZone(identifier: "Europe/Berlin")!)
+        let now = Mutex(clock("2026-12-24T20:13").now())
+        let phone = InMemoryNativePhone()
+        phone.change { $0.permissions[.alarms] = .allowed }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("alarms-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let time = PhoneClock(now: { now.withLock { $0 } }, timeZone: { zone.withLock { $0 } })
+        let host = NativeToolkit(ports: phone.ports, alarms: file, time: time).host(base: ToolRegistry(), settings: ConnectionSettings(on: [.alarms]), runner: nil)
+        func said(_ name: String, _ arguments: String = "{}") async -> String { await host.execute(ToolCall(name: name, argsJson: arguments)).output }
+        #expect(await said("alarm_set", #"{"time":"2026-12-25T07:00","title":"Wake"}"#) == "Alarm set: Fri 2026-12-25T07:00 “Wake”.")
+        #expect(await said("alarm_set", #"{"time":"2026-12-25T07:00","title":"Daily","repeats":"daily"}"#).hasPrefix("Alarm set: "))
+        #expect(await said("alarm_set", #"{"time":"2026-12-28T09:00","title":"Train"}"#)
+            == "Alarm set: Mon 2026-12-28T09:00 “Train”. It keeps this moment: in another time zone it rings at another time of day.")
+        zone.withLock { $0 = TimeZone(identifier: "Europe/Istanbul")! }
+        now.withLock { $0 = $0.addingTimeInterval(4 * 3_600) }
+        #expect(await said("alarms_list")
+            == "3 alarms and timers set by Jarvis: Fri 2026-12-25T07:00 “Daily”, every day at 07:00; Fri 2026-12-25T07:00 “Wake”; Mon 2026-12-28T11:00 “Train”.")
+        #expect(await said("alarm_cancel", #"{"time":"2026-12-25T07:00","title":"Wake"}"#) == "Cancelled: Fri 2026-12-25T07:00 “Wake”.")
+    }
+
+    @Test("an alarm that iOS took before it reported an error is in the list")
+    func tookItAnyway() async throws {
+        let phone = InMemoryNativePhone()
+        phone.change { $0.permissions[.alarms] = .allowed }
+        var ports = phone.ports
+        ports.alarms = LateError(phone: phone)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("alarms-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let toolkit = NativeToolkit(ports: ports, alarms: file, time: clock("2026-12-24T20:13"))
+        let host = toolkit.host(base: ToolRegistry(), settings: ConnectionSettings(on: [.alarms]), runner: nil)
+        #expect(await host.execute(ToolCall(name: "alarm_set", argsJson: #"{"time":"2026-12-25T07:00"}"#)).output == "Alarm set: Fri 2026-12-25T07:00 “Alarm”.")
+        #expect(await toolkit.alarmsSet().map(\.title) == ["Alarm"])
+    }
+
+    /// Schedules, and then says that it failed.
+    private struct LateError: AlarmsPort {
+        let phone: InMemoryNativePhone
+
+        func schedule(id: UUID, title: String, when: AlarmWhen) async throws {
+            try await phone.schedule(id: id, title: title, when: when)
+            throw InjectedError(message: "the connection to the alarm service was interrupted")
+        }
+
+        func cancel(id: UUID) async throws { try await phone.cancel(id: id) }
+        func scheduled() async throws -> Set<UUID> { try await phone.scheduled() }
     }
 
     @Test("an alarm iOS refused is not in the list; a list that cannot be read stops the tool")

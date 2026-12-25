@@ -13,6 +13,7 @@ public final class InMemoryNativePhone: PermissionPort, CalendarPort, RemindersP
         public var asked: [ConnectionGroup] = []
         public var events: [CalendarEvent] = []
         public var defaultCalendar = "Home"
+        public var calendars = ["Home"]
         public var reminders: [ReminderItem] = []
         public var lists = ["Reminders"]
         public var done: [ReminderItem] = []
@@ -85,11 +86,13 @@ public final class InMemoryNativePhone: PermissionPort, CalendarPort, RemindersP
         try with { s in s.events.filter { $0.start < end && $0.end > start } }
     }
 
+    public func calendars() async throws -> [String] { try with { $0.calendars } }
+
     public func add(_ event: NewCalendarEvent) async throws -> CalendarEvent {
         try with { s in
             s.made += 1
             let saved = CalendarEvent(id: "new-\(s.made)", title: event.title, start: event.start, end: event.end, allDay: event.allDay,
-                                      place: event.place, notes: event.notes, calendar: s.defaultCalendar)
+                                      place: event.place, notes: event.notes, calendar: event.calendar ?? s.defaultCalendar)
             s.events.append(saved)
             return saved
         }

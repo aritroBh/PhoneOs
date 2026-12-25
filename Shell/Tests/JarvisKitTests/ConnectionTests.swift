@@ -46,6 +46,8 @@ struct ConnectionTests {
         // Ten pictures, 70 scalars: the core's question would show only the first 60.
         (String(repeating: "👩‍👩‍👧‍👦", count: 10), .nameTooLong),
         ("Log\nwater", .nameUnusable), ("Log\u{202E}water", .nameUnusable), ("Log\u{00A0}water", .nameUnusable), ("Log water", .listedAlready),
+        // What reads the same to the model could not be told apart in a call.
+        ("log water", .listedAlready), ("[Log] water", .listedAlready), ("Log “water”", .listedAlready),
     ])
     func problems(_ name: String, _ problem: ListedShortcut.Problem) {
         var settings = ConnectionSettings(shortcuts: [ListedShortcut(name: "Log water")])

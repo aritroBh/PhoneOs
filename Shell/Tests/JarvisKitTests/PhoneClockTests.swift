@@ -153,6 +153,23 @@ struct PhoneClockTests {
         #expect(!PlainText.matches("", ["Dinner"]))
     }
 
+    /// As the core changes them before a model reads a result, or as a model writes them.
+    @Test("a title is found by its text without brackets, arrows, quotes and signs nobody sees")
+    func shownNames() {
+        for (title, given) in [("[Work] Standup", "(Work) Standup"), ("Sam <> Anna", "Sam ‹› Anna"), ("Berlin -> Rome", "Berlin -› Rome"), ("Review `api`", "Review 'api'"),
+                               ("Focus --- on", "Focus -- on"), ("❤️ Anniversary", "❤ Anniversary"), ("Luigi’s", "Luigi's"), ("Berlin – Rome", "Berlin - Rome"),
+                               ("【Team】 lunch", "(Team) lunch")] {
+            #expect(PlainText.names(given, title), "\(given) for \(title)")
+            #expect(PlainText.matches(given, [title]), "\(given) for \(title)")
+        }
+        // Signs that make another name of it stay.
+        for (title, given) in [("C++", "C"), ("Help!", "Help"), ("1+1", "11"), ("Room 1.2", "Room 12"), ("A-Team", "A Team")] {
+            #expect(!PlainText.names(given, title), "\(given) for \(title)")
+        }
+        // Nothing but such signs: as it is.
+        #expect(PlainText.names("[]", "[]") && !PlainText.names("[]", "()"))
+    }
+
     /// The core counts scalars. A title from somebody else's invitation could carry hundreds of
     /// marks on one letter, and what stood behind it in a list was cut off unseen.
     @Test("a letter with hundreds of marks is as long as it is written")

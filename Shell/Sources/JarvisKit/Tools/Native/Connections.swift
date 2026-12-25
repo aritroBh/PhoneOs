@@ -71,7 +71,8 @@ public struct ConnectionSettings: Codable, Sendable, Equatable {
         shortcut.name = shortcut.name.trimmingCharacters(in: .whitespacesAndNewlines)
         shortcut.purpose = shortcut.purpose.trimmingCharacters(in: .whitespacesAndNewlines)
         if let problem = shortcut.problem { throw problem }
-        guard !shortcuts.contains(where: { $0.id != shortcut.id && $0.name == shortcut.name }) else { throw .listedAlready }
+        // Two names that read the same to the model could not be told apart in a call either.
+        guard !shortcuts.contains(where: { $0.id != shortcut.id && PlainText.key($0.name) == PlainText.key(shortcut.name) }) else { throw .listedAlready }
         if let at = shortcuts.firstIndex(where: { $0.id == shortcut.id }) {
             shortcuts[at] = shortcut
         } else {
