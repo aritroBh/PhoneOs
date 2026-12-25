@@ -26,7 +26,7 @@ extension AppModel {
     static func makeNativeToolkit(_ launch: LaunchOptions, _ paths: JarvisPaths) -> NativeToolkit {
         if launch.playground, !launch.realConnections {
             // The demo's Shortcuts answers through iOS, so its links come in as real ones do.
-            return NativeToolsDemo.toolkit(alarms: paths.alarms, used: launch.seedConnections) { link in
+            return NativeToolsDemo.toolkit(alarms: paths.alarms, used: launch.seedConnections, device: launch.gallery.device) { link in
                 Task { @MainActor in await UIApplication.shared.open(link) }
             }
         }

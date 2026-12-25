@@ -25,8 +25,8 @@ use jarvis_safety::gestures::{finger_direction, GestureKind};
 use jarvis_safety::{signin, unplaced_target, validate_action};
 
 use super::*;
-use crate::question::asks_back;
 use crate::schema::{Drag, Drags};
+use crate::wording::asks_back;
 
 /// In the order of [`Drags`].
 const DIRECTIONS: [Direction; 4] = [
@@ -120,6 +120,13 @@ impl DeadEnds {
                 chosen.counts = TRIES_HERE;
             }
         }
+    }
+
+    /// The step chosen last was given back before it was done (the phone was locked, another app
+    /// or a notification was in front, the screen moved after the owner's yes): nothing came to
+    /// nothing, and it may be what the task needs.
+    pub(super) fn given_back(&mut self) {
+        self.chosen = None;
     }
 
     /// The field the step chosen last was to type into did not take the focus.

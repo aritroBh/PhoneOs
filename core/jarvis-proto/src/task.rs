@@ -24,6 +24,9 @@ pub enum TaskOrigin {
     /// may mishear: for every gate this is treated at least as strictly as [`Self::Remote`]
     /// (its text is not the owner's words).
     Voice,
+    /// A step of a workflow that came from a file and that the owner has not looked at since
+    /// (`Workflow::from_file`): its text is whoever's made the file.
+    File,
 }
 
 impl TaskOrigin {
@@ -34,7 +37,7 @@ impl TaskOrigin {
     pub fn is_owner_words(self) -> bool {
         match self {
             TaskOrigin::Phone => true,
-            TaskOrigin::Remote | TaskOrigin::Voice => false,
+            TaskOrigin::Remote | TaskOrigin::Voice | TaskOrigin::File => false,
         }
     }
 }

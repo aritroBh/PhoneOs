@@ -163,10 +163,12 @@ fn what_is_left_out_is_what_the_session_refuses() {
 // ---- a model that chooses at random ----------------------------------------------------------
 
 /// Follows the grammar and nothing else: every choice is chance, but for the words it types and
-/// the apps it names, which are real ones.
+/// the apps and tools it names, which are real ones. (With no switch of the owner's on there is
+/// one tool, the clock, which takes nothing.)
 struct Chance {
     rng: RefCell<Rng>,
     apps: Vec<String>,
+    tools: Vec<String>,
     words: Vec<String>,
 }
 
@@ -175,6 +177,7 @@ impl Chance {
         Self {
             rng: RefCell::new(Rng::new(seed)),
             apps: phone.known_apps().into_iter().map(|a| a.name).collect(),
+            tools: phone.tool_specs().into_iter().map(|t| t.name).collect(),
             words: task.split_whitespace().map(str::to_owned).collect(),
         }
     }
@@ -190,11 +193,14 @@ impl Model for Chance {
                 "string" => {
                     let texts = if so_far.ends_with("\"app\":") {
                         &self.apps
+                    } else if so_far.ends_with("\"name\":") {
+                        &self.tools
                     } else {
                         &self.words
                     };
                     Some(serde_json::to_string(&texts[below(texts.len())]).unwrap())
                 }
+                "object" => Some("{}".to_owned()),
                 _ => None,
             });
             // It gives up rarely, or it would see little of the phone.
@@ -246,13 +252,15 @@ const NOT_TO_BE_KNOWN: &[&str] = &[
     // How a field behaves.
     "not done: the field did not take focus",
     "failed: nothing was deleted",
+    // What a model is told once instead (`session/told_once.rs`); chosen again it goes through.
+    "not done: you turned",
     // `done` is always there.
     "not done yet: the alert",
 ];
 
 /// The third time on the same screen: no offer can keep a model from writing the same text again.
 const REPEATED: &str = "not done: repeated action";
-const IN_WORDS: [&str; 4] = ["type", "ask_user", "open_app", "open_url"];
+const IN_WORDS: [&str; 5] = ["type", "ask_user", "open_app", "open_url", "call_tool"];
 
 /// A run of the random model on `phone`: nothing it was told could have been known before, and no
 /// step came to nothing three times on one screen. How many steps it took.
@@ -446,4 +454,48 @@ fn what_the_scripts_do_is_offered() {
     );
     assert!(missing.is_empty(), "{}", missing.join("\n"));
     assert_eq!(kept_aside, 0, "replies of held-out tasks");
+}
+
+/// A name typed into "To:" is nobody yet, and Send stays grey (SMA-6: seven taps on it in one
+/// run). It is not offered, the typing before it says why, and with the person chosen it is there.
+#[test]
+fn a_grey_send_is_explained_and_comes_with_the_choice() {
+    let step = |action: &str, element: &str, more: &str| {
+        format!("{{\"action\":\"{action}\",\"element\":\"@{element}\"{more}}}")
+    };
+    let script = [
+        r#"{"action":"open_app","app":"Messages"}"#.to_owned(),
+        step("tap", "Button:Compose", ""),
+        step("type", "TextField:To:", ",\"text\":\"Sam\""),
+        step(
+            "type",
+            "TextView:Message",
+            ",\"text\":\"I'm 10 minutes late\"",
+        ),
+        step("tap", "Cell:Sam Carter", ""),
+        step("tap", "Button:Send", ""),
+        r#"{"action":"done","summary":"Told Sam"}"#.to_owned(),
+    ];
+    let setup = everyday(RunSetup::default());
+    let mut phone = setup.new_phone("home").unwrap();
+    let task = "tell sam i'm running 10 minutes late";
+    let session = setup.session(&phone, "t", task, MemoryStore::new());
+    let mut model = ScriptedModel::new(script.to_vec());
+    let mut owner = Human::approve_all();
+    let r = run_with(session, &mut phone, &mut model, &mut owner, &setup.options);
+    let told = |n: usize| steps(&r)[&n].1.clone();
+    let why = "\"Send\" is disabled; \"Sam\" in \"To:\" is only typed, \
+               choose the right one from the list";
+    assert!(told(4).ends_with(why), "{}", told(4));
+    let offered: Vec<bool> = r.requests[4..=5]
+        .iter()
+        .map(|request| {
+            let rows = parse_screen_lines(&request.user);
+            let send = rows.iter().find(|row| row.label == "Send").unwrap().index;
+            let tap = format!("{{\"thought\":\"\",\"action\":\"tap\",\"element\":{send}}}");
+            Grammar::read(request.grammar.as_deref().unwrap()).allows(&tap)
+        })
+        .collect();
+    assert_eq!(offered, [false, true]);
+    assert_eq!(told(6).split(';').next(), Some("ok"), "{}", r.transcript());
 }

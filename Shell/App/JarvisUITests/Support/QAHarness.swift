@@ -408,6 +408,21 @@ class QATestCase: XCTestCase {
     }
 }
 
+extension XCUIApplication {
+    /// Swipes the sheet that `element` is on down, as a finger does that wants it out of the way.
+    /// A sheet at its full height can stop at half of it first. Returns whether it has gone.
+    @MainActor
+    func pullSheetDown(by element: XCUIElement) -> Bool {
+        for _ in 0..<3 where element.exists {
+            element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)),
+                       withVelocity: .fast, thenHoldForDuration: 0)
+            if element.waitForNonExistence(timeout: 3) { return true }
+        }
+        return !element.exists
+    }
+}
+
 /// Locking and waking the simulator (no passcode). Shared by the lock probe and the
 /// lock tests.
 enum SimulatorLock {

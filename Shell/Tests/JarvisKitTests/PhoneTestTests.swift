@@ -63,7 +63,7 @@ struct PhoneTestTests {
         #expect(readings(record, .thereAndBack).numbers("to_jarvis_ms")?.count == 3)
         #expect(readings(record, .thereAndBack).number("first_taps_landed") == 3)
         #expect(readings(record, .soundAgain).flag("plays_again") == true)
-        #expect(readings(record, .page).word("named_by") == "framework")
+        #expect(readings(record, .page).word("named_by") == "framework" && readings(record, .page).flag("page_asked") == true)
         #expect(readings(record, .banner).flag("held_back") == true)
         #expect(readings(record, .lock).flag("goes_on") == true)
         #expect(readings(record, .appleBehind).word("stopped_by") == "rate_limited")
@@ -220,6 +220,20 @@ struct PhoneTestTests {
         #expect(ending.counted(in: counts) == .memory)
         ending.byPulse = .reopened
         #expect(ending.counted(in: counts) == nil)
+    }
+
+    @Test("Safari's first start takes most of a minute: the step waits for its page; when the page never comes, the report says that Safari did not ask for it",
+          arguments: [40.0, 4_000])
+    func safariStartsSlowly(seconds: Double) async throws {
+        let phone = TestPhone("safari-\(Int(seconds))")
+        defer { phone.cleanUp() }
+        phone.safariStartsSeconds = seconds
+        phone.open().test.start(ticked: [], quick: true)
+        let page = try await #require(phone.untilDone()[.page])
+        let comes = seconds < 60
+        #expect(page.state == (comes ? .done : .failed) && page.problem == (comes ? nil : .notThere))
+        #expect(page.readings.flag("page_seen") == comes && page.readings.flag("page_asked") == comes)
+        if comes { #expect((39_000...43_000).contains(page.readings.number("page_after_ms") ?? 0)) }
     }
 
     @Test("a runner that has its key from before brings Jarvis to the front as it is: nothing starts again, and the report says that it was the runner")

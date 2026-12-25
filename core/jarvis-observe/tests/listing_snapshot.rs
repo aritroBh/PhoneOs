@@ -41,6 +41,7 @@ const FOLDERS: &[(&str, &str)] = &[
     ("safari_form", "jarvis-agent/tests/fixtures/safari_form"),
     ("ios27", "jarvis-agent/tests/fixtures/ios27"),
     ("ios27_probes", "jarvis-agent/tests/fixtures/ios27_probes"),
+    ("ios27_tasks", "jarvis-agent/tests/fixtures/ios27_tasks"),
 ];
 
 fn core() -> PathBuf {

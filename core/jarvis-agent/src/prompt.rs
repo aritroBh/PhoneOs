@@ -576,6 +576,7 @@ pub(crate) fn of_return_alone(result: &str) -> String {
     [
         "the text was typed, but ",
         "the text is typed in the field, but ",
+        "; the text was typed",
         ". Do not type it again",
         ". Do not type the text again",
     ]
@@ -698,6 +699,9 @@ pub(crate) const RESULT_LOCK_NOT_DONE: &str =
 /// History result: the phone locked after a field was tapped and before anything was typed.
 pub(crate) const RESULT_LOCK_NOT_TYPED: &str =
     "not done: the phone locked before anything was typed; the screen was read again after the unlock";
+/// History result: the phone locked between two pieces of a long text.
+pub(crate) const RESULT_LOCK_TYPED_PART: &str =
+    "failed: the phone locked while the text was typed; the first part of the text is in the field, check what it holds and type only the rest";
 /// History result: the phone locked while the action ran.
 pub(crate) const RESULT_LOCK_UNKNOWN: &str =
     "interrupted: the phone locked while this ran; it may or may not have happened, check the screen";
@@ -714,9 +718,15 @@ pub(crate) const RESULT_LOCK_UNANSWERED: &str =
 /// about (the raw tree's digest differs, or the approved control moved or changed).
 /// `change` says what changed (cleaned screen text, see
 /// `jarvis_safety::ApprovalContext::change_note`, or [`CHANGE_UNSEEN`]).
-pub(crate) fn approval_stale(change: &str) -> String {
+/// `of_return`: it was about the Return after a text was typed.
+pub(crate) fn approval_stale(change: &str, of_return: bool) -> String {
+    let typed = if of_return {
+        ", so Return was not pressed; the text was typed"
+    } else {
+        ""
+    };
     format!(
-        "not done: the screen changed after the owner approved it ({change}); read the screen again and choose again"
+        "not done: the screen changed after the owner approved it ({change}){typed}; read the screen again and choose again"
     )
 }
 
@@ -1119,6 +1129,18 @@ fn closing_with(task: Option<String>, last: Option<&Entry>) -> String {
         "{first}{CHECK} {it} is finished, use done;{fail} otherwise choose the next action.\nYour JSON reply:"
     )
 }
+/// To a step that would set the switch `label` back, which step `step` of this run turned `on`.
+pub(crate) fn own_work(label: &str, on: bool, step: usize) -> String {
+    let state = if on { "on" } else { "off" };
+    let switch = match clean(label, 40) {
+        l if l.is_empty() => "this switch".to_owned(),
+        l => format!("\"{l}\""),
+    };
+    format!(
+        "not done: you turned {switch} {state} in step {step}. If that is what the task wants, use done."
+    )
+}
+
 /// How the question whether the task is done begins (see [`closing`]).
 const CHECK: &str = "If the last step or the screen shows";
 
@@ -1148,8 +1170,14 @@ pub(crate) fn step_line(
 ) -> String {
     let tag = if step.replayed { " (saved)" } else { "" };
     let mut outcome = step.outcome(changes);
-    if newest && step.unsent {
-        outcome.push_str(TYPED_NOT_SENT);
+    if newest {
+        if step.unsent {
+            outcome.push_str(TYPED_NOT_SENT);
+        }
+        if let Some(waits) = &step.form_waits {
+            outcome.push_str("; ");
+            outcome.push_str(waits);
+        }
     }
     if numbered {
         return format!("{number}. {}{tag} -> {outcome}\n", step.action);
@@ -1543,6 +1571,7 @@ mod differential {
                     result: random_text(&mut r),
                     change: r.chance(30).then(|| random_text(&mut r)),
                     own_change: r.chance(10).then(|| random_text(&mut r)),
+                    form_waits: r.chance(10).then(|| random_text(&mut r)),
                     remark: if r.chance(10) {
                         random_text(&mut r)
                     } else {

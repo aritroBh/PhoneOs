@@ -72,6 +72,7 @@ extension AppModel {
         backgroundSceneChanged(phase)
         voiceSceneChanged(phase)
         background.onStartsAt = { [weak self] in self?.startsAt = $0 }
+        if launch.gallery.startsSoon { startsAt = Date.now + 60 }
         background.start()
         if !launch.playground {
             let taps = NoticeTaps(opened: { [weak self] in self?.noticeTapped() },
@@ -109,10 +110,11 @@ extension AppModel {
     }
 
     /// The owner tapped one of Jarvis's notifications: what it is about is on the screen of
-    /// what runs, a question as its sheet.
+    /// what runs, a question as its sheet, also one they had put aside.
     private func noticeTapped() {
         if awayPhase != .off { exitAway() }
         showWhatRuns()
+        bringQuestionBack()
     }
 
     private func showWhatRuns() {

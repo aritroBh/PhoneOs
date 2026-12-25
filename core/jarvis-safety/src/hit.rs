@@ -55,9 +55,10 @@
 //! * **Groups** (review of 2026-12-24, relative of OBS-22). A group listed for its words
 //!   (the photo picker "Photos", a web page) holds other listed things, and its centre is
 //!   where one of them lies: a tap on "Photos" chose the photo in the middle. A tap or press
-//!   on a target that takes no taps itself is contested by everything listed inside it: it
-//!   lands on a free place of the group, or is refused and names the part. A drag that starts
-//!   there moves the group as before ([`point_is_clear`]).
+//!   on a target that takes no taps itself is contested by everything listed inside it or
+//!   after it (a row over the picture behind the page): it lands on a free place of the group,
+//!   or is refused and names the part. A drag that starts there moves the group as before
+//!   ([`point_is_clear`]).
 //! * **What floats over a page** (review of 2026-12-24, OBS-6). A node that scrolls in a page
 //!   never contests a control the tree lists after that page ([`RawNode::page_end`]): it
 //!   lies under it. A *page* is a scroll, table, collection or web view that is wide
@@ -83,13 +84,26 @@
 //!   region and of bounded height ([`SYSTEM_BAR_MAX_TOP_HEIGHT`],
 //!   [`SYSTEM_BAR_MAX_BOTTOM_HEIGHT`], never below [`SYSTEM_BAR_MIN_CAP`]; [`system_bar`]).
 //!   For a target T inside system bar B, at a point inside B's frame, a node N outside B
-//!   that would contest the point is ignored **only if** it is page content scrolled under
-//!   B: N has a scrollable ancestor (scroll, table, collection or web view) that is
-//!   page-sized on screen (at least [`PAGE_MIN_WIDTH`] of the screen's width and
-//!   [`PAGE_MIN_BAR_HEIGHTS`] times B's height tall); N has no modal-container ancestor
-//!   (alert, sheet, action sheet, popover, menu, dialog) and is not in a later top-level
-//!   window than B; and for a bottom bar that scrollable ancestor comes before B in the
-//!   tree (a navigation bar at the top accepts either order: SwiftUI lists the bar first).
+//!   that would contest the point is ignored **only if** it is part of the page under B
+//!   ([`lies_under`]). These facts of the tree decide it:
+//!   1. *There is a page.* A page is a scrollable view (scroll, table, collection or web
+//!      view, or a text view: a note) that is page-sized on screen: at least
+//!      [`PAGE_MIN_WIDTH`] of the screen's width and [`PAGE_MIN_BAR_HEIGHTS`] times B's
+//!      height tall.
+//!   2. *It is the page of this bar.* It comes before B in the tree: a view is drawn over
+//!      what is listed before it. Or B is the first view of its container and the page is
+//!      the next one, where UIKit lists it ([`BarNode::page`], REAL-2; so it is for all 128
+//!      navigation bars of the captured trees). What else comes after the bar is drawn over
+//!      it: a full-screen cover, a sheet the tree types as plain views, a view that dims
+//!      the app.
+//!   3. *N belongs to it.* N scrolls in it, or is that text; or N lies in the view that
+//!      UIKit lists after the bar, fills that view ([`BACKDROP_MIN_SHARE`]) and is no
+//!      control: the picture or the name an app draws behind its whole page (REAL-2: the
+//!      monogram "RB" behind a contact's card, for which "Back" and "Edit" were refused).
+//!      A button of that size is what closes something, and contests.
+//!   4. *Nothing modal.* N is no alert, sheet, action sheet, popover, menu or dialog and in
+//!      none, and is not in a later top-level window than B.
+//!
 //!   Everything else — the bar's own nodes, the keyboard, a menu or banner drawn over the
 //!   bar — contests as for any target (the eighth review let everything outside the bar
 //!   give way, so a menu's "Delete" over the toolbar's "Compose" took the tap). For any
@@ -193,6 +207,9 @@ pub const FLOATING_BAR_REACH: f64 = 32.0;
 pub const PAGE_MIN_WIDTH: f64 = 0.9;
 /// ...and at least this many times the bar's height tall.
 pub const PAGE_MIN_BAR_HEIGHTS: f64 = 2.0;
+/// What is drawn behind a whole page covers at least this share of the page's view in width and
+/// in height (the monogram behind a contact's card: all of it, 440 x 956 points).
+pub const BACKDROP_MIN_SHARE: f64 = 0.9;
 /// What controls float over ([`RawNode::page_end`]) is at least this share of the screen's
 /// height tall: the page itself (956 of 956 points under Spotlight's field and under Safari's
 /// buttons), not a list of suggestions that opened over a form.
@@ -434,6 +451,7 @@ pub fn floating_bar(
         node: 0,
         role: Role::Toolbar,
         frame: strip,
+        page: None,
     };
     let bottom = matches!(system_bar(&bar, size), Some((_, Edge::Bottom)));
     (bottom && content.max_y() <= toolbar.max_y()).then_some(strip)
@@ -505,7 +523,7 @@ fn in_reach(
         && tree.is_some_and(|t| {
             floats(b, t)
                 && t.source(target)
-                    .is_some_and(|n| scrolled_under(n, b, edge, screen, t))
+                    .is_some_and(|n| lies_under(n, b, screen, t))
         })
 }
 
@@ -568,53 +586,58 @@ pub fn is_modal(role: &Role) -> bool {
     }
 }
 
-/// Whether raw node `n`, which contests a point inside system bar `bar` (anchored to
-/// `edge`), is page content scrolled under the bar, the one thing a bar's precedence is
-/// for (ninth review): `n` has a scrollable ancestor that is page-sized on screen (at least
-/// [`PAGE_MIN_WIDTH`] of the screen's width, and [`PAGE_MIN_BAR_HEIGHTS`] times the bar's
-/// height tall); `n` has no modal-container ancestor and is not in a later top-level window
-/// than the bar; and for a bottom bar that scrollable container comes before the bar in
-/// document order (for a top bar either order). Everything else drawn over the bar — a
-/// menu, a sheet, a banner, a popover — contests like over any target.
-fn scrolled_under(
-    n: u32,
-    bar: &BarNode,
-    edge: Edge,
-    screen: &CompactScreen,
-    tree: &ScreenTree<'_>,
-) -> bool {
+/// Whether raw node `n`, which contests a point inside system bar `bar`, belongs to the page
+/// that lies under the bar, the one thing a bar's precedence is for (ninth review, REAL-2): the
+/// facts of the tree that decide it are listed in the module docs (*Bar precedence*).
+/// Everything else drawn over the bar — a cover, a menu, a sheet, a banner, a popover —
+/// contests like over any target.
+fn lies_under(n: u32, bar: &BarNode, screen: &CompactScreen, tree: &ScreenTree<'_>) -> bool {
     if top_path(n, tree).0 > top_path(bar.node, tree).0 {
         return false;
     }
-    let mut page = false;
-    let mut at = n;
+    let after = |i: u32| {
+        bar.page
+            .is_some_and(|page| i == page || tree.node_inside(i, page))
+    };
+    let under = |i: u32| after(i) || (i < bar.node && !tree.node_inside(bar.node, i));
+    let is_page = |r: &RawNode| {
+        r.frame.width >= PAGE_MIN_WIDTH * screen.size.width
+            && r.frame.height >= PAGE_MIN_BAR_HEIGHTS * bar.frame.height
+    };
+    let own = raw_node(tree, n);
+    // A text view is the page and its text in one; what else scrolls never contests by itself.
+    let text = |r: &RawNode| r.role == Role::TextView && is_page(r);
+    let mut page = own.is_some_and(text) && under(n);
+    let mut at = Some(n);
     let mut steps = 0usize;
-    while let Some(p) = usize::try_from(at)
-        .ok()
-        .and_then(|i| tree.parents.get(i))
-        .copied()
-        .filter(|p| *p != u32::MAX)
-    {
+    while let Some(i) = at {
         steps += 1;
         if steps > tree.parents.len() {
             return false;
         }
-        at = p;
-        let Some(r) = raw_node(tree, p) else {
-            continue;
-        };
-        if is_modal(&r.role) {
-            return false;
+        if let Some(r) = raw_node(tree, i) {
+            if is_modal(&r.role) {
+                return false;
+            }
+            page |= i != n && is_scroller(&r.role) && is_page(r) && under(i);
         }
-        if is_scroller(&r.role)
-            && r.frame.width >= PAGE_MIN_WIDTH * screen.size.width
-            && r.frame.height >= PAGE_MIN_BAR_HEIGHTS * bar.frame.height
-            && (edge == Edge::Top || (p < bar.node && !tree.node_inside(bar.node, p)))
-        {
-            page = true;
-        }
+        at = usize::try_from(i)
+            .ok()
+            .and_then(|i| tree.parents.get(i))
+            .copied()
+            .filter(|p| *p != u32::MAX);
     }
-    page
+    let behind = || {
+        let (Some(r), Some(view)) = (own, bar.page.and_then(|page| raw_node(tree, page))) else {
+            return false;
+        };
+        let fills = r.frame.intersection(&view.frame).is_some_and(|f| {
+            f.width >= BACKDROP_MIN_SHARE * view.frame.width
+                && f.height >= BACKDROP_MIN_SHARE * view.frame.height
+        });
+        after(n) && !takes_taps(&r.role) && fills
+    };
+    page || behind()
 }
 
 /// Roles that never contest a point by themselves (containers): windows, the app, scroll,
@@ -685,8 +708,8 @@ struct Aim<'a> {
     /// (`ScreenCues::offers`). It is part of the keyboard, so the keyboard's surface under it
     /// does not contest it; another button of the bar, or a key, at the point still does.
     offer: bool,
-    /// The raw nodes of what is listed inside the target, ascending, when a tap is meant for
-    /// a target that takes no taps itself (*groups* in the module docs); else empty.
+    /// The raw nodes of what is listed inside the target or after it, ascending, when a tap is
+    /// meant for a target that takes no taps itself (*groups* in the module docs); else empty.
     parts: Vec<u32>,
 }
 
@@ -705,8 +728,7 @@ impl<'a> Aim<'a> {
     fn tap(target: &'a Element, screen: &CompactScreen, tree: Option<&ScreenTree<'_>>) -> Self {
         let mut aim = Aim::at(target, screen, tree);
         if let (false, Some(t), Some(own)) = (takes_taps(&target.role), tree, aim.own) {
-            let inside = t.sources.iter().filter(|n| t.node_inside(**n, own));
-            aim.parts = inside.copied().collect();
+            aim.parts = t.sources.iter().copied().filter(|n| *n > own).collect();
             aim.parts.sort_unstable();
         }
         aim
@@ -742,6 +764,10 @@ fn contests(n: &RawNode, aim: &Aim<'_>, tree: &ScreenTree<'_>, rule: OccluderRul
     }
     // 2. The keyboard: its subtree and the prediction bar's, either order.
     if control || (n.keyboard && !aim.offer) {
+        return true;
+    }
+    // A row listed by the texts in it, over a group or a text.
+    if rule == OccluderRule::LabelledNested && aim.parts.binary_search(&n.node).is_ok() {
         return true;
     }
     if matches!(rule, OccluderRule::V0 | OccluderRule::Controls) {
@@ -895,12 +921,10 @@ fn blocker_among<'n>(
     }) {
         return Some(Blocker::Cover(CoveredBy::Bar(kind)));
     }
-    // Inside its bar, a target gives way to everything but page content scrolled under the
-    // bar (ninth review): the bar's own nodes, the keyboard, overlays drawn over the bar.
+    // Inside its bar, a target gives way to everything but the page under the bar (ninth
+    // review): the bar's own nodes, the keyboard, overlays drawn over the bar.
     let yields = |n: u32, t: &ScreenTree<'_>| {
-        home.is_none_or(|(h, edge)| {
-            t.node_inside(n, h.node) || !scrolled_under(n, h, edge, screen, t)
-        })
+        home.is_none_or(|(h, _)| t.node_inside(n, h.node) || !lies_under(n, h, screen, t))
     };
     if let (Some(t), Some(drawn)) = (
         tree.filter(|t| !t.nodes.is_empty() && rule != OccluderRule::V0),
@@ -1190,9 +1214,7 @@ pub mod reference {
             return Some(CoveredBy::Bar(kind));
         }
         let yields = |n: u32, t: &ScreenTree<'_>| {
-            home.is_none_or(|(h, edge)| {
-                t.node_inside(n, h.node) || !scrolled_under(n, h, edge, screen, t)
-            })
+            home.is_none_or(|(h, _)| t.node_inside(n, h.node) || !lies_under(n, h, screen, t))
         };
         if let Some(t) = tree.filter(|t| !t.nodes.is_empty() && rule != OccluderRule::V0) {
             return t

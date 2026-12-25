@@ -188,13 +188,16 @@ public struct PhoneTestPorts {
     public var waits: any PhoneTestWaits
     /// Serves the empty page for Safari on this iPhone and returns its address.
     public var page: @MainActor () throws -> URL
+    /// Whether Safari fetched that page; `nil`: nobody counts.
+    public var pageAsked: @MainActor () -> Bool?
 
     public init(
         clock: any PhoneTestClock = PhoneTestSystemClock(), meters: PhoneTestMeters, facts: any PhoneTestFacts,
         screen: any PhoneTestScreen, runner: PhoneTestRunner, sound: any PhoneTestSound, notices: any PhoneTestNotices,
         activity: any PhoneTestActivity, appleModel: any PhoneTestAppleModel, exits: any PhoneTestExits,
         model: @escaping @MainActor () async -> (any PhoneTestLoad)?, fixedLoad: any PhoneTestLoad = PhoneTestFixedLoad(),
-        waits: any PhoneTestWaits = PhoneTestSystemWaits(), page: @escaping @MainActor () throws -> URL
+        waits: any PhoneTestWaits = PhoneTestSystemWaits(), page: @escaping @MainActor () throws -> URL,
+        pageAsked: @escaping @MainActor () -> Bool? = { nil }
     ) {
         self.clock = clock
         self.meters = meters
@@ -210,5 +213,6 @@ public struct PhoneTestPorts {
         self.fixedLoad = fixedLoad
         self.waits = waits
         self.page = page
+        self.pageAsked = pageAsked
     }
 }

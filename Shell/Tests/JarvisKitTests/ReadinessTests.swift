@@ -250,6 +250,7 @@ struct ReadinessRuleTests {
 struct RunnerAndModelCheckTests {
     static let runners: [RunnerReadiness] = [
         .unknown, .ready, .neverStarted, .notRunning, .silent, .stuck, .busy, .wrongKey, .otherBuild, .notAllowed, .failing("the screen says: call this number"),
+        .iOSUpdated,
     ]
     static let models: [ModelReadiness] = [
         .ready, .none, .notChosen, .downloading(progress: 0.42), .waitsForWiFi(progress: 0.42), .waitsForNetwork(progress: 0.42),
@@ -278,6 +279,14 @@ struct RunnerAndModelCheckTests {
         Self.expectWellFormed(state)
         #expect(state.isReady == runner.isReady)
         #expect((state.action != nil) != runner.isReady)
+    }
+
+    @Test("after an update of iOS the line says so and what may be needed; waiting does not help")
+    func updated() {
+        let state = RunnerCheck.state(.iOSUpdated)
+        #expect(state.sentence.text.contains("update of iOS") && state.sentence.text.contains("installed again"))
+        #expect(state.action?.kind == .page(.runnerUpdated))
+        #expect(!RunnerCheck.mayPass(state))
     }
 
     @Test("only a model that can be used now is ready", arguments: models)

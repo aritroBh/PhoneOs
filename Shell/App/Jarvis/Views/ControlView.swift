@@ -164,6 +164,7 @@ struct ControlView: View {
                                 get: { model.settings.voiceWakeWord },
                                 set: { model.setVoiceWakeWord($0) }
                             ), identifier: "voice.wakeWord")
+                            ListeningRow()
                             if model.settings.voiceWakeWord {
                                 Divider().overlay(Theme.bezel)
                                 SwitchRow(title: "Listen while I use other apps", icon: .microphone, isOn: Binding(
@@ -218,12 +219,6 @@ struct ControlView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 4)
                             .accessibilityIdentifier("voice.footnote")
-                        if let error = model.voiceError {
-                            Text(error)
-                                .font(Theme.meta)
-                                .foregroundStyle(Theme.errorText)
-                                .accessibilityIdentifier("voice.error")
-                        }
                     }
 
                     BackgroundSection()
@@ -249,13 +244,26 @@ struct ControlView: View {
                         VStack(spacing: 0) {
                             ForEach(Array(askRows.enumerated()), id: \.offset) { index, row in
                                 if index > 0 { Divider().overlay(Theme.bezel) }
+                                let isFixed = row.categories.contains { model.settings.isAlwaysAsked($0) }
                                 SwitchRow(title: row.title, icon: row.icon, isOn: Binding(
-                                    get: { row.categories.allSatisfy { model.settings.asksBefore($0) } },
+                                    get: { isFixed || row.categories.allSatisfy { model.settings.asksBefore($0) } },
                                     set: { on in row.categories.forEach { model.settings.setAsksBefore($0, on) } }
                                 ), identifier: "rules.ask.\(row.id)")
+                                .disabled(isFixed)
                             }
+                            Divider().overlay(Theme.bezel)
+                            SwitchRow(title: "Face ID before payments, purchases and account changes", icon: .lock,
+                                      isOn: $model.settings.ownerCheckBeforePaying, identifier: "rules.ownerCheck")
                         }
                         .card()
+                        Text(model.settings.ownerCheckBeforePaying && !model.ownerCheck.canAsk
+                            ? "This iPhone has no passcode, so iOS has nothing to check: Approve counts at once."
+                            : "When you approve one of these, iOS first asks for Face ID, Touch ID or your passcode. Jarvis hears only yes or no.")
+                            .font(Theme.meta)
+                            .foregroundStyle(Theme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 4)
+                            .accessibilityIdentifier("rules.ownerCheck.footnote")
                     }
 
                     VStack(alignment: .leading, spacing: 10) {
@@ -457,6 +465,50 @@ private struct SwitchRow: View {
         .padding(.vertical, 8)
         .frame(minHeight: 52)
         .accessibilityIdentifier(identifier)
+    }
+}
+
+/// Whether "Hey Jarvis" is heard now, and why not. "Try it" shows that it is, and starts nothing.
+private struct ListeningRow: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        TextAndTrailing {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: Theme.gapSmall) {
+                    StatusDot(color: model.voiceListening.hears ? Theme.connected : Theme.textTertiary)
+                    Text(model.voiceListening.text).foregroundStyle(Theme.textSecondary)
+                }
+                if let line = model.voiceTrial?.line(beside: model.voiceListening) {
+                    Text(line).fontWeight(.semibold).foregroundStyle(Theme.textPrimary)
+                }
+            }
+            .font(Theme.meta)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("voice.listening")
+        } trailing: {
+            if model.voiceTrial?.isOn == true {
+                button("Done", "voice.try.done") { model.tryWakeWord(false) }
+            } else if model.settings.voiceWakeWord {
+                button("Try it", "voice.try") { model.tryWakeWord(true) }.disabled(!model.voiceCanTry)
+            }
+        }
+        .padding(.horizontal, Theme.gutter)
+        .padding(.bottom, 8)
+        .onChange(of: model.voiceTrial?.announcement) { _, words in if let words { announce(words) } }
+        // The owner has left the page: "Hey Jarvis" means what it says again.
+        .onDisappear { if model.voiceTrial != nil { model.tryWakeWord(false) } }
+    }
+
+    private func button(_ title: String, _ identifier: String, _ action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .buttonStyle(.plain)
+            .font(Theme.meta.weight(.semibold))
+            .foregroundStyle(Theme.textSoft)
+            .frame(minWidth: Theme.minTarget, minHeight: Theme.minTarget)
+            .contentShape(Rectangle())
+            .accessibilityIdentifier(identifier)
     }
 }
 

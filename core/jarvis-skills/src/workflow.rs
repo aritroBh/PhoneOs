@@ -285,6 +285,10 @@ pub struct Workflow {
     pub last_run_ms: Option<u64>,
     /// How the last run ended.
     pub last_outcome: Option<WorkflowOutcome>,
+    /// As [`crate::Skill::from_file`]: the texts of its steps are not the owner's until they
+    /// have looked at them.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub from_file: bool,
 }
 
 impl Default for Workflow {
@@ -303,6 +307,7 @@ impl Default for Workflow {
             runs: 0,
             last_run_ms: None,
             last_outcome: None,
+            from_file: false,
         }
     }
 }
@@ -336,6 +341,7 @@ pub(crate) const WORKFLOW_FIELDS: &[&str] = &[
     "runs",
     "last_run_ms",
     "last_outcome",
+    "from_file",
 ];
 
 /// Whether `key` is a valid external trigger key: `[a-z0-9._-]{1,64}`.

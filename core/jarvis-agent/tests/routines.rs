@@ -1394,6 +1394,7 @@ fn coffee_run(memory: MemoryStore, drink: &str, instructions: &str) -> (Run, Vec
         confine_to_apps: false,
         tools: Vec::new(),
         args: BTreeMap::from([("drink".to_owned(), drink.to_owned())]),
+        from_file: false,
         not_owners_words: false,
     });
     let wanted = if instructions.contains("flat white") {
@@ -1438,6 +1439,7 @@ fn flow_5_a_skills_values_and_instructions_decide_which_routine_runs() {
         confine_to_apps: false,
         tools: Vec::new(),
         args: BTreeMap::from([("drink".to_owned(), "Oat latte".to_owned())]),
+        from_file: false,
         not_owners_words: false,
     });
     let (phone, basket) = coffee_phone();
