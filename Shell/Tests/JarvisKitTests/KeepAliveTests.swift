@@ -530,9 +530,9 @@ struct KeepAliveTests {
         // (Before: until its next beat, at most 2 s. One further beat is allowed, so a timer that
         // never ended passed.)
         let others = Mutex(0)
-        let clock = SteadyBeat(every: .seconds(1), on: .main) { others.withLock { $0 += 1 } }
+        let clock = StrictTimer("test.clock", every: .seconds(1)) { others.withLock { $0 += 1 } }
         try await eventually("four beats of the other timer") { others.withLock { $0 } >= 4 }
-        clock.stop()
+        clock.cancel()
         #expect(beats <= last + 1, "\(beats - last) beats with nothing to do")
         // And the next run has one again.
         awake.set(.run, true)

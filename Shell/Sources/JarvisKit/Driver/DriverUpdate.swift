@@ -113,8 +113,7 @@ public struct RunResult: Sendable, Equatable {
 }
 
 /// Why a run ended. Every case except `.sessionFinished` means the driver delivered
-/// `Event.cancel` to the core. After the owner's stop `outcome.status` is `.cancelled`; what the
-/// driver ended by itself has the status and the words of what it was.
+/// `Event.cancel` to the core, so `outcome.status` is then `.cancelled`.
 public enum EndReason: Sendable, Equatable {
     /// The core finished by itself (success, failure, blocked, budgets).
     case sessionFinished
@@ -124,8 +123,6 @@ public enum EndReason: Sendable, Equatable {
     case noAnswer(String)
     /// `DriverConfiguration.maxEffects` was reached.
     case effectLimitReached(Int)
-    /// iOS suspended Jarvis so many times without anything finished in between.
-    case suspendedInARow(Int)
 }
 
 /// What happened to the memory JSON at the end of a run.

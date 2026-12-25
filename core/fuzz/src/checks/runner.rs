@@ -158,6 +158,7 @@ fn reply(s: &mut Src<'_>, to: &Request) -> Reply {
                 None,
                 Some(RunnerFailure::DeviceLocked),
                 Some(RunnerFailure::Stale),
+                Some(RunnerFailure::BannerStays),
                 Some(RunnerFailure::Other),
             ]),
         }),

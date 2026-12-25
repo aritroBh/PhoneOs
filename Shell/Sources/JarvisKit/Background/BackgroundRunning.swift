@@ -45,6 +45,8 @@ public final class BackgroundRunning {
     private var endedAtMs: UInt64 = 0
     /// The question the owner was notified about.
     private var notifiedQuestion: Int?
+    /// The run whose owner was asked to swipe a notification away: once is enough.
+    private var bannerRun: String?
     private var observer: UUID?
 
     /// `settings`: read at every use, the owner may change them in the middle of a run.
@@ -81,6 +83,7 @@ public final class BackgroundRunning {
         activity.start()
         notices.remove(.needsYourOK)
         notices.remove(.started)
+        notices.remove(.inTheWay)
         if keepAlive.scene != .background {
             notices.remove(.interrupted)
             tell(nil)
@@ -156,7 +159,20 @@ public final class BackgroundRunning {
             let toldItself = if case .workflowFinished = event { end == .done && workflowNotified() } else { false }
             tell(toldItself ? nil : end)
         }
+        if case .session(_, .update(.effectCompleted(.act, .actResult(let result)))) = event { followBanner(result) }
         follow()
+    }
+
+    /// What a command came to: a notification that does not go away by itself is in the way, or
+    /// it is not any more.
+    private func followBanner(_ result: RunnerResult) {
+        if result.failure == .bannerStays {
+            guard bannerRun != tracker.run else { return }
+            bannerRun = tracker.run
+            tell(.inTheWay)
+        } else if result.ok {
+            notices.remove(.inTheWay)
+        }
     }
 
     /// One notification about the run itself, while Jarvis is behind another app or the phone is

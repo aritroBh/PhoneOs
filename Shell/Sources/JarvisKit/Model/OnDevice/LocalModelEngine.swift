@@ -36,9 +36,18 @@ public protocol LoadedModel: Sendable {
     /// because iOS ends an app there that computes without a pause
     /// (docs/research/iphone/cpu-limit.md).
     func setInFront(inFront: Bool)
+    /// Who is told, about once a second, that a call goes on, while it computes and while it
+    /// rests. Called on the thread the call runs on: it returns at once and calls nothing of the
+    /// model. It holds for the calls that begin from now on.
+    func setBeat(beat: (any LocalModelBeat)?)
     /// Ends the call that is running, from any thread: it throws `LocalModelError.Cancelled`.
     /// A call made afterwards is not affected.
     func cancel()
+}
+
+extension LoadedModel {
+    /// A model that says nothing while it works.
+    public func setBeat(beat: (any LocalModelBeat)?) {}
 }
 
 extension LocalModel: LoadedModel {}

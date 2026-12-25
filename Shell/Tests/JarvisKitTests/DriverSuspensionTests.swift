@@ -60,21 +60,6 @@ private final class EventfulPhone: PhoneRunner {
     }
 }
 
-/// The fake Settings phone. With a clock, Jarvis is suspended for a minute in every look.
-private final class SleepyPhone: PhoneRunner {
-    let inner = FakePhone()
-    private let clock: ManualClock?
-    init(clock: ManualClock?) { self.clock = clock }
-
-    func snapshot(includeScreenshot: Bool) async throws -> RunnerObservation {
-        clock?.advance(by: .seconds(60))
-        return try await inner.snapshot(includeScreenshot: includeScreenshot)
-    }
-
-    func perform(_ command: RunnerCommand) async throws -> RunnerResult { try await inner.perform(command) }
-    func lockState() async throws -> DeviceLockState { .unlocked }
-}
-
 /// iOS suspended Jarvis in the middle of a run: the clock of the watch jumps, as the phone's
 /// does while the process stands still.
 @Suite("Driver: suspended in the middle", .timeLimit(.minutes(1)))
@@ -86,7 +71,7 @@ struct DriverSuspensionTests {
     private func run(
         _ phone: any PhoneRunner, clock: ManualClock, gate: FakeGate = FakeGate(), model: FakeModel = FakeModel(),
         humanTimeout: Duration? = .seconds(600), maxMinutes: UInt64 = 10, maxLockedWaitMs: UInt64 = 1_800_000,
-        beforeLeaving: (@Sendable () async -> Void)? = nil
+        beat: Duration = beat, beforeLeaving: (@Sendable () async -> Void)? = nil
     ) async throws -> (RunResult, [DriverUpdate]) {
         let config = try SessionConfigBuilder.make(
             capabilities: model.capabilities,
@@ -99,7 +84,7 @@ struct DriverSuspensionTests {
         )
         let deps = DriverDependencies(
             runner: phone, model: model, tools: ToolRegistry(), human: gate, memory: RecordingMemory(),
-            screenshots: ScreenshotStore(), clock: clock, suspension: SuspensionWatch(clock: clock, beat: Self.beat),
+            screenshots: ScreenshotStore(), clock: clock, suspension: SuspensionWatch(clock: clock, beat: beat),
             beforeLeaving: beforeLeaving
         )
         let driver = try SessionDriver(
@@ -212,37 +197,59 @@ struct DriverSuspensionTests {
         #expect(!updates.contains { $0.isIOFailure }, "not a failure of the model")
     }
 
-    /// Every reply is given up, asked for again and given up again: no step is counted and no
-    /// time runs, so nothing else would end it.
-    @Test("a run that is suspended during every reply ends soon, and says why", arguments: ["infer", "snapshot"])
-    func neverGetsOn(at moment: String) async throws {
+    /// TIME-3 (docs/reviews/2026-12-24/time-limits.md): iOS may deliver the timer late while the
+    /// model computes. Every finished reply was thrown away then, and computed again.
+    @Test("a late timer is no suspension while the model says that it works")
+    func lateTimer() async throws {
         let clock = ManualClock()
         let model = FakeModel { request, call in
-            if moment == "infer" { clock.advance(by: .seconds(19)) }
+            // A reply that takes 19 s, without one beat of the timer.
+            for _ in 0..<19 {
+                clock.advance(by: .seconds(1))
+                WorkBeat.current?()
+            }
             return try await wifiOffScript(request, call)
         }
-        let phone = SleepyPhone(clock: moment == "snapshot" ? clock : nil)
-        let (result, _) = try await run(phone, clock: clock, model: model)
-        #expect(result.outcome.status == .interrupted, "\(result.outcome)")
-        #expect(result.outcome.summary == "Stopped: iOS suspended Jarvis 3 times in a row before a single step was done. "
-            + "Nothing went wrong with the task; run it again.")
-        #expect(model.callCount <= 3, "\(model.callCount) replies were computed for nothing")
-        #expect(phone.inner.commands.isEmpty)
+        let (result, updates) = try await run(EventfulPhone(at: "never") {}, clock: clock, model: model, beat: .seconds(3_600))
+        #expect(result.outcome.status == .success, "\(result.outcome)")
+        #expect(model.callCount == 3, "computed again: \(model.callCount) calls")
+        #expect(notes(updates).isEmpty)
     }
 
-    /// Suspended once at every step (each reply is given up once): it goes on, however often.
-    @Test("suspensions with a finished step between them do not end the run")
-    func getsOnBetween() async throws {
+    /// The same without a word from the model (a server's answer is waited for): each time the
+    /// step begins anew, no step is counted and no time runs. It went on for 999 replies.
+    @Test("a run that is suspended in every step ends the third time, and says why")
+    func neverAStep() async throws {
         let clock = ManualClock()
         let model = FakeModel { request, call in
-            if call % 2 == 1 { clock.advance(by: .seconds(60)) }
+            clock.advance(by: .seconds(19))
+            return try await wifiOffScript(request, call)
+        }
+        let phone = EventfulPhone(at: "never") {}
+        let (result, updates) = try await run(phone, clock: clock, model: model)
+        #expect(result.outcome.status == .interrupted, "\(result.outcome)")
+        #expect(result.endReason == .sessionFinished)
+        #expect(model.callCount == SessionDriver.mostFruitlessSuspensions)
+        #expect(result.outcome.summary == "Stopped: iOS suspended Jarvis 3 times in a row before it could finish the next step. "
+            + "Nothing went wrong with the task; run it again, with Jarvis open if it happens again.")
+        #expect(result.outcome.durationMs < 60_000, "\(result.outcome.durationMs)")
+        #expect(phone.inner.commands.isEmpty)
+        #expect(!updates.contains { if case .awaitingUnlock = $0 { true } else { false } }, "nobody is asked to unlock")
+    }
+
+    @Test("suspensions between which steps are done do not end the run, however many there are")
+    func stepsInBetween() async throws {
+        let clock = ManualClock()
+        let model = FakeModel { request, call in
+            // Twice in every step; the third reply counts.
+            if call % 3 != 0 { clock.advance(by: .seconds(60)) }
             return try await wifiOffScript(request, call)
         }
         let phone = EventfulPhone(at: "never") {}
         let (result, updates) = try await run(phone, clock: clock, model: model)
         #expect(result.outcome.status == .success, "\(result.outcome)")
+        #expect(model.callCount == 9 && notes(updates).count == 6, "\(model.callCount) calls, \(notes(updates).count) suspensions")
         #expect(phone.inner.page == .wifiOff)
-        #expect(notes(updates).count == 3)
     }
 
     /// A question stays open: the owner who opens Jarvis from the notification answers what
@@ -339,14 +346,6 @@ struct DriverSuspensionTests {
         clock.advance(by: .seconds(3_600))
         watch.start()
         #expect(watch.check() == .init(), "the time before the start is nobody's")
-
-        // Whoever beats hears of each one once, also when somebody else noticed it first.
-        watch.start()
-        #expect(!watch.isNews())
-        clock.advance(by: .seconds(60))
-        watch.check()
-        #expect(watch.isNews())
-        #expect(!watch.isNews())
     }
 
     @Test("times in words", arguments: [

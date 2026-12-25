@@ -562,56 +562,6 @@ fn a_number_never_means_another_control_and_the_turns_add_up_to_the_screen() {
     assert!(unanswered > 100);
 }
 
-/// The phone locks, or iOS suspends Jarvis, while the model computes: the reply never comes, and
-/// the screen that request showed is not in what was said. Going on from it told the model "The
-/// screen is the same." of a page it had never seen, and it named rows of the page before until
-/// the task was given up.
-#[test]
-fn after_a_reply_that_never_came_the_next_prompt_shows_the_whole_screen() {
-    for locked in [false, true] {
-        let mut r = Rng::new(1);
-        let mut next = 0;
-        let (before, _) = screen(&page(&mut r, &mut next));
-        let (after, _) = screen(&page(&mut r, &mut next));
-        let mut s = session(&mut r);
-        let mut now = 0;
-        // The next request; whatever stands between is looks and commands that work.
-        let mut request = |first: Event, tree: &Screen| {
-            let mut event = first;
-            loop {
-                now += 10;
-                event = match s.step(TimedEvent::new(now, event)) {
-                    Effect::Infer(request) => return request,
-                    Effect::Observe { .. } => look(tree),
-                    Effect::Act(_) => Event::ActResult(RunnerResult::ok()),
-                    Effect::AwaitUnlock { .. } => Event::DeviceUnlocked,
-                    other => panic!("{other:?}"),
-                };
-            }
-        };
-        request(Event::Start, &before);
-        let given_up = request(say(r#"{"action":"wait","ms":1000}"#.to_owned()), &after);
-        assert_eq!(given_up.turns.len(), 1);
-        let event = if locked {
-            Event::DeviceLocked
-        } else {
-            Event::DeviceUnlocked
-        };
-        let again = request(event, &after);
-        assert!(again.turns.is_empty(), "{again:?}");
-        assert!(again.user.starts_with("Task: "), "{}", again.user);
-        let rows = |t: &Told| t.rows.iter().map(|r| r.1.clone()).collect::<Vec<_>>();
-        assert_eq!(rows(&told(&again)), rows(&whole(&after)));
-        // And no number of the request given up means anything now.
-        let numbers = |t: &Told| t.rows.iter().map(|r| r.0).collect::<Vec<_>>();
-        let (old, new) = (told(&given_up), told(&again));
-        assert!(numbers(&old).iter().max() < numbers(&new).iter().min());
-        // The conversation goes on from here.
-        let later = request(say(r#"{"action":"wait","ms":1000}"#.to_owned()), &after);
-        assert_eq!(later.turns.len(), 1);
-    }
-}
-
 /// A model that failed is asked the very same thing once more (it may still have been loading,
 /// and what it evaluated already costs nothing). The last try is a whole prompt: a conversation
 /// that is too long for the model is no reason to give the task up.
@@ -652,6 +602,55 @@ fn the_last_try_of_a_model_that_fails_is_a_whole_prompt() {
     assert_eq!(before.rows.len(), after.rows.len());
     assert!(numbers(&before).iter().max() < numbers(&after).iter().min());
     assert!(matches!(step(failed()), Effect::Finished(_)));
+}
+
+/// A prompt whose reply never came (the phone was locked, or Jarvis suspended, while the model
+/// computed) is not among the turns: the next one does not go on from what it showed. It said
+/// "The screen is the same." of a page that no turn has, and every tap went to a row of the page
+/// before.
+#[test]
+fn a_prompt_whose_reply_was_lost_is_not_gone_on_from() {
+    for lost in [
+        vec![Event::DeviceUnlocked],
+        vec![Event::DeviceLocked, Event::DeviceUnlocked],
+    ] {
+        let mut r = Rng::new(1);
+        let mut next = 0;
+        let (first_page, _) = screen(&page(&mut r, &mut next));
+        let (second_page, _) = screen(&page(&mut r, &mut next));
+        let texts = |t: &Told| t.rows.iter().map(|r| r.1.clone()).collect::<Vec<_>>();
+        assert_ne!(texts(&whole(&first_page)), texts(&whole(&second_page)));
+        let mut s = session(&mut r);
+        let mut now = 0;
+        // The next request; whatever stands between is looks at `tree` and commands that work.
+        let mut request = |first: Event, tree: &Screen| {
+            let mut event = first;
+            loop {
+                now += 10;
+                event = match s.step(TimedEvent::new(now, event)) {
+                    Effect::Infer(request) => return Some(request),
+                    Effect::Observe { .. } => look(tree),
+                    Effect::Act(_) => Event::ActResult(RunnerResult::ok()),
+                    Effect::AwaitUnlock { .. } => return None,
+                    other => panic!("{other:?}"),
+                };
+            }
+        };
+        request(Event::Start, &first_page).unwrap();
+        let wait = say(r#"{"action":"wait","ms":1000}"#.to_owned());
+        let asked = request(wait, &second_page).unwrap();
+        assert_eq!(texts(&told(&asked)), texts(&whole(&second_page)));
+        let mut again = None;
+        for event in lost {
+            again = request(event, &second_page);
+        }
+        let again = again.unwrap();
+        assert_eq!(
+            texts(&told(&again)),
+            texts(&whole(&second_page)),
+            "{again:?}"
+        );
+    }
 }
 
 /// What the owner answers is told in the turn after it, once. A prompt that starts afresh has

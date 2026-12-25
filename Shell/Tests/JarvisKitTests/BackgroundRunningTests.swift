@@ -153,6 +153,27 @@ private final class NotingPhone: PhoneRunner {
     }
 }
 
+/// The demo phone under a notification that stays until `refusals` touches have met it, as the
+/// runner reports it (`BannerGate`).
+private final class CoveredPhone: PhoneRunner {
+    private let phone = DemoPhone()
+    private let left: Mutex<Int>
+
+    init(refusals: Int) { left = Mutex(refusals) }
+
+    func snapshot(includeScreenshot: Bool) async throws -> RunnerObservation {
+        try await phone.snapshot(includeScreenshot: includeScreenshot)
+    }
+
+    func perform(_ command: RunnerCommand) async throws -> RunnerResult {
+        let isCovered = BannerGate.synthesizesEvent(command) && left.withLock { left in
+            defer { left = max(0, left - 1) }
+            return left > 0
+        }
+        return isCovered ? BannerGate.refusal(waited: .zero, bannerLeft: false) : try await phone.perform(command)
+    }
+}
+
 /// A phone whose every read fails.
 private final class BrokenPhone: PhoneRunner {
     func snapshot(includeScreenshot: Bool) async throws -> RunnerObservation { throw InjectedError(message: "no runner") }
@@ -445,6 +466,43 @@ struct StartNoticeTests {
         #expect(h.notices.now.log.filter { $0.hasPrefix("post started") }.count == 1, "only the first one began behind another app")
         h.app.center.cancelSession()
         try await eventually("the end") { !h.app.center.isBusy }
+    }
+}
+
+/// TIME-7 (docs/reviews/2026-12-24/time-limits.md): the owner only had to swipe it away, and never
+/// learned that.
+@Suite("Background running: a notification that is in the way reaches the owner", .timeLimit(.minutes(1)))
+@MainActor
+struct BannerNoticeTests {
+    private func posts(_ h: BackgroundHarness) -> Int { h.notices.now.log.filter { $0.hasPrefix("post inTheWay") }.count }
+
+    @Test("told once, and gone when the run goes on")
+    func goesOn() async throws {
+        let phone = CoveredPhone(refusals: 2)
+        let h = BackgroundHarness("banner-goes-on", demoRunner: { _, _ in phone })
+        defer { h.cleanUp() }
+        #expect(OwnerNotice.inTheWay.text == "A notification is in the way. Swipe it away, then Jarvis goes on.")
+        h.leave()
+        let task = try h.app.center.start("Turn off Wi-Fi").get()
+        let outcome = try await value(of: task, "the run")
+        #expect(outcome.outcome.status == .success, "\(outcome.outcome)")
+        try await h.expectReleased("a run that met a notification", told: .done)
+        #expect(posts(h) == 1, "\(h.notices.now.log)")
+    }
+
+    @Test("a run that it ends says so")
+    func ends() async throws {
+        let phone = CoveredPhone(refusals: .max)
+        let h = BackgroundHarness("banner-ends", demoRunner: { _, _ in phone })
+        defer { h.cleanUp() }
+        h.leave()
+        let task = try h.app.center.start("Turn off Wi-Fi").get()
+        let outcome = try await value(of: task, "the run").outcome
+        #expect(outcome.status == .failed)
+        #expect(OwnerText.outcome(outcome.summary) == "Jarvis gave up: a notification stayed on the screen and was in the way. "
+            + "Swipe it away, then run the task again.", "\(outcome.summary)")
+        try await h.expectReleased("a run that a notification ended", told: .failed)
+        #expect(posts(h) == 1, "\(h.notices.now.log)")
     }
 }
 

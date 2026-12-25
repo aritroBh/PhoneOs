@@ -1,6 +1,6 @@
-import Dispatch
 import Foundation
 import JarvisCore
+import Synchronization
 
 /// The IO the driver performs on the core's behalf.
 public struct DriverDependencies: Sendable {
@@ -91,8 +91,9 @@ public struct DriverDependencies: Sendable {
 ///   open, since the core looks again after every answer. The time suspended does not count
 ///   against the task's time budget or the owner's time to answer; a suspension as long as the
 ///   owner lets a task wait for an unlock (`Policy.maxLockedWaitMs`) ends the run as
-///   Interrupted, so an old task does not start driving the phone hours later. So do several in
-///   a row before anything was finished.
+///   Interrupted, so an old task does not start driving the phone hours later. So does the
+///   third suspension in a row without a step done in between: each one throws away what was
+///   going on, no step is counted and no time runs, and the run would never come to an end.
 /// - Each IO has a deadline (`DriverConfiguration`).
 /// - `cancel()`, or cancelling the task that runs `run()`, delivers `Event.cancel` promptly,
 ///   also while an IO is in flight (the IO is abandoned).
@@ -163,16 +164,24 @@ public actor SessionDriver {
     private var excludedMs: UInt64 = 0
     /// Gives up the IO in flight when its result would be old (`IOKind.isOldAfterSuspension`).
     private var abandonInFlightIO: (@Sendable () -> Void)?
-    /// A suspension longer than `maxSuspendedMs`: the run ends, on the tick that is due.
-    private var suspendedTooLongMs: UInt64?
+    /// Why the suspensions end the run, on the tick that is due.
+    private enum Ending {
+        /// One was longer than `maxSuspendedMs`.
+        case tooLong(ms: UInt64)
+        /// So many came in a row, and no step was done in between.
+        case tooOften(Int)
+    }
+    private var ending: Ending?
     private var endingTickIsDue = false
     private let maxSuspendedMs: UInt64
-    /// Suspensions with nothing finished between them: a reply, a command, a tool, an answer.
-    private var suspensionsInARow = 0
-    /// So many of them end the run. Each gives up what was in flight and counts no step and no
-    /// time, so a phone that never lets Jarvis finish a reply would have it computed again and
-    /// again without an end. Once may be a call and twice bad luck.
-    private static let mostSuspensionsInARow = 3
+    /// Suspensions that threw work away since the core's step `step`.
+    private var fruitless = (suspensions: 0, step: UInt32(0))
+    /// Two can happen to a run that goes on afterwards: a call, and the way back into the task. A
+    /// third time in the same step, there is no reason to expect better of a fourth.
+    static let mostFruitlessSuspensions = 3
+    /// Added to the time the core is given once the run has to end: past the owner's limit for a
+    /// locked phone, whatever that is.
+    private var pastTheLimitMs: UInt64 = 0
     /// The memory the run began with, to tell what it added.
     private let memoryAtStart: String
 
@@ -232,7 +241,7 @@ public actor SessionDriver {
 
     private func drive() async -> RunResult {
         let beat = watchForSuspension()
-        defer { beat.stop() }
+        defer { beat.cancel() }
         emit(.started(task))
         var event = Event.start
         var effectCount = 0
@@ -295,16 +304,9 @@ public actor SessionDriver {
             // next command (`CommandPermit`) or here again.
             let before = decidedAt
             decidedAt = deps.suspension.check()
-            if decidedAt.count == before.count {
-                event = next
-                switch effect {
-                case .infer, .act, .callTool, .confirm, .askUser: suspensionsInARow = 0
-                // Each suspension is followed by one of these: it finishes nothing.
-                case .observe, .awaitUnlock, .finished: break
-                }
-            } else {
-                event = afterSuspension(ofMs: decidedAt.totalMs &- before.totalMs, during: effect, answered: next)
-            }
+            event = decidedAt.count == before.count
+                ? next
+                : afterSuspension(ofMs: decidedAt.totalMs &- before.totalMs, during: effect, answered: next)
         }
         await endUnlockWait()
         let (memory, learned) = await persistMemory()
@@ -395,7 +397,7 @@ public actor SessionDriver {
                 guard retry else { break }
                 let delay = configuration.observeRetryDelay
                 do {
-                    try await io(.observe, nil) { try await steadySleep(for: delay) }
+                    try await io(.observe, nil) { try await Task.sleep(for: delay) }
                 } catch {
                     if isOurCancellation(error) { return stop(.cancelled) }
                     if error is Suspended { return .observeFailed(reason: Self.givenUp) }
@@ -409,9 +411,12 @@ public actor SessionDriver {
 
     private func infer(_ request: ModelRequest) async -> Event {
         let model = deps.model
+        let watch = deps.suspension
         do {
-            let watched = try await ioWatchingLock(.infer, configuration.inferTimeout) {
-                try await model.generate(request)
+            let watched = try await WorkBeat.$current.withValue({ watch.check() }) {
+                try await ioWatchingLock(.infer, configuration.inferTimeout) {
+                    try await model.generate(request)
+                }
             }
             guard case .value(let text) = watched else { return lockDetected(.infer) }
             return .modelOutput(output: ModelOutput(text: text))
@@ -514,8 +519,13 @@ public actor SessionDriver {
         } catch let error where isOurCancellation(error) {
             return stop(.cancelled)
         } catch {
+            let message = describe(error)
+            emit(.ioFailed(.confirm, message: message, willRetry: false))
+            // Nobody is there: the run ends, as after a question without an answer. Told as a
+            // decline the history said "the owner declined", and the model went on to its next
+            // question, which held the phone for another ten minutes.
+            if case DriverIOError.timedOut = error { return stop(.noAnswer(message)) }
             // No decision is a decline: a risky action never runs without a yes.
-            emit(.ioFailed(.confirm, message: describe(error), willRetry: false))
             return .userDecision(approved: false, byPhone: false)
         }
     }
@@ -557,7 +567,7 @@ public actor SessionDriver {
         }
         let delay = configuration.unlockPollInterval
         do {
-            try await io(.awaitUnlock, nil) { try await steadySleep(for: delay) }
+            try await io(.awaitUnlock, nil) { try await Task.sleep(for: delay) }
         } catch {
             if isOurCancellation(error) { return stop(.cancelled) }
         }
@@ -580,7 +590,7 @@ public actor SessionDriver {
             // 250 ms minimum) after the first, inside this one step (no effect per poll).
             let gap = max(configuration.lockWatchInterval ?? .milliseconds(250), .milliseconds(250))
             do {
-                try await io(.awaitUnlock, nil) { try await steadySleep(for: gap) }
+                try await io(.awaitUnlock, nil) { try await Task.sleep(for: gap) }
             } catch {
                 if isOurCancellation(error) { return stop(.cancelled) }
             }
@@ -610,14 +620,18 @@ public actor SessionDriver {
 
     /// Calls the watch at its beat while the run goes on, and gives up the IO in flight as
     /// soon as a suspension was noticed (whoever noticed it first).
-    private func watchForSuspension() -> SteadyBeat {
+    private func watchForSuspension() -> StrictTimer {
         let watch = deps.suspension
         watch.start()
         decidedAt = watch.check()
-        let queue = DispatchQueue(label: "jarvis.driver.beat", qos: .userInitiated)
-        return SteadyBeat(every: watch.beat, on: queue) { [weak self] in
-            guard watch.isNews() else { return }
-            Task { await self?.giveUpInFlightIO() }
+        let seen = Mutex(decidedAt.count)
+        return StrictTimer("jarvis.suspension", every: watch.beat) { [weak self] in
+            let count = watch.check().count
+            let isNew = seen.withLock { seen in
+                defer { seen = count }
+                return count != seen
+            }
+            if isNew { Task { await self?.giveUpInFlightIO() } }
         }
     }
 
@@ -631,7 +645,7 @@ public actor SessionDriver {
     /// The time the core is given: the clock without the time Jarvis was suspended.
     private func coreNowMs() -> UInt64 {
         let now = deps.clock.nowMs()
-        return now > excludedMs ? now - excludedMs : 0
+        return (now > excludedMs ? now - excludedMs : 0) &+ pastTheLimitMs
     }
 
     /// What the core is told when Jarvis was suspended for `ms` while `effect` was carried
@@ -650,39 +664,46 @@ public actor SessionDriver {
             // The owner has answered: whatever the time in between, they want it to go on,
             // and the core looks at the screen before it acts on the answer.
             excludedMs &+= ms
-            suspensionsInARow = 0
             return answer
         case .observe, .infer, .act, .callTool, .finished:
             excludedMs &+= ms
-            suspensionsInARow += 1
+            let step = (try? session.progress().step) ?? fruitless.step
+            if step != fruitless.step { fruitless = (0, step) }
+            fruitless.suspensions += 1
             if ms >= maxSuspendedMs {
-                (suspendedTooLongMs, endingTickIsDue) = (ms, true)
-                return .deviceLocked
+                ending = .tooLong(ms: ms)
+            } else if fruitless.suspensions >= Self.mostFruitlessSuspensions {
+                ending = .tooOften(fruitless.suspensions)
+            } else {
+                return .deviceUnlocked
             }
-            guard suspensionsInARow < Self.mostSuspensionsInARow else {
-                return stop(.suspendedInARow(suspensionsInARow))
-            }
-            return .deviceUnlocked
+            endingTickIsDue = true
+            return .deviceLocked
         }
     }
 
-    /// The second half of ending a run after too long a suspension: the core has been told of
-    /// a lock and waits; with the suspended time counted again, the next tick is past the
-    /// owner's limit and it finishes Interrupted.
+    /// The second half of ending a run that the suspensions end: the core has been told of a
+    /// lock and waits; the next tick is past the owner's limit, and it finishes Interrupted.
     private func endsAfterThisTick() -> Bool {
-        guard endingTickIsDue, let ms = suspendedTooLongMs else { return false }
+        guard endingTickIsDue else { return false }
         endingTickIsDue = false
-        excludedMs &-= ms
+        pastTheLimitMs = maxSuspendedMs &+ 1
         return true
     }
 
-    /// The core knows only of a lock: the outcome of a run that ended after too long a
-    /// suspension says what happened instead.
+    /// The core knows only of a lock: the outcome of a run that the suspensions ended says what
+    /// happened instead, and how long the task itself took.
     private func namingTheSuspension(_ effect: Effect) -> Effect {
-        guard let ms = suspendedTooLongMs, case .finished(var outcome) = effect, outcome.status == .interrupted
-        else { return effect }
-        outcome.summary = "Stopped: iOS suspended Jarvis for \(Self.spoken(ms: ms)) in the middle of the task "
-            + "(the limit is \(Self.spoken(ms: maxSuspendedMs))). Nothing went wrong with the task; run it again."
+        guard let ending, case .finished(var outcome) = effect, outcome.status == .interrupted else { return effect }
+        outcome.summary = switch ending {
+        case .tooLong(let ms):
+            "Stopped: iOS suspended Jarvis for \(Self.spoken(ms: ms)) in the middle of the task "
+                + "(the limit is \(Self.spoken(ms: maxSuspendedMs))). Nothing went wrong with the task; run it again."
+        case .tooOften(let times):
+            "Stopped: iOS suspended Jarvis \(times) times in a row before it could finish the next step. "
+                + "Nothing went wrong with the task; run it again, with Jarvis open if it happens again."
+        }
+        outcome.durationMs = outcome.durationMs > pastTheLimitMs ? outcome.durationMs - pastTheLimitMs : 0
         return .finished(outcome: outcome)
     }
 
@@ -696,11 +717,6 @@ public actor SessionDriver {
             outcome.summary = "Jarvis asked you something and got no answer, so it stopped."
         case .effectLimitReached(let count)?:
             outcome.summary = "Jarvis stopped: the task came to no end (\(count) steps of work)."
-        case .suspendedInARow(let times)?:
-            outcome.summary = "Stopped: iOS suspended Jarvis \(times) times in a row before a single step was done. "
-                + "Nothing went wrong with the task; run it again."
-            outcome.status = .interrupted
-            return .finished(outcome: outcome)
         case .cancelled?, .sessionFinished?, nil:
             return effect
         }
@@ -849,7 +865,7 @@ public actor SessionDriver {
         let runner = deps.runner
         let watcher = Task {
             while !Task.isCancelled {
-                do { try await steadySleep(for: interval) } catch { return }
+                do { try await Task.sleep(for: interval) } catch { return }
                 if (try? await runner.lockState()) == .locked {
                     race.resolve(.locked)
                     return

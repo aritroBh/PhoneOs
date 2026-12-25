@@ -12,7 +12,7 @@ One reviewer attacked what landed on 24 December in this area, across the border
 | BG-6 | low | The phone sounds twice for one interruption when Jarvis wakes just before the waiting message is due | fixed in `01cf3906` |
 | BG-7 | low | After the first task a timer wakes the main thread every second for as long as Jarvis stays open | fixed in `01cf3906` |
 | BG-8 | low | The message about a run that iOS ended is taken away when the next run in the background ends | fixed in `01cf3906` |
-| BG-9 | low | The beat and the time limits behind another app use Task.sleep, against the project's own rule | fixed: the beats in `ccc7192`, the driver's pauses and time limits in `01cf3906`; the phone test measures whether the other waits need it (Q35) |
+| BG-9 | low | The beat and the time limits behind another app use Task.sleep, against the project's own rule | the beat: fixed in `1aad99a6`; the time limits: reported, the phone test measures them (Q35) |
 
 ## BG-1. A run that ends behind another app is told to nobody: no message appears, and the message that called for the owner is taken away
 

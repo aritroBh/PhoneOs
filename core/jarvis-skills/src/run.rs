@@ -301,6 +301,29 @@ impl WorkflowRun {
         }
     }
 
+    /// Whether a later step reads what the session in progress says in the end: a "stop
+    /// unless the summary contains" before another session starts. Its last words then have
+    /// to come from the screen of this run (`TaskSpec::wants_answer`): a learned routine that
+    /// only says "done" would stop the workflow, or worse, let it go on.
+    pub fn answer_needed(&self) -> bool {
+        let State::Session { step } = self.state else {
+            return false;
+        };
+        self.workflow
+            .steps
+            .iter()
+            .skip(step.saturating_add(1))
+            .take_while(|s| !matches!(s, Step::RunSkill { .. } | Step::RunTask { .. }))
+            .any(|s| {
+                matches!(
+                    s,
+                    Step::StopUnless {
+                        condition: Condition::LastSummaryContains { .. }
+                    }
+                )
+            })
+    }
+
     /// Feeds one event; returns the next effect, or a protocol error that leaves the run
     /// unchanged. `skills` is the store as it is now: a `RunSkill` step that starts during
     /// this call resolves its skill there.

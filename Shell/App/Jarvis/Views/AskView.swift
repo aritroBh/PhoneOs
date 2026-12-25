@@ -257,7 +257,7 @@ private struct Composer: View {
         composerFocused = false
         let answer = model.ask(text)
         if !answer.keepsWords { text = "" }
-        if case .refused(let why?) = answer { announce(why) }
+        if case .refused(let why?) = answer { announce(why.text) }
     }
 }
 
