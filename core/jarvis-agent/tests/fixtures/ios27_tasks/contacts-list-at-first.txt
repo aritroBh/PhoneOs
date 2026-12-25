@@ -1,0 +1,195 @@
+observation 2: com.apple.MobileAddressBook
+screen 440x956 pt, keyboard hidden
+nodes 187, XCUITest snapshot 541 ms
+types without a core role: Other×124
+note: front app: the last launched app (com.apple.MobileAddressBook) is in front (its application state)
+note: lock signals: notify(com.apple.springboard.lockstate)=false, lock screen=not checked, front=com.apple.MobileAddressBook -> unlocked
+
+== typed tree (what the core receives) ==
+Application "Contacts" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  NavigationBar id=Contacts {{0, 62}, {440, 54}}
+                    Button "Back" id=BackButton {{20, 62}, {44, 44}}
+                    StaticText "Contacts" {{183.7, 73.7}, {72.3, 20.7}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                    Other(Other) {{0, 0}, {440, 956}}
+                      Other(Other) {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                          Other(Other) {{0, 0}, {440, 956}}
+                            Other(Other) id=ContactsListView {{0, 0}, {440, 956}}
+                              CollectionView {{0, 0}, {440, 956}}
+                                Other(Other) {{0, -1796}, {456, 2025.3}}
+                                Other(Other) {{0, 0}, {440, 956}}
+                                  Other(Other) {{0, 0}, {440, 156}}
+                                  Other(Other) {{0, 830}, {440, 126}}
+                                Other(Other) {{0, 0}, {440, 956}}
+                                  Other(Other) {{0, 830}, {440, 126}}
+                                Cell "A" {{0, 116}, {440, 36.3}}
+                                  Other(Other) {{0, 116}, {440, 36.3}}
+                                  Other(Other) {{0, 116}, {440, 36.3}}
+                                    StaticText "A" {{16, 126}, {11.7, 20.3}}
+                                Other(Other) "Section index" {{425, 116}, {15, 754}}
+                                Cell "John Appleseed" {{0, 152.3}, {424, 77}}
+                                  Other(Other) {{0, 152.3}, {424, 77}}
+                                    Other(Other) {{0, 152.3}, {424, 77}}
+                                  Other(Other) {{16, 152.3}, {45, 77}}
+                                    Other(Other) {{16, 168.3}, {45, 45}}
+                                      Image {{16, 168.3}, {45, 45}}
+                                      Image {{16, 168.3}, {45, 45}}
+                                      Other(Other) {{16, 168.3}, {45, 45}}
+                                        Other(Other) {{16, 168.3}, {45, 45}}
+                                  Other(Other) {{61, 152.3}, {363, 77}}
+                                    StaticText "John Appleseed" {{77, 181.3}, {120.7, 19.3}}
+                                Other(Other) {{16, 152.3}, {408, 1}}
+                                Cell "B" {{0, 229.3}, {440, 36.3}}
+                                  Other(Other) {{0, 229.3}, {440, 36.3}}
+                                  Other(Other) {{0, 229.3}, {440, 36.3}}
+                                    StaticText "B" {{16.0, 239.3}, {11.3, 20.3}}
+                                Other(Other) {{0, 229.3}, {456, 190.3}}
+                                Cell "Kate Bell, Creative Consulting" {{0, 265.7}, {424, 77}}
+                                  Other(Other) {{0, 265.7}, {424, 77}}
+                                    Other(Other) {{0, 265.7}, {424, 77}}
+                                  Other(Other) {{16, 265.7}, {45, 77}}
+                                    Other(Other) {{16, 281.7}, {45, 45}}
+                                      Image {{16, 281.7}, {45, 45}}
+                                      Image {{16, 281.7}, {45, 45}}
+                                      Other(Other) {{16, 281.7}, {45, 45}}
+                                        Other(Other) {{16, 281.7}, {45, 45}}
+                                  Other(Other) {{61, 265.7}, {363, 77}}
+                                    StaticText "Kate Bell" {{77, 284.3}, {65.3, 19.3}}
+                                    StaticText "Creative Consulting" {{77, 304.7}, {142, 19.3}}
+                                Other(Other) {{16, 265.7}, {408, 1}}
+                                Cell "Rolf Brandt" {{0, 342.7}, {424, 77}}
+                                  Other(Other) {{0, 342.7}, {424, 77}}
+                                    Other(Other) {{0, 342.7}, {424, 77}}
+                                  Other(Other) {{16, 342.7}, {45, 77}}
+                                    Other(Other) {{16, 358.7}, {45, 45}}
+                                      Image {{16, 358.7}, {45, 45}}
+                                      Image {{16, 358.7}, {45, 45}}
+                                      Other(Other) {{16, 358.7}, {45, 45}}
+                                        Other(Other) {{16, 358.7}, {45, 45}}
+                                  Other(Other) {{61, 342.7}, {363, 77}}
+                                    StaticText "Rolf Brandt" {{77, 371.7}, {83.7, 19.3}}
+                                Other(Other) {{77, 341.7}, {347, 1}}
+                                Cell "H" {{0, 419.7}, {440, 36.3}}
+                                  Other(Other) {{0, 419.7}, {440, 36.3}}
+                                  Other(Other) {{0, 419.7}, {440, 36.3}}
+                                    StaticText "H" {{16, 429.7}, {12.7, 20.3}}
+                                Other(Other) {{0, 419.7}, {456, 190.3}}
+                                Cell "Anna Haro" {{0, 456}, {424, 77}}
+                                  Other(Other) {{0, 456}, {424, 77}}
+                                    Other(Other) {{0, 456}, {424, 77}}
+                                  Other(Other) {{16, 456}, {45, 77}}
+                                    Other(Other) {{16, 472}, {45, 45}}
+                                      Image {{16, 472}, {45, 45}}
+                                      Image {{16, 472}, {45, 45}}
+                                      Other(Other) {{16, 472}, {45, 45}}
+                                        Other(Other) {{16, 472}, {45, 45}}
+                                  Other(Other) {{61, 456}, {363, 77}}
+                                    StaticText "Anna Haro" {{77, 485}, {77.7, 19.3}}
+                                Other(Other) {{16, 456}, {408, 1}}
+                                Cell "Daniel Higgins Jr." {{0, 533}, {424, 77}}
+                                  Other(Other) {{0, 533}, {424, 77}}
+                                    Other(Other) {{0, 533}, {424, 77}}
+                                  Other(Other) {{16, 533}, {45, 77}}
+                                    Other(Other) {{16, 549}, {45, 45}}
+                                      Image {{16, 549}, {45, 45}}
+                                      Image {{16, 549}, {45, 45}}
+                                      Other(Other) {{16, 549}, {45, 45}}
+                                        Other(Other) {{16, 549}, {45, 45}}
+                                  Other(Other) {{61, 533}, {363, 77}}
+                                    StaticText "Daniel Higgins Jr." {{77, 562}, {128.7, 19.3}}
+                                Other(Other) {{77, 532}, {347, 1}}
+                                Cell "L" {{0, 610}, {440, 36.3}}
+                                  Other(Other) {{0, 610}, {440, 36.3}}
+                                  Other(Other) {{0, 610}, {440, 36.3}}
+                                    StaticText "L" {{16, 620}, {9.7, 20.3}}
+                                Other(Other) {{0, 610}, {456, 113.3}}
+                                Cell "Tove Lindqvist" {{0, 646.3}, {424, 77}}
+                                  Other(Other) {{0, 646.3}, {424, 77}}
+                                    Other(Other) {{0, 646.3}, {424, 77}}
+                                  Other(Other) {{16, 646.3}, {45, 77}}
+                                    Other(Other) {{16, 662.3}, {45, 45}}
+                                      Image {{16, 662.3}, {45, 45}}
+                                      Image {{16, 662.3}, {45, 45}}
+                                      Other(Other) {{16, 662.3}, {45, 45}}
+                                        Other(Other) {{16, 662.3}, {45, 45}}
+                                  Other(Other) {{61, 646.3}, {363, 77}}
+                                    StaticText "Tove Lindqvist" {{77, 675.3}, {108, 19.3}}
+                                Other(Other) {{16, 646.3}, {408, 1}}
+                                Cell "T" {{0, 723.3}, {440, 36.3}}
+                                  Other(Other) {{0, 723.3}, {440, 36.3}}
+                                  Other(Other) {{0, 723.3}, {440, 36.3}}
+                                    StaticText "T" {{16, 733.3}, {10.7, 20.3}}
+                                Other(Other) {{0, 723.3}, {456, 113.3}}
+                                Cell "David Taylor" {{0, 759.7}, {424, 77}}
+                                  Other(Other) {{0, 759.7}, {424, 77}}
+                                    Other(Other) {{0, 759.7}, {424, 77}}
+                                  Other(Other) {{16, 759.7}, {45, 77}}
+                                    Other(Other) {{16, 775.7}, {45, 45}}
+                                      Image {{16, 775.7}, {45, 45}}
+                                      Image {{16, 775.7}, {45, 45}}
+                                      Other(Other) {{16, 775.7}, {45, 45}}
+                                        Other(Other) {{16, 775.7}, {45, 45}}
+                                  Other(Other) {{61, 759.7}, {363, 77}}
+                                    StaticText "David Taylor" {{77, 788.7}, {91.3, 19.3}}
+                                Other(Other) {{16, 759.7}, {408, 1}}
+                                Cell "Z" {{0, 836.7}, {440, 36.3}}
+                                  Other(Other) {{0, 836.7}, {440, 36.3}}
+                                  Other(Other) {{0, 836.7}, {440, 36.3}}
+                                    StaticText "Z" {{16, 846.7}, {11, 20.3}}
+                                Other(Other) {{0, 836.7}, {456, 2025.3}}
+                                Cell "Hank M. Zakroff, Financial Services Inc." {{0, 873}, {424, 77}}
+                                  Other(Other) {{0, 873}, {424, 77}}
+                                    Other(Other) {{0, 873}, {424, 77}}
+                                  Other(Other) {{16, 873}, {45, 77}}
+                                    Other(Other) {{16, 889}, {45, 45}}
+                                      Image {{16, 889}, {45, 45}}
+                                      Image {{16, 889}, {45, 45}}
+                                      Other(Other) {{16, 889}, {45, 45}}
+                                        Other(Other) {{16, 889}, {45, 45}}
+                                  Other(Other) {{61, 873}, {363, 77}}
+                                    StaticText "Hank M. Zakroff" {{77, 891.7}, {120, 19.3}}
+                                    StaticText "Financial Services Inc." {{77, 912}, {160.3, 19.3}}
+                                Other(Other) {{16, 873}, {408, 1}}
+                                Cell {{0, 950}, {440, 30}}
+                                  Other(Other) {{0, 950}, {440, 30}}
+                                  Other(Other) {{0, 950}, {440, 30}}
+                                    StaticText {{20, 965}, {400, 0}} [hidden]
+                                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 837}, {316, 30}}
+                                  Other(Other) {{368, 864}, {7, 3}}
+                                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 837}, {316, 30}}
+                                  Other(Other) {{368, 864}, {7, 3}}
+                        Toolbar "Toolbar" id=Toolbar {{0, 0}, {440, 956}}
+                          Other(Other) {{0, 0}, {440, 956}}
+                  Toolbar "Toolbar" id=Toolbar {{0, 0}, {440, 956}}
+                    Other(Other) {{0, 0}, {440, 956}}
+                      Other(Other) {{0, 62}, {440, 894}}
+                        Other(Other) {{0, 62}, {440, 894}}
+                          Other(Other) {{0, 62}, {0, 0}} [hidden]
+                            Other(Other) {{28.0, 880}, {324, 48}}
+                              Other(Other) {{28.0, 880}, {324, 48}}
+                                Other(Other) {{28.0, 890}, {324, 28}}
+                                  SearchField "Search" placeholder="Search" {{28.0, 890}, {324, 28}}
+                                    Button "Dictate" id=Dictate {{319.7, 893}, {17.3, 22}}
+                                    Image "Search" id=magnifyingglass {{40.0, 894}, {20.7, 19.3}}
+                                    Button "Dictate" id=Dictate {{319.7, 893}, {17.3, 22}}
+                            Other(Other) {{364, 880}, {48, 48}}
+                              Other(Other) {{364, 880}, {48, 48}}
+                                Other(Other) {{369, 885}, {38, 38}}
+                                  Other(Other) {{369, 885}, {38, 38}}
+                                    Button "Add" {{369, 885}, {38, 38}}
+              Toolbar "Toolbar" id=Toolbar {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}

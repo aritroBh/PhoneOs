@@ -18,6 +18,7 @@ use jarvis_proto::{
 };
 use jarvis_safety::{SCREEN_BLOCK_END, SCREEN_BLOCK_START};
 
+use crate::evidence::Silence;
 use crate::history::{clean, Entry};
 use crate::owner::show;
 use crate::parser::{OpenText, ParseError};
@@ -543,18 +544,33 @@ pub(crate) fn of_return_alone(result: &str) -> String {
     })
 }
 /// The line a question carries when the same step (or one of the same kind in the same app)
-/// was already sent in this task and nobody knows what came of it. `typing`: the field does
-/// not show whether the text is there.
-pub(crate) fn tried_note(typing: bool) -> QuestionRow {
+/// was already sent in this task and nobody knows what came of it (`why`). `typing`: the field
+/// does not show whether the text is there.
+pub(crate) fn tried_note(typing: bool, why: Silence) -> QuestionRow {
     QuestionRow {
         kind: QuestionRowKind::Warning,
-        text: if typing {
-            ". The text may already be there: Jarvis typed it before, and this field does not show it"
-        } else {
-            ". This may already have happened: the phone did not answer the first try"
+        text: match why {
+            _ if typing => {
+                ". The text may already be there: Jarvis typed it before, and this field does not show it"
+            }
+            Silence::Unseen => {
+                ". This may already have happened: Jarvis did it once, and the screen did not change"
+            }
+            Silence::Runner | Silence::Tool | Silence::Lock => {
+                ". This may already have happened: the phone did not answer the first try"
+            }
         }
         .to_owned(),
     }
+}
+/// Why a step is not done a second time (for [`screen_changed_note`]): the first one's effect
+/// shows on the look taken for the second.
+pub(crate) const CAME_LATE: &str = "the same step from before seems to have worked, only late";
+/// The note when a later look shows a change after `step` was told to have changed nothing.
+pub(crate) fn came_late_note(step: &str) -> String {
+    format!(
+        "The screen changed since {step}: it seems to have worked, only late. Do not do it again without need."
+    )
 }
 /// History result for a question the owner answered: the answer stands beside the task.
 pub(crate) const RESULT_ANSWERED: &str = "owner answered, see above";
@@ -584,6 +600,9 @@ pub(crate) const RESULT_DECLINED: &str =
 /// step, or did not want this icon opened): the task may still be done another way.
 pub(crate) const RESULT_STEP_DECLINED: &str =
     "not done: the owner declined. Do not try this again; find another way or use fail";
+/// The same for a second try of a step whose first one may have worked.
+pub(crate) const RESULT_DECLINED_AGAIN: &str =
+    "not done: the owner declined to do this a second time. The first time may have worked: wait, or look for a sign of it. Do not do it another way";
 /// History result for a declined first-use approval.
 pub(crate) const RESULT_APP_DECLINED: &str =
     "not done: the owner does not want Jarvis to act in this app. Do not use it again; leave it or use fail";

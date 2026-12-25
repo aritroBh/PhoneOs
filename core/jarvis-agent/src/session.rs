@@ -169,7 +169,7 @@ use crate::commands::{
     spotlight_launch, type_commands, AppTarget, HomeLaunch, PlanError, MAX_CLEAR_DELETES,
 };
 use crate::conversation::Conversation;
-use crate::evidence::{weight, Doubt, Evidence, Silence, Tried, Weight};
+use crate::evidence::{changed_beside, weight, Before, Doubt, Evidence, Silence, Tried, Weight};
 use crate::history::{clean, describe, Entry, History, MAX_SHOWN};
 use crate::owner::OwnerWords;
 use crate::parser::{open_text, parse_model_output, ParseError, DEFAULT_LONG_PRESS_MS};
@@ -1163,12 +1163,8 @@ impl Session {
         }
         let screen = &self.current.screen;
         let risk = classify_from(decided, screen, tool, self.current.source);
-        if !self
-            .evidence
-            .tried_before(&tried(decided, Stage::Whole, risk, screen))
-        {
-            return None;
-        }
+        let before = tried(decided, Stage::Whole, risk, screen);
+        let why = self.evidence.tried_before(&before)?;
         // Text is asked about only while the field does not show whether it is there.
         let target = action_target(decided, screen);
         match decided {
@@ -1177,7 +1173,11 @@ impl Session {
             Action::Type { .. } if target.is_some_and(|e| e.value.is_none()) => {
                 Some(RiskCategory::Unverified)
             }
-            Action::Tap { .. } | Action::LongPress { .. } if target.is_some_and(toggles) => {
+            // One that was carried out and still shows the old state on the look taken for this
+            // did nothing.
+            Action::Tap { .. } | Action::LongPress { .. }
+                if why != Silence::Unseen && target.is_some_and(toggles) =>
+            {
                 Some(RiskCategory::Unverified)
             }
             _ => None,
@@ -1506,7 +1506,7 @@ impl Session {
                     .last_request
                     .clone()
                     .filter(|_| self.model_failures <= MAX_MODEL_RETRIES)
-                    .filter(|_| self.budget.check(now) == BudgetVerdict::Ok);
+                    .filter(|_| self.budget_check(now) == BudgetVerdict::Ok);
                 match retry {
                     // The last try of one that goes on from a conversation is a whole prompt:
                     // the conversation may be too long for the model (the core only
@@ -1986,13 +1986,30 @@ impl Session {
         flow: Option<&FlowAsk>,
     ) {
         self.recorder.spoil("the owner declined a step");
-        let weight = match action {
-            _ if approves.is_some() => Weight::Reached,
-            Action::CallTool { .. } => Weight::Did,
-            _ => weight(action, &self.current.screen, true, RiskCategory::None),
-        };
-        self.evidence
-            .declined(format!("\"{}\"", clean(&request.summary, 120)), weight);
+        // Doing it a second time was declined: that denies nothing that the first time did.
+        let again = approves.is_none()
+            && !flow.is_some_and(|f| f.only)
+            && self
+                .evidence
+                .tried_before(&tried(
+                    action,
+                    stage,
+                    request.category,
+                    &self.current.screen,
+                ))
+                .is_some();
+        if again {
+            self.evidence
+                .declined_again(&clean(&described, 120), self.current.screen.clone());
+        } else {
+            let weight = match action {
+                _ if approves.is_some() => Weight::Reached,
+                Action::CallTool { .. } => Weight::Did,
+                _ => weight(action, &self.current.screen, true, RiskCategory::None),
+            };
+            self.evidence
+                .declined(format!("\"{}\"", clean(&request.summary, 120)), weight);
+        }
         let result = match approves {
             Some(first) => {
                 let result = match &first {
@@ -2021,7 +2038,9 @@ impl Session {
                     self.declined.insert(request.category);
                 }
                 // A declined Return leaves the text typed: "typed, not submitted".
-                if stage == Stage::Return {
+                if again {
+                    prompt::RESULT_DECLINED_AGAIN
+                } else if stage == Stage::Return {
                     prompt::RESULT_RETURN_DECLINED
                 } else if matches!(
                     request.category,
@@ -2084,6 +2103,7 @@ impl Session {
         self.answers.push(prompt::Answer { question, text });
         self.history.push(described, prompt::RESULT_ANSWERED, false);
         self.budget.record_success();
+        self.evidence.row_ended();
         self.evidence.answered(self.current.screen.clone());
         let question = Action::AskUser {
             question: String::new(),
@@ -2556,7 +2576,15 @@ impl Session {
         let change = approval_context(&pending.gate, &pending.bound_safe)
             .change_note(&pending.gate, &self.current.safe)
             .unwrap_or_else(|| prompt::CHANGE_UNSEEN.to_owned());
-        self.record_failure(pending, &prompt::approval_stale(&change));
+        let result = prompt::approval_stale(&change);
+        let step = self.tried_step(pending);
+        if self.evidence.came_late(&step, &self.current.screen) {
+            // Nothing was sent, and nothing was missed: what changed is most likely what the
+            // first time did. No failure, but one of the stale approvals that are allowed.
+            self.did_not_work(pending, &result);
+        } else {
+            self.record_failure(pending, &result);
+        }
         self.stale_approvals = self.stale_approvals.saturating_add(1);
         if self.stale_approvals >= MAX_STALE_APPROVALS {
             let summary = prompt::stale_approvals_summary(self.stale_approvals, &change);
@@ -2773,14 +2801,9 @@ impl Session {
         self.not_submitted(pending);
         let shows = self.shows(pending, pending.expect_change);
         if shows != Weight::Nothing {
-            let base = if pending.stage == Stage::Return {
-                &pending.bound
-            } else {
-                &pending.before
-            };
             let step = self.tried_step(pending);
             let what = clean(&pending.described, 120);
-            self.evidence.unknown(&what, why, base.clone(), step);
+            self.evidence.unknown(&what, why, before(pending), step);
         }
         self.tell(pending, msg);
         self.log_step(&pending.action, false);
@@ -2871,6 +2894,12 @@ impl Session {
     /// Review pass 40: a plan made on a look taken before an answer to a question
     /// (`answered_since_look`) is treated as old whatever its age: while the question was up
     /// the screen may have changed, however fast the answer came.
+    ///
+    /// A step like one that was done on this very screen without any effect that anybody saw
+    /// (`crate::evidence`) gets the look also when it would be asked: the app may only have been
+    /// slow, and the owner is not to be asked about buying twice on a page that is older than the
+    /// shop's answer. Not before a question of Rule T: nothing is sent and nothing looked at
+    /// between such a step and its question. Where no look may be taken it is asked at once.
     fn act_on_reply(&mut self, now: u64, action: Action, source: Source) -> Out {
         let action = self.without_secret(action);
         let young = now.saturating_sub(self.current.at_ms) <= self.config.policy.max_plan_age_ms
@@ -2881,10 +2910,18 @@ impl Session {
         // The pairs an approval allowed for the previous action only are not this one's
         // (`propose` clears them too).
         self.action_allowed.clear();
-        if !matches!(self.prepare(&action, source), Ok(Prepared::Execute(_))) {
-            return self.propose(now, action, source);
-        }
-        if self.stale_looks >= MAX_STALE_LOOKS {
+        let unasked = match self.prepare(&action, source) {
+            Ok(Prepared::Execute(_)) => true,
+            Ok(Prepared::Confirm(pending, _))
+                if pending.flow.is_none()
+                    && self.stale_looks < MAX_STALE_LOOKS
+                    && self.evidence.may_show_late(&self.tried_step(&pending)) =>
+            {
+                false
+            }
+            _ => return self.propose(now, action, source),
+        };
+        if unasked && self.stale_looks >= MAX_STALE_LOOKS {
             return self.plan_too_old(now, action, source);
         }
         let basis = PlanBasis {
@@ -2902,7 +2939,8 @@ impl Session {
                 self.stale_looks = self.stale_looks.saturating_add(1);
                 out
             }
-            None => self.plan_too_old(now, action, source),
+            None if unasked => self.plan_too_old(now, action, source),
+            None => self.propose(now, action, source),
         }
     }
 
@@ -2958,7 +2996,19 @@ impl Session {
     /// ([`Self::plan_holds`]) the action is proposed **on the fresh screen**: counted,
     /// gated (allow, ask or deny, the typed-here rules included) and planned there, exactly
     /// as if the model had chosen it on this observation. Otherwise it is not done.
+    ///
+    /// Nor is it done when it was done before and its effect shows only now: what changed the
+    /// screen is most likely the first time.
     fn on_fresh_look(&mut self, now: u64, basis: PlanBasis) -> Out {
+        // (Recognised on the screen it was chosen on, where the first one was done.)
+        let (was, action) = (&basis.seen, &basis.action);
+        let risk = classify_from(action, &was.screen, None, was.source);
+        let step = tried(action, Stage::Whole, risk, &was.screen);
+        if self.evidence.came_late(&step, &self.current.screen) {
+            // Said once: the note about the late effect would say the same again.
+            self.evidence.seen(&self.current.screen);
+            return self.screen_changed(now, basis, prompt::CAME_LATE);
+        }
         match self.plan_holds(&basis) {
             None => self.propose(now, basis.action, basis.source),
             Some(why) => self.screen_changed(now, basis, why),
@@ -3084,7 +3134,7 @@ impl Session {
             tries.times = tries.times.saturating_sub(1);
         }
         self.record_failure(pending, result);
-        self.banner_failures = self.budget.consecutive_failures();
+        self.banner_failures = self.failures_in_a_row();
         self.observe(Owed::AfterCommand, ObservePurpose::Decide)
     }
 
@@ -3706,14 +3756,10 @@ impl Session {
         };
         // A step like this one was already sent and nobody knows what came of it: the owner
         // decides knowing that.
-        if self.evidence.any_tried()
-            && self
-                .evidence
-                .tried_before(&tried(gate, stage, category, &self.current.screen))
-        {
-            notes.push(prompt::tried_note(
-                matches!(gate, Action::Type { .. }) && stage != Stage::Return,
-            ));
+        let before = tried(gate, stage, category, &self.current.screen);
+        if let Some(why) = self.evidence.tried_before(&before) {
+            let typing = matches!(gate, Action::Type { .. }) && stage != Stage::Return;
+            notes.push(prompt::tried_note(typing, why));
         }
         if let Some(f) = flow {
             notes.push(f.note.clone());
@@ -3826,24 +3872,43 @@ impl Session {
 
     /// Finishes when a budget is exhausted.
     fn budget_stop(&mut self, now: u64) -> Option<Out> {
-        let summary = match self.budget.check(now) {
+        let failures = self.failures_in_a_row();
+        let summary = match self.budget_check(now) {
             BudgetVerdict::Ok => return None,
             BudgetVerdict::StepsExceeded => {
                 format!("Step budget used up ({} steps).", self.budget.steps())
             }
             BudgetVerdict::TimeExceeded => "Time budget used up.".to_owned(),
             // The last of them met the notification: that is what the owner has to know.
-            BudgetVerdict::TooManyFailures
-                if self.banner_failures == self.budget.consecutive_failures() =>
-            {
+            BudgetVerdict::TooManyFailures if self.banner_failures == failures => {
                 BANNER_IN_THE_WAY.to_owned()
             }
-            BudgetVerdict::TooManyFailures => format!(
-                "Gave up after {} failed actions in a row.",
-                self.budget.consecutive_failures()
-            ),
+            BudgetVerdict::TooManyFailures => {
+                format!("Gave up after {failures} failed actions in a row.")
+            }
         };
         Some(self.finish(now, OutcomeStatus::Failed, &summary))
+    }
+
+    /// Failures in a row: those that are certain, and the steps that changed nothing so far.
+    fn failures_in_a_row(&self) -> u32 {
+        self.budget
+            .consecutive_failures()
+            .saturating_add(self.evidence.failures())
+    }
+
+    /// The budget's verdict, with the steps that changed nothing so far among the failures.
+    fn budget_check(&self, now: u64) -> BudgetVerdict {
+        let (failures, limit) = (
+            self.failures_in_a_row(),
+            self.config.policy.max_consecutive_failures,
+        );
+        match self.budget.check(now) {
+            BudgetVerdict::Ok if failures > 0 && failures >= limit => {
+                BudgetVerdict::TooManyFailures
+            }
+            verdict => verdict,
+        }
     }
 
     /// Chooses the next action on the current screen: learned flow, vision, or the model.
@@ -3855,7 +3920,9 @@ impl Session {
     /// taken (twenty-fourth review, F3: after a decline — the owner's answer is no reason to
     /// look).
     fn decide_with(&mut self, now: u64, vision: bool) -> Out {
-        self.evidence.seen(&self.current.screen);
+        if let Some(step) = self.evidence.seen(&self.current.screen) {
+            self.notes.push(prompt::came_late_note(&step));
+        }
         if let Some(stop) = self.budget_stop(now) {
             return stop;
         }
@@ -6726,7 +6793,7 @@ impl Session {
                 _ if is_return => prompt::RESULT_RETURN_NO_EFFECT,
                 _ => prompt::RESULT_NO_CHANGE,
             };
-            self.record_failure(&pending, msg);
+            self.record_unseen(&pending, msg);
             return self.decide(now);
         }
         let is = &self.current.safe;
@@ -6987,18 +7054,36 @@ impl Session {
     }
 
     fn record_failure(&mut self, pending: &Pending, result: &str) {
+        let told = in_words_for(pending, result);
+        self.evidence
+            .failed(format!("{} -> {}", pending.described, clean(&told, 120)));
+        self.budget.record_failure();
+        self.recorder.step_failed();
+        self.did_not_work(pending, result);
+    }
+
+    /// A step that was carried out and changed nothing on the looks after it: a failure as long
+    /// as no later look shows a change (`crate::evidence`, a step whose effect shows late).
+    fn record_unseen(&mut self, pending: &Pending, result: &str) {
+        if matches!(pending.action, Action::Scroll { .. } | Action::Swipe { .. }) {
+            // Reaching the end of a list is information, not a failed attempt.
+            self.evidence.at_its_end(before(pending));
+        } else {
+            let what = clean(&pending.described, 120);
+            let step = self.tried_step(pending);
+            let told = clean(&in_words_for(pending, result), 120);
+            self.evidence.unseen(&what, &told, before(pending), step);
+            self.recorder.step_failed();
+        }
+        self.did_not_work(pending, result);
+    }
+
+    /// What a step that did not work, or not visibly, has in common: told as such.
+    fn did_not_work(&mut self, pending: &Pending, result: &str) {
         self.replans = 0;
         self.not_submitted(pending);
         self.sheet_expected = false;
-        // Reaching the end of a list is information, not a failed attempt.
-        if result != prompt::RESULT_SCROLL_END {
-            self.recorder.step_failed();
-            let told = in_words_for(pending, result);
-            self.evidence
-                .failed(format!("{} -> {}", pending.described, clean(&told, 120)));
-        }
         self.tell(pending, result);
-        self.budget.record_failure();
         self.log_step(&pending.action, false);
         if pending.source == Source::Replay {
             self.diverge("a saved step did not work");
@@ -7023,6 +7108,7 @@ impl Session {
             .failed(format!("{} -> {}", pending.described, clean(result, 120)));
         self.tell(pending, result);
         self.budget.record_success();
+        self.evidence.row_ended();
         self.log_step(&pending.action, true);
         self.result_unknown = true;
         if pending.source == Source::Replay {
@@ -7233,6 +7319,17 @@ fn toggles(e: &Element) -> bool {
         || (!e.role.is_text_input() && e.value.as_deref().is_some_and(on_or_off))
 }
 
+/// The screen `pending` was done on, to see later whether it changed anything.
+fn before(pending: &Pending) -> Before {
+    if pending.stage != Stage::Return {
+        return Before::of(pending.before.clone());
+    }
+    Before {
+        screen: pending.bound.clone(),
+        holds: pending.sends.as_ref().map(|(field, _)| *field),
+    }
+}
+
 /// The field a step taps before it types, deletes or presses Return in it.
 fn focus_target(pending: &Pending) -> Option<u32> {
     match &pending.gate {
@@ -7439,32 +7536,6 @@ fn next_repair(
         .came
         .is_none_or(|last| came > last)
         .then_some((queue, came, keeps))
-}
-
-/// Whether anything but the input `field` (and the keyboard, which takes elements off the
-/// screen when it comes up) is different on `after`.
-fn changed_beside(before: &CompactScreen, after: &CompactScreen, field: Option<u64>) -> bool {
-    let rest = |s: &CompactScreen| {
-        let mut s = s.clone();
-        s.elements.retain(|e| Some(e.fingerprint) != field);
-        s.keyboard_visible = false;
-        s
-    };
-    let (was, is) = (rest(before), rest(after));
-    let d = diff(&was, &is);
-    let altered = was.elements.iter().any(|e| {
-        is.find_by_fingerprint(e.fingerprint).is_some_and(|now| {
-            now.value != e.value || now.enabled != e.enabled || now.selected != e.selected
-        })
-    });
-    let (came, went) = (!d.appeared.is_empty(), !d.disappeared.is_empty());
-    d.app_changed
-        || altered
-        || match (before.keyboard_visible, after.keyboard_visible) {
-            (false, true) => came,
-            (true, false) => went,
-            _ => came || went,
-        }
 }
 
 /// The name a home-screen label shows for its app: the label, or its part before the
