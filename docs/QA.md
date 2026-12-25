@@ -71,6 +71,32 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
 | **all** | 596 | 79 | 492 | 2 | 102 | 21 |
+
+### High findings still open
+
+| Id | What | State |
+|---|---|---|
+| GAP-2 | A run that begins in another app stops with a needless question, or ends at once when that app is on "Never" | small half fixed in 21c99dea (`UnaskedRunTests`): schedules, automations, paired devices and all steps of a workflow begin on Jarvis's own page; open, core (medium half): spoken tasks |
+| IPH-3 | One read of the screen can hang for minutes and blocks the runner: read through the direct request, which keeps its time limit | built, its simulator test has not run yet: the direct request with a limit of 5 s (`DirectTree`), after 20 s without a tree the Home Screen, then Settings, then the owner (`HungApp`); before that one call at a time, "busy" with since when, and nothing lands after it was reported as not made (`RunnerCalls`) |
+| IPH-7 | Deeply nested pages cannot be read at all: read to depth 56, then on from where it was cut | built, its simulator test has not run yet (`BoundedReader`) |
+| P42A-1 | An amount with a space between its thousands is shown by its last group: a transfer of `12 345,67 EUR` is asked about as `345,67 EUR` | reported |
+| P42A-2 | Amounts the gate itself reads as money are missing from the question (`Total 5,000.00`, `R$ 5.000,00`, `5 000 zł`, `CHF 12’345.67`, `Day pass: $25.00`); beside any other amount, and in every purchase, without a word | reported |
+| P42A-26 | `Tap "Delete" in Mail` does not say what is deleted: 25 of 25 swiped rows on the captured screens, and the menus there; two buttons "Send" beside two people's names have one question | reported |
+| P42A-3 | A question about an alert shows its title and never its message ("Are you sure?", not "Your account will be deleted"), and calls an app's own alert "a system alert" that "may grant a permission" | reported |
+| P42A-4 | The value of the control that is pressed is left out without a word: `Tap "Pay"`, when the button says "$5,000.00 to Mallory" | reported |
+| P42A-5 | Characters that are never drawn are typed and sent; the question shows the text without them and does not say so | reported |
+| P42A-6 | Of the lines above a control the two farthest are shown, the nearest are dropped without a count, and nothing says why the question is asked as Delete | reported |
+| P42B-1 | A list row that lies over a control does not count as covering it: the tap for "Back" goes to the row "Delete all" | reported |
+| P42B-16 | A text, a picture or a group that floats over a page is taken to receive the tap, and iOS gives it none: the tap for "Updated just now" presses the page's "Delete all". New since `710352f4` | reported |
+| P42B-17 | A price whose sign, number and cents are texts of their own ("$", "49", "99") is no price for the gate: the button that shows it, and "Continue" beside it, are pressed unasked | reported |
+| P42B-2 | The words drawn on a button that has a name of its own are read by nobody: "Continue" that shows "Delete account" is pressed unasked | reported |
+| P42B-24 | A row that holds a button escapes the rules for Shortcuts, Home, Phone and Contacts: only its texts are listed, and a tap on "Movie night", "Front Door" or "Anna Miller" is sent unasked | reported |
+| P42B-3 | A narrow space inside a word reaches the gate as a wide one, so the fix of pass 37 for "De lete" with a hair space never applies to a real screen | reported |
+| P42C-13 | A run that sent its text twice is learned like any other: from then on every "Tell Mom: …", whatever the text, goes out twice, without the model and, when that question is off, without any question | reported |
+| P42C-15 | One run in which the model wrote to the wrong person teaches a routine that does it again: "Tell Mom: …", asked for while Bob's chat is open, goes to Bob from then on, whatever the text, without the model and, when that question is off, without any question; the same for a call, sharing the location, blocking | reported |
+| REAL-1 | In Contacts the rows vanish from what the model sees as soon as their photos have loaded: "Tove Lindqvist" is then a text and a photo button, no row to open | reported |
+| REAL-2 | On a contact card "Back" and "Edit" count as covered by the poster behind them and every tap on them is refused: Jarvis cannot change or leave a contact | reported |
+| RUN-24 | On iOS 27.2 the runner never reads through the direct request: its time limit is said not to hold, so every tree comes from `snapshot()`, which fails on deep pages and waits as long as an app hangs | built: both sides of the limit are set, and without one the request is used all the same; its simulator test on iOS 27 has not run yet |
 <!-- findings: end -->
 
 ## Installing on the phone
