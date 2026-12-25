@@ -686,3 +686,39 @@ fn an_end_is_not_told_to_a_device_that_may_no_longer_hear_it() {
     let msgs = rig.local_to(&mut link, finished(None, OutcomeStatus::Success, "Done"));
     assert!(msgs.is_empty(), "{msgs:?}");
 }
+
+/// RUN-23: a long answer reaches a device that may read it as a whole, as on the phone, whether
+/// the device is there when its task ends or comes back later. Before, both the phone and the
+/// device cut it at 500 characters without a sign.
+#[test]
+fn a_long_answer_reaches_the_device_whole() {
+    let answer = format!(
+        "{}The last is at nine.",
+        "A meeting, then lunch. ".repeat(80)
+    );
+    assert!(answer.chars().count() > 1_800);
+    for away in [false, true] {
+        let mut rig = Rig::new();
+        let (mut link, creds) = rig.pair("iPad");
+        rig.set_permissions(
+            &mut link,
+            &creds,
+            RemotePermissions {
+                see_screen_text: true,
+                ..RemotePermissions::NEW_DEVICE
+            },
+        );
+        let id = start_own_task(&mut rig, &mut link);
+        let end = finished(id, OutcomeStatus::Success, &answer);
+        let msgs = if away {
+            rig.hub.connection_closed(link.conn);
+            rig.local(end);
+            let mut again = rig.connect(&creds);
+            rig.request(&mut again, ClientMessage::Hello).1
+        } else {
+            let fx = rig.local(end);
+            deliver(&mut link, &fx)
+        };
+        assert_eq!(ends(&msgs), [(OutcomeStatus::Success, answer.clone())]);
+    }
+}

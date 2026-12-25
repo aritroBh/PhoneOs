@@ -23,8 +23,8 @@ use jarvis_remote::crypto::{
 };
 use jarvis_remote::{
     ClientCredentials, ClientEvent, ClientMessage, CloseReason, HubEffect, LocalEvent,
-    RemoteClient, RemoteHub, RemotePermissions, ServerMessage, LOCKOUT_THRESHOLD,
-    MAX_DEVICE_NAME_BYTES, MAX_SUMMARY_CHARS, PAIRING_TTL_MS,
+    RemoteClient, RemoteHub, RemotePermissions, ServerMessage, LOCKOUT_THRESHOLD, MAX_ANSWER_CHARS,
+    MAX_DEVICE_NAME_BYTES, PAIRING_TTL_MS,
 };
 
 /// A phone that knows a device's key and speaks the protocol itself: it can send any
@@ -135,7 +135,8 @@ fn finding_rogue_phone_strings_reach_the_controller_unsanitized_and_unbounded() 
                 }
             }
             ServerMessage::Finished { summary, .. } => {
-                if summary.chars().count() > MAX_SUMMARY_CHARS || has_control_or_bidi(summary) {
+                // (500 before RUN-23: an answer may now be as long as on the phone itself.)
+                if summary.chars().count() > MAX_ANSWER_CHARS || has_control_or_bidi(summary) {
                     problems.push(format!(
                         "summary of {} chars, controls/bidi: {}",
                         summary.chars().count(),
