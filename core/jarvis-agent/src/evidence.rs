@@ -41,7 +41,9 @@
 //! - the owner declined something, and nothing since weighs as much ([`Weight`]): a declined
 //!   deed (a purchase, a message) needs another deed, a declined place (an app, a site) only
 //!   another place where something was read. Home alone is neither;
-//! - the last step failed, or its result is not known, and nothing **worked** since;
+//! - the last step failed, or its result is not known, and nothing **worked** since. A step
+//!   that was left out because the screen had moved on before it is one of these only if it
+//!   was more than a way to somewhere (`crate::session`, `left_out.rs`);
 //! - a step that need not change anything (a wait, opening the app in front, Home on the
 //!   Home Screen, clearing an empty field) shows nothing ([`Weight::Nothing`]), whatever
 //!   the runner answered.

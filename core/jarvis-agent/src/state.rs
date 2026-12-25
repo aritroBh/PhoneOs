@@ -584,6 +584,9 @@ pub(crate) struct PlanBasis {
     pub source: Source,
     /// The observation it was chosen on.
     pub seen: crate::session::Current,
+    /// The owner would have been asked about the step itself there, not only about the app or
+    /// about what was read elsewhere.
+    pub deed: bool,
 }
 
 impl PartialEq for PlanBasis {

@@ -900,7 +900,7 @@ fn does(h: &Hit, bundle: &str) -> Option<RiskCategory> {
     }
 }
 
-fn own_words(text: &str, toks: &[String], bundle: &str) -> Own {
+pub(crate) fn own_words(text: &str, toks: &[String], bundle: &str) -> Own {
     own_words_of(text, toks, bundle, 0)
 }
 

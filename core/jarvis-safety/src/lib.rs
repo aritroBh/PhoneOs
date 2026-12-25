@@ -81,6 +81,7 @@ pub use app::{
 pub use approval::{approval_context, ApprovalContext};
 pub use budget::{Budget, BudgetVerdict};
 pub use classify::classify;
+pub use classify::{says_it_confirms, says_it_navigates};
 /// Review pass 39: whether `action` presses or types into something whose drawing the tables
 /// cannot read for an attack-shaped reason (an intruder inside a Latin word, a mixed-script
 /// look-alike word, a drawn format character, past the length or soft-boundary bound): the

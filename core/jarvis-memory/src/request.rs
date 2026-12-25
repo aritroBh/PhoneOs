@@ -284,6 +284,46 @@ const GOING: &[&str] = &[
     "go", "launch", "navigate", "open", "reopen", "return", "scroll", "show", "view", "visit",
 ];
 
+/// Verbs that stand on the rows and links of apps, next to [`COMMANDS`]: nobody says them to
+/// Jarvis as the first word of a request.
+const ON_CONTROLS: &[&str] = &[
+    "agree",
+    "apply",
+    "begin",
+    "bookmark",
+    "check",
+    "claim",
+    "donate",
+    "enrol",
+    "enroll",
+    "generate",
+    "get",
+    "heart",
+    "love",
+    "rate",
+    "redeem",
+    "register",
+    "rsvp",
+    "sign",
+    "star",
+    "translate",
+    "try",
+    "verify",
+    "vote",
+    "withdraw",
+];
+
+/// Whether the name of a control asks for something to be done ("Add to Favourites", "Mark as
+/// read") and not only to be somewhere ("Show all"). English, as its lists are; a name in a
+/// language the safety gate does not know is asked about before this is.
+pub fn asks_for_a_deed(name: &str) -> bool {
+    let is_verb = |w: &String| {
+        let w = w.as_str();
+        ON_CONTROLS.contains(&w) || (COMMANDS.contains(&w) && !GOING.contains(&w))
+    };
+    tokens(name).iter().any(is_verb)
+}
+
 /// Days counted from now, and words for "later".
 const DAYS: &[&str] = &[
     "today",
@@ -1002,6 +1042,32 @@ mod tests {
 
     fn asks_text(text: &str) -> bool {
         asks(&intent_key(text), &Request::new(text))
+    }
+
+    #[test]
+    fn the_name_of_a_control_asks_for_a_deed_or_leads_somewhere() {
+        for name in [
+            "Add to Favourites",
+            "Mark as read",
+            "Clock in",
+            "Follow",
+            "Check in",
+            "Block Caller",
+            "Vote",
+        ] {
+            assert!(asks_for_a_deed(name), "{name}");
+        }
+        for name in [
+            "Tove Lindqvist",
+            "General",
+            "Orders",
+            "Show all",
+            "Open recent",
+            "Language & Region",
+            "",
+        ] {
+            assert!(!asks_for_a_deed(name), "{name}");
+        }
     }
 
     #[test]

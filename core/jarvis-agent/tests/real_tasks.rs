@@ -20,9 +20,9 @@ use jarvis_memory::MemoryStore;
 use jarvis_observe::compact;
 use jarvis_proto::fixtures::{node, rect, screen, text, IPHONE_SIZE};
 use jarvis_proto::{
-    CompactScreen, ConfirmRequest, Effect, Element, Event, ModelOutput, Observation, Point,
-    RiskCategory, Role, RunnerCommand, RunnerResult, Screen, SessionConfig, TaskSpec, TimedEvent,
-    UiNode,
+    CompactScreen, ConfirmRequest, Effect, Element, Event, ModelOutput, ModelRequest, Observation,
+    Outcome, OutcomeStatus, Point, RiskCategory, Role, RunnerCommand, RunnerResult, Screen,
+    SessionConfig, TaskSpec, TimedEvent, UiNode,
 };
 use jarvis_safety::lies_over_the_page;
 
@@ -79,6 +79,39 @@ impl Phone1 {
         q
     }
 
+    /// The model says what it found, and that it is done.
+    fn says_done(&mut self) -> Outcome {
+        let done = r#"{"action":"done","summary":"The blue kettle costs 34.90 euros."}"#;
+        match self.model(done) {
+            Effect::Finished(outcome) => outcome,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The model wants to tap `label` on `shown` (to scroll, when that is empty), and each time
+    /// its reply is so late that the page has moved by then, until the step counts as left out.
+    fn left_out_late(&mut self, shown: &Screen, label: &str) {
+        let mut row = index_of(shown, if label.is_empty() { "Close" } else { label });
+        for n in 0.. {
+            self.now += 60_000;
+            let looks = self.model(&match label {
+                "" => scroll("scroll", "down"),
+                _ => format!(r#"{{"action":"tap","element":{row}}}"#),
+            });
+            assert_eq!(looks, Effect::Observe { screenshot: false });
+            let next = self.shows(&moved(shown, 10.0 * f64::from(n + 1)));
+            let Effect::Infer(r) = next else {
+                panic!("{next:?}")
+            };
+            if r.user.lines().any(|l| l.contains("not done:")) {
+                return;
+            }
+            if !label.is_empty() {
+                row = number_of(&r, label);
+            }
+        }
+    }
+
     /// The looks after the yes, when the phone shows `then`: what comes of the step.
     fn looks(&mut self, then: &Screen) -> Effect {
         let mut effect = self.shows(then);
@@ -93,6 +126,44 @@ impl Phone1 {
         }
         effect
     }
+}
+
+/// `s` with everything on its page further down, but for the bars.
+fn moved(s: &Screen, by: f64) -> Screen {
+    fn all(n: &mut UiNode, by: f64) {
+        if matches!(n.role, Role::NavigationBar | Role::TabBar) {
+            return;
+        }
+        if !matches!(
+            n.role,
+            Role::Application | Role::Window | Role::CollectionView
+        ) {
+            n.frame.y += by;
+        }
+        n.children.iter_mut().for_each(|c| all(c, by));
+    }
+    let mut s = s.clone();
+    all(&mut s.root, by);
+    s
+}
+
+/// A scroll or a swipe of the whole page.
+fn scroll(kind: &str, direction: &str) -> String {
+    format!(r#"{{"action":"{kind}","direction":"{direction}"}}"#)
+}
+
+/// The number the row called `label` has in what the model was told last.
+fn number_of(r: &ModelRequest, label: &str) -> u32 {
+    let turns = r.turns.iter().flat_map(|t| t.user.lines());
+    let named = format!("\"{label}\"");
+    let mut rows = turns.chain(r.user.lines()).filter(|l| l.contains(&named));
+    let row = rows.next_back().expect("the row");
+    let digits = |s: &str| {
+        s.chars()
+            .take_while(char::is_ascii_digit)
+            .collect::<String>()
+    };
+    digits(&row[row.find('[').unwrap() + 1..]).parse().unwrap()
 }
 
 /// What came of a step after the yes: the point it pressed, or what the model was told.
@@ -767,5 +838,242 @@ fn what_lies_over_a_page_is_seen_in_recorded_trees() {
         for name in names {
             assert_eq!(lies_over_the_page(&ios::capture(name)), over, "{name}");
         }
+    }
+}
+
+// ---- REAL-6: a step that was left out, and the `done` after it ---------------------------
+
+/// The step `reply` on `asked`, answered with yes and then left out because the phone shows
+/// `then`: what the run comes to when the model says it is done.
+fn done_after(config: SessionConfig, asked: &Screen, reply: &str, then: &Screen) -> Outcome {
+    let mut p = Phone1::new(config, "What does the blue kettle cost?");
+    p.yes(asked, reply);
+    assert_refused(&came(&p.looks(then)), reply);
+    p.says_done()
+}
+
+fn assert_taken(outcome: &Outcome, why: &str) {
+    assert_eq!(outcome.status, OutcomeStatus::Success, "{why}: {outcome:?}");
+}
+
+fn assert_not_taken(outcome: &Outcome, why: &str) {
+    assert_eq!(outcome.status, OutcomeStatus::Failed, "{why}: {outcome:?}");
+    let says = "Not confirmed: the last step failed";
+    assert!(outcome.summary.contains(says), "{why}: {outcome:?}");
+}
+
+/// The run on the phone: the model wanted the address field once more, the page arrived
+/// while the owner answered, and the model read the answer on it.
+#[test]
+fn a_right_answer_counts_when_the_page_arrived_before_a_tap_on_the_address() {
+    let (asked, then) = (
+        recorded("safari-page-loading"),
+        recorded("safari-page-kettles"),
+    );
+    let mut p = Phone1::new(first_use_config(), "What does the blue kettle cost?");
+    assert!(matches!(p.shows(&asked), Effect::Infer(_)));
+    // Whether what was read in Safari may reach its bar, and whether Jarvis may act there.
+    let mut next = p.model(&tap(&asked, "Address"));
+    for flow in [true, false] {
+        let Effect::Confirm(q) = &next else {
+            panic!("{next:?}")
+        };
+        assert_eq!(q.flow_only, flow, "{q:?}");
+        next = p.step(Event::phone_decision(true));
+    }
+    assert_eq!(next, Effect::Observe { screenshot: false });
+    assert_refused(&came(&p.looks(&then)), "the page has arrived");
+    assert_taken(&p.says_done(), "the kettle");
+}
+
+/// A page with one of everything that can be tapped, and the page that took its place.
+fn all_sorts() -> (Screen, Screen) {
+    let mut asked = page(
+        "Shop",
+        rows(&[
+            "Tove Lindqvist",
+            "Button:Orders",
+            "Button:Add to Favourites",
+            "Mark as read",
+            "Button:Done",
+        ]),
+    );
+    let at = |i: usize| rect(16.0, 440.0 + 40.0 * i as f64, 361.0, 36.0);
+    let valued = |mut n: UiNode, value: &str| {
+        n.value = Some(value.into());
+        n
+    };
+    for n in [
+        node(Role::Link, "Our story", at(0)),
+        node(Role::SearchField, "Find", at(1)),
+        node(Role::Button, "Close", at(2)),
+        node(Role::Button, "Star", at(3)),
+        node(Role::Button, "Save", at(4)),
+        valued(node(Role::Switch, "Large text", at(5)), "0"),
+        valued(node(Role::Button, "Gift wrap", at(6)), "1"),
+        valued(node(Role::Picker, "Size", at(7)), "Medium"),
+    ] {
+        asked = and(&asked, n);
+    }
+    let tabs = UiNode::new(Role::TabBar, rect(0.0, 810.0, 393.0, 42.0)).with_children(vec![
+        node(Role::Button, "Home", rect(0.0, 810.0, 196.0, 42.0)),
+        node(Role::Button, "Profile", rect(196.0, 810.0, 197.0, 42.0)),
+    ]);
+    let back = node(Role::Button, "Offers", rect(8.0, 55.0, 80.0, 40.0));
+    let mut asked = and(&asked, tabs);
+    let bar = &mut asked.root.children[0].children[0];
+    bar.children.push(back.with_identifier("BackButton"));
+    let then = page("Kettles", rows(&["Blue kettle", "34.90 euros"]));
+    (asked, then)
+}
+
+#[test]
+fn a_tap_that_only_leads_somewhere_does_not_stand_against_a_done() {
+    let (asked, then) = all_sorts();
+    for label in [
+        "Tove Lindqvist",
+        "Orders",
+        "Our story",
+        "Find",
+        "Close",
+        "Profile",
+        "Offers",
+    ] {
+        let outcome = done_after(first_use_config(), &asked, &tap(&asked, label), &then);
+        assert_taken(&outcome, label);
+        assert_eq!(outcome.summary, "The blue kettle costs 34.90 euros.");
+    }
+}
+
+#[test]
+fn a_step_that_may_have_changed_something_stands_against_a_done() {
+    let (asked, then) = all_sorts();
+    let on = |kind: &str, label: &str, more: &str| {
+        let element = index_of(&asked, label);
+        format!(r#"{{"action":"{kind}","element":{element}{more}}}"#)
+    };
+    for reply in [
+        tap(&asked, "Add to Favourites"),
+        tap(&asked, "Mark as read"),
+        tap(&asked, "Done"),
+        tap(&asked, "Star"),
+        tap(&asked, "Save"),
+        tap(&asked, "Large text"),
+        tap(&asked, "Gift wrap"),
+        on("scroll", "Size", r#","direction":"down""#),
+        on("swipe", "Tove Lindqvist", r#","direction":"left""#),
+        on("long_press", "Tove Lindqvist", ""),
+        on("type", "Find", r#","text":"kettle""#),
+        on("clear", "Find", ""),
+    ] {
+        let outcome = done_after(first_use_config(), &asked, &reply, &then);
+        assert_not_taken(&outcome, &reply);
+    }
+    let sort = Role::Other("MenuItem".into());
+    let sort = node(sort, "Sort by price", rect(16.0, 300.0, 361.0, 44.0));
+    let menu = page("Shop", vec![sort]);
+    let reply = tap(&menu, "Sort by price");
+    let outcome = done_after(first_use_config(), &menu, &reply, &then);
+    assert_not_taken(&outcome, "an entry of a menu");
+    // Where one of the rows is chosen, a tap on another one chooses that.
+    let minutes = page("Lock", rows(&["Button:1 minute", "Button:5 minutes"]));
+    let chosen = with(&minutes, "1 minute", |n| n.selected = true);
+    let reply = tap(&minutes, "5 minutes");
+    let outcome = done_after(first_use_config(), &minutes, &reply, &then);
+    assert_taken(&outcome, "a row like any other");
+    let outcome = done_after(first_use_config(), &chosen, &reply, &then);
+    assert_not_taken(&outcome, "a choice");
+}
+
+/// What a question about the step itself was asked for has not happened.
+#[test]
+fn a_deed_the_owner_said_yes_to_and_that_was_left_out_stands_against_a_done() {
+    let then = page("Kettles", rows(&["Blue kettle", "34.90 euros"]));
+    for label in ["Send", "Delete", "Buy now", "Post", "Löschen"] {
+        let asked = page("Shop", rows(&["Welcome", &format!("Button:{label}")]));
+        let outcome = done_after(config(), &asked, &tap(&asked, label), &then);
+        assert_not_taken(&outcome, label);
+    }
+}
+
+/// A step that was left out takes nothing back that spoke against a `done` before it.
+#[test]
+fn what_spoke_against_a_done_before_a_step_that_was_left_out_still_does() {
+    let (asked, then) = all_sorts();
+    // "Save" was left out first.
+    let mut p = Phone1::new(first_use_config(), "Save it");
+    p.yes(&asked, &tap(&asked, "Save"));
+    assert_refused(&came(&p.looks(&then)), "Save");
+    p.left_out_late(&asked, "");
+    let outcome = p.says_done();
+    assert_not_taken(&outcome, "Save");
+    assert!(outcome.summary.contains("Save"), "{outcome:?}");
+    // The owner said no.
+    let delete = node(Role::Button, "Delete", rect(16.0, 760.0, 361.0, 36.0));
+    let asked = and(&asked, delete);
+    let mut p = Phone1::new(config(), "Delete it");
+    assert!(matches!(p.shows(&asked), Effect::Infer(_)));
+    let question = p.model(&tap(&asked, "Delete"));
+    assert!(matches!(question, Effect::Confirm(_)));
+    let next = p.step(Event::phone_decision(false));
+    assert!(matches!(next, Effect::Infer(_)), "{next:?}");
+    p.left_out_late(&asked, "");
+    let outcome = p.says_done();
+    assert_eq!(outcome.status, OutcomeStatus::Blocked, "{outcome:?}");
+    assert!(outcome.summary.contains("declined"), "{outcome:?}");
+}
+
+/// The same for a reply that came so late that the page was another one each time, and for a
+/// runner that found another app in front.
+#[test]
+fn a_step_left_out_without_a_question_is_judged_alike() {
+    let (sorts, _) = all_sorts();
+    // (On a page with a switch or a wheel in its way a scroll may turn that.)
+    let list = rows(&[
+        "Button:Close",
+        "Ada",
+        "Ben",
+        "Cleo",
+        "Dana",
+        "Eli",
+        "Finn",
+        "Gwen",
+        "Hugo",
+        "Ida",
+    ]);
+    let list = page("People", list);
+    for (asked, label, counts) in [
+        (&sorts, "Orders", true),
+        (&sorts, "Star", false),
+        (&list, "", true),
+        (&sorts, "", false),
+    ] {
+        let judge = |outcome: &Outcome, how: &str| match counts {
+            true => assert_taken(outcome, how),
+            false => assert_not_taken(outcome, how),
+        };
+        let mut p = Phone1::new(config(), "What does the blue kettle cost?");
+        assert!(matches!(p.shows(asked), Effect::Infer(_)));
+        p.left_out_late(asked, label);
+        judge(&p.says_done(), &format!("late: {label}"));
+
+        let reply = match label {
+            "" => scroll("swipe", "up"),
+            _ => tap(asked, label),
+        };
+        let mut p = Phone1::new(config(), "What does the blue kettle cost?");
+        assert!(matches!(p.shows(asked), Effect::Infer(_)));
+        loop {
+            let sent = p.model(&reply);
+            assert!(matches!(sent, Effect::Act(_)), "{sent:?}");
+            p.step(Event::ActResult(RunnerResult::stale("com.example.other")));
+            let Effect::Infer(r) = p.shows(asked) else {
+                panic!("the model decides again")
+            };
+            if r.user.contains("kept changing before the action") {
+                break;
+            }
+        }
+        judge(&p.says_done(), &format!("another app: {label}"));
     }
 }

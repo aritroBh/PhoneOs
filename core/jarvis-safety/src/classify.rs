@@ -2982,3 +2982,20 @@ mod pass35_ordinary_labels {
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 }
+
+/// REAL-6: whether a control of this name plainly navigates: its label *is* words that lead
+/// back, away or on ("Back", "Close", "Edit", "Search"), in English or in a language of
+/// [`crate::lang`].
+pub fn says_it_navigates(label: &str) -> bool {
+    let toks = tokens(&crate::text::bounded(label));
+    covers_all(&toks, NAVIGATION_PHRASES) || crate::lang::own_words(label, &toks, "").leaves
+}
+
+/// REAL-6: whether a control of this name confirms or keeps something ("Save", "Done",
+/// "Continue", "Fertig"), in any of these languages. Such a label has a category only where
+/// the screen gives it one.
+pub fn says_it_confirms(label: &str) -> bool {
+    let toks = tokens(&crate::text::bounded(label));
+    let said = crate::lang::own_words(label, &toks, "");
+    match_label_read(label, &[ACTION_PHRASES]).generic || said.confirms || said.commits
+}

@@ -21,7 +21,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use jarvis_memory::Look;
-use jarvis_proto::{Action, Element, RiskCategory, Role, Screen};
+use jarvis_proto::{Action, Element, RiskCategory, Role, Screen, UiNode};
 use jarvis_safety::{is_launcher, lies_over_the_page, FlowContext, ScreenSource};
 
 use super::{Prepared, Session};
@@ -185,6 +185,24 @@ impl Session {
 /// in the same seconds. What would be pressed is a control the model may press unasked.)
 fn buttons_told_apart(screen: &Screen) -> BTreeSet<String> {
     let (mut names, mut identifiers) = (BTreeSet::new(), BTreeSet::new());
+    for (buttons, words) in cells(screen) {
+        for b in &buttons {
+            match b.identifier.as_deref() {
+                Some(own) if !own.trim().is_empty() && identifiers.insert(own) => {}
+                _ => return BTreeSet::new(),
+            }
+        }
+        if let ([only], false) = (buttons.as_slice(), words) {
+            names.extend(only.label.as_deref().map(|l| l.trim().to_lowercase()));
+        }
+    }
+    names
+}
+
+/// The cells of the lists of `screen`: the buttons in each, and whether it says anything
+/// beside them.
+pub(super) fn cells(screen: &Screen) -> Vec<(Vec<&UiNode>, bool)> {
+    let mut found = Vec::new();
     let mut open = vec![&screen.root];
     while let Some(node) = open.pop() {
         if node.role != Role::Cell {
@@ -201,17 +219,9 @@ fn buttons_told_apart(screen: &Screen) -> BTreeSet<String> {
             words |= n.label.as_deref().is_some_and(|l| !l.trim().is_empty());
             inside.extend(&n.children);
         }
-        for b in &buttons {
-            match b.identifier.as_deref() {
-                Some(own) if !own.trim().is_empty() && identifiers.insert(own) => {}
-                _ => return BTreeSet::new(),
-            }
-        }
-        if let ([only], false) = (buttons.as_slice(), words) {
-            names.extend(only.label.as_deref().map(|l| l.trim().to_lowercase()));
-        }
+        found.push((buttons, words));
     }
-    names
+    found
 }
 
 /// The name of a control or a row in small letters: its label, or a field's placeholder.

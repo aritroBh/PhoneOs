@@ -192,6 +192,7 @@ use crate::typing::{
 };
 
 mod again;
+mod left_out;
 mod routine;
 
 use routine::Fit;
@@ -2511,6 +2512,8 @@ impl Session {
             action: pending.gate.clone(),
             source: pending.source,
             seen: self.current.clone(),
+            // (Its approval goes stale, not this plan.)
+            deed: true,
         };
         let look = ApprovalLook {
             pending: Box::new(pending),
@@ -2730,7 +2733,7 @@ impl Session {
             // first time did. No failure, but one of the stale approvals that are allowed.
             self.did_not_work(pending, &result);
         } else {
-            self.record_failure(pending, &result);
+            self.record_left_out(pending, &result);
         }
         self.stale_approvals = self.stale_approvals.saturating_add(1);
         if self.stale_approvals >= MAX_STALE_APPROVALS {
@@ -3068,20 +3071,21 @@ impl Session {
         let ends = |pending: &Pending, next: &ConfirmRequest| {
             pending.flow.is_none() && self.declined.contains(&next.category)
         };
-        let asks = match self.prepare(&action, source) {
-            Ok(Prepared::Execute(_)) => false,
+        // Whether anything is asked first, and whether that is about the step itself.
+        let (asks, deed) = match self.prepare(&action, source) {
+            Ok(Prepared::Execute(_)) => (false, false),
             Ok(Prepared::Confirm(pending, request))
                 if (self.answered_since_look && !ends(&pending, &request))
                     || (pending.flow.is_none()
                         && self.evidence.may_show_late(&self.tried_step(&pending))) =>
             {
-                true
+                (true, !request.flow_only)
             }
             Ok(Prepared::FirstUse { pending, then, .. })
                 if self.answered_since_look
                     && !then.as_ref().is_some_and(|next| ends(&pending, next)) =>
             {
-                true
+                (true, then.is_some_and(|next| !next.flow_only))
             }
             _ => return self.propose(now, action, source),
         };
@@ -3095,6 +3099,7 @@ impl Session {
             action: action.clone(),
             source,
             seen: self.current.clone(),
+            deed,
         };
         match self.look_chosen(
             Chosen::StaleGuard,
@@ -3117,17 +3122,14 @@ impl Session {
     fn plan_too_old(&mut self, now: u64, action: Action, source: Source) -> Out {
         self.stale_plans = self.stale_plans.saturating_add(1);
         let described = describe(&action, &self.current.safe);
-        self.stale_failed(
-            now,
-            action,
-            source,
-            described,
-            prompt::RESULT_PLAN_TOO_OLD.to_owned(),
-        )
+        let leads = self.current.only_leads(&action);
+        let result = prompt::RESULT_PLAN_TOO_OLD.to_owned();
+        self.stale_failed(now, action, source, described, result, leads)
     }
 
     /// An old plan recorded as a failed step (counted, not sent): the stale failures of
     /// this stretch end the task at the failure budget, whatever answers came between.
+    /// `leads`: it only leads somewhere and speaks against no `done` ([`left_out`]).
     fn stale_failed(
         &mut self,
         now: u64,
@@ -3135,12 +3137,15 @@ impl Session {
         source: Source,
         described: String,
         result: String,
+        leads: bool,
     ) -> Out {
         self.budget.record_step(now);
         self.last_action = Some(action.clone());
         self.recorder.step_refused();
-        self.evidence
-            .failed(format!("{described} -> {}", clean(&result, 120)));
+        if !leads {
+            self.evidence
+                .failed(format!("{described} -> {}", clean(&result, 120)));
+        }
         self.history
             .push(described, result, source == Source::Replay);
         self.budget.record_failure();
@@ -3255,10 +3260,12 @@ impl Session {
             action,
             source,
             seen,
+            deed,
         } = basis;
         let described = describe(&action, &seen.safe);
+        let leads = !deed && seen.only_leads(&action);
         let result = prompt::screen_changed_failed(why);
-        self.stale_failed(now, action, source, described, result)
+        self.stale_failed(now, action, source, described, result, leads)
     }
 
     /// Layer 2: the runner refused a command because another app was in front
@@ -3277,7 +3284,7 @@ impl Session {
             self.replans = self.replans.saturating_add(1);
             self.set_aside(pending, prompt::RESULT_STALE_NOT_DONE);
         } else {
-            self.record_failure(
+            self.record_left_out(
                 pending,
                 &prompt::screen_changed_failed("another app came to the front"),
             );
