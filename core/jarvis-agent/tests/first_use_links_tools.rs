@@ -443,6 +443,61 @@ fn only_a_touch_in_the_owners_own_task_is_kept() {
     }
 }
 
+/// SEC-15: the owner's earlier yes to a tool speaks for the owner's own tasks. Nobody can tell
+/// from a voice, or from a paired device, whose request it is, so such a task asks again: once
+/// for the task, and nothing of it is kept. Without this a call that has no text left nothing to
+/// ask about, and "Hey Jarvis, open the garage" worked for a visitor.
+#[test]
+fn a_tool_the_owner_approved_asks_again_in_a_task_that_is_not_their_words() {
+    let shortcut = ToolSpec {
+        app: Some("com.apple.shortcuts".into()),
+        ..tool("shortcut_run:Garage", Vec::new())
+    };
+    for (spec, question) in [
+        (shortcut, "Let Jarvis run the Shortcut \"Garage\"?"),
+        (
+            tool("location_now", Vec::new()),
+            "Let Jarvis use the tool location_now?",
+        ),
+    ] {
+        let go = call(&spec.name, "{}");
+        let ask = |origin: TaskOrigin, yes: bool| {
+            let mut approved = MemoryStore::new();
+            approved.approve_tool(&spec.name);
+            run_spec(
+                cfg(vec![spec.clone()]),
+                TaskSpec::new("t", "Open the garage").from_origin(origin),
+                approved,
+                Phone::still(home_screen()),
+                Script::model(&[&go, &go, DONE])
+                    .decisions(&[yes, yes])
+                    .answered_by(Answerer::Phone),
+            )
+        };
+        let r = ask(TaskOrigin::Phone, false);
+        assert!(
+            !questions(&r).iter().any(|q| q.starts_with(question)),
+            "{:?}",
+            questions(&r)
+        );
+        assert_eq!(r.tool_calls.len(), 1, "{}: the owner's own task", spec.name);
+        for origin in [TaskOrigin::Voice, TaskOrigin::Remote] {
+            let r = ask(origin, false);
+            assert_eq!(r.confirms.len(), 1, "{origin:?}: {:?}", questions(&r));
+            assert!(questions(&r)[0].starts_with(question), "{origin:?}");
+            assert!(r.tool_calls.is_empty(), "{origin:?}: nothing ran before it");
+            // A yes holds for the task: the second call is not asked about as a first use.
+            let r = ask(origin, true);
+            let first_uses = categories(&r)
+                .into_iter()
+                .filter(|c| *c == RiskCategory::FirstUse)
+                .count();
+            assert_eq!(first_uses, 1, "{origin:?}: {:?}", questions(&r));
+            assert_eq!(r.tool_calls.len(), 2, "{origin:?}");
+        }
+    }
+}
+
 /// `FirstUse` among the denied categories: only what is approved already; nothing is asked.
 /// First-use approval off: no such question.
 #[test]
