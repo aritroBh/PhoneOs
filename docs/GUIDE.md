@@ -39,6 +39,8 @@ Jarvis opens the apps and taps in them like you. **Leave the screen alone meanwh
 
 After a question, and after what you said aloud, Jarvis comes back to the front with the result. After "Play my playlist" the other app stays, and a notification says that Jarvis is done.
 
+A call can stop Jarvis in the middle of a task. Some seconds after the call it comes back to the front and goes on *(phone test)*.
+
 **To stop it:** Stop in Jarvis, or on the lock screen. If nothing else works, hold both volume buttons: that ends the runner.
 
 A task ends by itself after 40 steps or 10 minutes (Control > Hard limits).

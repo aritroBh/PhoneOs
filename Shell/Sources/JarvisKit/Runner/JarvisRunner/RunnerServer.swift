@@ -147,6 +147,13 @@ public actor RunnerServer {
         clientIdle?.lastUsedMs(nowMs: clock())
     }
 
+    /// Since when the connected client has asked for nothing although it is in the middle of its
+    /// own work: `stay_awake` is what Jarvis asks every few seconds while the model or a tool works,
+    /// `lock_state` what it asks while it waits for the owner and at the end of a run. `nil` when
+    /// silence means nothing: outside such work, while a request is carried out, and once the
+    /// connection has ended (the owner may have closed Jarvis; iOS keeps that of an app it suspends).
+    public var silentSinceMs: UInt64? { clientIdle?.silentSinceMs }
+
     /// Takes a new connection and returns; it is served in its own task.
     public func accept(_ stream: any RunnerByteStream) async {
         guard !stopped else {
@@ -264,6 +271,7 @@ public actor RunnerServer {
                         idleWatchdog = watchIdle(idle)
                     case .request(let id, let notAfterMs, let request):
                         idle.busy(true, nowMs: clock())
+                        idle.hears(request)
                         onEvent(.request(request.operationName))
                         guard let reply = await answer(request, notAfterMs: notAfterMs, whileOpen: next) else { break serving }
                         try await stream.write(try channel.reply(requestId: id, reply: reply))
@@ -284,6 +292,8 @@ public actor RunnerServer {
             var busy = false
             var sinceMs: UInt64
             var fired = false
+            /// The client is in the middle of its own work (`silentSinceMs` of the server).
+            var works = false
         }
 
         private let state: Mutex<State>
@@ -298,6 +308,16 @@ public actor RunnerServer {
                 $0.sinceMs = nowMs
             }
         }
+
+        func hears(_ request: RunnerWireRequest) {
+            switch request {
+            case .stayAwake: state.withLock { $0.works = true }
+            case .lockState: state.withLock { $0.works = false }
+            case .hello, .snapshot, .perform, .viewerScreenshot, .frontBundleId: break
+            }
+        }
+
+        var silentSinceMs: UInt64? { state.withLock { $0.works && !$0.busy ? $0.sinceMs : nil } }
 
         /// Milliseconds until the connection counts as idle at `nowMs`; `nil` once it does
         /// (and remembers it). A request being carried out never counts as idle.

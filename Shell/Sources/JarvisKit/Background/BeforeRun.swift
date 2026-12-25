@@ -9,7 +9,7 @@ import Foundation
 /// workflow nor an app nor a device. On Jarvis's own page the time runs down over Stop
 /// (`startsAt`). Whoever knows already is not kept waiting: who has just spoken to Jarvis (it
 /// answers aloud, and "stop" ends the run) or to Siri, and who has opened Jarvis on a run that
-/// goes on.
+/// goes on. (After a suspension it may have been the runner that opened it, `RunnerHost`.)
 ///
 /// It looks at the clock with every beat of `KeepAlive`, which runs meanwhile: iOS delivers its
 /// timer on time also behind another app.
@@ -61,7 +61,7 @@ final class BeforeRun {
             if isOnPage, !cameForIt { return .told }
         case .goingOn:
             await arrive(within: Self.reappearance)
-            if isOnPage, !cameForIt { return .told }
+            if isOnPage, !cameForIt, !keepAlive.hasJustWokenUp { return .told }
         case .next:
             // The owner looks at the page they typed it on.
             if isOnPage, !cameForIt { return .told }
