@@ -2088,6 +2088,7 @@ fn view_of(screen: &Screen, layout: Layout<'_>) -> CompactView {
         .find(|(e, s)| back.contains(*s) && !e.label.trim().eq_ignore_ascii_case("back"))
         .map(|(e, _)| e.index);
     screen_out.cues.named_by = row_names(&screen_out.elements, &groups);
+    screen_out.cues.narrow = crate::gaps::narrow_texts(&screen.root, &screen_out.elements);
     screen_out.cues.cut = cut;
     if !(assistants.is_empty() && password_keys.is_empty()) {
         // A key inside the element's own subtree, the element itself included.

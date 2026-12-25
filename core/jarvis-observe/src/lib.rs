@@ -14,6 +14,7 @@ mod cover;
 mod diff;
 mod digest;
 mod fingerprint;
+mod gaps;
 mod indicator;
 mod keys;
 mod layout;

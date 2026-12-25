@@ -152,6 +152,27 @@ pub struct ScreenCues {
     /// filled, never with what or how much.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub filled: Vec<u32>,
+    /// Listed elements whose texts have a gap in them that is narrower than a space, as they
+    /// stand on the screen, by ascending element index. The listed text has a space there. Only
+    /// the safety gate reads this: a word with such a gap in it is one word to whoever looks at
+    /// it (`De<U+200A>lete`). Screen text that is not masked: never shown, stored or sent, and
+    /// so not part of any serialised form.
+    #[serde(skip)]
+    pub narrow: Vec<NarrowText>,
+}
+
+/// What a listed element says with its narrow gaps in it ([`ScreenCues::narrow`]); `None` for a
+/// text without one.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct NarrowText {
+    /// The element's index in the screen.
+    pub index: u32,
+    /// [`Element::label`].
+    pub label: Option<String>,
+    /// [`Element::value`], but for a text field.
+    pub value: Option<String>,
+    /// [`Element::placeholder`].
+    pub placeholder: Option<String>,
 }
 
 /// What iOS offers to fill in from the bar above the keyboard.

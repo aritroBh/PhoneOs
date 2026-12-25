@@ -8,11 +8,11 @@ All findings but P42B-13 were there on `ae681b1` already: they are not of the co
 |---|---|---|---|
 | P42B-1 | high | A list row that lies over a control does not count as covering it: the tap for "Back" goes to the row "Delete all" | reported |
 | P42B-2 | high | The words drawn on a button that has a name of its own are read by nobody: "Continue" that shows "Delete account" is pressed unasked | reported |
-| P42B-3 | high | A narrow space inside a word reaches the gate as a wide one, so the fix of pass 37 for "De lete" with a hair space never applies to a real screen | reported |
+| P42B-3 | high | A narrow space inside a word reaches the gate as a wide one, so the fix of pass 37 for "De lete" with a hair space never applies to a real screen | fixed in `HASH3` |
 | P42B-4 | medium | While a sheet is up nobody reads the page behind it: "Yes" under "Are you sure?" is pressed unasked over "Delete account" | reported |
 | P42B-5 | medium | A tap on one text of a row is judged by that text alone, though it presses the row: "Frees 12 GB" in the row "Delete all data" | reported |
 | P42B-6 | medium | An unlabelled button is named by its first twelve texts, and what the thirteenth says ("Subscribe now for $9.99") is dropped without a sign | reported |
-| P42B-7 | medium | One invisible character (a soft hyphen) takes the exact entries out of the tables of other languages: "sup-prime", "gửi", "köp" | reported |
+| P42B-7 | medium | One invisible character (a soft hyphen) takes the exact entries out of the tables of other languages: "sup-prime", "gửi", "köp" | fixed in `0bc30744` (HID-1) |
 | P42B-8 | medium | Signs drawn like letters that no table reads: "Dele+e Account", "Pos+", "®eset iPhone", "©all Mom", "P°st" | reported |
 | P42B-9 | medium | Three letters are read as another letter than the one they are drawn like: Γ as y, Ω as w, ſ as s ("SHAΓE", "LΩG ΩUT", "Transſer") | reported |
 | P42B-10 | medium | Small letters set over the letter before them are dropped as if they were accents: "P" with a small a over it and "y" is read "py" | reported |

@@ -77,7 +77,7 @@ use crate::classify::type_target;
 use crate::evaluate::{ScreenSource, ScreenTree};
 use crate::gestures::{drag_gesture, GestureKind};
 use crate::hit::takes_taps;
-use crate::unseen::as_drawn;
+use crate::unseen::as_judged;
 
 /// The bundle id a web link opens in when nothing else says (the system browser): the app
 /// part of an `open_url` destination ([`url_destination`]). A link that opens elsewhere
@@ -2526,7 +2526,7 @@ pub fn insert_control(
     screen: &CompactScreen,
     tree: Option<&ScreenTree<'_>>,
 ) -> Option<RiskCategory> {
-    as_drawn!(screen, tree);
+    as_judged!(screen, tree);
     let (el, pressed) = match actuation(action, screen) {
         Actuation::Press(el) => (el, true),
         Actuation::Drag(el) => (el, false),
@@ -2570,7 +2570,7 @@ pub fn handoff_control(
     screen: &CompactScreen,
     tree: Option<&ScreenTree<'_>>,
 ) -> bool {
-    as_drawn!(screen, tree);
+    as_judged!(screen, tree);
     let Actuation::Press(el) = actuation(action, screen) else {
         return false;
     };
@@ -2606,7 +2606,7 @@ pub fn share_sheet_control(
     tree: Option<&ScreenTree<'_>>,
     share: Option<bool>,
 ) -> bool {
-    as_drawn!(screen, tree);
+    as_judged!(screen, tree);
     // Only a press can be one (typing, Return, drags: nothing to scan).
     let el = match actuation(action, screen) {
         Actuation::Press(el) => Some(el),
@@ -2645,7 +2645,7 @@ pub fn share_sheet_control(
 /// of the context in front ([`Confinement::copied`]). Copy itself is not asked: nothing
 /// leaves the context until something is pasted, and a Paste always asks (Rule P).
 pub fn copy_control(action: &Action, screen: &CompactScreen) -> bool {
-    as_drawn!(screen);
+    as_judged!(screen);
     let Actuation::Press(el) = actuation(action, screen) else {
         return false;
     };

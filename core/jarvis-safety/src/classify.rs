@@ -104,7 +104,7 @@ pub(crate) const MAX_TOOL_STRINGS: usize = 64;
 /// at least [`UNREADABLE_RISK`] ([`crate::unseen`]).
 pub fn classify(action: &Action, screen: &CompactScreen, tool: Option<&ToolSpec>) -> RiskCategory {
     let hidden = crate::unseen::hidden_risk(action, screen);
-    crate::unseen::as_drawn!(screen);
+    crate::unseen::as_judged!(screen);
     max_risk(hidden, classify_drawn(action, screen, tool))
 }
 

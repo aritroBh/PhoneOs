@@ -22,7 +22,7 @@ use crate::shape::{
     has_number_word, link_shaped, money_shaped, names_someone, number_shaped, owner_words,
 };
 use crate::text::{has_money, CURRENCY_WORDS};
-use crate::unseen::as_drawn;
+use crate::unseen::{as_drawn, as_judged};
 use crate::validate::{looks_like_url, validate_action, validate_url};
 use crate::words::Words;
 
@@ -1981,7 +1981,8 @@ pub fn evaluate_sheeted(
 ) -> Decision {
     // What is drawn is what is judged (`crate::unseen`).
     let hidden = crate::unseen::hidden_risk(action, screen);
-    as_drawn!(screen, tree);
+    let (listed, listed_tree) = (screen, tree);
+    as_judged!(screen, tree);
     // Review pass 36 (F8): every classification of this screen during the decision is
     // worked out once (the point's target, each control's category, the context counts).
     let _look = crate::classify::look_scope(screen);
@@ -2366,10 +2367,10 @@ pub fn evaluate_sheeted(
                 // Review pass 40 (F2): the flag's reason as the gate read it above.
                 question_noted_unreadable(
                     action,
-                    screen,
+                    listed,
                     category,
                     source,
-                    tree,
+                    listed_tree,
                     typed,
                     &notes,
                     readings.unreadable.map(|c| c.why),
@@ -3174,7 +3175,7 @@ fn alert_of(
 /// Fifteenth review (R4b): whether the control `action` presses is inside an alert, a
 /// SpringBoard sheet or a notification banner (never a home-screen launch).
 pub fn in_alert(action: &Action, screen: &CompactScreen, tree: Option<&ScreenTree<'_>>) -> bool {
-    as_drawn!(screen, tree);
+    as_judged!(screen, tree);
     alert_of(action, screen, tree).is_some()
 }
 
@@ -7681,7 +7682,7 @@ pub fn presumed_submit_owned(
     if is_springboard(&screen.app_bundle_id) {
         return false;
     }
-    as_drawn!(screen, tree);
+    as_judged!(screen, tree);
     // Return after `type` is presumed on its own terms (the typing sets the state); every
     // other actuation needs the state (the cheap test first: no classification without it).
     if typed.is_empty() && !matches!(action, Action::Type { submit: true, .. }) {

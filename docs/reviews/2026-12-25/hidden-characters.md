@@ -36,7 +36,7 @@ The gate must not ask less after something was added to a screen. The fuzzing (`
 
 **Tests.** `nor_does_a_narrow_gap`: of 3,840 decisions 1,212 were weaker, now none.
 
-**Open.** On a real screen the listing turns such a gap into an ordinary space before the gate sees it: P42B-3.
+On a real screen the listing turned such a gap into an ordinary space before the gate saw it: P42B-3, fixed after this.
 
 ## HID-3. One menu item makes no menu
 
