@@ -412,6 +412,7 @@ fn typing(before: CompactScreen, into: Option<u32>, text: &str) -> Pending {
         covers_return: None,
         flow: None,
         places: Vec::new(),
+        around: routine::nothing_around(),
         settle_looked: false,
         asked: None,
         unanswered: false,
