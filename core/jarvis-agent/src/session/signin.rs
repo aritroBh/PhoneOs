@@ -982,6 +982,7 @@ impl Session {
     }
 
     fn start_wait(&mut self, now: u64, wait: OwnerWait) -> Out {
+        self.owners_turn = true;
         self.owner_wait_ms = 0;
         self.owner_last_ms = now;
         self.await_owner(now, Box::new(wait))

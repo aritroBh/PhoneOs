@@ -1243,6 +1243,97 @@ fn a_lock_during_the_wait() {
     assert_eq!(o.status, OutcomeStatus::Cancelled);
 }
 
+/// What the phone shows while the session waits for the owner is for no paired device: they may
+/// have any app open then, which the session does not read and the shell holds all the same. So
+/// it stays when the wait runs out, when the owner stops the task, through a lock, and for the
+/// look the wait ends with. The next look the session takes for itself may be shown again.
+/// Failed before: the session went by the screen from before the wait, and hid nothing.
+#[test]
+fn what_the_phone_shows_during_a_wait_is_for_no_device() {
+    let chat = Screen {
+        app_bundle_id: "com.example.chat".into(),
+        app_name: Some("Chatter".into()),
+        size: Size::new(W, H),
+        root: UiNode::new(Role::Application, rect(0.0, 0.0, W, H)).push_child(
+            UiNode::new(Role::StaticText, rect(20.0, 200.0, 300.0, 30.0))
+                .with_label("See you at the clinic at nine"),
+        ),
+        keyboard_visible: false,
+        orientation: Default::default(),
+        tree_cut: false,
+    };
+    // Without the form: a page with a password field is hidden for the field alone.
+    let acme = |over: Option<&'static str>| World {
+        form: false,
+        over,
+        ..acme()
+    };
+    let look = |screen: Screen| Event::Observed(Observation::new(screen));
+    // A session that has begun to wait for Face ID; its clock goes on 1 s with every step.
+    let waiting = || {
+        let mut c = config();
+        c.policy.max_owner_wait_ms = 60_000;
+        let mut s = Session::new(c, TaskSpec::new("t", "x"), MemoryStore::new());
+        let mut now = 0;
+        let mut step = move |e: Event| {
+            now += 1_000;
+            let effect = s.step(TimedEvent::new(now, e));
+            (effect, s.progress())
+        };
+        step(Event::Start);
+        let (e, p) = step(look(acme(None).screen()));
+        assert!(matches!(e, Effect::Infer(_)) && !p.screen_hidden, "{e:?}");
+        step(Event::ModelOutput(ModelOutput {
+            text: r#"{"action":"wait","ms":1000}"#.into(),
+        }));
+        step(Event::ActResult(RunnerResult::ok()));
+        let (e, p) = step(look(acme(Some(FACE_ID)).screen()));
+        assert!(matches!(e, Effect::AwaitOwner { .. }), "{e:?}");
+        assert!(p.screen_hidden);
+        step
+    };
+
+    // Nobody comes: the last look is of the chat.
+    let mut step = waiting();
+    let end = loop {
+        let (e, p) = step(Event::Tick);
+        assert!(
+            matches!(e, Effect::Observe { .. }) && p.screen_hidden,
+            "{e:?}"
+        );
+        let (e, p) = step(look(chat.clone()));
+        assert!(p.screen_hidden, "{e:?}");
+        if let Effect::Finished(end) = e {
+            break end;
+        }
+    };
+    assert_eq!(end.status, OutcomeStatus::Interrupted);
+
+    // The owner stops the task. The shell has a look by then that the session was never given.
+    let mut step = waiting();
+    step(Event::Tick);
+    let (e, p) = step(Event::Cancel);
+    assert!(matches!(e, Effect::Finished(_)) && p.screen_hidden, "{e:?}");
+
+    // A lock in between, and the chat again after it.
+    let mut step = waiting();
+    let (e, p) = step(Event::DeviceLocked);
+    assert!(matches!(e, Effect::AwaitUnlock { .. }) && p.screen_hidden);
+    let (e, p) = step(Event::DeviceUnlocked);
+    assert!(matches!(e, Effect::Observe { .. }) && p.screen_hidden);
+    let (e, p) = step(look(chat));
+    assert!(matches!(e, Effect::AwaitOwner { .. }) && p.screen_hidden);
+
+    // The owner is done. The look that shows it belongs to the wait, the next one does not.
+    step(Event::Tick);
+    let (e, p) = step(look(acme(None).screen()));
+    assert!(p.screen_hidden && p.owner_need.is_none(), "{e:?}");
+    let (e, p) = step(Event::ActResult(RunnerResult::ok()));
+    assert!(matches!(e, Effect::Observe { .. }) && p.screen_hidden);
+    let (e, p) = step(look(acme(None).screen()));
+    assert!(matches!(e, Effect::Infer(_)) && !p.screen_hidden, "{e:?}");
+}
+
 /// iOS suspended Jarvis during the wait: the shell answers a tick, or, when a look was under
 /// way, that the phone is there again. Either way the session looks, and the wait goes on.
 #[test]

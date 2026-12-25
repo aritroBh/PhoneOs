@@ -709,6 +709,12 @@ pub struct Session {
     own_hidden: bool,
     /// Sixteenth review (F9): the latest observation was of the lock screen.
     screen_locked: bool,
+    /// The owner's turn: from the start of a wait for them until the next look the session takes
+    /// for itself, so also when the wait runs out or the task is stopped in it. What the phone
+    /// shows then is for no paired device. The owner may be in any app, which is not read
+    /// (`owner_elsewhere`): `current` is then still the screen from before, while the shell
+    /// holds the one they opened.
+    owners_turn: bool,
     /// Sixteenth review: the approved flow question when a first-use question follows it
     /// (the look after the last approval checks the flow question's record).
     prior_approval: Option<ConfirmRequest>,
@@ -983,6 +989,7 @@ impl Session {
             here: FlowContext::App(String::new()),
             places: ScreenPlaces::default(),
             own_hidden: false,
+            owners_turn: false,
             screen_locked: false,
             prior_approval: None,
             action_allowed: Vec::new(),
@@ -1336,6 +1343,7 @@ impl Session {
             screen_locked: self.screen_locked || matches!(self.state, State::AwaitingUnlock { .. }),
             // The session has ended at a denied app (`on_observation`), but it was looked at.
             screen_hidden: self.own_hidden
+                || self.owners_turn
                 || self.current.secret_field
                 || check_app(&self.config.policy, &self.current.screen.app_bundle_id).is_denied(),
             owner_need: self.state.owner_wait().map(|w| w.need),
@@ -1408,6 +1416,7 @@ impl Session {
             return self.interrupt(now, state, LockSignal::Reply, false);
         }
         self.observe_failures = 0;
+        self.owners_turn = matches!(purpose, ObservePurpose::Owner(_));
         if let ObservePurpose::Owner(wait) = purpose {
             // The owner is in another app meanwhile: what is there is not read.
             if Self::owner_elsewhere(&wait, &obs.screen) {

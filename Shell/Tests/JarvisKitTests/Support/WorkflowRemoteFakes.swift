@@ -169,7 +169,7 @@ final class AppHarness {
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
          demoModel: (@Sendable (String) -> any ModelProvider)? = nil,
          configuration: DriverConfiguration = DriverConfiguration(), maxLockedWaitMs: UInt64? = nil,
-         attention: any OwnerAttention = NoOwnerAttention(),
+         maxOwnerWaitMs: UInt64? = nil, attention: any OwnerAttention = NoOwnerAttention(),
          relaunchOf dead: AppHarness? = nil, files: FaultyFiles? = nil) {
         // A relaunch: new objects over what the dead process left on the disk.
         dir = dead?.dir ?? scratchDirectory(name)
@@ -180,7 +180,8 @@ final class AppHarness {
         if dead != nil { paths.removeLeftovers() }
         coordinator = JarvisCoordinator(
             paths: paths, selection: .demo, agentBundleIds: JarvisOwnBundles.ids(main: "dev.jarvis.app"), tools: nil, configuration: configuration,
-            demoDelay: .zero, demoLockedPolls: 0, maxLockedWaitOverrideMs: maxLockedWaitMs, viewerFrames: ViewerFrameStore(),
+            demoDelay: .zero, demoLockedPolls: 0, maxLockedWaitOverrideMs: maxLockedWaitMs, maxOwnerWaitMs: maxOwnerWaitMs,
+            viewerFrames: ViewerFrameStore(),
             approvalFrames: ApprovalFrameStore(), demoRunner: demoRunner, demoModel: demoModel, files: self.files
         )
         var missing: (@MainActor (TaskOrigin, UnaskedRun?) async -> ReadinessBlock?)?
@@ -449,12 +450,12 @@ final class RemoteHarness {
          settingsProblem: @escaping @MainActor () -> String? = { nil },
          gate: StartGate? = nil,
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
-         configuration: DriverConfiguration = DriverConfiguration(),
+         configuration: DriverConfiguration = DriverConfiguration(), maxOwnerWaitMs: UInt64? = nil,
          network: (HomeNetwork, host: String)? = nil,
          clock: (@Sendable () -> UInt64)? = nil,
          relaunchOf dead: RemoteHarness? = nil) {
         base = AppHarness(name, rules: rules, settingsProblem: settingsProblem, gate: gate, demoRunner: demoRunner,
-                          configuration: configuration, relaunchOf: dead?.base)
+                          configuration: configuration, maxOwnerWaitMs: maxOwnerWaitMs, relaunchOf: dead?.base)
         secrets = RecordingSecretStore(log: log, inner: dead?.secrets.inner ?? InMemorySecretStore())
         let recording = RecordingTransport(self.transport, log: log)
         // Every phone has the name iOS gives it, so two on one network are called the same.

@@ -635,8 +635,10 @@ pub struct Progress {
     /// Seventeenth review: the latest observation was of Jarvis's own app while the run
     /// does not drive it (the model got a stub for it), of an app the owner's rules deny (the
     /// session ends at it), or of a screen with a field for a password or a code, or one filled
-    /// in during a sign-in. No screen text of such an observation may go to a remote device:
-    /// the hub drops it whatever the shell passes.
+    /// in during a sign-in. Or it is the owner's turn: a wait for them has begun (whatever app
+    /// they have open meanwhile), and the session has not looked for itself since, also when
+    /// the wait has ended the task. No screen text of such an observation may go to a remote
+    /// device: the hub drops it whatever the shell passes.
     #[serde(default)]
     pub screen_hidden: bool,
 }
