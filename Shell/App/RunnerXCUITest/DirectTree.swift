@@ -105,6 +105,10 @@ struct DirectTree {
     private static var hitRaises = false
     /// Why the last question for a point had no answer, for the tests.
     private(set) static var noHit: String?
+    #if targetEnvironment(simulator)
+    /// What XCTest's own way said when it raised.
+    private(set) static var hitReason: String?
+    #endif
 
     /// The process of the element at a point of the upright screen; `nil` when iOS does not tell.
     /// One question of about 25 ms on an iPhone, whatever the size of the app's tree.
@@ -117,6 +121,9 @@ struct DirectTree {
                 if let process = (element as? NSObject).flatMap({ PrivateCalls.process(of: $0) }) { return process }
             } catch {
                 Self.hitRaises = true
+                #if targetEnvironment(simulator)
+                Self.hitReason = (error as? PrivateCalls.Raised)?.reason
+                #endif
             }
         }
         var why: NSString?

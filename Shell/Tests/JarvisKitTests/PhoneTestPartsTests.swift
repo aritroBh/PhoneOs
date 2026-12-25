@@ -10,6 +10,31 @@ import Testing
 
 @Suite("Phone test: the parts", .timeLimit(.minutes(5)))
 struct PhoneTestPartsTests {
+    /// Reading an app that was just opened took the 20 s a step waits for a page.
+    @Test("a wait whose first look took all of its time looks once more, and only once")
+    @MainActor
+    func slowFirstLook() async throws {
+        let phone = TestPhone("slow-look")
+        defer { phone.cleanUp() }
+        let life = phone.open()
+        let test = try #require(life.test)
+        var looks = 0
+        /// The page is there from the second look on, or never; every look takes `took`.
+        func wait(_ took: UInt64, comes: Bool) async throws -> Bool {
+            looks = 0
+            return try await test.wait(.seconds(20)) {
+                looks += 1
+                phone.gauges.state.withLock { $0.nowMs += took }
+                return comes && looks == 2
+            }
+        }
+        #expect(try await wait(25_000, comes: true))
+        #expect(try await !wait(25_000, comes: false))
+        #expect(looks == 2)
+        #expect(try await !wait(9_000, comes: false))
+        #expect(looks == 3, "9, 18 and 27 s: the time was over after the third")
+    }
+
     // MARK: - What may be written down
 
     @Test("only small words and version numbers are read back as text; everything else in a record is refused")
