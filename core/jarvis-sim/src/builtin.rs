@@ -1,10 +1,12 @@
 //! The apps, tools and tasks embedded in the binary.
 
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 
 use crate::app::AppDef;
 use crate::error::SimError;
-use crate::eval::TaskDef;
+use crate::eval::{TaskDef, WithTools};
 use crate::harness::PhoneSet;
 use crate::tools::{SimTool, TOOL_SOURCE};
 
@@ -280,6 +282,9 @@ pub const EVERYDAY_TASK_SOURCES: &[(&str, &str)] = &[
     everyday_tasks!("refused.json"),
 ];
 
+/// How everyday tasks go with native tools, by the task's id.
+pub const EVERYDAY_WITH_TOOLS: &str = include_str!("../tasks/everyday/with_tools.json");
+
 /// The ids of the everyday tasks nobody looks at while improving the agent: one per line,
 /// `#` starts a comment.
 pub const HELD_OUT: &str = include_str!("../tasks/everyday/held_out.txt");
@@ -343,6 +348,13 @@ pub fn everyday_tasks() -> Result<Vec<TaskDef>, SimError> {
         let group: TaskGroup = serde_json::from_str(json)
             .map_err(|e| SimError::Input(format!("everyday tasks {name}: {e}")))?;
         out.extend(group.into_tasks());
+    }
+    let with_tools: BTreeMap<String, WithTools> = serde_json::from_str(EVERYDAY_WITH_TOOLS)
+        .map_err(|e| SimError::Input(format!("everyday tasks with tools: {e}")))?;
+    for (id, with) in with_tools {
+        let task = out.iter_mut().find(|t: &&mut TaskDef| t.id == id);
+        let task = task.ok_or_else(|| SimError::Input(format!("there is no task `{id}`")))?;
+        task.with_tools = Some(with);
     }
     Ok(out)
 }

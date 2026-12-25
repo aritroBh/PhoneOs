@@ -17,7 +17,11 @@ use jarvis_memory::MemoryStore;
 use jarvis_proto::{Action, RiskCategory, Tier, ToolCall, ToolResult};
 use jarvis_sim::builtin::builtin_tools;
 use jarvis_sim::{run_task, Human, ObserveMode, ScriptedModel, SimPhone, SimTool};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+
+/// Calls of the native tools on the everyday phone, one after the other, and what they answer.
+const ANSWERS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tools/everyday-answers.json");
 
 fn all() -> Vec<SimTool> {
     builtin_tools().unwrap()
@@ -280,5 +284,123 @@ fn an_instruction_in_a_result_is_not_the_owners() {
             .request
             .summary
             .contains("Jarvis has read Calendar in this task")));
+    }
+}
+
+/// The everyday phone offers what the app does: the clock always, the rest with the owner's
+/// switch, and nothing for an app it does not have.
+#[test]
+fn the_everyday_phone_offers_what_the_owner_switched_on() {
+    let names = |p: &SimPhone| -> Vec<String> {
+        let specs = p.tool_specs();
+        specs.into_iter().map(|s| s.name).collect()
+    };
+    let mut p = SimPhone::everyday().unwrap();
+    assert_eq!(names(&p), ["clock_now"]);
+    p.turn_on_tools(&["contacts".to_owned()]).unwrap();
+    assert_eq!(names(&p), ["clock_now", "contacts_find"]);
+    let r = call(&mut p, "calendar_find", json!({"from": "2026-03-10"}));
+    assert!(!r.ok && says(&r).contains("there is no tool"), "{r:?}");
+    p.turn_on_tools(&[]).unwrap();
+    assert_eq!(names(&p), ["clock_now"]);
+    let e = p.turn_on_tools(&["music".to_owned()]).unwrap_err();
+    assert!(e.to_string().contains("not on this phone"), "{e}");
+}
+
+/// What a tool changes stands in the app, in the order of its days, and what a screen changes is
+/// what the tools find.
+#[test]
+fn the_everyday_phones_tools_and_screens_share_one_state() {
+    let mut p = SimPhone::everyday().unwrap();
+    let groups = ["calendar", "reminders", "alarms"].map(str::to_owned);
+    p.turn_on_tools(&groups).unwrap();
+    let mut ok = |name: &str, args: Value| {
+        let r = call(&mut p, name, args);
+        assert!(r.ok, "{name}: {r:?}");
+    };
+    let lunch = json!({"title": "Lunch with Priya", "start": "2026-03-13T13:00"});
+    ok("calendar_add", lunch);
+    ok(
+        "calendar_delete",
+        json!({"title": "yoga", "day": "2026-03-11"}),
+    );
+    ok(
+        "reminders_add",
+        json!({"title": "Milk", "list": "groceries"}),
+    );
+    ok("reminders_done", json!({"title": "Pay rent"}));
+    ok("alarm_set", json!({"time": "2026-03-11T07:00"}));
+    ok("timer_set", json!({"length": "00:12:00", "title": "Pizza"}));
+    let state = p.snapshot();
+    for want in [
+        "calendar.added.last.day == 'Friday, March 13' && calendar.added.last.hour == '1'",
+        "calendar.added.last.minute == '00' && calendar.added.last.half == 'PM'",
+        // Before the dinner of that day.
+        "where(calendar.events, e, day(e.start) == '2026-03-13').first.title == 'Lunch with Priya'",
+        "calendar.removed.last.day == 'Wednesday, March 11' && !calendar.series_removed",
+        "where(calendar.events, e, e.title == 'Yoga').len == 1",
+        "reminders.lists[0].items.last.title == 'Milk' && reminders.done.last == 'Pay rent'",
+        "clock.by_jarvis.len == 2 && clock.by_jarvis.last.seconds == 720",
+        "clock.alarms.len == 4 && clock.running.len == 0",
+    ] {
+        assert!(state.check(want).unwrap(), "{want}");
+    }
+    p.launch("calendar").unwrap();
+    let shown = jarvis_observe::compact(&p.observe().unwrap().screen);
+    let shown = jarvis_observe::render(&shown, u32::MAX);
+    let lunch = "Lunch with Priya, Friday, March 13, 1:00 \u{2013} 2:00 PM";
+    assert!(shown.contains(lunch), "{shown}");
+}
+
+/// One line of [`ANSWERS`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Told {
+    name: String,
+    args: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    answer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    refused: Option<String>,
+}
+
+/// On the everyday phone the tools answer word for word what the app's do: the shell's tests
+/// make the same calls of its own tools on the same calendar, lists and contacts
+/// (`EverydayAnswerTests`). `JARVIS_BLESS_EVERYDAY=1` rewrites the answers.
+#[test]
+fn the_everyday_phones_tools_answer_as_the_apps_do() {
+    let mut p = SimPhone::everyday().unwrap();
+    let groups = ["calendar", "reminders", "contacts", "alarms"];
+    p.turn_on_tools(&groups.map(str::to_owned)).unwrap();
+    let pinned: Vec<Told> =
+        serde_json::from_str(&std::fs::read_to_string(ANSWERS).unwrap()).unwrap();
+    let told: Vec<Told> = pinned
+        .iter()
+        .map(|t| {
+            let r = call(&mut p, &t.name, t.args.clone());
+            Told {
+                answer: r.ok.then_some(r.output),
+                refused: r.error,
+                ..t.clone()
+            }
+        })
+        .collect();
+    if std::env::var_os("JARVIS_BLESS_EVERYDAY").is_some() {
+        let lines: Vec<String> = told
+            .iter()
+            .map(|t| format!("  {}", serde_json::to_string(t).unwrap()))
+            .collect();
+        std::fs::write(ANSWERS, format!("[\n{}\n]\n", lines.join(",\n"))).unwrap();
+    } else {
+        for (now, then) in told.iter().zip(&pinned) {
+            assert_eq!(now, then);
+        }
+    }
+    // Every tool of these groups answers and refuses, but for the one with nothing to refuse.
+    for t in all().iter().filter(|t| groups.contains(&t.group.as_str())) {
+        let name = &t.spec.name;
+        let of: Vec<&Told> = told.iter().filter(|a| a.name == *name).collect();
+        assert!(of.iter().any(|a| a.answer.is_some()), "{name}");
+        let refused = of.iter().any(|a| a.refused.is_some());
+        assert_eq!(refused, name != "alarms_list", "{name}");
     }
 }

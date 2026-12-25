@@ -16,8 +16,8 @@
 //! suffix  := '.' ident | '[' expr ']'
 //! ```
 //!
-//! The functions are `len`, `has`, `finds`, `flat`, `lines`, `day`, `dayname`, `clock` and
-//! `time`.
+//! The functions are `len`, `has`, `finds`, `flat`, `lines`, `day`, `dayname`, `clock`, `span`
+//! and `time`.
 //!
 //! Names are looked up in the layers of an [`Env`] (item scope first, then app state). A
 //! missing path is `null`. On arrays `.last`, `.first` and `.len` are pseudo-fields; on
@@ -42,13 +42,14 @@
 //!
 //! `day(when)` is the day of an ISO 8601 day or time (its first ten characters), so days
 //! compare as strings: `day(e.start) <= args.to`. `dayname(when)` writes it as iOS does
-//! (`Sunday, March 15`), `clock(when)` its time (`5:00 PM`; nothing for a day), and
-//! `time('5', '00', 'PM')` is the time three wheels show as ISO 8601 has it (`17:00`).
+//! (`Sunday, March 15`), `clock(when)` its time (`5:00 PM`; nothing for a day), `span(start,
+//! end)` when an event is (`7:30 – 10:00 PM`, `all-day`), and `time('5', '00', 'PM')` is the
+//! time three wheels show as ISO 8601 has it (`17:00`).
 
 use serde_json::{Map, Value};
 use thiserror::Error;
 
-use crate::dates::When;
+use crate::dates::{span, When};
 
 /// Why an expression could not be parsed.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -135,6 +136,7 @@ enum Fun {
     Day,
     DayName,
     Clock,
+    Span,
     Time,
 }
 
@@ -159,6 +161,7 @@ impl Fun {
             "day" => (Fun::Day, 1),
             "dayname" => (Fun::DayName, 1),
             "clock" => (Fun::Clock, 1),
+            "span" => (Fun::Span, 2),
             "time" => (Fun::Time, 3),
             _ => return None,
         })
@@ -618,6 +621,10 @@ fn call(fun: Fun, args: &[Value]) -> Value {
         },
         Fun::DayName => when.map_or(Value::Null, |w| Value::String(w.day_name())),
         Fun::Clock => when.map_or(Value::Null, |w| Value::String(w.clock())),
+        Fun::Span => {
+            let end = second.as_str().and_then(When::parse);
+            when.map_or(Value::Null, |w| Value::String(span(&w, end.as_ref())))
+        }
         Fun::Time => {
             let part = |i: usize| args.get(i).map(display).unwrap_or_default();
             crate::dates::time(&part(0), &part(1), &part(2)).map_or(Value::Null, Value::String)
