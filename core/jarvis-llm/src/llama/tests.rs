@@ -509,8 +509,7 @@ impl Control for Evaluations {
 }
 
 /// What the engine writes itself, because the grammar leaves no choice, is what the model
-/// writes when it is asked for every token: the same text in the same tokens. (A character no
-/// rule names, `.`, is something the engine does not read: then it asks for all of it.)
+/// writes when it is asked for every token: the same text in the same tokens.
 #[test]
 fn a_model_writes_by_itself_what_is_forced() {
     const ACTIONS: &str = r#"root ::= "{\"action\":" action "}"
@@ -528,6 +527,26 @@ string ::= "\"" [^"\\\x7F\x00-\x1F]{0,40} "\""
 {"action":"open_app","app":"<app name>"}
 {"action":"press_home"}"#;
     let screen = "[1] Cell \"Wi-Fi\"\n[2] Cell \"Bluetooth\"\n[3] TextField \"Search\"\n[12] Button \"Done\"";
+    // The same with nothing forced: for each character of a text a second one is allowed, which
+    // no model writes.
+    let mut free = String::new();
+    let (mut text, mut set) = (false, false);
+    let mut rest = ACTIONS.chars();
+    while let Some(c) = rest.next() {
+        match c {
+            '"' if !set => text = !text,
+            '\\' if set => free.extend([c, rest.next().unwrap()]),
+            '\\' if text => {
+                let c = rest.next().unwrap();
+                free += &format!("[\\{c}\\x01]");
+            }
+            _ if text => free += &format!("[{c}\\x01]"),
+            _ => {
+                set = (set || c == '[') && c != ']';
+                free.push(c);
+            }
+        }
+    }
     for name in [QWEN3, QWEN35] {
         let mut e = real(name, Template::ChatMlNoThink, 512);
         let (mut same, mut kinds) = (0, Vec::new());
@@ -548,7 +567,7 @@ string ::= "\"" [^"\\\x7F\x00-\x1F]{0,40} "\""
                 let count = Evaluations::default();
                 (e.generate(&request, &count).unwrap(), count.0.get())
             };
-            let (asked, all) = write(format!("{ACTIONS}unused ::= .\n"));
+            let (asked, all) = write(free.clone());
             let (forced, fewer) = write(ACTIONS.to_owned());
             println!("{name}: {} in {fewer} instead of {all}", forced.text);
             assert!(fewer < all, "{name}: {fewer} and {all}");
@@ -595,6 +614,7 @@ fn a_grammar_is_complete_only_when_nothing_can_follow() {
 fn a_grammar_that_cannot_be_used_is_an_error_with_a_reason() {
     let mut e = tiny(256);
     let deep = format!("root ::= {}\"a\"{}", "(".repeat(50_000), ")".repeat(50_000));
+    let hidden = deep.replace("root ::= ", "root ::= # x\r");
     let long = format!("root ::= \"{}\"", "a".repeat(300_000));
     let bad = [
         "",
@@ -611,6 +631,13 @@ fn a_grammar_that_cannot_be_used_is_an_error_with_a_reason() {
         // The loop llama.cpp overlooks: it filled 4 GB with this.
         "root ::= \"x\" a\na ::= x a \"c\" | \"b\"\nx ::= y y\ny ::= \"q\" | \"\"",
         "root ::= \"a\"{3,1}",
+        // Each of these got past a check that read the text in another way than llama.cpp does,
+        // and filled the memory or the stack.
+        "root ::= # x\r\"a\"{5,3}",
+        "root ::= (\"a\"{5 # }\n, 3})",
+        "root ::= <|\"|> \"a\"{5,3}",
+        "root ::= a\na ::= x a \"c\" | \"b\"\nx ::= y y\ny ::= \"q\" | \"\"\nz ::= .",
+        hidden.as_str(),
         "root ::= *",
         "root ::= \"\\q\"",
         "root ::= \"\\u12\"",
@@ -698,11 +725,11 @@ fn what_is_forced_is_all_that_llama_cpp_allows() {
     let (mut taken, mut chosen) = (0, 0);
     for _ in 0..1_500 {
         let g = format!("root ::= {}", parts(&mut below, 2));
+        let mut ahead = Forced::new(&g).unwrap_or_else(|e| panic!("{g}: {e}"));
         // (Not all are taken: nothing can be repeated where nothing is.)
         let Ok(mut llama) = LlamaGrammar::new(&file, &g) else {
             continue;
         };
-        let mut ahead = Forced::new(&g).unwrap_or_else(|| panic!("not read: {g}"));
         // The bytes that may come next, 0 for the end.
         let next = |llama: &mut LlamaGrammar| -> Vec<u8> {
             let mut all: Vec<Candidate> = [end]

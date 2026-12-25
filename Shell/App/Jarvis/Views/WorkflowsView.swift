@@ -706,7 +706,7 @@ struct WorkflowEditorView: View {
                 .fixedSize(horizontal: false, vertical: true)
         case .phrase:
             EditorField(label: "Phrase", placeholder: "goodnight", text: $draft.trigger.phrase, identifier: "workflow.edit.phrase")
-            Text("Type or say it on Ask, or tell Siri “Ask Jarvis”.")
+            Text("Type or say it on Ask, say it after “Hey Jarvis”, or tell Siri “Ask Jarvis”.")
                 .font(Theme.meta)
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)

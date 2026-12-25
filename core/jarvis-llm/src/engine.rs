@@ -56,10 +56,7 @@ struct Writing<G> {
 impl<G: Grammar> Writing<G> {
     fn new<B: Backend<Grammar = G>>(backend: &B, request: &Request) -> Result<Self, LlmError> {
         let (grammar, ahead) = match &request.grammar {
-            Some(text) => {
-                let ahead = Forced::of_request(text)?;
-                (Some(backend.grammar(text)?), ahead)
-            }
+            Some(text) => (Some(backend.grammar(text)?), Forced::new(text).ok()),
             None => (None, None),
         };
         Ok(Self {

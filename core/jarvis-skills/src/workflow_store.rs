@@ -241,8 +241,9 @@ impl WorkflowStore {
     }
 
     /// Enabled workflows whose `Phrase` trigger says the same as `text`, ordered by id: the
-    /// same words after `intent_key` normalisation, and the same signs ("volume +" is not
-    /// "volume -"). Text longer than a few phrase lengths matches nothing.
+    /// same words after `intent_key` normalisation, wherever the gaps between them are (a phrase
+    /// is said too, and a recogniser writes "Good night" for "goodnight"), and the same signs
+    /// ("volume +" is not "volume -"). Text longer than a few phrase lengths matches nothing.
     pub fn match_phrase(&self, text: &str) -> Vec<&Workflow> {
         if longer_than(text, MAX_PHRASE_CHARS * 4) {
             return Vec::new();

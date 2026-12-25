@@ -101,12 +101,23 @@ public struct AskDesk {
         }
     }
 
-    /// The start that voice asks for (`VoiceService.StartTask`). Confirmed with a touch, a
-    /// skill's phrase runs the skill, with everything it holds Jarvis to. What was only heard
-    /// runs as plain words: anybody in the room may have said it.
+    /// The start that voice asks for (`VoiceService.StartTask`), confirmed with a touch or only
+    /// heard. A workflow's phrase starts the workflow and a skill's phrase the skill, with
+    /// everything it holds Jarvis to: what they do is what the owner has written down. Anybody in
+    /// the room may have said a phrase that was only heard, so nothing the owner allowed in advance
+    /// counts in what it starts (`TaskOrigin.isOwnersRequest`). Words for which the owner would
+    /// have to choose, or to fill in a value, run as plain words: nobody is there to touch a sheet.
     public func startSpoken(_ text: String, origin: TaskOrigin, request: UInt64) -> TaskCenter.Refusal? {
         var skill: SkillContext?
-        if origin == .owner, case .runSkill(_, let context)? = try? workflows.resolve(text) { skill = context }
+        switch try? workflows.resolve(text.trimmingCharacters(in: .whitespacesAndNewlines)) {
+        case .runWorkflow(let workflow)?:
+            return switch runner.start(id: workflow.id, origin: origin, unasked: origin.unasked, voiceRequest: request) {
+            case .success: nil
+            case .failure(let refusal): TaskCenter.Refusal(refusal)
+            }
+        case .runSkill(_, let context)?: skill = context
+        case .plain?, .askArguments?, .choose?, nil: break
+        }
         return switch center.start(text, skill: skill, origin: origin, voiceRequest: request, unasked: origin.unasked) {
         case .success: nil
         case .failure(let refusal): refusal
@@ -118,6 +129,19 @@ public struct AskDesk {
         case .success: return .startedTask(note: note)
         case .failure(.emptyTask): return .refused(nil)
         case .failure(let refusal): return .refused(StandingProblem(refusal))
+        }
+    }
+}
+
+extension TaskCenter.Refusal {
+    /// Why the workflow that voice asked for does not start, as voice and the phone say it.
+    init(_ refusal: WorkflowRunner.StartRefusal) {
+        self = switch refusal {
+        case .alreadyRunning(let name): .workflowRunning(name)
+        case .busy: .busy
+        case .settingsUnavailable(let why): .settingsUnavailable(why)
+        case .modelUnavailable(let why): .modelUnavailable(why)
+        case .notFound, .core: .workflowUnavailable(refusal.description)
         }
     }
 }

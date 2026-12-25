@@ -8,7 +8,8 @@ import JarvisCore
 ///   clock's `now`, and its effects are carried out in order (awaiting each port call)
 ///   before the next event is stepped. Nothing here reads a transcript.
 /// - **One entry for tasks.** `StartTask` goes through `startTask` (the app passes the same
-///   entry the Ask screen uses; the default is `TaskCenter.start`) with the origin the core
+///   entry the Ask screen uses, where a phrase starts its workflow or its skill; the default is
+///   `TaskCenter.start`) with the origin the core
 ///   chose: `.voice` without a touch, `.owner` for a transcript confirmed by touch. `StopTask`
 ///   goes through `stopTask` (the app's Stop path; the default is
 ///   `TaskCenter.cancelSession`).
@@ -148,6 +149,8 @@ public final class VoiceService {
     /// id. Tokens are never reused in a service's lifetime, unlike request ids across cores.
     private var tokens: [UInt64: (generation: UInt64, request: UInt64)] = [:]
     private var nextToken: UInt64 = 1
+    /// A question of the workflow that voice started is on the phone.
+    private var workflowAsks = false
     /// The phone's lock and Jarvis's scene, as last reported (kept while stopped, told to
     /// the core on every `start()`).
     private var locked = false
@@ -406,6 +409,7 @@ public final class VoiceService {
 
     /// Time passed (the timer calls it; tests call it after moving their clock).
     public func tick() {
+        followWorkflowQuestion()
         send(.tick)
     }
 
@@ -505,18 +509,19 @@ public final class VoiceService {
     // MARK: - Task events
 
     private func taskEvent(_ event: TaskCenter.Event) {
+        // A workflow is one task to voice: its start and its end bracket the steps. (Its questions:
+        // `followWorkflowQuestion`.)
         switch event {
         case .sessionStarted(let session):
-            // A workflow's steps are one task to voice: its start and end bracket them.
             guard session.origin.workflow == nil else { return }
-            report(session, .started)
+            report(session.voiceRequest, .started)
         case .session(let session, .update(let update)):
             guard session.origin.workflow == nil else { return }
             switch update {
             case .confirmationPending, .questionPending:
-                report(session, .waitingForApproval)
+                report(session.voiceRequest, .waitingForApproval)
             case .effectCompleted(.confirm, _), .effectCompleted(.askUser, _):
-                report(session, .approvalAnswered)
+                report(session.voiceRequest, .approvalAnswered)
             default:
                 break
             }
@@ -524,32 +529,42 @@ public final class VoiceService {
             break
         case .sessionFinished(let session, let outcome):
             guard session.origin.workflow == nil else { return }
-            report(session, Self.taskEnd(outcome.outcome))
+            report(session.voiceRequest, Self.taskEnd(outcome.outcome))
         case .sessionRefused(let session, _):
             // Only voice's own request waits for this answer; it was never said to have
             // started. What is missing stands on the phone, and that is what is said.
-            guard session.voiceRequest != nil else { return }
-            report(session, .notReady)
-        case .workflowRefused:
-            break
-        case .workflowStarted:
-            send(.task(event: .started))
-        case .workflowFinished(_, let outcome):
+            if let request = session.voiceRequest { report(request, .notReady) }
+        case .workflowRefused(let slot, _):
+            if let request = slot.voiceRequest { report(request, .notReady) }
+        case .workflowStarted(let slot):
+            report(slot.voiceRequest, .started)
+        case .workflowFinished(let slot, let outcome):
             switch outcome.status {
-            case .succeeded: send(.task(event: .finishedOk(answer: nil)))
-            case .stopped, .cancelled: send(.task(event: .stopped))
-            default: send(.task(event: .failed))
+            case .succeeded: report(slot.voiceRequest, .finishedOk(answer: nil))
+            case .completedWithFailures: report(slot.voiceRequest, .finishedInPart)
+            case .stopped, .cancelled: report(slot.voiceRequest, .stopped)
+            case .failed, .blocked, .interrupted: report(slot.voiceRequest, .failed)
             }
         }
     }
 
-    /// A session's event, with the core's request id when the session was started for one
+    /// A workflow that voice started waits for the owner's touch: a question of one of its steps,
+    /// or an "Ask you" step, which belongs to no task and is found only by looking.
+    private func followWorkflowQuestion() {
+        let request = center.workflow?.voiceRequest
+        let asks = request != nil && center.broker.pending != nil
+        guard asks != workflowAsks else { return }
+        workflowAsks = asks
+        if let request { report(request, asks ? .waitingForApproval : .approvalAnswered) }
+    }
+
+    /// An event of what runs, with the core's id when it was started for a request of voice's
     /// (only then can the core take it for the voice task).
-    private func report(_ session: TaskCenter.Session, _ event: VoiceTaskEvent) {
-        let token = session.voiceRequest.flatMap { tokens[$0] }
+    private func report(_ request: UInt64?, _ event: VoiceTaskEvent) {
+        let token = request.flatMap { tokens[$0] }
         switch event {
-        case .finishedOk, .failed, .stopped, .startRefused, .notReady:
-            if let id = session.voiceRequest { tokens[id] = nil }
+        case .finishedOk, .finishedInPart, .failed, .stopped, .startRefused, .notReady:
+            if let request { tokens[request] = nil }
         default:
             break
         }

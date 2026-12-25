@@ -9,7 +9,11 @@ import Testing
 /// request it is, so a task that was only heard or that a device sent asks again. With the real core.
 @Suite("Whose request it is", .timeLimit(.minutes(1)))
 struct WhoseRequestTests {
-    private static let notTheOwners: [TaskOrigin] = [.voice, .remote(taskId: 1, deviceId: "d", deviceName: "Mac")]
+    /// The last: a step of the owner's workflow whose phrase only the microphone heard (GAP-9).
+    private static let notTheOwners: [TaskOrigin] = [
+        .voice, .remote(taskId: 1, deviceId: "d", deviceName: "Mac"),
+        .workflow(WorkflowRunTag(runId: "r", workflowId: "w", name: "Evening", step: 0, startedByVoice: true)),
+    ]
     private static let step = TaskOrigin.workflow(WorkflowRunTag(runId: "r", workflowId: "w", name: "Evening", step: 0))
 
     @Test("the questions that are switched off are asked again; what Jarvis must never do, the apps and the limits stay as set")

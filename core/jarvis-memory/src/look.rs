@@ -248,6 +248,23 @@ impl Look {
     pub(crate) fn left_for(&self, other: &Look) -> bool {
         self.page() != other.page()
     }
+
+    /// Whether `later`, a look some seconds later, shows this page: the same app and website,
+    /// the same title (or heading, where there is no title) in whatever letter case, and no
+    /// alert or sheet in front, then or now. Not where that cannot be told: a page without a
+    /// name, a website whose address cannot be read.
+    pub fn is_the_page_of(&self, later: &Look) -> bool {
+        let (app, site, front, name) = self.page();
+        let (app_now, site_now, front_now, name_now) = later.page();
+        let small = |name: Option<String>| name.map(|n| n.to_lowercase());
+        app == app_now
+            && site == site_now
+            && *site != Site::Unread
+            && !front
+            && !front_now
+            && name.is_some()
+            && small(name) == small(name_now)
+    }
 }
 
 /// The words a screen is read for: those of the request that say what it is about, and the

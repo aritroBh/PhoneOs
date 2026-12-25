@@ -57,6 +57,8 @@ pub enum VoiceTaskEvent {
     FinishedOk {
         answer: Option<String>,
     },
+    /// A workflow is over, and at least one of its steps failed.
+    FinishedInPart,
     Failed,
     Stopped,
 }
@@ -306,6 +308,7 @@ impl From<VoiceTaskEvent> for v::TaskEvent {
             VoiceTaskEvent::WaitingForApproval => v::TaskEvent::WaitingForApproval,
             VoiceTaskEvent::ApprovalAnswered => v::TaskEvent::ApprovalAnswered,
             VoiceTaskEvent::FinishedOk { answer } => v::TaskEvent::FinishedOk { answer },
+            VoiceTaskEvent::FinishedInPart => v::TaskEvent::FinishedInPart,
             VoiceTaskEvent::Failed => v::TaskEvent::Failed,
             VoiceTaskEvent::Stopped => v::TaskEvent::Stopped,
         }

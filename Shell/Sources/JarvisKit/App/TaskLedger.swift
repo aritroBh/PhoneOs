@@ -295,7 +295,8 @@ extension TaskRecord {
     static func unfinished(workflowRun runId: String, name: String, origin: TaskOrigin, at date: Date) -> TaskRecord {
         TaskRecord(id: runId, task: name, status: .interrupted, summary: unfinishedSummary, steps: 0, modelCalls: 0,
                    durationMs: 0, finishedAt: date, isWorkflow: true, workflowRunId: runId, workflowName: name,
-                   sessionIds: [], requestedBy: origin.remoteDeviceName, closedWhileRunning: true)
+                   sessionIds: [], requestedBy: origin.remoteDeviceName, heardByVoice: origin.isVoice ? true : nil,
+                   closedWhileRunning: true)
     }
 
     /// The entry of a workflow that an automation wanted to start and that did not begin.
