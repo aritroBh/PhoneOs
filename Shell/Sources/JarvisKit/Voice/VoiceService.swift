@@ -150,7 +150,7 @@ public final class VoiceService {
         off.wakeWord = false
         core = JarvisVoice(settings: off)
         status = VoiceStatus(phase: .idle, wakeArmed: false, recognizing: false, speaking: false,
-                             otherTaskRunning: false, interrupted: false)
+                             otherTaskRunning: false, interrupted: false, keepsMicrophone: false, needsOwner: false)
     }
 
     /// Nothing is waiting to be stepped or carried out (tests wait for it).
@@ -237,7 +237,7 @@ public final class VoiceService {
             core = JarvisVoice(settings: off)
         }
         status = VoiceStatus(phase: .idle, wakeArmed: false, recognizing: false, speaking: false,
-                             otherTaskRunning: false, interrupted: false)
+                             otherTaskRunning: false, interrupted: false, keepsMicrophone: false, needsOwner: false)
         let ports = ports
         let (recognition, arming, wasRecognizing, wasArmed) = (recognitionId, armId, recognizing, armed)
         recognizing = false

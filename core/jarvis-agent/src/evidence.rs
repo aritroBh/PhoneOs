@@ -140,8 +140,20 @@ pub(crate) struct Tried {
     pub key: Option<String>,
     /// Its risk category.
     pub risk: RiskCategory,
-    /// The app it was done in (for a tool: the tool).
+    /// The app it was done in (for a tool: the tool, [`Tried::tool`]).
     pub app: String,
+}
+
+impl Tried {
+    /// What `app` holds for a call of the tool `name`.
+    pub(crate) fn tool(name: &str) -> String {
+        format!("tool {name}")
+    }
+
+    /// Whether this was a tool call. (No bundle id holds a space.)
+    fn is_call(&self) -> bool {
+        self.app.starts_with("tool ")
+    }
 }
 
 /// Why a `done` is not taken as a success (each with what happened, prompt-safe).
@@ -410,10 +422,12 @@ impl Evidence {
     }
 
     /// `step` is sent again: with the owner's yes, or after a screen that shows it did not
-    /// happen. What is known about it starts anew.
+    /// happen. What is known about it starts anew. A tool call with other arguments is
+    /// another call: a second event deleted says nothing about the first.
     pub(crate) fn sent_again(&mut self, step: &Tried) {
         self.tried.retain(|(t, why)| match why {
             Silence::Unseen => !same_key(t, step),
+            Silence::Runner | Silence::Tool | Silence::Lock if step.is_call() => !same_key(t, step),
             Silence::Runner | Silence::Tool | Silence::Lock => !same_step(t, step),
         });
     }

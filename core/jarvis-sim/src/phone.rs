@@ -1250,7 +1250,13 @@ impl SimPhone {
         match &hit.action {
             HitAction::Swallow => good(format!("{at}: absorbed, no effect")),
             HitAction::Key(k) => {
-                let note = self.key_label(k);
+                let note = match k.as_str() {
+                    "shift" | "numbers" | "letters" => "other keys".to_owned(),
+                    k => self.key_label(k),
+                };
+                if let Some(rt) = self.apps.get_mut(&self.foreground) {
+                    rt.page = rt.page.after(k);
+                }
                 good(format!("{at}: {note}"))
             }
             HitAction::Offer(i) => {

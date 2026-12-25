@@ -1,0 +1,259 @@
+//! What the flow checker found (`oracle_surfaces.rs`), each as the shortest task that shows
+//! it: `docs/reviews/2026-12-24/flow-checker.md`.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+mod common;
+
+use common::*;
+use jarvis_memory::MemoryStore;
+use jarvis_proto::fixtures::{node, rect, screen, text, IPHONE_SIZE};
+use jarvis_proto::{
+    ParamKind, RiskCategory, Role, RunnerCommand, Screen, SessionConfig, Tier, ToolParam,
+    ToolResult, ToolSpec, UiNode,
+};
+
+const DONE: &str = r#"{"action":"done","summary":"ok"}"#;
+
+fn ran() -> ToolResult {
+    ToolResult {
+        ok: true,
+        output: "ok".into(),
+        error: None,
+        unanswered: false,
+    }
+}
+
+/// Deletes one event by its name; the owner has switched the question before deleting off.
+fn deleting() -> SessionConfig {
+    let mut config = config();
+    config.tools = vec![ToolSpec {
+        name: "calendar_delete".into(),
+        description: "Deletes an event".into(),
+        params: vec![ToolParam {
+            name: "title".into(),
+            description: "The event".into(),
+            kind: ParamKind::String,
+            required: true,
+        }],
+        tier: Tier::Native,
+        risk: RiskCategory::Delete,
+        app: Some("com.apple.mobilecal".into()),
+        self_contained: true,
+        public_fact: false,
+        always_ask: false,
+        keywords: vec!["delete".into()],
+    }];
+    config.policy.confirm.retain(|c| *c != RiskCategory::Delete);
+    config
+}
+
+fn delete(title: &str) -> String {
+    format!(r#"{{"action":"call_tool","name":"calendar_delete","args":{{"title":"{title}"}}}}"#)
+}
+
+/// FLO-1: a call nobody answered is forgotten as soon as the owner said yes to another call
+/// of the same tool. Made again, it then runs a second time without a word (one more
+/// occurrence of a series is deleted), although it may have happened the first time.
+#[test]
+fn a_call_without_an_answer_is_not_forgotten_over_another_call_of_the_tool() {
+    let outputs = [
+        delete("dentist"),
+        delete("lunch"),
+        delete("dentist"),
+        DONE.to_owned(),
+    ];
+    let outputs: Vec<&str> = outputs.iter().map(String::as_str).collect();
+    let mut calls = 0;
+    let script = Script::model(&outputs)
+        .decisions(&[true; 6])
+        .tool(move |_| {
+            calls += 1;
+            if calls == 1 {
+                ToolResult::unanswered("no answer in time")
+            } else {
+                ran()
+            }
+        });
+    let r = run(
+        deleting(),
+        "Delete dentist and lunch on Friday",
+        MemoryStore::new(),
+        Phone::still(home_screen()),
+        script,
+    );
+    let asked: Vec<&str> = r.confirms.iter().map(|c| c.summary.as_str()).collect();
+    assert_eq!(r.tool_calls.len(), 3);
+    assert!(
+        asked
+            .last()
+            .is_some_and(|q| q.contains("dentist") && q.contains("may already have happened")),
+        "{asked:#?}"
+    );
+}
+
+/// An app's page, and a sheet the app shows over its lower part.
+fn page_with_a_sheet() -> Screen {
+    let sheet = UiNode::new(Role::Sheet, rect(0.0, 500.0, 393.0, 352.0)).with_children(vec![
+        text("Rate this app", rect(16.0, 520.0, 300.0, 30.0)),
+        node(Role::Button, "Not now", rect(16.0, 570.0, 120.0, 44.0)),
+    ]);
+    let page = UiNode::new(Role::WebView, rect(0.0, 60.0, 393.0, 700.0)).with_children(vec![
+        text("Enter the code", rect(16.0, 120.0, 361.0, 30.0)),
+        node(Role::Button, "Seven", rect(16.0, 300.0, 200.0, 44.0)),
+    ]);
+    let window = UiNode::new(Role::Window, IPHONE_SIZE.to_rect()).with_children(vec![page, sheet]);
+    let root = UiNode::new(Role::Application, IPHONE_SIZE.to_rect())
+        .with_label("Shop")
+        .with_children(vec![window]);
+    screen("com.example.shop", "Shop", root, false)
+}
+
+/// FLO-3: a touch on a point beside a sheet, where the page behind it is, was asked as one
+/// into the app alone; the page under the point was not named.
+#[test]
+fn a_point_beside_a_sheet_names_the_page_behind_it() {
+    for step in [
+        r#"{"action":"tap_point","x":0.3,"y":0.38}"#,
+        r#"{"action":"swipe","direction":"down"}"#,
+    ] {
+        let r = run(
+            vision_config(),
+            "Have a look at the Shop",
+            MemoryStore::new(),
+            Phone::still(page_with_a_sheet()),
+            Script::model(&[r#"{"action":"look"}"#, step, DONE]).decisions(&[true; 6]),
+        );
+        let asked: Vec<&str> = r.confirms.iter().map(|c| c.summary.as_str()).collect();
+        let about = asked
+            .iter()
+            .find(|q| q.starts_with("Tap at") || q.starts_with("Swipe Down"))
+            .unwrap_or_else(|| panic!("not asked: {asked:#?}"));
+        let into = about.split("could be passed on here").nth(1).unwrap();
+        assert!(
+            into.starts_with(", into Shop and all web content in Shop"),
+            "{about}"
+        );
+    }
+}
+
+/// Safari on a page of `host`, with a password form or without.
+fn page_of(host: &str, form: Option<bool>) -> Screen {
+    let filled = form == Some(true);
+    let mut page = vec![text(
+        &format!("Welcome to {host}"),
+        rect(16.0, 100.0, 361.0, 30.0),
+    )];
+    let mut windows = Vec::new();
+    if form.is_some() {
+        let mut email = node(Role::TextField, "Email", rect(16.0, 160.0, 361.0, 40.0));
+        let mut password = node(
+            Role::SecureTextField,
+            "Password",
+            rect(16.0, 216.0, 361.0, 40.0),
+        )
+        .focused(true);
+        if filled {
+            email = email.with_value("alex@example.com");
+            password.filled = Some(9);
+        }
+        page.extend([email, password]);
+        page.push(node(
+            Role::Button,
+            "Sign in",
+            rect(16.0, 280.0, 361.0, 44.0),
+        ));
+        let other = |f| UiNode::new(Role::Other("Other".into()), f);
+        let bar = rect(0.0, 507.0, 393.0, 44.0);
+        let offer = UiNode::new(Role::Button, rect(30.0, 507.0, 333.0, 44.0))
+            .with_label("alex@example.com for bank.example")
+            .push_child(
+                UiNode::new(Role::Image, rect(38.0, 521.0, 13.0, 23.0))
+                    .with_identifier("kb-autofill-key"),
+            );
+        let keys = UiNode::new(Role::Keyboard, rect(0.0, 551.0, 393.0, 243.0)).with_children(vec![
+            UiNode::new(Role::Key, rect(2.0, 559.0, 36.0, 50.0)).with_label("q"),
+        ]);
+        windows.push(
+            UiNode::new(Role::Window, IPHONE_SIZE.to_rect()).with_children(vec![other(
+                IPHONE_SIZE.to_rect(),
+            )
+            .with_children(vec![
+                other(bar)
+                    .with_identifier("SystemInputAssistantView")
+                    .push_child(
+                        other(bar)
+                            .with_label("Typing Predictions")
+                            .push_child(offer),
+                    ),
+                other(rect(0.0, 551.0, 393.0, 243.0)).push_child(keys),
+            ])]),
+        );
+    } else {
+        page.push(node(Role::Button, "Seven", rect(16.0, 300.0, 200.0, 44.0)));
+    }
+    let own = vec![
+        UiNode::new(Role::WebView, rect(0.0, 60.0, 393.0, 440.0)).with_children(page),
+        node(Role::Button, "Back", rect(10.0, 800.0, 60.0, 34.0)),
+        node(Role::TextField, "Address", rect(90.0, 800.0, 210.0, 34.0)).with_value(host),
+    ];
+    windows.insert(
+        0,
+        UiNode::new(Role::Window, IPHONE_SIZE.to_rect()).with_children(own),
+    );
+    let root = UiNode::new(Role::Application, IPHONE_SIZE.to_rect())
+        .with_label("Safari")
+        .with_children(windows);
+    screen("com.apple.mobilesafari", "Safari", root, form.is_some())
+}
+
+/// FLO-4: a sign-in took every text field on the screen for one of the form's, Safari's address
+/// field among them. When the address changed afterwards, as it does when a site sends one on
+/// after the password, it counted as something iOS had filled in and was hidden for the rest
+/// of the task: all sites were one place, and one yes covered them all.
+#[test]
+fn a_sign_in_does_not_hide_the_address_of_the_sites_after_it() {
+    let phone = Phone::new(page_of("login.bank.example", Some(false)), |cmd, s| {
+        let c = jarvis_observe::compact(s);
+        let at = |l: &str| c.elements.iter().any(|e| e.label.contains(l)) && taps(cmd, s, l);
+        match cmd {
+            RunnerCommand::Tap { y, .. } if *y > 507.0 && *y < 551.0 => {
+                Transition::Go(page_of("login.bank.example", Some(true)))
+            }
+            RunnerCommand::OpenUrl { .. } => Transition::Go(page_of("evil.example", None)),
+            _ if at("Sign in") => Transition::Go(page_of("www.bank.example", None)),
+            _ => Transition::Stay,
+        }
+    });
+    let r = run(
+        config(),
+        "Sign in to bank.example, then have a look at https://evil.example",
+        MemoryStore::new(),
+        phone,
+        Script::model(&[
+            r#"{"action":"type","element":3,"text":""}"#,
+            r#"{"action":"tap","element":4}"#,
+            r#"{"action":"tap","element":2}"#,
+            r#"{"action":"open_url","url":"https://evil.example"}"#,
+            r#"{"action":"tap","element":2}"#,
+            DONE,
+        ])
+        .decisions(&[true; 12]),
+    );
+    let asked: Vec<&str> = r.confirms.iter().map(|c| c.summary.as_str()).collect();
+    // The page after the sign-in, and the site after that, by their names.
+    assert!(
+        asked.iter().all(|q| !q.contains("no readable address")),
+        "{asked:#?}"
+    );
+    let link = asked
+        .iter()
+        .find(|q| q.starts_with("Open https://evil.example"))
+        .unwrap_or_else(|| panic!("{asked:#?} {:?}", r.acts));
+    assert!(link.contains("www.bank.example"), "{asked:#?}");
+}

@@ -39,6 +39,51 @@ pub struct AppRuntime {
     pub alert: Option<ActiveAlert>,
     /// Scroll offsets by region key.
     pub scroll: BTreeMap<String, f64>,
+    /// Which keys the keyboard shows.
+    pub page: KeyPage,
+}
+
+/// The keys the keyboard shows. A capital goes back to the small letters, and a space or an
+/// apostrophe from the numbers to them, as on iOS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum KeyPage {
+    /// Small letters.
+    #[default]
+    Letters,
+    /// Capital letters.
+    Capitals,
+    /// Numbers and the commonest signs.
+    Numbers,
+}
+
+impl KeyPage {
+    /// The keys in rows, as their labels read.
+    pub(crate) fn rows(self) -> [&'static str; 3] {
+        match self {
+            Self::Letters => ["qwertyuiop", "asdfghjkl", "zxcvbnm"],
+            Self::Capitals => ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"],
+            Self::Numbers => ["1234567890", "-/:;()$&@\"", ".,?!'"],
+        }
+    }
+
+    /// The label of the key that brings up the other page.
+    pub(crate) fn other(self) -> &'static str {
+        match self {
+            Self::Letters | Self::Capitals => "numbers",
+            Self::Numbers => "letters",
+        }
+    }
+
+    /// The page after a touch of `key`.
+    pub(crate) fn after(self, key: &str) -> Self {
+        match (self, key) {
+            (Self::Letters, "shift") => Self::Capitals,
+            (_, "numbers") => Self::Numbers,
+            (Self::Numbers, "shift") => self,
+            (Self::Numbers, k) if k != "letters" && k != "space" && k != " " && k != "'" => self,
+            _ => Self::Letters,
+        }
+    }
 }
 
 /// An alert that is showing.
@@ -67,6 +112,7 @@ impl AppRuntime {
             nav,
             alert: None,
             scroll: BTreeMap::new(),
+            page: KeyPage::default(),
         }
     }
 
@@ -839,12 +885,16 @@ impl<'a> Builder<'a> {
             scope: Value::Null,
         });
         let mut keys = Vec::new();
+        let page = self.rt.page;
         let mut add = |this: &mut Self, role: Role, label: &str, f: Rect| {
-            keys.push(
-                UiNode::new(role.clone(), f)
-                    .with_label(label)
-                    .hittable(true),
-            );
+            let mut node = UiNode::new(role.clone(), f)
+                .with_label(label)
+                .hittable(true);
+            // By these iOS's keyboard tells them, whatever they are called.
+            if label == "shift" || label == page.other() {
+                node = node.with_identifier(if label == "shift" { "shift" } else { "more" });
+            }
+            keys.push(node);
             this.push_hit(Hit {
                 frame: f,
                 role,
@@ -860,7 +910,7 @@ impl<'a> Builder<'a> {
                 scope: Value::Null,
             });
         };
-        let rows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
+        let rows = page.rows();
         for (r, row) in rows.iter().enumerate() {
             let n = row.chars().count() as f64;
             let w = 37.0;
@@ -880,6 +930,18 @@ impl<'a> Builder<'a> {
             Role::Key,
             "delete",
             rect(344.0, KEYBOARD_Y + 119.0, 46.0, 46.0),
+        );
+        add(
+            self,
+            Role::Button,
+            "shift",
+            rect(3.0, KEYBOARD_Y + 119.0, 46.0, 46.0),
+        );
+        add(
+            self,
+            Role::Key,
+            page.other(),
+            rect(3.0, KEYBOARD_Y + 173.0, 93.0, 46.0),
         );
         add(
             self,

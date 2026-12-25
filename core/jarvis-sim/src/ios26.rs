@@ -1266,16 +1266,18 @@ impl<'a> Builder<'a> {
         let mut keys = Vec::new();
         let zero = rect(0.0, 655.0, 0.0, 0.0);
         let pad = |name: &str| UiNode::new(Role::Key, zero).with_label(name).visible(false);
+        let page = self.rt.page;
+        let [upper, middle, lower] = page.rows();
         let rows = [
-            ("qwertyuiop", 4.7, 662.0),
-            ("asdfghjkl", 26.0, 718.0),
-            ("zxcvbnm", 69.3, 774.0),
+            (upper, 4.7, 662.0),
+            (middle, if middle.len() > 9 { 4.7 } else { 26.0 }, 718.0),
+            (lower, 69.3, 774.0),
         ];
         for (i, (row, x0, y)) in rows.into_iter().enumerate() {
             if i == 2 {
+                let shift = rect(4.7, 774.0, 56.0, 56.0);
                 keys.push(
-                    UiNode::new(Role::Button, rect(4.7, 774.0, 56.0, 56.0))
-                        .with_label("shift")
+                    self.key(Role::Button, "shift", "shift", shift)
                         .with_identifier("shift"),
                 );
             }
@@ -1298,9 +1300,9 @@ impl<'a> Builder<'a> {
             rect(381.3, 774.0, 56.3, 56.0),
         );
         keys.push(del.with_identifier("delete"));
+        let more = rect(4.7, 830.0, 108.0, 56.0);
         keys.push(
-            UiNode::new(Role::Key, rect(4.7, 830.0, 108.0, 56.0))
-                .with_label("numbers")
+            self.key(Role::Key, page.other(), page.other(), more)
                 .with_identifier("more"),
         );
         let space = self.key(Role::Key, " ", "space", rect(112.7, 830.0, 216.7, 56.0));

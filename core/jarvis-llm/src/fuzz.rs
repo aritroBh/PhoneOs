@@ -5,7 +5,7 @@ use std::path::Path;
 
 use crate::backend::{Candidate, Token, Vocabulary};
 use crate::llama::{LlamaGrammar, ModelFile, Purpose};
-use crate::types::{LlmError, Template};
+use crate::types::{LlmError, Template, Turn};
 use crate::{gbnf, prompt, template};
 
 /// A file opened for its vocabulary alone.
@@ -35,11 +35,17 @@ impl Words {
         template::frame(t).is_some_and(|f| template::check(&f, &self.0).is_ok())
     }
 
-    /// The prompt of `t` around the two texts.
-    pub fn prompt(&self, t: Template, system: &str, user: &str) -> Result<Built, LlmError> {
+    /// The prompt of `t` around the texts of a conversation.
+    pub fn prompt(
+        &self,
+        t: Template,
+        system: &str,
+        turns: &[Turn],
+        user: &str,
+    ) -> Result<Built, LlmError> {
         let frame = template::frame(t).ok_or(LlmError::NotBuiltIn)?;
         let start = self.0.start();
-        let p = prompt::build(&self.0, &frame, system, user)?;
+        let p = prompt::build(&self.0, &frame, system, turns, user)?;
         let own = p.tokens.iter().skip(usize::from(start.is_some()));
         let spelled = |token: &Token| self.0.bytes(*token);
         Ok(Built {

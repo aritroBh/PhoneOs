@@ -215,11 +215,18 @@ impl Session {
             any: codes,
             changed: codes,
         };
-        let mut stack: Vec<&mut UiNode> = vec![&mut screen.root];
-        while let Some(n) = stack.pop() {
+        // A browser's own address field is on no page's form. It names the site, and it changes
+        // when a site sends one on after the password: hidden, every site of the rest of the
+        // task would be one place (FLO-4).
+        let browser = jarvis_safety::is_browser(&app);
+        let mut stack: Vec<(&mut UiNode, bool)> = vec![(&mut screen.root, false)];
+        while let Some((n, in_page)) = stack.pop() {
+            let in_page = in_page || n.role == Role::WebView;
+            let address = browser && !in_page && jarvis_safety::address_like(n);
             let secret = signin::holds_secret(n)
                 || (for_code && n.focused && n.role.is_text_input())
                 || (n.role.is_text_input()
+                    && !address
                     && form.iter().any(|f| {
                         f.is(
                             n.identifier.as_deref(),
@@ -241,7 +248,7 @@ impl Session {
                     signin::empty_field(n);
                 }
             }
-            stack.extend(n.children.iter_mut());
+            stack.extend(n.children.iter_mut().map(|c| (c, in_page)));
         }
         hidden
     }
@@ -507,6 +514,14 @@ impl Session {
                 if signin::captcha_control(e) {
                     return Ok(Some(Prepared::Owner(Handover {
                         need: OwnerNeed::Captcha,
+                        element: e.index,
+                    })));
+                }
+                if signin::asks_to_keep_password(screen)
+                    && in_alert(action, screen, Some(&self.tree()))
+                {
+                    return Ok(Some(Prepared::Owner(Handover {
+                        need: OwnerNeed::SavePassword,
                         element: e.index,
                     })));
                 }
@@ -863,9 +878,17 @@ impl Session {
         })
     }
 
+    /// Whether the look shows nothing at all, and so says nothing of a form: the app's own tree is
+    /// bare while a sheet lies over it that is not on the list of sheets (iOS 27.2: the list of
+    /// saved passwords, which the process of the in-app browser draws).
+    fn shows_nothing(&self) -> bool {
+        self.current.screen.elements.is_empty()
+    }
+
     /// Whether the form `s` was tapped for is no longer on the screen.
     fn form_gone(&self, s: &SignIn) -> bool {
         !s.before.is_empty()
+            && !self.shows_nothing()
             && !self
                 .current
                 .inputs
@@ -1090,7 +1113,7 @@ impl Session {
         if !wait.sheet {
             if wait.no_offer {
                 reason.push_str(
-                    " iOS offers nothing saved for it: check that this is the right place.",
+                    " iOS shows nothing to fill in above the keyboard: check that this is the right place.",
                 );
             }
             // Of the page, not of a sheet of the system's over it.
@@ -1165,7 +1188,7 @@ impl Session {
             Until::Typed { field, seen } => {
                 let input = self.current.inputs.iter().find(|i| field.is_input(i));
                 match input {
-                    None => true,
+                    None => !self.shows_nothing(),
                     Some(i) => {
                         let mark = i.filled.map(u64::from).filter(|m| Some(*m) != field.mark);
                         let el = i

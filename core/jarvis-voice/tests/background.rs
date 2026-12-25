@@ -109,9 +109,13 @@ fn never_while_the_phone_is_locked() {
     assert!(v.send(UNSURE).is_empty());
     v.wait(WAKE_RETRY_MS * 2);
     assert!(!listens(&v));
-    // Unlocked with another app in front: it listens again.
+    // Unlocked with another app in front: iOS opens no microphone there (IPH-14; this test once
+    // said that it listens again). Back in Jarvis it does.
+    v.send(VoiceEvent::LockChanged { locked: false });
+    v.wait(WAKE_RETRY_MS * 2);
+    assert!(!listens(&v) && v.session.status().needs_owner);
     assert!(has(
-        &v.send(VoiceEvent::LockChanged { locked: false }),
+        &scene(&mut v, AppScene::Active),
         &VoiceEffect::ArmWakeWord
     ));
 }
@@ -137,7 +141,10 @@ fn never_during_an_interruption_and_only_back_with_the_systems_word() {
         should_resume: false,
     };
     assert!(has(&v.send(began.clone()), &VoiceEffect::DisarmWakeWord));
-    v.wait(WAKE_RETRY_MS * 2);
+    // (It is asked for again there too; as long as the interruption lasts iOS refuses.)
+    let out = v.wait(WAKE_RETRY_MS * 2);
+    assert_eq!(out.first(), Some(&VoiceEffect::RetryAudioSession));
+    v.send(VoiceEvent::AudioRefused);
     assert!(!listens(&v));
     // The system does not say "resume": it stays off until Jarvis is in front again.
     v.send(VoiceEvent::AudioInterrupted {
@@ -417,9 +424,12 @@ fn a_failure_behind_another_app_keeps_the_audio_session_for_the_retry() {
     v.send(failed());
     let locked = v.send(VoiceEvent::LockChanged { locked: true });
     assert_eq!(locked, [VoiceEffect::DeactivateAudioSession]);
-    // In front it is given up at once, as before.
-    let mut v = Voice::new(background_on());
+    // In front it is given up at once, but not with the setting: the owner may leave Jarvis
+    // before the retry (IPH-14, `one_microphone.rs`).
+    let mut v = Voice::new(wake_on());
     assert_eq!(v.send(failed()), [VoiceEffect::DeactivateAudioSession]);
+    let mut v = Voice::new(background_on());
+    assert_eq!(v.send(failed()), []);
 }
 
 // The engine is not sure: the recogniser must find the phrase in the same sound too.

@@ -2,6 +2,7 @@
 //! random events.
 
 use jarvis_proto::TaskOrigin;
+use jarvis_safety::is_invisible;
 use jarvis_voice::{
     answer_line, clean_spoken, contains_wake_word, parse_utterance, AppScene, SpeakAnswers,
     TaskEvent, VoiceEffect, VoiceEvent, VoicePhase, VoiceSession, VoiceSettings, MAX_REQUEST_CHARS,
@@ -86,6 +87,14 @@ fn task(s: &mut Src<'_>) -> TaskEvent {
     }
 }
 
+/// The letters and digits of `text`, whatever stands or hides between them.
+fn letters(text: &str) -> String {
+    let shown = text
+        .chars()
+        .filter(|c| c.is_alphanumeric() && !is_invisible(*c));
+    shown.flat_map(char::to_lowercase).collect()
+}
+
 /// A whole session.
 fn session(s: &mut Src<'_>) {
     let mut settings = VoiceSettings {
@@ -101,6 +110,9 @@ fn session(s: &mut Src<'_>) {
     let mut v = VoiceSession::new(settings);
     let (mut now, mut locked, mut request) = (0u64, false, 0u64);
     let mut spoken: Vec<u64> = Vec::new();
+    let trace = std::env::var_os("TRACE").is_some();
+    // Everything that was heard.
+    let mut heard = String::new();
     for _ in 0..120 {
         if s.done() {
             break;
@@ -158,18 +170,33 @@ fn session(s: &mut Src<'_>) {
                 }
             }
         };
+        if let VoiceEvent::PartialTranscript { text }
+        | VoiceEvent::FinalTranscript { text }
+        | VoiceEvent::TranscriptConfirmed { text } = &event
+        {
+            heard.push_str(&letters(text));
+            heard.push('\n');
+        }
         let touched = matches!(event, VoiceEvent::TranscriptConfirmed { .. });
         let running = matches!(v.status().phase, VoicePhase::TaskRunning { .. });
         let effects = v.step(now, event.clone());
+        if trace {
+            eprintln!("{now} ms: {event:?}\n    -> {effects:?}");
+        }
         let owner_acts = match &event {
-            VoiceEvent::PushToTalk { pressed } => {
-                *pressed && !locked && scene == AppScene::Active
-            }
+            VoiceEvent::PushToTalk { pressed } => *pressed && !locked && scene == AppScene::Active,
             VoiceEvent::SceneChanged { scene } => *scene == AppScene::Active,
             VoiceEvent::SettingsChanged(_) => true,
             _ => false,
         };
-        interrupted &= !owner_acts && !effects.contains(&VoiceEffect::RetryAudioSession);
+        // Whoever asks iOS for the sound and is not refused has it back.
+        let asks = effects.iter().any(|e| {
+            matches!(
+                e,
+                VoiceEffect::ActivateAudioSession | VoiceEffect::RetryAudioSession
+            )
+        });
+        interrupted &= !owner_acts && !asks;
         assert!(
             effects.len() < 20,
             "{} effects for {event:?}",
@@ -211,6 +238,10 @@ fn session(s: &mut Src<'_>) {
                         "a voice passed for a touch"
                     );
                     assert!(text.chars().count() <= MAX_REQUEST_CHARS && !text.trim().is_empty());
+                    let made_up = text
+                        .split_whitespace()
+                        .find(|w| !heard.contains(&letters(w)));
+                    assert_eq!(made_up, None, "nobody said this word of {text:?}");
                     request = r;
                 }
                 _ => {}
