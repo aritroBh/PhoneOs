@@ -17,6 +17,9 @@ import JarvisCore
 ///   only stop the task (the core's decision) or is ignored.
 /// - **Stale results are dropped.** Each recognition and each arming of the wake word has an
 ///   id; events of an earlier one are ignored.
+/// - **One microphone.** The lock, the scene and the end of the audio session reach its hardware
+///   from here, the lock without waiting for the core. Whether it stays on between two listens is
+///   the core's word (`VoiceStatus.keepsMicrophone`).
 /// - **Remote control.** Nothing voice-related goes to a paired device: a voice-started task
 ///   reaches remote control like any task started on the phone (through `TaskCenter`), and
 ///   this service talks to no hub.
@@ -81,6 +84,12 @@ public final class VoiceService {
     public private(set) var heardWhileQuestionPending = 0
     /// Called after every change.
     public var onChange: (@MainActor () -> Void)?
+    /// Where the owner is told, once, that "Hey Jarvis" is not heard behind other apps any more.
+    /// `nil`: nobody is told.
+    public var notices: OwnerNotices? {
+        didSet { notice = notices.map(ListeningNotice.init) }
+    }
+    private var notice: ListeningNotice?
 
     private let ports: VoicePorts
     private let center: TaskCenter
@@ -127,6 +136,8 @@ public final class VoiceService {
     /// the core on every `start()`).
     private var locked = false
     private var scene: VoiceScene = .active
+    /// The phone was locked since Jarvis was last in front.
+    private var wasLocked = false
 
     /// `tickInterval` nil: no timer (tests call `tick()`).
     public init(ports: VoicePorts, center: TaskCenter, settings: VoiceSettings? = nil,
@@ -183,6 +194,7 @@ public final class VoiceService {
             consume(ports.wakeWord.events()) { $0.wake($1) }
             consume(ports.synthesizer.events()) { service, id in service.send(.speechFinished(utteranceId: id)) }
             consume(ports.audio.events()) { $0.audio($1) }
+            if let microphone = ports.microphone { consume(microphone.events()) { $0.microphone($1) } }
         }
         observer = center.observe { [weak self] event in self?.taskEvent(event) }
         // The core starts unlocked and active: tell it what the app reported (before
@@ -252,7 +264,7 @@ public final class VoiceService {
             if wasRecognizing { await ports.recognizer.stop(id: recognition) }
             if wasArmed { await ports.wakeWord.disarm(id: arming) }
             await ports.synthesizer.stopSpeaking()
-            await ports.audio.deactivate()
+            await Self.giveUpAudio(ports)
         }
         transcript = nil
         changed()
@@ -303,6 +315,9 @@ public final class VoiceService {
     /// on `start()` (the app reports the lock state at launch, before starting).
     public func setLocked(_ locked: Bool) {
         self.locked = locked
+        wasLocked = wasLocked || locked
+        // At once: the core hears of it after what it is just doing.
+        ports.microphone?.setLocked(locked)
         send(.lockChanged(locked: locked))
     }
 
@@ -319,6 +334,10 @@ public final class VoiceService {
     /// stopped, like the lock.
     public func setScene(_ scene: VoiceScene) {
         self.scene = scene
+        let isBehind = scene == .background
+        if !isBehind { wasLocked = locked }
+        ports.microphone?.setBehindAnotherApp(isBehind)
+        ports.wakeWord.setBehindAnotherApp(isBehind)
         send(.sceneChanged(scene: scene))
         guard scene == .active, running else { return }
         // The core tries anew what the audio session was refused for.
@@ -402,10 +421,27 @@ public final class VoiceService {
         switch event {
         case .interruptionBegan:
             audioUse = nil
+            // iOS has stopped the hardware; it is not started again before the core asks for it.
+            ports.microphone?.close()
             send(.audioInterrupted(began: true, shouldResume: false))
         case .interruptionEnded(let shouldResume): send(.audioInterrupted(began: false, shouldResume: shouldResume))
         case .routeChanged: send(.routeChanged)
         }
+    }
+
+    private func microphone(_ event: MicrophoneEvent) {
+        switch event {
+        case .lost: send(.microphoneLost)
+        }
+    }
+
+    /// Voice needs the audio session no longer: the hardware stops first.
+    private static func giveUpAudio(_ ports: VoicePorts) async {
+        if let microphone = ports.microphone {
+            microphone.close()
+            await microphone.settle()
+        }
+        await ports.audio.deactivate()
     }
 
     // MARK: - Task events
@@ -519,6 +555,7 @@ public final class VoiceService {
                 await activateAudio(for: listening)
             }
             if let now = try? core.status() { status = now }
+            ports.microphone?.keepOn(status.keepsMicrophone)
             // The row lives as long as its exchange: a row waiting for a touch only while the
             // core is Confirming, any row only while an exchange is open.
             if case .confirming = status.phase {
@@ -591,7 +628,7 @@ public final class VoiceService {
             return await activateAudio(for: listens ? listening : .speaking)
         case .deactivateAudioSession:
             audioUse = nil
-            await ports.audio.deactivate()
+            await Self.giveUpAudio(ports)
         case .listeningFailed(let reason):
             listeningError = reason
         case .listeningWorks:
@@ -637,12 +674,24 @@ public final class VoiceService {
         armed = false
         audioUse = nil
         await ports.synthesizer.stopSpeaking()
-        await ports.audio.deactivate()
+        await Self.giveUpAudio(ports)
         transcript = nil
     }
 
     private func changed() {
+        followNotice()
         onChange?()
+    }
+
+    private func followNotice() {
+        guard let notice, running else { return }
+        notice.follow(ListeningNotice.Look(
+            isSeen: scene != .background,
+            isExpected: settings.listensBehindOtherApps && isAvailable && !wasLocked,
+            isBusy: center.isBusy,
+            listens: status.wakeArmed || status.recognizing || status.keepsMicrophone,
+            needsOwner: status.needsOwner
+        ), atMs: clock.nowMs())
     }
 }
 
