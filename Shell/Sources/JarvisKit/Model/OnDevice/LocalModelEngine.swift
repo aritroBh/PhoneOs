@@ -36,6 +36,12 @@ public protocol LoadedModel: Sendable {
     /// because iOS ends an app there that computes without a pause
     /// (docs/research/iphone/cpu-limit.md).
     func setInFront(inFront: Bool)
+    /// Replaces the limits on processor time that hold behind another app (`ModelPace`); at
+    /// once, from any thread, also while a call runs.
+    func setCpuLimits(limits: [LocalCpuLimit]) throws
+    /// How far the running call is, and whether it rests; from any thread, without waiting for
+    /// the call.
+    func progress() -> LocalProgress
     /// Who is told, about once a second, that a call goes on, while it computes and while it
     /// rests. Called on the thread the call runs on: it returns at once and calls nothing of the
     /// model. It holds for the calls that begin from now on.
@@ -45,9 +51,13 @@ public protocol LoadedModel: Sendable {
     func cancel()
 }
 
+/// A model that never rests and says nothing while it works (the playground's).
 extension LoadedModel {
-    /// A model that says nothing while it works.
     public func setBeat(beat: (any LocalModelBeat)?) {}
+    public func setCpuLimits(limits: [LocalCpuLimit]) throws {}
+    public func progress() -> LocalProgress {
+        LocalProgress(phase: .idle, promptTokens: 0, promptTokensDone: 0, replyTokens: 0, waitedMs: 0, waitingMs: nil)
+    }
 }
 
 extension LocalModel: LoadedModel {}

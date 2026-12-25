@@ -4,8 +4,8 @@ import Network
 import Synchronization
 import JarvisKit
 
-// What the model library needs and only a phone has: downloads that go on without Jarvis, the
-// kind of network, and how much memory iOS allows. The rest (what to fetch, what is reported,
+// What the models need and only a phone has: downloads that go on without Jarvis, the kind of
+// network, how much memory iOS allows, and how hot the phone is. The rest (what to fetch, what is reported,
 // whether a file is the right one) is in JarvisKit and tested there: `ModelLibrary`,
 // `ModelDownloadSession`. Mac-only: not compiled on Linux.
 
@@ -105,5 +105,21 @@ struct ProcessMemory: ModelMemoryReading {
         guard result == KERN_SUCCESS else { return nil }
         return (Int64(clamping: info.phys_footprint), Int64(clamping: info.limit_bytes_remaining))
         #endif
+    }
+}
+
+extension PhoneHeat {
+    /// Posted, on any thread, when iOS changes its mind.
+    static let changed = ProcessInfo.thermalStateDidChangeNotification
+
+    static var now: PhoneHeat {
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: .nominal
+        case .fair: .fair
+        case .serious: .serious
+        case .critical: .critical
+        // A step this version does not know: iOS had something to say, and full speed is the wrong answer.
+        @unknown default: .serious
+        }
     }
 }

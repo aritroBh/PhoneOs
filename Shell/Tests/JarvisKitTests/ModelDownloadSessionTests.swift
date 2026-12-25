@@ -182,6 +182,12 @@ struct ModelDownloadSessionTests {
     /// carried the languages of the phone (here "en", from this computer).
     @Test("a request says who asks and for what, and nothing about the owner")
     func headers() async throws {
+        // (This computer's own word for its language is "en" too: that Jarvis says it, and not the
+        // system, only the configuration shows.)
+        let configuration = URLSessionConfiguration.ephemeral
+        ModelDownloadSession.keepPrivate(configuration)
+        #expect(configuration.httpAdditionalHeaders as? [String: String] == ["User-Agent": "Jarvis", "Accept-Language": "en"])
+
         let s = try Setup("download-headers", private: true)
         await s.session.start([s.request(0, 0..<1_000)])
         _ = try await s.events(untilEnded: 1)

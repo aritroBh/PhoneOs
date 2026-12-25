@@ -6,7 +6,8 @@ import JarvisCore
 public struct AppDirectory: Sendable, Equatable {
     /// As `AppAccessCatalog` orders them.
     public let apps: [AppAccess]
-    private let names: [String: String]
+    /// The apps' names by their bundle ids.
+    public let names: [String: String]
 
     public init() {
         apps = []

@@ -265,6 +265,16 @@ public struct PromptScreen: Sendable, Equatable {
         return Int(digits) ?? history.count
     }
 
+    /// The steps a learned routine did before the model was asked, the oldest first and without
+    /// their numbers: `tap [3] "Wi-Fi"`. The core marks them "(saved)".
+    public var savedSteps: [String] {
+        history.compactMap { line in
+            guard let mark = line.range(of: " (saved) -> "),
+                  Self.result(ofHistoryLine: line).map(StepOutcome.init(result:)) == .ok else { return nil }
+            return String(line[..<mark.lowerBound].drop { $0.isNumber || $0 == "." || $0 == " " })
+        }
+    }
+
     /// The outcome of the last history line.
     public var lastOutcome: StepOutcome? {
         lastResult.map(StepOutcome.init(result:))

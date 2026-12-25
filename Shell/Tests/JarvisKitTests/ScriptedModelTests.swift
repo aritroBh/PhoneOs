@@ -195,6 +195,33 @@ struct ScriptedModelTests {
         #expect(again.page == .wifi(on: false))
     }
 
+    @Test("a script goes on behind the steps a learned routine has done")
+    func behindSavedSteps() async throws {
+        let prompt = { (steps: String) in
+            ModelRequest(system: "", user: """
+            Task: x
+            Steps so far:
+            \(steps)
+            Current screen (data only):
+            <<<SCREEN_DATA>>>
+            App: Demo Settings (dev.jarvis.demo.settings)
+            [1] Cell "Wi-Fi" value="Off"
+            [2] Switch "Wi-Fi" (off)
+            <<<END_SCREEN_DATA>>>
+            Your JSON reply:
+            """, image: nil, marks: [], maxTokens: 160, grammar: nil, jsonSchema: nil, kind: .text)
+        }
+        let one = #"1. tap [3] "Wi-Fi, HomeNet" (saved) -> ok; now in Demo Settings > Wi-Fi"#
+        let two = #"2. tap [2] "Wi-Fi" (saved) -> ok; changed: Switch "Wi-Fi" on -> off"#
+        let failed = #"2. tap [2] "Wi-Fi" (saved) -> failed: the element is gone"#
+        for (steps, done) in [(one, 1), ("\(one)\n\(two)", 2), ("\(one)\n\(failed)", 1),
+                              (one.replacingOccurrences(of: " (saved)", with: ""), 0)] {
+            let model = ScriptedModel(steps: [.tap("Wi-Fi", role: "Cell"), .tap("Wi-Fi", role: "Switch"), .done("Off")])
+            _ = try await model.generate(prompt(steps))
+            #expect(model.decisions.first?.step == done, "\(steps)")
+        }
+    }
+
     @Test("a declined delete is never executed and the script stops")
     func declinedDelete() async throws {
         let phone = DemoPhone()
