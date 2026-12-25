@@ -166,7 +166,7 @@ extension AppModel {
     }
 
     /// Ask, without the result of the last run or an open choice over it.
-    private func showAsk() {
+    func showAsk() {
         skillChoice = nil
         if showingRun { dismissRun() }
         if showingWorkflowRun { dismissWorkflowRun() }
