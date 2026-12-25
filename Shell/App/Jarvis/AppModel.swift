@@ -152,6 +152,8 @@ final class AppModel: ObservableObject {
                 try settingsGate.save(settings)
             } catch {
                 setupError = SettingsGate.unsavedMessage(error)
+                // Rules that were never read are not the owner's: theirs, if they can be read now.
+                if case .unreadable? = settingsGate.problem { Task { [weak self] in self?.reloadSettings() } }
             }
             update(\.rulesUnsaved, to: settingsGate.unsavedMessage)
             refreshAppDirectory()
@@ -1226,9 +1228,20 @@ final class AppModel: ObservableObject {
         schedulerLoop = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 self?.checkSchedules()
+                await self?.saveAgain()
                 try? await Task.sleep(for: .seconds(20))
             }
         }
+    }
+
+    /// What could not be saved when it should have been (a full disk) is tried again, whatever is
+    /// on the screen: Jarvis may be ended before the owner comes back.
+    private func saveAgain() async {
+        settingsGate.saveAgain()
+        update(\.rulesUnsaved, to: settingsGate.unsavedMessage)
+        guard coordinator.ledger.problem != nil else { return }
+        await Task.detached { [ledger = coordinator.ledger] in ledger.saveAgain() }.value
+        refreshStorage()
     }
 
     func checkSchedules() {

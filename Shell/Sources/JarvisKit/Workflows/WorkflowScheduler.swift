@@ -189,6 +189,13 @@ public final class WorkflowScheduler: Sendable {
             g.issue = nil
         case .missing:
             loaded = State()
+            // The first use, or a damaged record that was set aside by a Jarvis that ended before
+            // the new one was on the disk: what counted as run for that one still does.
+            if let found = SetAsideNotices(directory: stateURL.deletingLastPathComponent(), files: files)
+                .newest(of: stateURL.lastPathComponent) {
+                loaded.firedThrough = Self.minute(of: found)
+                write = true
+            }
             g.issue = nil
         case .unreadable(let reason):
             g.issue = "The schedule record could not be read (\(reason)); scheduled workflows wait until it can be."
@@ -198,7 +205,7 @@ public final class WorkflowScheduler: Sendable {
                 g.issue = "The schedule record is damaged (\(reason)) and could not be set aside; scheduled workflows wait."
                 return
             }
-            loaded = State(fired: [:], firedThrough: Int64((now().timeIntervalSince1970 / 60).rounded(.down)))
+            loaded = State(fired: [:], firedThrough: Self.minute(of: now()))
             write = true
             g.issue = "The schedule record was damaged (\(reason)) and was kept as \(setAside.lastPathComponent); "
                 + "schedules missed before now are not caught up."
@@ -210,17 +217,23 @@ public final class WorkflowScheduler: Sendable {
         if write { try? persist(loaded) }
     }
 
+    private static func minute(of date: Date) -> Int64 { Int64((date.timeIntervalSince1970 / 60).rounded(.down)) }
+
     /// The scheduled minutes due at `time` that have not fired, ordered by workflow id.
     /// Empty while the state file cannot be read.
     public func due(at time: LocalTime) -> [ScheduledFire] {
         let current = guarded.withLock { g -> State? in
             loadIfNeeded(&g)
             guard var state = g.state else { return nil }
-            if state.correct(now: time.epochMinute) || g.behind {
+            if state.correct(now: time.epochMinute) || g.behind || g.unsaved != nil {
                 g.state = state
                 // Not written: a correction is made again at the next launch, a start that is
-                // not on the disk is tried again at the next check.
-                if (try? persist(state)) != nil { g.behind = false }
+                // not on the disk is tried again at the next check. Written: there is room again,
+                // and nothing has to wait any more, whether or not something is due now.
+                if (try? persist(state)) != nil {
+                    g.behind = false
+                    g.unsaved = nil
+                }
             }
             return state
         }
