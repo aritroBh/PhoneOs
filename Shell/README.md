@@ -235,7 +235,8 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   of the file when its run has begun. Not part of a backup.
 - **`RunLogStore`** (`run-log.json`): what Jarvis did in the last 50 tasks (`RunLog`: the steps by
   the names of their controls, what it asked, and how the owner answered; typed words and answers
-  in words as a length only, no pictures), for a task's page in Activity. An entry goes with its
+  in words as a length only, no pictures), for a task's page in Activity. `RunLogFile` makes the
+  same lines a text file for the share sheet. An entry goes with its
   task: whoever deletes a past task calls `remove`. Not part of a backup.
 - **`RemoteAuditLog`**: while unreadable new entries stay in memory and the file is not
   touched (`clear()` empties only memory); once readable both are merged, newest first,

@@ -343,6 +343,9 @@ private struct RunLogSection: View {
     /// See `StepTimeline.middle`.
     @ScaledMetric(relativeTo: .subheadline) private var middle: CGFloat = 5
 
+    /// The steps as a file for the share sheet; it goes with this page.
+    @State private var file: URL?
+
     private static let kept = "The steps of the last \(RunLogStore.capacity) tasks stay on this phone. "
         + "What was typed or answered is not kept, only how long it was."
     private static let notKept = "The steps of this task are not there: Jarvis keeps those of the last \(RunLogStore.capacity) tasks, "
@@ -368,7 +371,15 @@ private struct RunLogSection: View {
                 .padding(.horizontal, 4)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("activity.record.kept")
+            if let file {
+                ShareLink(item: file) { Text("Share these steps") }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityHint("As a text file, without the task's words and its answer.")
+                    .accessibilityIdentifier("activity.record.share")
+            }
         }
+        .task(id: lines) { file = lines.isEmpty ? nil : try? RunLogFile.share(lines) }
+        .onDisappear { RunLogFile.removeShared() }
     }
 
     private func row(_ line: RunLog.Line) -> some View {
