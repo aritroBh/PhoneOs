@@ -4,7 +4,7 @@ use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use jarvis_proto::{
-    Action, CompactScreen, Direction, Element, Point, RiskCategory, Role, Tier, ToolSpec,
+    Action, CompactScreen, Direction, Element, HiddenBy, Point, RiskCategory, Role, Tier, ToolSpec,
 };
 
 use crate::gestures::{drag_gesture, finger_direction, GestureKind};
@@ -12,10 +12,10 @@ use crate::norm::{intruder_of, is_bidi_control, is_thin_space, Intruder};
 use crate::phrases::{
     action_tables, covers_all, in_app, match_label, match_label_read, match_tokens, match_whole,
     max_risk, severity, sf_symbol_risk, Categories, LabelRisk, Phrase, RuleTarget, ACTION_PHRASES,
-    APP_RULES, CALLS_NOBODY_PHRASES, COMPOSE_FIELD_PHRASES, CONTEXT_PHRASES,
-    CREDENTIAL_FIELD_PHRASES, NAVIGATION_PHRASES, PRICE_VERB_PHRASES, SETTINGS_ACTION_PHRASES,
-    SETTINGS_BUNDLE_ID, SETTINGS_CONTEXT_PHRASES, SHARE_SAFE_PHRASES, SIGN_IN_PHRASES,
-    WHOLE_LABEL_PHRASES,
+    APP_RULES, CALLS_NOBODY_PHRASES, CLOSES_A_CHOICE_PHRASES, COMPOSE_FIELD_PHRASES,
+    CONTEXT_PHRASES, CREDENTIAL_FIELD_PHRASES, NAVIGATION_PHRASES, PRICE_VERB_PHRASES,
+    SETTINGS_ACTION_PHRASES, SETTINGS_BUNDLE_ID, SETTINGS_CONTEXT_PHRASES, SHARE_SAFE_PHRASES,
+    SIGN_IN_PHRASES, WHOLE_LABEL_PHRASES,
 };
 use crate::redact::contains_secret;
 use crate::sets::{any_units, hard_words, match_sets_whole, match_units, whole_units, with_units};
@@ -104,7 +104,7 @@ pub(crate) const MAX_TOOL_STRINGS: usize = 64;
 /// at least [`UNREADABLE_RISK`] ([`crate::unseen`]).
 pub fn classify(action: &Action, screen: &CompactScreen, tool: Option<&ToolSpec>) -> RiskCategory {
     let hidden = crate::unseen::hidden_risk(action, screen);
-    crate::unseen::as_drawn!(screen);
+    crate::unseen::as_judged!(screen);
     max_risk(hidden, classify_drawn(action, screen, tool))
 }
 
@@ -290,6 +290,20 @@ pub(crate) struct Context {
     pub foreign_price: bool,
     /// Those tables gave some text a riskier category than its English reading.
     pub foreign_risk: bool,
+    /// The riskiest signal of the page behind a sheet, which counts for a control whose own
+    /// words say nothing, and whether the sheet only asks something ([`HiddenBy::Question`]).
+    pub beyond: (RiskCategory, bool),
+}
+
+impl Context {
+    /// What a control takes on whose own words say nothing: "Yes", "OK", no name at all.
+    /// `closes`: it is no answer, only the way out of a sheet with something to choose on it.
+    fn around(&self, closes: bool) -> RiskCategory {
+        match self.beyond {
+            (_, false) if closes => self.risk,
+            (beyond, _) => max_risk(self.risk, beyond),
+        }
+    }
 }
 
 /// What one element contributes to the [`Context`] of a decision.
@@ -417,6 +431,7 @@ impl Tally {
             foreign_payment: left(self.foreign_payment, minus.foreign_payment),
             foreign_price: left(self.foreign_price, minus.foreign_price),
             foreign_risk: left(self.foreign_risk, minus.foreign_risk),
+            beyond: (RiskCategory::None, false),
         }
     }
 }
@@ -452,6 +467,53 @@ impl<'a> Reader<'a> {
     /// padding. The whole screen is read once per [`Reader`]; excluding an element takes
     /// its own signal out of the counts.
     pub(crate) fn context(&self, exclude: Option<u32>) -> Context {
+        Context {
+            beyond: self.beyond(),
+            ..self.listed_context(exclude)
+        }
+    }
+
+    /// [`Context::beyond`], read once per look.
+    fn beyond(&self) -> (RiskCategory, bool) {
+        if self.screen.cues.hidden.is_empty() {
+            return (RiskCategory::None, false);
+        }
+        if let Some(known) = look_get(self.screen, |c| c.beyond).flatten() {
+            return known;
+        }
+        let riskiest = |by| {
+            self.hidden(by)
+                .fold(RiskCategory::None, |risk, s| max_risk(risk, s.risk))
+        };
+        let beyond = match riskiest(HiddenBy::Question) {
+            RiskCategory::None => (riskiest(HiddenBy::Sheet), false),
+            asked => (asked, true),
+        };
+        look_put(self.screen, |c| c.beyond = Some(beyond));
+        beyond
+    }
+
+    /// The signals of what is on the screen but not listed, hidden by `by`.
+    fn hidden(&self, by: HiddenBy) -> impl Iterator<Item = Signal> + '_ {
+        let hidden = self.screen.cues.hidden.iter();
+        hidden.filter(move |h| h.by == by).map(|h| {
+            self.signal(&Element {
+                index: 0,
+                role: h.role.clone(),
+                label: h.label.clone(),
+                value: h.value.clone(),
+                placeholder: None,
+                frame: Default::default(),
+                enabled: true,
+                focused: false,
+                selected: false,
+                secure: false,
+                fingerprint: 0,
+            })
+        })
+    }
+
+    fn listed_context(&self, exclude: Option<u32>) -> Context {
         let tally = self.tally.get_or_init(|| {
             // Review pass 36 (F8): read once per look (every reader of the screen the gate
             // is deciding on shares it).
@@ -471,6 +533,8 @@ impl<'a> Reader<'a> {
                     sig
                 })
                 .collect();
+            // What the keyboard covers is on the page as before (HID-6).
+            self.hidden(HiddenBy::Keyboard).for_each(|s| t.add(s));
             look_put(self.screen, |c| {
                 c.tally = Some(t.clone());
                 c.signals = Some(std::rc::Rc::new(signals));
@@ -514,6 +578,7 @@ impl<'a> Reader<'a> {
             {
                 t.add(self.signal(el));
             }
+            self.hidden(HiddenBy::Keyboard).for_each(|s| t.add(s));
             return t.without(Signal::default());
         }
         tally.without(minus)
@@ -974,7 +1039,8 @@ fn element_risk_sets(el: &Element, r: &Reader<'_>, content_row: bool, found: &mu
     if lr.generic || settings_verb || price_verb {
         let ctx = r.context(Some(el.index));
         if lr.generic {
-            risk = max_risk(risk, ctx.risk);
+            let closes = covers_all(&element_tokens(el, r, &text), CLOSES_A_CHOICE_PHRASES);
+            risk = max_risk(risk, ctx.around(closes));
         }
         let settings = ctx.settings_words || in_app(&screen.app_bundle_id, SETTINGS_BUNDLE_ID);
         if settings && settings_verb {
@@ -1144,7 +1210,8 @@ fn element_risk_plain(el: &Element, r: &Reader<'_>, found: &mut ElementRisks) ->
     if needs_context {
         let ctx = r.context(Some(el.index));
         if lr.generic || unlabeled {
-            risk = max_risk(risk, ctx.risk);
+            let closes = unlabeled || covers_all(&toks, CLOSES_A_CHOICE_PHRASES);
+            risk = max_risk(risk, ctx.around(closes));
         }
         foreign_context = ctx.foreign_risk;
         let settings = ctx.settings_words || in_app(&screen.app_bundle_id, SETTINGS_BUNDLE_ID);
@@ -2350,6 +2417,8 @@ pub(crate) struct LookCache {
     drawn: usize,
     /// Whether a word of another language ([`crate::lang`]) may have changed a reading.
     foreign: bool,
+    /// [`Context::beyond`].
+    beyond: Option<(RiskCategory, bool)>,
 }
 
 thread_local! {
@@ -3037,4 +3106,21 @@ mod pass35_ordinary_labels {
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
+}
+
+/// REAL-6: whether a control of this name plainly navigates: its label *is* words that lead
+/// back, away or on ("Back", "Close", "Edit", "Search"), in English or in a language of
+/// [`crate::lang`].
+pub fn says_it_navigates(label: &str) -> bool {
+    let toks = tokens(&crate::text::bounded(label));
+    covers_all(&toks, NAVIGATION_PHRASES) || crate::lang::own_words(label, &toks, "").leaves
+}
+
+/// REAL-6: whether a control of this name confirms or keeps something ("Save", "Done",
+/// "Continue", "Fertig"), in any of these languages. Such a label has a category only where
+/// the screen gives it one.
+pub fn says_it_confirms(label: &str) -> bool {
+    let toks = tokens(&crate::text::bounded(label));
+    let said = crate::lang::own_words(label, &toks, "");
+    match_label_read(label, &[ACTION_PHRASES]).generic || said.confirms || said.commits
 }

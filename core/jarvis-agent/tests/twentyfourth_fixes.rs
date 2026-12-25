@@ -541,6 +541,7 @@ fn home_with_alert() -> Screen {
             node(Role::Button, "Settings", rect(20.0, 100.0, 64.0, 64.0)),
             UiNode::new(Role::Alert, rect(40.0, 300.0, 313.0, 200.0)).with_children(vec![
                 text("Software Update", rect(60.0, 320.0, 273.0, 30.0)),
+                node(Role::Button, "Install", rect(60.0, 380.0, 273.0, 44.0)),
                 node(Role::Button, "Later", rect(60.0, 430.0, 273.0, 44.0)),
             ]),
         ],
@@ -605,32 +606,35 @@ fn the_home_screen_is_no_observe_kind_destination() {
     );
 
     // A tap on a Home Screen alert after reading Messages: a full input into SpringBoard,
-    // asked as before.
-    let later = index_of(&home_with_alert(), "Later");
-    let r = run(
-        config(),
-        "Read my bank message",
-        MemoryStore::new(),
-        Phone::new(messages(), |cmd, _| match cmd {
-            RunnerCommand::PressKey {
-                key: jarvis_proto::Key::Home,
-                ..
-            } => Transition::Go(home_with_alert()),
-            _ => Transition::Stay,
-        }),
-        Script::model(&[
-            r#"{"action":"press_home"}"#,
-            &format!(r#"{{"action":"tap","element":{later}}}"#),
-            r#"{"action":"done","summary":"ok"}"#,
-        ])
-        .decisions(&[true, true]),
-    );
-    let fq: Vec<&String> = r
-        .confirms
-        .iter()
-        .map(|c| &c.summary)
-        .filter(|s| s.contains(FLOW))
-        .collect();
-    assert_eq!(fq.len(), 1, "{fq:?}");
-    assert!(fq[0].contains("Messages"), "{}", fq[0]);
+    // asked as before. (REAL-7: but for the button that only refuses, "Later", which was the
+    // one pressed here; it passes nothing on.)
+    for (label, asks) in [("Install", 1), ("Later", 0)] {
+        let button = index_of(&home_with_alert(), label);
+        let r = run(
+            config(),
+            "Read my bank message",
+            MemoryStore::new(),
+            Phone::new(messages(), |cmd, _| match cmd {
+                RunnerCommand::PressKey {
+                    key: jarvis_proto::Key::Home,
+                    ..
+                } => Transition::Go(home_with_alert()),
+                _ => Transition::Stay,
+            }),
+            Script::model(&[
+                r#"{"action":"press_home"}"#,
+                &format!(r#"{{"action":"tap","element":{button}}}"#),
+                r#"{"action":"done","summary":"ok"}"#,
+            ])
+            .decisions(&[true, true]),
+        );
+        let fq: Vec<&String> = r
+            .confirms
+            .iter()
+            .map(|c| &c.summary)
+            .filter(|s| s.contains(FLOW))
+            .collect();
+        assert_eq!(fq.len(), asks, "{label}: {fq:?}");
+        assert!(fq.iter().all(|q| q.contains("Messages")), "{fq:?}");
+    }
 }

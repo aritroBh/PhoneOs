@@ -42,7 +42,7 @@ struct AfterRunRuleTests {
     @Test("the owner's words say whether they wait for an answer, for an app, or for a deed", arguments: [
         ("When does my flight leave?", .answer), ("what's on my calendar today", .answer), ("Check the weather", .answer),
         ("Jarvis, can you tell me the score", .answer), (TryIt.task, .answer), ("Open the weather and tell me if I need an umbrella", .answer),
-        ("Go to my bank and let me know what is left", .answer), ("Call Mom and tell her that I am late", .app), ("Will it rain tomorrow?", .answer), ("Wann fährt der nächste Zug?", .answer),
+        ("Go to my bank and let me know what is left", .answer), ("Call Mom and tell her that I am late", .app), ("Call Anna and tell Melanie", .app), ("Will it rain tomorrow?", .answer), ("Wann fährt der nächste Zug?", .answer),
         ("Play my playlist", .app), ("Could you please open Maps?", .app), ("Show me the photos from Rome", .app), ("call Mom", .app),
         ("Turn off Wi-Fi", .deed), ("please add milk to the list", .deed), ("Schreib Mama, dass ich später komme", .deed),
         ("", .deed), ("?", .answer),

@@ -202,6 +202,10 @@ pub(super) const TABLE: Language = Language {
              zoeken|zoek|startpagina|voorwaarden|privacybeleid",
         ),
         (
+            Refuses,
+            "annuleren|annuleer|sta niet toe|niet toestaan|niet nu|nu niet|sluiten|sluit",
+        ),
+        (
             SecretField,
             "wachtwoord|toegangscode|pincode|verificatiecode|beveiligingscode|\
              bevestigingscode|eenmalige code|kaartnummer|creditcardnummer|vervaldatum|\

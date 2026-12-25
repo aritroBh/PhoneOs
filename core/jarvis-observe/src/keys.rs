@@ -23,10 +23,13 @@ pub enum KeyCap {
 }
 
 /// A key of the keyboard on screen.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TypingKey {
     /// What it does.
     pub cap: KeyCap,
+    /// By what the runner finds it again: iOS's identifier for a key that types no letter,
+    /// else the label.
+    pub name: String,
     /// Where it is.
     pub frame: Rect,
 }
@@ -42,9 +45,10 @@ pub(crate) fn typing_keys(keyboard: &UiNode) -> Vec<TypingKey> {
         if !n.visible || depth > MAX_KEY_DEPTH {
             continue;
         }
-        if let Some(cap) = cap_of(n).filter(|_| inside(n.frame, keyboard.frame)) {
+        if let Some((cap, name)) = cap_of(n).filter(|_| inside(n.frame, keyboard.frame)) {
             out.push(TypingKey {
                 cap,
+                name: name.to_owned(),
                 frame: n.frame,
             });
         }
@@ -53,7 +57,8 @@ pub(crate) fn typing_keys(keyboard: &UiNode) -> Vec<TypingKey> {
     out
 }
 
-fn cap_of(n: &UiNode) -> Option<KeyCap> {
+/// What the key `n` does, and its name.
+fn cap_of(n: &UiNode) -> Option<(KeyCap, &str)> {
     if !n.enabled || !matches!(n.role, Role::Key | Role::Button) {
         return None;
     }
@@ -62,18 +67,18 @@ fn cap_of(n: &UiNode) -> Option<KeyCap> {
         return None;
     }
     match id {
-        "shift" => return Some(KeyCap::Shift),
-        "more" => return Some(KeyCap::More),
-        "space" => return Some(KeyCap::Char(' ')),
+        "shift" => return Some((KeyCap::Shift, id)),
+        "more" => return Some((KeyCap::More, id)),
+        "space" => return Some((KeyCap::Char(' '), id)),
         _ => {}
     }
     let label = n.label.as_deref().unwrap_or_default();
     if n.role == Role::Key && (label == " " || label == "space") {
-        return Some(KeyCap::Char(' '));
+        return Some((KeyCap::Char(' '), label));
     }
     let mut chars = label.trim().chars();
     match (chars.next(), chars.next()) {
-        (Some(c), None) if n.role == Role::Key && !c.is_control() => Some(KeyCap::Char(c)),
+        (Some(c), None) if n.role == Role::Key && !c.is_control() => Some((KeyCap::Char(c), label)),
         _ => None,
     }
 }
@@ -109,14 +114,15 @@ mod tests {
             key(Role::Key, "w", "", 350.0).enabled(false),
             key(Role::Key, "e", "", 600.0),
         ]);
-        let caps: Vec<KeyCap> = typing_keys(&keyboard).iter().map(|k| k.cap).collect();
+        let keys = typing_keys(&keyboard);
+        let keys: Vec<(KeyCap, &str)> = keys.iter().map(|k| (k.cap, k.name.as_str())).collect();
         assert_eq!(
-            caps,
+            keys,
             [
-                KeyCap::Char('q'),
-                KeyCap::Shift,
-                KeyCap::More,
-                KeyCap::Char(' ')
+                (KeyCap::Char('q'), "q"),
+                (KeyCap::Shift, "shift"),
+                (KeyCap::More, "more"),
+                (KeyCap::Char(' '), "space")
             ]
         );
     }

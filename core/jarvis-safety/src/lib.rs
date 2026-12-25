@@ -85,6 +85,7 @@ pub use app::{
 pub use approval::{approval_context, ApprovalContext};
 pub use budget::{Budget, BudgetVerdict};
 pub use classify::classify;
+pub use classify::{says_it_confirms, says_it_navigates};
 /// Review pass 39: whether `action` presses or types into something whose drawing the tables
 /// cannot read for an attack-shaped reason (an intruder inside a Latin word, a mixed-script
 /// look-alike word, a drawn format character, past the length or soft-boundary bound): the
@@ -140,21 +141,21 @@ pub use evaluate::{
     UNREADABLE_CONTROL_WARNING, UNVERIFIED_SCREEN_WARNING,
 };
 pub use evaluate::{
-    incomplete, planned_drag, planned_path, round3_question_notes, source_rule, switch_is_on,
-    EMERGENCY_CALL_NOTE, ROW_ACTIONS_NOTE, ROW_SWIPE_NOTE,
+    incomplete, planned_drag, planned_path, refuses_system_alert, round3_question_notes,
+    source_rule, switch_is_on, EMERGENCY_CALL_NOTE, ROW_ACTIONS_NOTE, ROW_SWIPE_NOTE,
 };
 pub use first_use::{first_use, first_use_question, link_app, FirstUse};
 pub use flow::{address_like, picker_node, tool_place, PickerKind, SYSTEM_PICKER_IDS};
 pub use flow::{
     copy_control, edit_menu_shape, edit_menu_view, few_actionable, flow_checked, grid_cell,
     handoff_control, home_bound, home_menu_row, home_screen_mode, home_view, insert_control,
-    inside_text_input, is_address_input, is_browser, notification_banner, observed_context,
-    observed_places, remote_container, share_sheet_control, spotlight_app_icon, thin_tree,
-    unplaced_target, url_destination, Confinement, EditMenuShape, FlowContext, HomeScreenMode,
-    InputKind, ScreenPlaces, BROWSERS, COVERS_ALL, COVERS_ALL_PREFIX, EDIT_MENU_OS_LABELS,
-    HOME_SCREEN_READ, LOCAL_MENU_ITEMS, MIN_ACTIONABLE, SCREEN_PICTURE, SHARE_SHEET_IDS, SPOTLIGHT,
-    SYSTEM_ALERT, SYSTEM_BROWSER, UNIDENTIFIED_APP, UNREADABLE_SCREEN_PREFIX,
-    UNREADABLE_SCREEN_SUFFIX,
+    inside_text_input, is_address_input, is_browser, lies_over_the_page, notification_banner,
+    observed_context, observed_places, remote_container, share_sheet_control, spotlight_app_icon,
+    thin_tree, unplaced_target, url_destination, Confinement, EditMenuShape, FlowContext,
+    HomeScreenMode, InputKind, ScreenPlaces, BROWSERS, COVERS_ALL, COVERS_ALL_PREFIX,
+    EDIT_MENU_OS_LABELS, HOME_SCREEN_READ, LOCAL_MENU_ITEMS, MIN_ACTIONABLE, SCREEN_PICTURE,
+    SHARE_SHEET_IDS, SPOTLIGHT, SYSTEM_ALERT, SYSTEM_BROWSER, UNIDENTIFIED_APP,
+    UNREADABLE_SCREEN_PREFIX, UNREADABLE_SCREEN_SUFFIX,
 };
 pub use foreign::Foreign;
 pub use gate::{
@@ -279,12 +280,16 @@ pub mod reference {
     }
 }
 pub use lang::languages;
+/// The character classes behind matching, for other crates that match words the same way
+/// (`jarvis-voice`: the wake phrase, the stop words and the spoken-text cleaner use this
+/// crate's notion of an invisible character rather than a copy).
+pub use norm::is_narrow_space;
 pub use phrases::{
     identifier_symbol_risk, label_risk, max_risk, AppRule, Phrase, RuleTarget, ACTION_PHRASES,
-    APP_PHRASES, APP_RULES, APP_STORE_BUNDLE_ID, CALLS_NOBODY_PHRASES, COMPOSE_FIELD_PHRASES,
-    CONTEXT_PHRASES, CREDENTIAL_FIELD_PHRASES, HIDDEN_FIELD_PHRASES, NAVIGATION_PHRASES,
-    PRICE_VERB_PHRASES, SETTINGS_ACTION_PHRASES, SETTINGS_BUNDLE_ID, SETTINGS_CONTEXT_PHRASES,
-    SF_SYMBOLS, SHARE_SAFE_PHRASES,
+    APP_PHRASES, APP_RULES, APP_STORE_BUNDLE_ID, CALLS_NOBODY_PHRASES, CLOSES_A_CHOICE_PHRASES,
+    COMPOSE_FIELD_PHRASES, CONTEXT_PHRASES, CREDENTIAL_FIELD_PHRASES, HIDDEN_FIELD_PHRASES,
+    NAVIGATION_PHRASES, PRICE_VERB_PHRASES, SETTINGS_ACTION_PHRASES, SETTINGS_BUNDLE_ID,
+    SETTINGS_CONTEXT_PHRASES, SF_SYMBOLS, SHARE_SAFE_PHRASES,
 };
 pub use redact::{
     contains_secret, credential_like_field, redact, redact_beside, redact_element, redact_lines,
@@ -295,9 +300,6 @@ pub use sanitize::{
     sanitize_screen_text, sanitize_screen_text_with_limit, MAX_SCREEN_TEXT_CHARS, SCREEN_BLOCK_END,
     SCREEN_BLOCK_START,
 };
-/// The character classes behind matching, for other crates that match words the same way
-/// (`jarvis-voice`: the wake phrase, the stop words and the spoken-text cleaner use this
-/// crate's notion of an invisible character rather than a copy).
 pub use text::{fold_char, is_combining, is_invisible};
 pub use text::{label_is_foreign, label_is_unreadable, FOREIGN_UI_WORDS};
 pub use validate::{

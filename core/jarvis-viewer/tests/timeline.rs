@@ -591,6 +591,33 @@ fn typing_plain() {
     assert_eq!(step.caption, "Type \u{201C}hello there\u{201D}");
 }
 
+/// Text that goes in key by key. The steps say that something is typed and where; the keys and
+/// their places, one after the other, would be the text itself.
+#[test]
+fn typing_by_keys() {
+    let mut run = Run::new("task-1");
+    run.observe(observed(login_tree(None)));
+    for (key, x, y) in [("4", 87.5, 701.25), ("Z", 48.5, 803.25)] {
+        run.act(p::RunnerCommand::TouchKey {
+            key: key.into(),
+            x,
+            y,
+            expect: None,
+        });
+    }
+    let t = run.timeline();
+    assert_eq!(t.steps.len(), 2);
+    for step in &t.steps {
+        assert_eq!(step.gesture, Gesture::Type(None));
+        assert_eq!(step.caption, "Type text");
+        assert!(step.target.is_none());
+    }
+    let encoded = json(&t);
+    for told in ["\"4\"", "\"Z\"", "87.5", "701.25", "48.5", "803.25"] {
+        assert!(!encoded.contains(told), "{told}: {encoded}");
+    }
+}
+
 #[test]
 fn typing_secure_focused() {
     for focus in ["password", "pin"] {

@@ -184,6 +184,10 @@ pub(super) const TABLE: Language = Language {
              política de privacidade",
         ),
         (
+            Refuses,
+            "cancelar|não permitir|agora não|mais tarde|depois|fechar|dispensar",
+        ),
+        (
             SecretField,
             "senha|palavra-passe|código de verificação|código de confirmação|\
              código de segurança|código de acesso|número do cartão|número de cartão|\

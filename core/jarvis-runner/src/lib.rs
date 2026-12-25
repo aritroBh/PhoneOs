@@ -93,9 +93,10 @@ pub use message::{LockState, Reply, ReplyKind, Request, Screenshot, Snapshot};
 /// Version 2 (twenty-first review) added `not_after_ms` to every request; version 3 (review
 /// pass 31, L1) added `tree_cut` to every snapshot (a tree past a bound is cut and flagged,
 /// never refused); version 4 added [`Reply::Busy`], [`Request::StayAwake`], the launch key, the
-/// names in the client's hello and a node's `filled` mark (a secure field holds something). A peer
-/// of another version is refused in the hello; nothing is negotiated.
-pub const PROTOCOL_VERSION: u8 = 4;
+/// names in the client's hello and a node's `filled` mark (a secure field holds something);
+/// version 5 added the command that touches a key of the keyboard. A peer of another version is
+/// refused in the hello; nothing is negotiated.
+pub const PROTOCOL_VERSION: u8 = 5;
 /// Length of a pre-shared key, in bytes.
 pub const KEY_LEN: usize = 32;
 /// Least entropy the shell passes per connection, in bytes.

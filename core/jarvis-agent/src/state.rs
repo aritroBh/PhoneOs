@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use jarvis_proto::{
     Action, CompactScreen, ConfirmRequest, OfferKind, Outcome, OwnerNeed, Phase, RequestKind,
-    RunnerCommand, ToolCall,
+    RunnerCommand, Screen, ToolCall,
 };
 use jarvis_safety::FirstUse;
 
@@ -72,6 +72,9 @@ pub(crate) struct Pending {
     /// The exact digest of the raw tree `bound` was compacted from: an approval holds only
     /// on a fresh look with the same digest.
     pub before_digest: jarvis_observe::ScreenDigest,
+    /// That raw tree, for the few differences that are none (`Session::recheck_approved`,
+    /// `Session::found_again`).
+    pub bound_raw: Option<Arc<Screen>>,
     /// Where the content of what scrolls stood then (`jarvis_observe::CompactView::position`).
     pub position: u64,
     /// The raw node (index in the digest's node order) the target was listed from, if the
@@ -118,6 +121,9 @@ pub(crate) struct Pending {
     /// how a step of unknown result is recognised when it is tried again
     /// (`crate::evidence`).
     pub asked: Option<jarvis_proto::RiskCategory>,
+    /// REAL-7: it presses the button of a system alert that only refuses
+    /// (`jarvis_safety::refuses_system_alert`).
+    pub refuses: bool,
     /// A command of this step was sent and what became of it is not known
     /// (`RunnerFailure::Unanswered`): the next screen is all there is to go by.
     pub unanswered: bool,
@@ -329,6 +335,10 @@ pub(crate) struct TypeCheck {
     pub by_keys: bool,
     /// How many times in a row other keys were brought up for the next character.
     pub turned: u8,
+    /// What the commands under way do to the text when they touch keys.
+    pub touching: Touching,
+    /// A key was refused since the text last came further. It is looked for once more.
+    pub refused: bool,
     /// How far the text had come at the last repair: the next one needs it to be further, so
     /// a field that takes no more, or changes the text each time, ends it.
     pub came: Option<Came>,
@@ -341,6 +351,19 @@ pub(crate) struct TypeCheck {
     /// Extra looks taken so far for this verification (at most
     /// [`crate::session::MAX_TYPING_LOOKS`]); they are not steps.
     pub looks: u32,
+}
+
+/// The keys the commands under way touch ([`TypeCheck::touching`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Touching {
+    /// None: the text, or Deletes, went out as commands of their own.
+    Nothing,
+    /// They type some of what is missing, or bring up other keys.
+    Some,
+    /// They type all of it.
+    Rest,
+    /// One was not where it was, and none was touched after it.
+    Refused,
 }
 
 /// How far typed text has come: how many characters of it are right from the start, then how
@@ -581,6 +604,9 @@ pub(crate) struct PlanBasis {
     pub source: Source,
     /// The observation it was chosen on.
     pub seen: crate::session::Current,
+    /// The owner would have been asked about the step itself there, not only about the app or
+    /// about what was read elsewhere.
+    pub deed: bool,
 }
 
 impl PartialEq for PlanBasis {

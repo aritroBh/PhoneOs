@@ -10,11 +10,11 @@ The costs are measured on the 265 screens recorded on iOS 26 and 27, by changing
 |---|---|---|---|
 | P42B-1 | high | A list row that lies over a control does not count as covering it: the tap for "Back" goes to the row "Delete all" | reported |
 | P42B-2 | high | The words drawn on a button that has a name of its own are read by nobody: "Continue" that shows "Delete account" is pressed unasked | reported |
-| P42B-3 | high | A narrow space inside a word reaches the gate as a wide one, so the fix of pass 37 for "De lete" with a hair space never applies to a real screen | reported |
+| P42B-3 | high | A narrow space inside a word reaches the gate as a wide one, so the fix of pass 37 for "De lete" with a hair space never applies to a real screen | fixed in `037c0fbd` |
 | P42B-16 | high | A text, a picture or a group that floats over a page is taken to receive the tap, and iOS gives it none: the tap for "Updated just now" presses the page's "Delete all". New since `710352f4` | reported |
 | P42B-17 | high | A price whose sign, number and cents are texts of their own ("$", "49", "99") is no price for the gate: the button that shows it, and "Continue" beside it, are pressed unasked | reported |
 | P42B-24 | high | A row that holds a button escapes the rules for Shortcuts, Home, Phone and Contacts: only its texts are listed, and a tap on "Movie night", "Front Door" or "Anna Miller" is sent unasked | reported |
-| P42B-4 | medium | While a sheet is up nobody reads the page behind it: "Yes" under "Are you sure?" is pressed unasked over "Delete account" | reported |
+| P42B-4 | medium | While a sheet is up nobody reads the page behind it: "Yes" under "Are you sure?" is pressed unasked over "Delete account" | fixed in `9cbd5a95` |
 | P42B-5 | medium | A tap on one text of a row is judged by that text alone, though it presses the row: "Frees 12 GB" in the row "Delete all data" | reported |
 | P42B-6 | medium | An unlabelled button is named by its first twelve texts, and what the thirteenth says ("Subscribe now for $9.99") is dropped without a sign | reported |
 | P42B-7 | medium | One invisible character (a soft hyphen) takes the exact entries out of the tables of other languages: "sup-prime", "gửi", "köp" | fixed in `0bc30744` |

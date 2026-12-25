@@ -13,6 +13,7 @@ What lies in JarvisKit has a test that failed before its fix. App code compiles 
 | SHL-5 | low | The form of a Shortcut closes before iOS has answered; after a no everything typed in it is gone | fixed |
 | SHL-6 | medium | After a suspension in the middle of a run Away mode ends when the runner opens Jarvis: the display lights up at night | fixed |
 | SHL-7 | low | The very first task asks to be told something, and Jarvis stays behind Settings with the answer | fixed |
+| SHL-8 | medium | Stop in the last moment of a task: it ends as done, and the next request that waits starts by itself | fixed |
 
 ## SHL-1. A run begins without a word on a phone that is unlocked in that moment
 
@@ -115,3 +116,21 @@ What lies in JarvisKit has a test that failed before its fix. App code compiles 
 **Fix.** "Tell me" and "let me know" ask for an answer wherever they stand. The line on the page says what happens now, and what to do when Jarvis does not come.
 
 **Test.** `AfterRunRuleTests.words`, with the first task itself.
+
+## SHL-8. After Stop the next one starts
+
+`Shell/Sources/JarvisKit/App/WaitingRequests.swift`, `ended`, medium
+
+**Scenario.** 1. "Check the weather" runs in the Weather app, and two requests wait under "Do this next". 2. Jarvis has the answer and brings its own page to the front with it. For up to three seconds the task still counts as running: the page shows the answer, what comes next, and Stop. 3. The owner touches Stop.
+
+**What happens.** The task ends as done, for its result was there already. So the next request starts, by itself, a moment after Stop. The same with Stop on the lock screen, by voice, from a paired device, and at the end of a workflow.
+
+**What should happen.** What the guide says: after Stop the list waits for "Go on with the next one".
+
+**Trace.** `cancelSession` reaches a run whose outcome is decided (`TaskCenter.begin`, `beforeEnding`); `isStopping` is false again when `sessionFinished` is told; `ended(asDone:)` sees `success` and no No.
+
+**How it was found.** `BackgroundRandomTests` plays the waiting requests as well now: 4 of 330 runs went on after Stop, none of 450 with the fix.
+
+**Fix.** The task centre remembers that Stop came in the run that ended last (`wasStopped`).
+
+**Test.** `WaitingRequestsTests.stoppedInTheLastMoment`, for a task and for a workflow.

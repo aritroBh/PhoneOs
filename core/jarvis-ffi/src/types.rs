@@ -247,7 +247,7 @@ pub enum Key {
 }
 
 /// A command for the XCUITest runner, in absolute screen points. Its Rust `Debug` output
-/// never shows the text of `typeText`, only its length.
+/// never shows the text of `typeText`, only its length, and not which key `touchKey` touches.
 #[derive(Clone, PartialEq, uniffi::Enum)]
 pub enum RunnerCommand {
     Tap {
@@ -278,6 +278,16 @@ pub enum RunnerCommand {
     },
     Wait {
         ms: u64,
+    },
+    /// Touch the key `key` of the software keyboard (its label, or iOS's identifier for one
+    /// that types no letter), which the last look showed at this point. Only while it lies
+    /// there, else `RunnerFailure.stale`: once an app has put the keyboard away, the same
+    /// point is one of its own controls. A runner that cannot look for the key refuses.
+    // Last: UniFFI encodes variants by position.
+    TouchKey {
+        key: String,
+        x: f64,
+        y: f64,
     },
 }
 
@@ -1945,6 +1955,7 @@ impl std::fmt::Debug for RunnerCommand {
                 .finish(),
             RunnerCommand::OpenUrl { url } => f.debug_struct("OpenUrl").field("url", url).finish(),
             RunnerCommand::Wait { ms } => f.debug_struct("Wait").field("ms", ms).finish(),
+            RunnerCommand::TouchKey { .. } => f.debug_struct("TouchKey").finish_non_exhaustive(),
         }
     }
 }

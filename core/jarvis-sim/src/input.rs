@@ -42,6 +42,16 @@ pub enum Shows {
     Nothing,
 }
 
+/// Where iOS turns Shift on by itself while the owner touches keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Capitals {
+    /// For every word (a name).
+    Words,
+    /// For every sentence.
+    Sentences,
+}
+
 /// The manners of one text input.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -55,6 +65,8 @@ pub struct InputDef {
     pub on_full: Vec<Effect>,
     /// What it tells about its text.
     pub shows: Shows,
+    /// Where its keyboard turns Shift on by itself.
+    pub capitals: Option<Capitals>,
 }
 
 impl Format {
@@ -189,6 +201,18 @@ impl InputDef {
         (before.into_iter().chain(behind).collect(), from)
     }
 
+    /// Whether its keyboard shows capitals once `before` stands in front of the caret.
+    pub fn wants_capital(&self, before: &str) -> bool {
+        let words = before.trim_end();
+        match self.capitals {
+            None => false,
+            Some(Capitals::Words) => words.len() < before.len() || before.is_empty(),
+            Some(Capitals::Sentences) => {
+                words.is_empty() || (words.len() < before.len() && words.ends_with(['.', '!', '?']))
+            }
+        }
+    }
+
     /// How many characters it holds, without what it added itself.
     pub fn held(&self, text: &str) -> usize {
         match self.format {
@@ -318,6 +342,29 @@ mod tests {
             };
             assert_eq!(typed(&input, keys), shown, "{format:?} {keys}");
         }
+    }
+
+    #[test]
+    fn shift_goes_on_by_itself_where_a_word_or_a_sentence_begins() {
+        let on = |capitals, before: &str| {
+            let input = InputDef {
+                capitals,
+                ..InputDef::default()
+            };
+            input.wants_capital(before)
+        };
+        let begins = |capitals| {
+            ["", "Ada", "Ada ", "Hi.", "Hi. ", "at 5.3"].map(|before| on(Some(capitals), before))
+        };
+        assert_eq!(
+            begins(Capitals::Words),
+            [true, false, true, false, true, false]
+        );
+        assert_eq!(
+            begins(Capitals::Sentences),
+            [true, false, false, false, true, false]
+        );
+        assert!(!on(None, ""));
     }
 
     #[test]

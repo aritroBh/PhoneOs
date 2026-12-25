@@ -44,6 +44,11 @@
 //! - the last step failed, or its result is not known, and nothing **worked** since;
 //! - the last step was a deed that was given back (**refused**: the phone locked first), and
 //!   nothing worked since and no other screen was seen;
+//!
+//!   (Of a step that was not sent because the screen had moved on, only one that may have
+//!   changed something counts. One that only leads somewhere could have brought nothing but
+//!   another screen, and the model is shown the one that is there: `crate::session`,
+//!   `left_out.rs`.)
 //! - a step that need not change anything (a wait, opening the app in front, Home on the
 //!   Home Screen, clearing an empty field) shows nothing ([`Weight::Nothing`]), whatever
 //!   the runner answered.

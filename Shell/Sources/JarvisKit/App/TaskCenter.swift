@@ -215,6 +215,9 @@ public final class TaskCenter {
     public private(set) var workflow: WorkflowSlot? { didSet { isStopping = isStopping && isBusy } }
     /// Somebody stopped what runs, and it has not ended yet.
     public private(set) var isStopping = false
+    /// Somebody stopped what ran last, perhaps when its result was there already: then it ended as
+    /// it would have without that.
+    private(set) var wasStopped = false
     private var sessionTask: Task<TaskRunOutcome, Never>?
     /// The last session and the last workflow run the observers were told of.
     private var announcedSession: UUID?
@@ -342,6 +345,7 @@ public final class TaskCenter {
         let current = Session(id: UUID(), text: trimmed, skill: skill, origin: origin, voiceRequest: voiceRequest,
                               wantsAnswer: wantsAnswer, unasked: unasked, onScreen: onScreen)
         session = current
+        if workflow == nil { wasStopped = false }
         let task: Task<TaskRunOutcome, Never>
         if let missing {
             task = Task { @MainActor [weak self] () -> TaskRunOutcome in
@@ -438,6 +442,7 @@ public final class TaskCenter {
     /// Stops the running session (the driver delivers Cancel to the core at once).
     public func cancelSession() {
         isStopping = isBusy
+        if isBusy { wasStopped = true }
         sessionTask?.cancel()
         broker.cancelAll()
     }
@@ -464,6 +469,7 @@ public final class TaskCenter {
         if let refusal = workflowRefusal { return refusal }
         if needsModel, missing == nil, let refusal = modelRefusal { return refusal }
         workflow = slot
+        wasStopped = false
         if announced { announceWorkflow(slot) }
         return nil
     }
