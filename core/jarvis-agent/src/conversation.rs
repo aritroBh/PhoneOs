@@ -501,6 +501,7 @@ mod tests {
     fn parts(screen: &CompactScreen) -> PromptParts<'_> {
         PromptParts {
             task: "t",
+            address: None,
             answers: &[],
             tools: Vec::new(),
             tools_note: None,

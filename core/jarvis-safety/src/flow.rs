@@ -727,12 +727,19 @@ fn address_like(n: &UiNode) -> bool {
         .as_deref()
         .map(|l| l.trim().to_lowercase())
         .unwrap_or_default();
-    let id = n.identifier.as_deref().unwrap_or_default().trim();
-    ADDRESS_LABELS.contains(&label.as_str())
-        || matches!(
-            id,
-            "URL" | "url" | "TabBarItemTitle" | "Address" | "AddressBar"
-        )
+    ADDRESS_LABELS.contains(&label.as_str()) || is_address_input(n.identifier.as_deref())
+}
+
+/// Whether a text input with this identifier is a browser's address field, by the names browsers
+/// give it (Safari on iOS 26 and 27: `URL` while it is edited, else `TabBarItemTitle`). By the
+/// identifier alone: a form of the browser's own has an "Address" to fill in too, a
+/// bookmark's. Says nothing about where the input is: a page can name its fields so.
+pub fn is_address_input(identifier: Option<&str>) -> bool {
+    let id = identifier.unwrap_or_default().trim();
+    matches!(
+        id,
+        "URL" | "url" | "TabBarItemTitle" | "Address" | "AddressBar"
+    )
 }
 
 /// Nineteenth review (R-D): whether a raw node is the browser's address **field**, the only
