@@ -632,3 +632,73 @@ fn last_6_a_return_that_came_too_late_says_that_the_text_was_typed() {
         "{told}"
     );
 }
+
+// -------------------------------------------------------------------------------------------
+// A lamp behind a list.
+// -------------------------------------------------------------------------------------------
+
+struct Lamp {
+    on: bool,
+    open: bool,
+    answers: Vec<(usize, RunnerResult)>,
+    commands: usize,
+}
+
+impl World for Lamp {
+    fn screen(&mut self, _now: u64) -> Screen {
+        let title = if self.open { "Lamp" } else { "Rooms" };
+        let mut bar = vec![text(title, rect(150.0, 70.0, 93.0, 30.0))];
+        let mut kids = Vec::new();
+        if self.open {
+            bar.push(node(Role::Button, "Back", rect(8.0, 66.0, 60.0, 40.0)));
+            let value = if self.on { "1" } else { "0" };
+            kids.push(
+                node(Role::Switch, "Power", rect(16.0, 200.0, 361.0, 44.0)).with_value(value),
+            );
+        } else {
+            kids.push(node(Role::Cell, "Lamp", rect(0.0, 130.0, 393.0, 56.0)));
+            kids.push(node(Role::Cell, "Heating", rect(0.0, 190.0, 393.0, 56.0)));
+        }
+        let bar = UiNode::new(Role::NavigationBar, rect(0.0, 59.0, 393.0, 54.0)).with_children(bar);
+        kids.insert(0, bar);
+        page("com.example.rooms", "Rooms", kids, false)
+    }
+
+    fn act(&mut self, cmd: &RunnerCommand, now: u64) -> RunnerResult {
+        let n = self.commands;
+        self.commands += 1;
+        if let Some((_, answer)) = self.answers.iter().find(|(at, _)| *at == n) {
+            return answer.clone();
+        }
+        let s = self.screen(now);
+        match cmd {
+            c if presses(c, &s, "Power") => self.on = !self.on,
+            c if presses(c, &s, "Back") => self.open = false,
+            c if !self.open && presses(c, &s, "Lamp") => self.open = true,
+            _ => {}
+        }
+        RunnerResult::ok()
+    }
+}
+
+/// LAST-7: the lock refused the tap that was to switch the lamp on, and the run went on without
+/// it. The next time the same words must not end as "done" without the model.
+#[test]
+fn last_7_a_routine_without_the_step_that_was_given_back_does_not_say_done() {
+    let lamp = |answers| Lamp {
+        on: false,
+        open: false,
+        answers,
+        commands: 0,
+    };
+    let done = r#"{"action":"done","summary":"The lamp is on"}"#;
+    let task = "Turn on the lamp";
+    let script = [tap("Lamp"), tap("Power"), tap("Back"), done.into()];
+    let (first, w) =
+        Rig::new(lamp(vec![(1, RunnerResult::device_locked())]), &script).run(config(), task);
+    assert!(!w.on);
+    let (second, w) = Rig::new(lamp(Vec::new()), &[tap("Lamp"), tap("Power"), done.into()])
+        .memory(first.memory)
+        .run(config(), task);
+    assert!(w.on, "{}", second.transcript());
+}

@@ -3058,6 +3058,8 @@ impl Session {
             self.evidence.not_done(&what, msg, before_it_ran(pending));
         }
         if pending.source == Source::Model {
+            // Whether it is missing from what this run teaches is not known.
+            self.recorder.step_refused();
             self.tell(pending, msg);
         }
     }
