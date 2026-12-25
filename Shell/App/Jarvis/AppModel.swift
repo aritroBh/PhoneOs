@@ -165,11 +165,23 @@ final class AppModel: ObservableObject {
     }
     @ObservationIgnored private lazy var settingsChanges = SettingsChanges(
         owner: ownerCheck, current: { [unowned self] in rules }, take: { [unowned self] in rules = $0 },
-        refused: { [unowned self] in update(\.settingsRefused, to: $0) }
+        refused: { [unowned self] in changeWasRefused($0) }
     )
-    /// Why the last change of the settings came to nothing (`RefusedChange`).
+    /// Why the last change of the settings came to nothing, for some seconds (`RefusedChange`).
     private(set) var settingsRefused: String?
-    func refusalWasShown() { update(\.settingsRefused, to: nil) }
+    @ObservationIgnored private var refusalGoes: Task<Void, Never>?
+
+    private func changeWasRefused(_ why: String?) {
+        update(\.settingsRefused, to: why)
+        refusalGoes?.cancel()
+        guard let why else { return }
+        announce(why)
+        guard !launch.gallery.isPictured else { return }
+        refusalGoes = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            if !Task.isCancelled { self?.update(\.settingsRefused, to: nil) }
+        }
+    }
     let ownerCheck: OwnerCheck
     private var rules: JarvisSettings {
         didSet {

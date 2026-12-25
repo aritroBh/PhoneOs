@@ -121,6 +121,8 @@ enum GalleryScreens {
         .then("shortcut-remove", .tap("shortcut.edit.remove"), .waitName("Take it off the list?")),
         .start("shortcut-new", .tab("Control"), .tap("control.connections"), .tap("connections.addShortcut"), .bar("Save"), .wait("shortcut.edit.error")),
         .then("shortcut-tried", .type("Log water", into: "shortcut.edit.name"), .tap("shortcut.test"), .show("shortcut.test.result")),
+        .start("shortcut-refused", with: ["-jarvis-owner-refuses"], .tab("Control"), .tap("control.connections"), .tap("connections.addShortcut"),
+               .type("Log water", into: "shortcut.edit.name"), .bar("Save"), .wait("settings.refused")),
     ]
 
     private static let model = "test-model-one"

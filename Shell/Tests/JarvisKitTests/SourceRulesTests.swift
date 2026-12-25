@@ -65,6 +65,25 @@ struct SourceRulesTests {
         #expect(own.isEmpty, "these also move with Reduce Motion on: \(own)")
     }
 
+    /// iOS asks for every change of an address in use (`SettingsChange.loosened`), and typed into
+    /// the settings each key would be one. The first keys can also name another computer.
+    @Test("the address of a server or a runner is not typed straight into the settings")
+    func addressesCountWhenTyped() throws {
+        let fields = try lines(matching: #"\$model\.settings\.(modelBaseURL|runnerBaseURL)"#)
+        #expect(fields.count == 2 && fields.allSatisfy { $0.text.hasPrefix("AddressField(") }, "\(fields)")
+    }
+
+    /// A sheet lies over the page that says why a change was refused.
+    @Test("a sheet with settings on it says why a change came to nothing, and a form closes only once its change counts")
+    func refusalsAreSeen() throws {
+        for file in ["Jarvis/Views/Setup/SetupPages.swift", "Jarvis/Views/ConnectionsView.swift"] {
+            #expect(try lines(matching: #"\.saysRefusedChanges\(\)"#).contains { $0.file == file }, "\(file) does not")
+        }
+        let form = try #require(try sources().first { $0.name == "Jarvis/Views/ConnectionsView.swift" }).lines.joined(separator: "\n")
+        let save = try #require(form.range(of: #"private func save\(\) \{[^}]*\}"#, options: .regularExpression))
+        #expect(!form[save].contains("dismiss()"), "iOS has not answered yet")
+    }
+
     /// iOS 27 gives a container's identifier to the buttons in it, in place of their own: the UI
     /// tests found no "ask.rulesReviewed" in the card "ask.settingsProblem", and Jarvis's own
     /// runner would not either. A container says first that its parts stay what they are
