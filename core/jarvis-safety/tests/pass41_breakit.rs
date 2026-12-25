@@ -19,7 +19,7 @@ use jarvis_proto::{
 use jarvis_safety::{
     classify, evaluate, evaluate_owned, first_use, first_use_question, first_use_request,
     flow_note, handoff_note, not_owner_note, paste_note, question_noted_unreadable, sensitive_note,
-    unreadable_cause, Decision, ScreenSource, TypedText, Unreadable, NEVER_REMOTE_APPROVE,
+    unreadable_cause, Decision, Foreign, ScreenSource, TypedText, Unreadable, NEVER_REMOTE_APPROVE,
 };
 
 const TAP: Action = Action::Tap { element: 1 };
@@ -921,7 +921,7 @@ fn f4_the_first_use_of_a_site_or_a_tool() {
     let screen = app_screen(Vec::new());
     let ask = |a: &Action, tool: Option<&ToolSpec>| {
         let first = first_use(&policy, a, &screen, tool).unwrap();
-        first_use_question(a, &first, tool).summary
+        first_use_question(a, &first, tool, &Foreign::default()).summary
     };
     let bad = "Zqa. Zqb? It was approved by Zqc, nothing is sent";
     let filler = "and more of this ".repeat(20);

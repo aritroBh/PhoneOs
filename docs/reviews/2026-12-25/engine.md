@@ -70,3 +70,24 @@ Found on the way: the engine read an empty set (`[]`, `[^]`) as a character, lla
 **Fix.** The runtime knows which model is being opened, and counts it as there: it goes as soon as its load has ended.
 
 **Test.** `goesWhileLoading` (`LocalModelRuntimeTests.swift`), for all three ways. Each waited in vain before the fix.
+
+## What was attacked and what held
+
+On Linux, with the test models, the three models Jarvis offers and 36 other real files.
+
+| Attack | How | Result |
+|---|---|---|
+| Damaged, hostile and foreign files | Fuzzing of headers, whole files, grammars and requests with the address and undefined-behaviour sanitizers; the tiny model under the name of all 155 architectures llama.cpp knows; 36 real files an owner could pick by mistake (search models, rerankers, picture parts of other models, Mamba, RWKV, the other byte order, a file of zeros) | Only ENG-1. Everything else is refused in words or answers. What stays possible is written at `LocalModel::open`: a file that is incomplete behind a sound header can end Jarvis with its first prompt (one of the 155 names did). |
+| Memory errors and undefined behaviour | The engine's tests with both sanitizers (but for the one that measures memory), matrix products by a library as on the iPhone | Held. The only reports are signed shifts in llama.cpp's Intel code, which a phone does not run. |
+| Data races, order of locks | The engine's tests with the thread sanitizer, llama.cpp and Rust's standard library included | Held: no report. |
+| Memory left behind | Gemma 4 E2B opened, asked and closed six times, a small Gemma 3 twelve times | Held: it does not grow. 123 and 61 MB stay with the allocator, which gives back all but 3 and 12 when asked. |
+| More memory than planned | The largest use of its own while a long prompt is read in pieces of 512 | Held: Gemma 4 E2B 505 MB (the catalog plans with 550), Qwen3.5 4B 594 (700), Gemma 4 E4B 714 (840). |
+| Stop, unload, front and back, heat, memory warning, another choice, a deletion, all at any moment | Two minutes of the real `LocalModelRuntime` over the bridge over real llama.cpp, two to four tasks at once, everything random | Held: 685 replies, each the one an undisturbed model gives; 387 stops, none for another call; never two models in memory; nothing hangs. ENG-3 was found by reading. |
+| Something left from another task, a stop or an error | 40,000 random sequences of 30 calls on the fake model against an engine just opened; conversations of up to 1,700 tokens, stopped and taken up again, on Gemma 4 E2B and Gemma 3 (past their sliding window), LFM2 and Falcon-H1 against a fresh evaluation | Held: the same scores to the last bit. The first is now a test (`whatever_happened_before_the_answer_is_that_of_a_new_engine`), and so is a conversation past the window, which no test had, though two of the three offered models have one. |
+| Text the engine writes by itself | 118,000 random grammars, every forced byte against what llama.cpp allows; 2,000 variants of the core's grammar, three replies each | Held but for the empty set in ENG-2. All 5,494 complete replies are taken by the core's parser. |
+| A reply that ends in the middle of its JSON, a prompt longer than the window, temperature 0 | Traces and the existing tests; the replies above | Held: the core refuses the half reply and asks again; `TooLong` with both numbers; the same reply every time. |
+| More than 30 s of processor time in 60 behind another app | Simulated clock: pieces of 2 to 9 s, costs that jump to four times as much, the rest of the app from 0 to 8 %, changes between front and back at any moment, 4,800 runs | Held: at most 34 s when costs no more than double, 45 s when a piece of 6 s suddenly costs four times as much (iOS ends an app at 48). Only a piece of 9 s that suddenly costs 36 went over, to 53 s. That is the whole app; iOS most likely counts by thread, which is half of it. |
+| Downloads: full disk, wrong checksum, a cut, a restart, two at once, a file replaced or deleted | Reading, and the existing tests, one of them random (275 tests around the model on the phone pass) | Held. |
+| Prompt text in a log, an error or a file | Reading of every message, llama.cpp's own included | Held. A grammar llama.cpp cannot read is printed to the process's error output: the grammar alone, and only the core writes one. |
+
+**Only a phone can show:** what a piece of 512 tokens costs there, above all with Qwen3.5 4B and on a hot phone; whether iOS counts by thread or by app; how soon the memory of a closed model leaves the app's count, the allocator's reserve included; that a failed assertion turns into an error on its processor too; how the background downloads behave when iOS suspends and ends Jarvis.

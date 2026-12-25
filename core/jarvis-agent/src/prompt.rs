@@ -672,6 +672,10 @@ const TOOL_DATA: &str = "data from";
 /// run does not drive it (its screen is not shown).
 pub(crate) const OWN_APP_STUB: &str =
     "Jarvis's own app is in front; its screen is not shown. Open the app the task needs (open_app or open_url) or press_home.";
+/// The note when the app that was open is on the owner's deny list: it was left for the Home
+/// Screen. Without it a model guesses what "it" in the task is.
+pub(crate) const LEFT_UNREAD_NOTE: &str =
+    "An app the owner keeps from you was open before the task came; it was left without reading it. If the task is about that app, use fail.";
 /// The note on an app the runner cannot identify: its screen is empty, and a model asked the
 /// owner five times what the app is called.
 pub(crate) const UNREADABLE_APP_NOTE: &str =

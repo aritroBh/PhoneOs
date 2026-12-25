@@ -511,6 +511,7 @@ public final class JarvisCoordinator: Sendable {
                 // [app catalog] apps `open_app` can name; never listed in a prompt.
                 catalog: selection == .demo ? [] : KnownApps.catalogApps,
                 agentBundleIds: agentBundleIds,
+                frontAppByChance: !entrance.meansFrontApp,
                 skill: skill,
                 adjustPolicy: { [maxLockedWaitOverrideMs, maxOwnerWaitMs] policy in
                     rules.apply(to: &policy)

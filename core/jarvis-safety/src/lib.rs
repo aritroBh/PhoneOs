@@ -52,6 +52,7 @@ mod drawn;
 mod evaluate;
 mod first_use;
 mod flow;
+mod foreign;
 mod gate;
 pub mod gestures;
 mod hit;
@@ -128,15 +129,15 @@ pub use evaluate::{
     first_use_request, flow_note, flow_note_fit, flow_note_in, flow_note_into, flow_note_kinds,
     flow_request, handoff_note, heading_like_name, in_alert, leaves_out, names_the_flow,
     not_owner_note, owner_gave_url, paste_note, presumed_submit, presumed_submit_owned,
-    question_noted, question_noted_unreadable, question_with, recipient_field_name,
-    return_question, return_question_noted, return_question_noted_unreadable, return_summary,
-    sensitive_note, shown_app_name, shown_place, strong_recipient_field_name, summarize,
-    summary_for, summary_with, unreadable_warning, verb_of, Decision, FlowRoom, ScreenSource,
-    ScreenTree, TypedText, FLOW_NAMES_BUDGET, INCOMPLETE_SCREEN_WARNING, MAX_SUMMARY_CHARS,
-    MAX_UNREADABLE_WARNING_CHARS, QUESTION_HEADINGS, QUESTION_KEYWORDS, QUESTION_MARKERS,
-    RECIPIENT_FIELD_HEADS, RECIPIENT_FIELD_NEGATIVES, RECIPIENT_FIELD_QUALIFIERS,
-    RECIPIENT_FIELD_STRONG_HEADS, RECIPIENT_FIELD_WEAK_HEADS, UNREADABLE_CONTROL_WARNING,
-    UNVERIFIED_SCREEN_WARNING,
+    question_beside, question_noted, question_noted_unreadable, question_with,
+    recipient_field_name, return_question, return_question_beside, return_question_noted,
+    return_question_noted_unreadable, return_summary, sensitive_note, shown_app_name, shown_place,
+    strong_recipient_field_name, summarize, summary_for, summary_with, unreadable_warning, verb_of,
+    Beside, Decision, FlowRoom, ScreenSource, ScreenTree, TypedText, FLOW_NAMES_BUDGET,
+    INCOMPLETE_SCREEN_WARNING, MAX_SUMMARY_CHARS, MAX_UNREADABLE_WARNING_CHARS, QUESTION_HEADINGS,
+    QUESTION_KEYWORDS, QUESTION_MARKERS, RECIPIENT_FIELD_HEADS, RECIPIENT_FIELD_NEGATIVES,
+    RECIPIENT_FIELD_QUALIFIERS, RECIPIENT_FIELD_STRONG_HEADS, RECIPIENT_FIELD_WEAK_HEADS,
+    UNREADABLE_CONTROL_WARNING, UNVERIFIED_SCREEN_WARNING,
 };
 pub use evaluate::{
     incomplete, planned_drag, planned_path, round3_question_notes, source_rule, switch_is_on,
@@ -155,6 +156,7 @@ pub use flow::{
     SYSTEM_ALERT, SYSTEM_BROWSER, UNIDENTIFIED_APP, UNREADABLE_SCREEN_PREFIX,
     UNREADABLE_SCREEN_SUFFIX,
 };
+pub use foreign::Foreign;
 pub use gate::{
     changes_incomplete_screen, changes_state, gate, gate_in, gate_on, gate_owned, Gate,
     NEVER_REMOTE_APPROVE, TRUSTED_ALLOWED,
