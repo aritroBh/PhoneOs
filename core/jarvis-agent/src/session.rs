@@ -154,7 +154,7 @@ use jarvis_safety::{
     in_alert, insert_control, is_launcher, is_spotlight, is_springboard, is_unidentified_app,
     label_names_denied_app, leaves_out, link_app, names_the_flow, not_owner_note, observed_places,
     paste_note, plain_app_name, point_is_clear, question_noted_unreadable, quoted_text, redact,
-    redact_screen, return_question_noted_unreadable, sanitize_screen_text,
+    redact_screen, refuses_system_alert, return_question_noted_unreadable, sanitize_screen_text,
     sanitize_screen_text_with_limit, search_names_denied_app, sensitive_note, tool_place,
     touches_screen, url_destination, verb_of, wait_level, widget_names_denied_app, Budget,
     BudgetVerdict, Confinement, Covered, CoveredBy, Decision, FirstUse, FlowContext, FlowRoom,
@@ -788,6 +788,9 @@ pub struct Session {
     /// The owner said yes to the last step, and nobody knows what came of it (a lock, a runner
     /// that never answered): a sheet that shows next is what they were asked about.
     sheet_expected: bool,
+    /// REAL-7: something a system alert said may have gone on in this task
+    /// ([`Session::passes_an_alert_on`]): from now on it is a source for a launch too.
+    alert_used: bool,
     /// The current wait for the owner so far (forward time only), and the clock reading it was
     /// last advanced to.
     owner_wait_ms: u64,
@@ -1026,6 +1029,7 @@ impl Session {
             told_filled: BTreeSet::new(),
             closed_sheets: BTreeSet::new(),
             sheet_expected: false,
+            alert_used: false,
             owner_wait_ms: 0,
             owner_last_ms: 0,
         }
@@ -2062,6 +2066,13 @@ impl Session {
                 }
             }
         };
+        // REAL-7: after a no to a button of a system alert the one that refuses is left.
+        let result = match self.refusing_button() {
+            Some(refuse) if !self.refuses_alert(action) => {
+                Cow::Owned(prompt::alert_declined(&refuse))
+            }
+            _ => Cow::Borrowed(result),
+        };
         self.history
             .push(described, result, source == Source::Replay);
         self.log_step(action, false);
@@ -2977,6 +2988,10 @@ impl Session {
             }
             _ => RiskCategory::None,
         };
+        if pending.refuses {
+            // It leaves everything as it was, so it makes up for no decline.
+            return Weight::Moved;
+        }
         weight(&pending.action, &pending.before, expect_change, tool_risk)
     }
 
@@ -5366,6 +5381,7 @@ impl Session {
                 Decision::Confirm(request) => Some(request.category),
                 Decision::Allow | Decision::Deny(_) => None,
             },
+            refuses: self.refuses_alert(&gate),
             unanswered: false,
             secret: self
                 .sign_in_of(&gate)
@@ -5585,6 +5601,14 @@ impl Session {
         if !flow_checked(gate) {
             return Ok(None);
         }
+        // REAL-7: the button of a system alert that only refuses passes nothing on. What was
+        // read could reach whoever asked only through what they get, and they get nothing: it
+        // is as if nobody had answered. So it is not asked about, nor refused after the owner
+        // said no to this flow or to the alert's other button. Every other input into the
+        // alert keeps the rules below.
+        if self.refuses_alert(gate) {
+            return Ok(None);
+        }
         let (mut own, self_source) = self.flow_targets(gate, tool, home);
         if self.replay_exempt(source, &own) {
             return Ok(None);
@@ -5658,6 +5682,19 @@ impl Session {
                 sources: unallowed(t, InputKind::Observe, false),
             }))
             .collect();
+        // REAL-7: an app that is opened, from the home screen or by name, is not asked about
+        // because of a system alert alone. The alert is the launcher's too, and was covered by
+        // the rule above until it became a place of its own (so that a question names it). The
+        // app learns that it was opened, and nothing of what the alert said, as long as nothing
+        // of it can have gone on before ([`Self::passes_an_alert_on`]: another button of it was
+        // pressed, or something was typed since). It stays a source for every input into the
+        // app, the first tap there included: an alert can show a code. With another source the
+        // question comes in any case, and names the alert as well.
+        let opens = launch || matches!(gate, Action::OpenApp { .. });
+        let alert_alone = |d: &Dest| d.sources.iter().all(|c| *c == FlowContext::SystemAlert);
+        if opens && !self.alert_used && per.iter().all(alert_alone) {
+            return Ok(None);
+        }
         let recent = |v: &mut Vec<FlowContext>| {
             v.sort_by(|a, b| {
                 self.confine
@@ -5778,6 +5815,40 @@ impl Session {
             note,
             only,
         }))
+    }
+
+    /// REAL-7: whether `gate` presses the button of a system alert that only refuses. Only by
+    /// the typed tree: runner text can be forged.
+    fn refuses_alert(&self, gate: &Action) -> bool {
+        self.here == FlowContext::SystemAlert
+            && self.current.source == ScreenSource::Typed
+            && refuses_system_alert(gate, &self.current.screen, Some(&self.tree()))
+    }
+
+    /// The button of the system alert in front that only refuses, as it is called.
+    fn refusing_button(&self) -> Option<String> {
+        let mut listed = self.current.safe.elements.iter();
+        let button = listed.find(|e| self.refuses_alert(&Action::Tap { element: e.index }))?;
+        Some(clean(&button.label, 40))
+    }
+
+    /// REAL-7: whether something a system alert said in this task may go on with the step
+    /// `pending`: it presses another button of one than the one that refuses, or it holds
+    /// words of the model's (typed, in a link, for a tool) after one was read.
+    fn passes_an_alert_on(&self, pending: &Pending) -> bool {
+        let words = matches!(
+            pending.gate,
+            Action::Type { .. } | Action::OpenUrl { .. } | Action::CallTool { .. }
+        );
+        let on_it = self.here == FlowContext::SystemAlert
+            && !pending.refuses
+            && InputKind::of(&pending.gate, &self.current.screen) != InputKind::Observe;
+        let was_read = || {
+            self.confine
+                .read_set()
+                .any(|c| *c == FlowContext::SystemAlert)
+        };
+        on_it || (words && was_read())
     }
 
     /// Seventeenth review: where `gate`'s input goes, and whether the destination's own
@@ -6034,6 +6105,7 @@ impl Session {
         if pending.check.is_some() || pending.clear.is_some() {
             self.in_field = None;
         }
+        self.alert_used |= self.passes_an_alert_on(&pending);
         // Sixteenth review (Rule P): Copy or Cut here puts this context on the clipboard; a
         // later Paste names it (and Rule T counts it as a source of the paste).
         // Nineteenth review: the selection may be in any place on the screen (a page's text

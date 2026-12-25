@@ -145,6 +145,10 @@ pub(super) const TABLE: Language = Language {
              hledat|domů|obchodní podmínky|ochrana soukromí",
         ),
         (
+            Refuses,
+            "zrušit|storno|nepovolovat|teď ne|nyní ne|později|zavřít",
+        ),
+        (
             SecretField,
             "heslo|přístupový kód|ověřovací kód|bezpečnostní kód|jednorázový kód|\
              potvrzovací kód|číslo karty|datum konce platnosti|datum vypršení platnosti|\

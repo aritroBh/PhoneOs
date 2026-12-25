@@ -420,6 +420,7 @@ fn typing(before: CompactScreen, into: Option<u32>, text: &str) -> Pending {
         around: routine::nothing_around(),
         settle_looked: false,
         asked: None,
+        refuses: false,
         unanswered: false,
         secret: None,
         sheet: None,

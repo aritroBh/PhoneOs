@@ -5,7 +5,9 @@
 //! module. What is read here can only **add**: a category to the control that is pressed, a
 //! signal to the screen around it, the meaning of a field's name. Nothing here lowers a
 //! category, takes away the `Unverified` that a label in another language carries (it keeps
-//! the question on the phone) or excuses a control the English reading asks about. Where a
+//! the question on the phone) or excuses a control the English reading asks about. The one
+//! exception is no label an app or a page can write: the button of an alert of the system
+//! that only refuses ([`Says::Refuses`]). Where a
 //! word of these tables makes a reading riskier, the gate carries what the English tables
 //! alone say beside it ([`crate::classify::without_foreign`]), so that a denial of that still
 //! refuses. The exemptions of these tables ([`Says::Harmless`]) swallow matches of these
@@ -176,6 +178,12 @@ pub(crate) enum Says {
     /// Plain navigation, as the whole label ("Abbrechen"). It only keeps such a control out
     /// of what these tables add on a checkout screen; the English reading does not see it.
     Leaves,
+    /// Refuses or puts off what an alert asks, as the whole label ("Nicht erlauben",
+    /// "Abbrechen"): the words of R4's plain dismissals ([`refuses`]). Read on an alert of the
+    /// system alone, where it is the one meaning of these tables that takes a question away
+    /// (REAL-7, `crate::evaluate::refuses_system_alert`). A word that also turns something off
+    /// is not among them (Turkish "Kapat", Thai "ปิด", Hindi "बंद करें", Chinese "关闭").
+    Refuses,
     /// Names a field that holds a password, a code or a card detail.
     SecretField,
     /// Names a field whose Return sends (`SendMessage`) or publishes (`PublicPost`).
@@ -1292,6 +1300,12 @@ pub(crate) fn copies(label: &str, toks: &[String]) -> bool {
     any_in(label, toks, |h| h.says == Says::Copies && h.whole)
 }
 
+/// Whether `label` (its [`tokens`] are `toks`) refuses or puts off, as a whole, what an alert
+/// asks ([`Says::Refuses`]).
+pub(crate) fn refuses(label: &str, toks: &[String]) -> bool {
+    any_in(label, toks, |h| h.says == Says::Refuses && h.whole)
+}
+
 /// Whether `label` (its [`tokens`] are `toks`) names a slide-to-act control.
 pub(crate) fn slides(label: &str, toks: &[String]) -> bool {
     let slides = any_in(label, toks, |h| h.says == Says::Slides);
@@ -1584,6 +1598,61 @@ mod tests {
             n += 1;
         }
         assert!(n > 12_000, "{n}");
+    }
+
+    /// REAL-7: the words that take a question away on an alert of the system. Every language has
+    /// them, each is one of its words that leave or do nothing, and no other language's table
+    /// nor the English ones know it as anything else.
+    #[test]
+    fn a_word_that_refuses_does_nothing_in_any_language() {
+        use crate::phrases::{match_label_read, ACTION_PHRASES, SETTINGS_ACTION_PHRASES};
+        for l in LANGUAGES {
+            let row = |of: Says| entries().filter(move |(x, s, _)| x.code == l.code && *s == of);
+            let known: BTreeSet<&str> = row(Says::Leaves)
+                .chain(row(Says::Harmless))
+                .map(|(_, _, e)| e)
+                .collect();
+            assert!(row(Says::Refuses).count() >= 4, "{}", l.code);
+            for (_, _, e) in row(Says::Refuses) {
+                let what = format!("{} {e:?}", l.code);
+                assert!(known.contains(e), "{what}: a new word");
+                for label in [
+                    e.trim_start_matches('!').to_owned(),
+                    capitalised(e.trim_start_matches('!'), true),
+                ] {
+                    let toks = tokens(&label);
+                    assert!(refuses(&label, &toks), "{what}");
+                    let own = own_words(&label, &toks, "com.apple.springboard");
+                    assert_eq!(own.category, RiskCategory::None, "{what}");
+                    // (A yes may stand in it: "erlauben" in "nicht erlauben".)
+                    readings(&label, &toks, |hits| {
+                        for h in hits.iter().filter(|h| h.whole) {
+                            let harmless = [Says::Leaves, Says::Harmless, Says::Refuses];
+                            assert!(harmless.contains(&h.says), "{what}: {:?}", h.says);
+                        }
+                    });
+                    let english = [ACTION_PHRASES, SETTINGS_ACTION_PHRASES];
+                    let english = match_label_read(&label, &english);
+                    assert_eq!(english.category, RiskCategory::None, "{what}");
+                    assert!(!english.generic, "{what}");
+                }
+            }
+        }
+        // Words that turn something off as well, a yes, and one of the words among others.
+        for label in [
+            "Kapat",
+            "ปิด",
+            "बंद करें",
+            "关闭",
+            "Ausschalten",
+            "Erlauben",
+            "Autoriser",
+            "許可",
+            "Nicht erlauben und löschen",
+            "Später senden",
+        ] {
+            assert!(!refuses(label, &tokens(label)), "{label}");
+        }
     }
 
     /// What the tables take in memory once built, for the documentation's number.

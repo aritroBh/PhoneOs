@@ -185,6 +185,7 @@ pub(super) const TABLE: Language = Language {
              saltar|editar|cambiar|más información|saber más|ayuda|detalles|menú|buscar|\
              inicio|términos|política de privacidad",
         ),
+        (Refuses, "cancelar|no permitir|ahora no|más tarde|cerrar"),
         (
             SecretField,
             "contraseña|clave|clave de acceso|código de verificación|código de seguridad|\

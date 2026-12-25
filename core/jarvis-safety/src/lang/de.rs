@@ -167,6 +167,10 @@ pub(super) const TABLE: Language = Language {
              suche|startseite|überspringen|datenschutzerklärung",
         ),
         (
+            Refuses,
+            "abbrechen|nicht erlauben|nicht zulassen|nicht jetzt|später|schließen|schliessen",
+        ),
+        (
             SecretField,
             "passwort|kennwort|geheimzahl|bestätigungscode|verifizierungscode|\
              sicherheitscode|einmalcode|einmalpasswort|kartennummer|kreditkartennummer|\

@@ -121,6 +121,9 @@ pub(crate) struct Pending {
     /// how a step of unknown result is recognised when it is tried again
     /// (`crate::evidence`).
     pub asked: Option<jarvis_proto::RiskCategory>,
+    /// REAL-7: it presses the button of a system alert that only refuses
+    /// (`jarvis_safety::refuses_system_alert`).
+    pub refuses: bool,
     /// A command of this step was sent and what became of it is not known
     /// (`RunnerFailure::Unanswered`): the next screen is all there is to go by.
     pub unanswered: bool,

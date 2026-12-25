@@ -1077,3 +1077,255 @@ fn a_step_left_out_without_a_question_is_judged_alike() {
         judge(&p.says_done(), &format!("another app: {label}"));
     }
 }
+
+// ---- REAL-7: the button of a system alert that only refuses ------------------------------
+
+impl Phone1 {
+    /// The phone shows `screen` after the model waited.
+    fn then_shows(&mut self, screen: &Screen) -> String {
+        let wait = self.model(r#"{"action":"wait","ms":1000}"#);
+        assert!(matches!(wait, Effect::Act(_)), "{wait:?}");
+        self.comes(screen)
+    }
+
+    /// The phone shows `screen` after the step that was sent: what the model is told.
+    fn comes(&mut self, screen: &Screen) -> String {
+        let looks = self.step(Event::ActResult(RunnerResult::ok()));
+        assert_eq!(looks, Effect::Observe { screenshot: false });
+        match self.shows(screen) {
+            Effect::Infer(r) => r.user,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The model taps `label` on `screen` (the one in front).
+    fn taps(&mut self, screen: &Screen, label: &str) -> Effect {
+        self.model(&tap(screen, label))
+    }
+}
+
+/// A page of Reminders with nothing but the owner's own words.
+fn reminders() -> Screen {
+    let mut s = page("My Lists", rows(&["Groceries", "Button:Add List"]));
+    s.app_bundle_id = "com.apple.reminders".into();
+    s.app_name = Some("Reminders".into());
+    s
+}
+
+fn sent_to(effect: &Effect, screen: &Screen, label: &str) {
+    let Effect::Act(cmd) = effect else {
+        panic!("not sent: {effect:?}")
+    };
+    let frame = the_one(screen, &Role::Button, label).frame;
+    assert!(frame.contains(point_of(cmd).unwrap()), "{cmd:?}");
+}
+
+fn asked_about_the_alert(effect: &Effect) -> &ConfirmRequest {
+    match effect {
+        Effect::Confirm(q) => {
+            assert!(q.phone_only, "{q:?}");
+            q
+        }
+        other => panic!("nobody was asked: {other:?}"),
+    }
+}
+
+const NO: &str = "Don\u{2019}t Allow";
+/// (No known app of these tests: a question names it by its bundle id.)
+const READ_REMINDERS: &str = "Jarvis has read com.apple.reminders";
+
+/// The run on the phone: "Continue", a no, "Don't Allow", and the task was over.
+#[test]
+fn after_a_no_to_a_permission_the_alert_can_be_refused_and_the_task_goes_on() {
+    let alert = recorded("alert-reminders-contacts");
+    let mut p = Phone1::new(config(), "Put milk on my list");
+    assert!(matches!(p.shows(&reminders()), Effect::Infer(_)));
+    p.then_shows(&alert);
+    let question = p.taps(&alert, "Continue");
+    let q = asked_about_the_alert(&question);
+    assert_eq!(q.category, RiskCategory::SystemSetting);
+    assert!(q.summary.contains(READ_REMINDERS), "{q:?}");
+    let Effect::Infer(told) = p.step(Event::phone_decision(false)) else {
+        panic!("the task goes on")
+    };
+    // The model is told which button is left.
+    let told = told.user.replace('\u{2019}', "'");
+    assert!(told.contains("You may tap \"Don't Allow\""), "{told}");
+    // (After an answer Jarvis looks once more before it does anything.)
+    let looks = p.taps(&alert, NO);
+    assert_eq!(looks, Effect::Observe { screenshot: false });
+    sent_to(&p.shows(&alert), &alert, NO);
+    p.comes(&reminders());
+    // To refuse is no deed: what the owner said no to has still not been done.
+    let outcome = p.says_done();
+    assert_eq!(outcome.status, OutcomeStatus::Blocked, "{outcome:?}");
+    assert!(outcome.summary.contains("the owner declined"));
+}
+
+/// What was read in the app behind it is no reason to ask about that button either; every
+/// other input into the alert is asked about as before, and a no to it holds.
+#[test]
+fn only_the_refusing_button_of_a_system_alert_is_pressed_unasked() {
+    for (name, others) in [
+        ("alert-reminders-contacts", ["Continue"].as_slice()),
+        (
+            "alert-calendar-location",
+            ["Allow Once", "Allow While Using App"].as_slice(),
+        ),
+    ] {
+        let alert = recorded(name);
+        let up = || {
+            let mut p = Phone1::new(config(), "Put milk on my list");
+            assert!(matches!(p.shows(&reminders()), Effect::Infer(_)));
+            p.then_shows(&alert);
+            p
+        };
+        sent_to(&up().taps(&alert, NO), &alert, NO);
+        for label in others {
+            let mut p = up();
+            let question = p.taps(&alert, label);
+            asked_about_the_alert(&question);
+            let told = p.step(Event::phone_decision(false));
+            assert!(matches!(told, Effect::Infer(_)), "{told:?}");
+            // Asked again it ends the task, as before.
+            let over = p.taps(&alert, label);
+            let Effect::Finished(outcome) = over else {
+                panic!("{over:?}")
+            };
+            assert_eq!(outcome.status, OutcomeStatus::Blocked, "{outcome:?}");
+        }
+        // Another gesture on the same button.
+        let button = index_of(&alert, NO);
+        let press = format!(r#"{{"action":"long_press","element":{button}}}"#);
+        asked_about_the_alert(&up().model(&press));
+    }
+}
+
+/// The app's own alert is no alert of the system: its words are the app's, and Rule T holds.
+#[test]
+fn the_refusing_button_of_an_apps_own_alert_keeps_the_rules() {
+    let alert = UiNode::new(Role::Alert, rect(60.0, 330.0, 273.0, 200.0))
+        .with_label("Allow Shop to use your contacts?")
+        .with_children(vec![
+            text(
+                "Allow Shop to use your contacts?",
+                rect(70.0, 340.0, 253.0, 40.0),
+            ),
+            node(Role::Button, "Don't Allow", rect(70.0, 460.0, 120.0, 44.0)),
+            node(Role::Button, "Allow", rect(200.0, 460.0, 120.0, 44.0)),
+        ]);
+    let shop = and(&page("Shop", rows(&["Welcome"])), alert);
+    let mut p = Phone1::new(config(), "Put milk on my list");
+    assert!(matches!(p.shows(&reminders()), Effect::Infer(_)));
+    p.then_shows(&shop);
+    let question = p.taps(&shop, "Don't Allow");
+    let q = asked_about_the_alert(&question);
+    assert!(q.flow_only && q.summary.contains(READ_REMINDERS));
+}
+
+/// An alert that was only refused is no reason to ask when an app is opened. What the alert
+/// said may go into the app with the first input there, which is asked about.
+#[test]
+fn opening_an_app_is_not_asked_about_because_of_an_alert_that_was_refused() {
+    let alert = recorded("alert-calendar-location");
+    let settings = page("Settings", rows(&["Button:General", "Button:Camera"]));
+    let settings = Screen {
+        app_bundle_id: "com.apple.Preferences".into(),
+        app_name: Some("Settings".into()),
+        ..settings
+    };
+    let open = r#"{"action":"open_app","app":"Settings"}"#;
+    for by_name in [false, true] {
+        let mut p = Phone1::new(config(), "What does Settings say about the camera?");
+        assert!(matches!(p.shows(&alert), Effect::Infer(_)));
+        sent_to(&p.taps(&alert, NO), &alert, NO);
+        p.comes(&home_screen());
+        let opened = match by_name {
+            true => p.model(open),
+            false => p.taps(&home_screen(), "Settings"),
+        };
+        assert!(matches!(opened, Effect::Act(_)), "{opened:?}");
+        p.comes(&settings);
+        let question = p.taps(&settings, "Camera");
+        let q = asked_about_the_alert(&question);
+        assert!(q.flow_only, "{q:?}");
+        assert!(
+            q.summary.contains("Jarvis has read a system alert"),
+            "{q:?}"
+        );
+    }
+    // Another button of it was pressed.
+    let mut p = Phone1::new(config(), "What does Settings say about the camera?");
+    assert!(matches!(p.shows(&alert), Effect::Infer(_)));
+    let question = p.taps(&alert, "Allow Once");
+    p.says_yes(question);
+    let sent = p.looks(&alert);
+    sent_to(&sent, &alert, "Allow Once");
+    p.comes(&home_screen());
+    let question = p.taps(&home_screen(), "Settings");
+    let q = asked_about_the_alert(&question);
+    assert!(
+        q.summary.contains("Jarvis has read a system alert"),
+        "{q:?}"
+    );
+    // Something else was read: the question comes, and names the alert too.
+    let mut p = Phone1::new(config(), "What does Settings say about the camera?");
+    assert!(matches!(p.shows(&reminders()), Effect::Infer(_)));
+    p.then_shows(&alert);
+    sent_to(&p.taps(&alert, NO), &alert, NO);
+    p.comes(&home_screen());
+    let question = p.taps(&home_screen(), "Settings");
+    let q = asked_about_the_alert(&question);
+    assert!(q.summary.contains("a system alert"), "{q:?}");
+    assert!(q.summary.contains("com.apple.reminders"), "{q:?}");
+}
+
+/// Words typed after an alert was read may be the alert's (it can show a code), and a search
+/// on the home screen goes on into the app that is opened from it.
+#[test]
+fn opening_an_app_after_a_typing_is_asked_about_because_of_an_alert() {
+    let alert = recorded("alert-calendar-location");
+    let home = |typed: Option<&str>, focused: bool| {
+        let mut field = node(Role::SearchField, "Search", rect(16.0, 400.0, 361.0, 40.0));
+        field.focused = focused;
+        field.value = typed.map(str::to_owned);
+        and(&home_screen(), field)
+    };
+    for typing in [false, true] {
+        let mut p = Phone1::new(config(), "What does Settings say about the camera?");
+        assert!(matches!(p.shows(&alert), Effect::Infer(_)));
+        sent_to(&p.taps(&alert, NO), &alert, NO);
+        p.comes(&home(None, false));
+        let mut shown = home(None, false);
+        if typing {
+            let field = index_of(&shown, "Search");
+            let mut effect = p.model(&format!(
+                r#"{{"action":"type","element":{field},"text":"camera","submit":false}}"#
+            ));
+            // The tap into the field, then the text, with a look after each.
+            let mut typed = false;
+            loop {
+                effect = match effect {
+                    Effect::Act(cmd) => {
+                        typed |= matches!(cmd, RunnerCommand::TypeText { .. });
+                        p.step(Event::ActResult(RunnerResult::ok()))
+                    }
+                    Effect::Observe { .. } => p.shows(&home(typed.then_some("camera"), true)),
+                    Effect::Confirm(_) => p.step(Event::phone_decision(true)),
+                    Effect::Infer(_) => break,
+                    other => panic!("{other:?}"),
+                };
+            }
+            assert!(typed);
+            shown = home(Some("camera"), true);
+        }
+        let opened = p.taps(&shown, "Settings");
+        match typing {
+            false => assert!(matches!(opened, Effect::Act(_)), "{opened:?}"),
+            true => {
+                let q = asked_about_the_alert(&opened);
+                assert!(q.summary.contains("a system alert"), "{q:?}");
+            }
+        }
+    }
+}

@@ -131,6 +131,10 @@ pub(super) const TABLE: Language = Language {
              detail|rincian|cari|beranda|syarat dan ketentuan|kebijakan privasi",
         ),
         (
+            Refuses,
+            "batal|batalkan|jangan izinkan|tidak sekarang|nanti|tutup",
+        ),
+        (
             SecretField,
             "kata sandi|sandi|kode sandi|kode verifikasi|kode keamanan|kode otp|\
              kode konfirmasi|nomor kartu|tanggal kedaluwarsa|masa berlaku|kunci pemulihan",

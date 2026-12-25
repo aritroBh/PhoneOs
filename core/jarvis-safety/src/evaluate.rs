@@ -2257,6 +2257,14 @@ pub fn evaluate_sheeted(
         unclear = true;
         forced = true;
     }
+    // REAL-7: the button of a system alert that only refuses. What the rules above say of it
+    // comes from words they cannot read or from what was typed elsewhere before.
+    if source == ScreenSource::Typed && !unreadable && refuses_system_alert(action, screen, tree) {
+        category = RiskCategory::None;
+        carried = vec![category];
+        unclear = false;
+        forced = false;
+    }
     let source_rule = source_rule(action, screen, source);
     let incomplete = incomplete(screen, source);
     // Review pass 30 (M1): on a screen not read completely, a denied category may be in what
@@ -3140,21 +3148,64 @@ fn alert_of(
     texts.dedup();
     let all = texts.join(" ").to_lowercase().replace('\u{2019}', "'");
     let permission = PERMISSION_SHAPES.iter().any(|p| all.contains(p));
-    let label: String = crate::text::tokens(&target.label.replace('\u{2019}', "'")).join(" ");
-    let whole = target
-        .label
-        .trim()
-        .trim_matches(|c: char| c.is_ascii_punctuation() && c != '\'')
-        .to_lowercase()
-        .replace('\u{2019}', "'");
-    let dismiss = ALERT_DISMISS_LABELS.contains(&whole.as_str())
-        || ALERT_DISMISS_LABELS.contains(&label.as_str());
+    let dismiss = dismisses(&target.label);
     Some(AlertTap {
         title: texts.into_iter().next().unwrap_or_default(),
         permission,
         foreign_permission: !permission && crate::lang::asks_permission(&all),
         dismiss,
     })
+}
+
+/// Whether a button of this name only dismisses its alert ([`ALERT_DISMISS_LABELS`]).
+fn dismisses(label: &str) -> bool {
+    let toks: String = crate::text::tokens(&label.replace('\u{2019}', "'")).join(" ");
+    let whole = label
+        .trim()
+        .trim_matches(|c: char| c.is_ascii_punctuation() && c != '\'')
+        .to_lowercase()
+        .replace('\u{2019}', "'");
+    ALERT_DISMISS_LABELS.contains(&whole.as_str()) || ALERT_DISMISS_LABELS.contains(&toks.as_str())
+}
+
+/// REAL-7 (review of 25 December 2026): whether `action` taps the button of an alert of the
+/// system that only refuses or puts off what it asks: "Don't Allow", "Cancel", "Not Now"
+/// ([`ALERT_DISMISS_LABELS`]), or one of these in a language of [`crate::lang`].
+///
+/// Such a button can always be pressed: the gate asks nothing about it, and Rule T neither
+/// (the session's `flow_for`). It leaves everything as it was: nothing is allowed, sent,
+/// bought or changed by it, and whoever asked learns only that they did not get it, which is
+/// also what they have while nobody answers. While the alert is up nothing else can be done on
+/// the phone, so to refuse this press too would end the task, or leave the owner with "Allow".
+///
+/// Why the words of other languages may take a question away here and nowhere else: these
+/// buttons are the system's own. It is an alert (by the raw tree: not a sheet, not a banner)
+/// that SpringBoard shows. An app or a site has its name and its reason in it, never the
+/// words of a button. In an app's own alert these words stay English, as in R4.
+pub fn refuses_system_alert(
+    action: &Action,
+    screen: &CompactScreen,
+    tree: Option<&ScreenTree<'_>>,
+) -> bool {
+    let Action::Tap { element } = action else {
+        return false;
+    };
+    let (Some(target), Some(tree)) = (screen.get(*element), tree) else {
+        return false;
+    };
+    let in_an_alert = || {
+        tree.ancestors(target)
+            .into_iter()
+            .any(|a| crate::hit::raw_node(tree, a).is_some_and(|n| n.role == Role::Alert))
+    };
+    let refuses = || {
+        let label = &target.label;
+        dismisses(label) || crate::lang::refuses(label, &crate::text::tokens(label))
+    };
+    target.role == Role::Button
+        && crate::app::is_springboard(&screen.app_bundle_id)
+        && in_an_alert()
+        && refuses()
 }
 
 /// Fifteenth review (R4b): whether the control `action` presses is inside an alert, a

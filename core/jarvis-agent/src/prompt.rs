@@ -635,6 +635,13 @@ pub(crate) const RESULT_OWN_APP: &str =
 /// this place.
 pub(crate) const RESULT_FLOW_DECLINED: &str =
     "not done: the owner did not allow what you read elsewhere in this task to reach this place. Do not act here again; use fail or ask the owner";
+/// REAL-7: the owner declined another button of an alert of the system. The alert stays up, and
+/// `refuse`, its button that only refuses, is pressed without a question.
+pub(crate) fn alert_declined(refuse: &str) -> String {
+    format!(
+        "not done: the owner declined. You may tap \"{refuse}\" to close the alert (nobody is asked about that) and go on without it. Do not get it another way; or use fail"
+    )
+}
 /// Review pass 41: an input whose flow question cannot name every place it covers is not asked.
 pub(crate) const RESULT_FLOW_UNNAMED: &str =
     "not done: one question to the owner cannot name every place what you read could reach from here. Do not act here again; use another app or fail";

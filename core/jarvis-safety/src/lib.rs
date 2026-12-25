@@ -137,8 +137,8 @@ pub use evaluate::{
     UNVERIFIED_SCREEN_WARNING,
 };
 pub use evaluate::{
-    incomplete, planned_drag, planned_path, round3_question_notes, source_rule,
-    EMERGENCY_CALL_NOTE, ROW_ACTIONS_NOTE, ROW_SWIPE_NOTE,
+    incomplete, planned_drag, planned_path, refuses_system_alert, round3_question_notes,
+    source_rule, EMERGENCY_CALL_NOTE, ROW_ACTIONS_NOTE, ROW_SWIPE_NOTE,
 };
 pub use first_use::{first_use, first_use_question, link_app, FirstUse};
 pub use flow::{
