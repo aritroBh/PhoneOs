@@ -25,8 +25,10 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     env:
-      # What every Arm machine of GitHub has; it brings dotprod and i8mm, like the iPhone.
-      RUSTFLAGS: -C target-cpu=neoverse-n2
+      # This machine's processor, which has dotprod and i8mm like the iPhone's; the machines
+      # that run the tasks are of the same kind. (llama-cpp-sys-2 hands any other name to the
+      # compiler as an architecture, which it is not on Arm.)
+      RUSTFLAGS: -C target-cpu=native
     outputs:
       plan: ${{ steps.plan.outputs.plan }}
     steps:
@@ -35,6 +37,7 @@ jobs:
         run: echo "plan=$(jq -c . tools/prompt-eval/plan.json)" >> "$GITHUB_OUTPUT"
       - working-directory: core
         run: |
+          lscpu | grep -E "Model name|^CPU\(s\)"
           rustup show
           cargo build -q --release -p jarvis-sim --features jarvis-llm/llama
           mkdir -p ../bin && cp target/release/jarvis-sim ../bin/
@@ -65,6 +68,7 @@ jobs:
           path: bin
       - run: |
           chmod +x bin/*
+          lscpu | grep -E "Model name|^CPU\(s\)"
           BIN=$PWD/bin tools/prompt-eval/run.sh out "${{ matrix.model.model }}" "${{ matrix.model.weights }}" \
             "${{ matrix.model.template }}" "${{ matrix.way.way }}" "${{ matrix.way.flags }}" \
             "${{ matrix.run.run }}" "${{ matrix.run.temperature }}" "${{ matrix.run.seed }}"
