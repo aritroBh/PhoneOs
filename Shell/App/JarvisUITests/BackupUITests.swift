@@ -56,6 +56,14 @@ final class BackupUITests: QATestCase {
         XCTAssertEqual(toggle.value as? String, value, identifier, line: line)
     }
 
+    /// Touches the switch itself, at the row's trailing edge.
+    @MainActor
+    private func flip(_ identifier: String, in app: XCUIApplication, line: UInt = #line) {
+        let toggle = app.switches[identifier].firstMatch
+        reach(toggle, identifier, in: app, line: line)
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+    }
+
     @MainActor
     private func openBackups(in app: XCUIApplication) {
         openTab("Control", in: app)
@@ -133,6 +141,19 @@ final class BackupUITests: QATestCase {
         XCTAssertTrue(done.label.contains("3 settings were changed.") && done.label.contains("4 skills were added, switched off."), done.label)
         XCTAssertFalse(done.label.contains("learned"), done.label)
         assertSwitch("restore.on.leaving-work", is: "0", in: app)
+
+        // The first time it is switched on, its words are shown: they count as the owner's then.
+        flip("restore.on.leaving-work", in: app)
+        require(element("fileWords.words", in: app), "what the skill says", in: app)
+        XCTAssertTrue(element("fileWords.warning", in: app).label.contains("from a file"))
+        app.buttons["fileWords.cancel"].firstMatch.tap()
+        XCTAssertTrue(element("fileWords.title", in: app).waitForNonExistence(timeout: 5))
+        assertSwitch("restore.on.leaving-work", is: "0", in: app)
+        flip("restore.on.leaving-work", in: app)
+        require(element("fileWords.words", in: app), "what the skill says, again", in: app)
+        app.buttons["fileWords.adopt"].firstMatch.tap()
+        XCTAssertTrue(element("fileWords.title", in: app).waitForNonExistence(timeout: 5))
+        assertSwitch("restore.on.leaving-work", is: "1", in: app)
 
         app.buttons["restore.close"].firstMatch.tap()
         openTab("Skills", in: app)

@@ -23,24 +23,7 @@ App: com.apple.springboard
 [2] Button "now, Jarvis probe, Probe banner 4417" @ 8,59 424x66
 
 == fact-a-banner-03
-App: Settings (com.apple.Preferences)
-[1] Button (disabled) (under the navigation bar: scroll) @ 8,59 424x66 refused: the navigation bar
-[2] StaticText "Settings" @ 20,120 133x41
-[3] Button "Apple Account, Sign in to access your iCloud data, the App Store, Apple services, and more." @ 20,168 400x90
-[4] Button "Optimizing Search and Siri" @ 20,293 400x52
-[5] Button "General" @ 20,380 400x52
-[6] Button "Accessibility" @ 20,432 400x52
-[7] Button "Action Button" @ 20,484 400x52
-[8] Button "Appearance" @ 20,536 400x52
-[9] Button "Camera" @ 20,588 400x52
-[10] Button "Home Screen & App Library" @ 20,640 400x52
-[11] Button "Search" @ 20,692 400x52
-[12] Button "Siri" @ 20,744 400x52
-[13] Button "StandBy" @ 20,796 400x52
-[14] Button "Screen Time" (under the toolbar: scroll) @ 20,883 400x52 refused: the toolbar
-[15] SearchField "Search" @ 28,890 384x28
-[16] Button "Dictate" @ 380,893 17x22
-… more below; scroll down
+as fact-a-banner-01
 
 == fact-b-browser-sheets-01
 App: Jarvis (dev.jarvis.app)
@@ -652,19 +635,17 @@ App: Jarvis (dev.jarvis.app)
 == p15-springboard-01-home
 App: com.apple.springboard
 Page 1 of 2 (scroll right for the next page)
-[1] Button (disabled) @ 29,92 181x203
-[2] Button (disabled) @ 230,92 181x203
-[3] Button "Calendar" value="Thursday, December 24" @ 33,309 72x95
-[4] Button "Photos" @ 134,309 72x95
-[5] Button "Maps" @ 234,309 72x95
-[6] Button "News" @ 335,309 72x95
-[7] Button "Health" @ 33,418 72x95
-[8] Button "Wallet" @ 134,418 72x95
-[9] Button "Siri" @ 234,418 72x95
-[10] Button "Settings" @ 335,418 72x95
-[11] Image "Search" @ 193,773 11x11
-[12] Button "Safari" @ 136,844 72x72
-[13] Button "Messages" @ 232,844 72x72
+[1] Button "Calendar" value="Thursday, December 24" @ 33,309 72x95
+[2] Button "Photos" @ 134,309 72x95
+[3] Button "Maps" @ 234,309 72x95
+[4] Button "News" @ 335,309 72x95
+[5] Button "Health" @ 33,418 72x95
+[6] Button "Wallet" @ 134,418 72x95
+[7] Button "Siri" @ 234,418 72x95
+[8] Button "Settings" @ 335,418 72x95
+[9] Image "Search" @ 193,773 11x11
+[10] Button "Safari" @ 136,844 72x72
+[11] Button "Messages" @ 232,844 72x72
 
 == p15-springboard-02-home-runner
 as p15-springboard-01-home

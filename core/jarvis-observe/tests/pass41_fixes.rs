@@ -254,20 +254,21 @@ fn a_deny_refuses_for_every_category_of_the_words() {
 }
 
 /// For a deny of each category: how many of the survey's taps and of the real elements' taps
-/// are refused. Before the pass all were the same but two.
+/// are refused. Before the pass all were the same but two. (Of the real elements, ten fewer in
+/// each line since REAL-9: the disabled buttons "chevron" in Settings are not listed any more.)
 const REFUSED: [(&str, usize, usize); 8] = [
-    ("Delete", 234, 69),
-    ("Payment", 0, 24),
-    ("Purchase", 86, 42),
+    ("Delete", 234, 59),
+    ("Payment", 0, 14),
+    ("Purchase", 86, 32),
     // Was 112: "Probe submit" in Settings (six roles), an account change there and a submit.
-    ("SendMessage", 118, 60),
-    ("PublicPost", 40, 34),
+    ("SendMessage", 118, 50),
+    ("PublicPost", 40, 24),
     // Was 34 and 26: "Delete account" (six roles, two apps, and the real one), asked as a deletion
     // and an account change as well (`deleting_an_account_changes_it_as_well` in jarvis-safety).
-    ("AccountChange", 46, 27),
+    ("AccountChange", 46, 17),
     // Was 25: "Allow" on the system's question about notifications, asked as `SendMessage`.
-    ("SystemSetting", 937, 26),
-    ("Call", 48, 33),
+    ("SystemSetting", 937, 16),
+    ("Call", 48, 23),
 ];
 
 /// Every element of the real screens, pressed in its own role: allowed, asked and refused as
@@ -325,18 +326,19 @@ fn no_real_element_is_decided_differently() {
     assert_eq!(counts, want);
 }
 
-/// The same before the pass (`5b18e88`), where every line of the dump was the same too.
+/// The same before the pass (`5b18e88`), where every line of the dump was the same too. (Ten
+/// refused ones fewer since REAL-9, see [`REFUSED`].)
 const DECIDED: [(&str, usize); 12] = [
     ("default: allowed", 2123),
     ("default: asked", 125),
-    ("default: refused", 24),
+    ("default: refused", 14),
     ("denied: allowed", 2123),
     ("denied: asked", 80),
-    ("denied: refused", 69),
+    ("denied: refused", 59),
     ("trusted, denied: allowed", 2124),
     ("trusted, denied: asked", 79),
-    ("trusted, denied: refused", 69),
+    ("trusted, denied: refused", 59),
     ("trusted: allowed", 2124),
     ("trusted: asked", 124),
-    ("trusted: refused", 24),
+    ("trusted: refused", 14),
 ];

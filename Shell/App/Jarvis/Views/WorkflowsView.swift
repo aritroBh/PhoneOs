@@ -172,14 +172,11 @@ private struct WorkflowCard: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("workflows.row.\(workflow.id)")
-            Toggle(isOn: Binding(
-                get: { workflow.enabled },
-                set: { on in error = model.setWorkflowEnabled(on, id: workflow.id) }
-            )) {
+            EntrySwitch(isOn: workflow.enabled, words: model.fileWords(workflow), problem: $error,
+                        set: { model.setWorkflowEnabled($0, id: workflow.id) }) {
                 Text(workflow.name)
             }
             .labelsHidden()
-            .tint(Theme.connected)
             .accessibilityLabel(workflow.name)
             .accessibilityIdentifier("workflows.toggle.\(workflow.id)")
         }
@@ -538,13 +535,10 @@ struct WorkflowDetailView: View {
                 }
 
                 VStack(spacing: 0) {
-                    Toggle(isOn: Binding(
-                        get: { workflow.enabled },
-                        set: { on in error = model.setWorkflowEnabled(on, id: workflow.id) }
-                    )) {
+                    EntrySwitch(isOn: workflow.enabled, words: model.fileWords(workflow), problem: $error,
+                                set: { model.setWorkflowEnabled($0, id: workflow.id) }) {
                         Text("Use this workflow").font(Theme.body).foregroundStyle(Theme.textPrimary)
                     }
-                    .tint(Theme.connected)
                     .padding(.horizontal, Theme.gutter)
                     .frame(minHeight: 52)
                     .accessibilityIdentifier("workflow.detail.enabled")

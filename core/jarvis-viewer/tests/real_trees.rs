@@ -35,6 +35,7 @@ fn captures() -> Vec<(String, p::Screen)> {
         "jarvis-agent/tests/fixtures/ios26_probes3",
         "jarvis-agent/tests/fixtures/ios27",
         "jarvis-agent/tests/fixtures/ios27_probes",
+        "jarvis-agent/tests/fixtures/ios27_tasks",
         "jarvis-observe/tests/fixtures/ios26",
         "jarvis-observe/tests/fixtures/ios26_extra",
     ] {

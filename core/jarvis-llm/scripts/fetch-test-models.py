@@ -3,7 +3,7 @@
 
     scripts/fetch-test-models.py DIRECTORY
 
-About 900 MB. A file that is already there with the right checksum is kept, so the directory
+About 1.1 GB. A file that is already there with the right checksum is kept, so the directory
 can be cached. Every address names a commit, so the content behind it cannot change, and a
 file with another checksum is refused.
 
@@ -33,6 +33,10 @@ MODELS = [
     ("Qwen3.5-0.8B-UD-Q3_K_XL.gguf", "unsloth/Qwen3.5-0.8B-GGUF", "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0",
      "Qwen3.5-0.8B-UD-Q3_K_XL.gguf",
      "30a1353e67c9795e375dac8a19d25429ace0ec2b6ca55436406ee02d2603a218"),
+    # Gemma terms, 180 MB. Attention with a sliding window of 512 tokens, as in Gemma 4.
+    ("gemma-3-270m-it-UD-IQ2_XXS.gguf", "unsloth/gemma-3-270m-it-GGUF", "c90975dbd40c0c7b275fefaae758c3415c906238",
+     "gemma-3-270m-it-UD-IQ2_XXS.gguf",
+     "8da08e4459fbeafd30851c831cbd48e1a8d931c469594d4178492ea2c0a9f655"),
 ]
 
 # The same, but only the header is kept; the SHA-256 is that of the file written here.

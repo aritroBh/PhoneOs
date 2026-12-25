@@ -169,16 +169,15 @@ enum PhoneReadings {
 
 enum InstallationReminders { static func plan(_ reminders: [Installation.Reminder]) async {} }
 
-// MARK: VoiceOver
-
-@MainActor func announce(_ text: String) {}
-
 // MARK: What lies over the screen
 
 @MainActor enum Presented {
     static var isQuestion: Bool { false }
     static var count: Int { 0 }
 }
+
+/// VoiceOver.
+func announce(_ text: String) {}
 
 // MARK: The phone test
 
@@ -217,11 +216,12 @@ final class PhoneTestExitCounter: PhoneTestExits {
 
 struct GalleryStates {
     var regularTabs: Bool
-    var isPictured = false
     var demoSlow = false
     var ownerRefuses = false
     var startsSoon = false
     var demoPictures = false
+    var isPictured = false
+    var device: DeviceState?
 
     init(arguments: [String]) { regularTabs = arguments.contains("-jarvis-regular-tabs") }
 
