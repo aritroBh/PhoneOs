@@ -18,7 +18,7 @@ use jarvis_remote::crypto::confirm_check;
 use jarvis_remote::{
     AuditEvent, ClientEvent, ClientMessage, CloseReason, DenyReason, HubEffect, HubError,
     LocalEvent, RemoteClient, RemoteHub, RemotePermissions, Secret32, ServerMessage, ViewerRequest,
-    LOCKOUT_BASE_MS, LOCKOUT_THRESHOLD, MAX_DEVICES, PAIR_LOCKOUT_BUDGET_MS,
+    LOCKOUT_BASE_MS, LOCKOUT_THRESHOLD, MAX_DEVICES, PAIRING_TTL_MS, PAIR_LOCKOUT_BUDGET_MS,
     PENDING_CONFIRM_TTL_MS, PING_INTERVAL_MS,
 };
 
@@ -480,6 +480,31 @@ fn a_hello_without_the_commitment_or_a_wrong_reveal_fails_the_pairing() {
     let mut rig = Rig::new();
     let fx = rig.hub.connection_opened(4, rig.now, &entropy(8));
     assert_eq!(sends(&fx, 4).len(), 6 + 64);
+}
+
+/// The phone refuses a late, a used, a withdrawn and a wrong code in the same way. The device
+/// still knows when the phone shows no code any more: from the hello.
+#[test]
+fn a_device_knows_that_the_phone_shows_no_code_any_more() {
+    let mut rig = Rig::new();
+    let shows = |rig: &mut Rig, code: &str| {
+        let client = RemoteClient::pair(code, "Mac", &entropy(9)).unwrap();
+        assert_eq!(client.phone_shows_code(), None, "nothing heard yet");
+        let (link, _, _) = rig.open(client);
+        (link.client.is_connected(), link.client.phone_shows_code())
+    };
+    let late = rig.hub.open_pairing(rig.now, &entropy(1)).unwrap();
+    rig.now += PAIRING_TTL_MS;
+    assert_eq!(shows(&mut rig, &late.qr_payload), (false, Some(false)));
+    let used = rig.hub.open_pairing(rig.now, &entropy(2)).unwrap();
+    assert_eq!(shows(&mut rig, &used.code), (true, Some(true)));
+    assert_eq!(shows(&mut rig, &used.code), (false, Some(false)));
+    let withdrawn = rig.hub.open_pairing(rig.now, &entropy(3)).unwrap();
+    rig.hub.cancel_pairing();
+    assert_eq!(shows(&mut rig, &withdrawn.code), (false, Some(false)));
+    // Another code is on the phone by now: this one is wrong, not late.
+    rig.hub.open_pairing(rig.now, &entropy(4)).unwrap();
+    assert_eq!(shows(&mut rig, &withdrawn.code), (false, Some(true)));
 }
 
 #[test]

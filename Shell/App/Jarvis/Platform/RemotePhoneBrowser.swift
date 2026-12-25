@@ -4,10 +4,11 @@ import JarvisKit
 import Network
 
 /// Phones on this Wi-Fi that advertise remote control (`_jarvis-remote._tcp`, the phone's
-/// listener). Names only; the connection to one is judged like any other.
+/// listener). What they announce only; the connection to one is judged like any other.
 @MainActor
 final class RemotePhoneBrowser: ObservableObject {
-    @Published private(set) var names: [String] = []
+    /// This phone itself is among them while its Remote control is on (`RemoteAnnouncement.others`).
+    @Published private(set) var found: [(name: String, mark: String?)] = []
     /// iOS keeps Jarvis out of the local network, so the list stays empty.
     @Published private(set) var isRefused = false
     private var browser: NWBrowser?
@@ -22,18 +23,18 @@ final class RemotePhoneBrowser: ObservableObject {
         parameters.prohibitedInterfaceTypes = [.cellular]
         look += 1
         let look = self.look
-        let browser = NWBrowser(for: .bonjour(type: NetworkRemoteTransport.serviceType, domain: nil), using: parameters)
+        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: NetworkRemoteTransport.serviceType, domain: nil), using: parameters)
         // Called on `queue`, not on the main actor: the closure is `@Sendable` and hops to
         // the main actor explicitly.
         browser.browseResultsChangedHandler = { @Sendable [weak self] results, _ in
-            let found = results.compactMap { result -> String? in
-                if case .service(let name, _, _, _) = result.endpoint { return name }
-                return nil
+            let found = results.compactMap { result -> (name: String, mark: String?)? in
+                guard case .service(let name, _, _, _) = result.endpoint else { return nil }
+                guard case .bonjour(let record) = result.metadata else { return (name, nil) }
+                return (name, record.dictionary[RemoteAnnouncement.markKey])
             }
-            let sorted = Array(Set(found)).sorted()
             Task { @MainActor [weak self] in
                 guard let self, self.look == look else { return }
-                self.names = sorted
+                self.found = found
             }
         }
         browser.stateUpdateHandler = { @Sendable [weak self] state in
@@ -56,7 +57,7 @@ final class RemotePhoneBrowser: ObservableObject {
         look += 1
         browser?.cancel()
         browser = nil
-        names = []
+        found = []
         isRefused = false
     }
 }

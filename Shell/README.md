@@ -544,7 +544,10 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   (shortened), where Jarvis taps and what it types. Never pictures, and never the lock
   screen.", a "Watching now" line while it watches), the core's never-remote list, rename,
   remove, lockout, audit log (watch start/stop/refusal and the permission's changes in
-  words). App Intents: `AskJarvisIntent`, `RunJarvisWorkflowIntent` (behind; to the front
+  words). Control another phone: the phones on this Wi-Fi, each with what it needs
+  (`FoundPhoneRow`), the scanner for the pairing code (`PairingScanSheet`; the camera adapter
+  `PairingCamera` decides nothing, `PairingScan` in JarvisKit does), the code field for typing.
+  App Intents: `AskJarvisIntent`, `RunJarvisWorkflowIntent` (behind; to the front
   for a workflow with a task in it, `ExternalDesk.needsFront`);
   both go through `ExternalDesk` (JarvisKit, tested), wait up to 25 s for the outcome with
   `value(of:within:)` (returns `nil` at the limit without cancelling the task) and otherwise
@@ -598,6 +601,8 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   `-jarvis-seed-connections` (playground: Connections as after some use,
   `NativeToolsDemo.connections`), `-jarvis-real-connections` (playground: the native tools reach
   the simulator's own calendar and the rest instead of a phone in memory),
+  `-jarvis-camera <state>` (playground: how the pairing scanner's camera stands,
+  `PairingCameraState`; it never opens one, and without this there is none),
   `-jarvis-setup <name>` (playground: what the setup finds, `SetupFixture`; nothing is missing
   without it), `-jarvis-first-run` (the first run comes up; starts with `-jarvis-playground` or
   `-jarvis-reset` go past it otherwise).

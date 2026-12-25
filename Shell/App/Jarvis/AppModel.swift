@@ -1693,6 +1693,14 @@ final class AppModel: ObservableObject {
         return failure
     }
 
+    /// QA (playground only): what a camera would read off this phone's pairing sheet.
+    func pairingPayloadForQA() -> String {
+        guard launch.playground else { return "" }
+        if !settings.remoteControlEnabled { setRemoteEnabled(true) }
+        defer { mirrorRemote() }
+        return (try? remote.openPairing())?.qrPayload.reveal() ?? ""
+    }
+
     func controllerStart(_ text: String) -> String? { controllerAction { try controller.startTask(text) } }
     func controllerStop() -> String? { controllerAction { try controller.stop() } }
     /// Answers the question `requestId`, the one the owner saw when they tapped.

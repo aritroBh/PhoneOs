@@ -58,7 +58,8 @@
 //! counters   start at 0 per direction; exactly the next value is accepted (no gaps:
 //!            the stream is ordered, so a gap means tampering); any failure closes
 //! failures   wrong code, expired/used offer, unknown device, bad MAC, bit flip, replay,
-//!            reorder, garbage: the same opaque close (CloseReason::AuthFailed)
+//!            reorder, garbage: the same opaque close (CloseReason::AuthFailed). Only that no
+//!            offer is open a device knows, from the hello (no C)
 //! lockout    ≥ 5 failed MAC checks (pairing: per offer, a new offer starts clean;
 //!            connect: per claimed known device) → that handshake refused for 5 s,
 //!            doubling, max 10 min (pairing: max 30 s, and at most 60 s in all per offer);
@@ -248,7 +249,8 @@ pub use hub::{
 };
 pub use message::{CatalogEntry, ClientMessage, DenyReason, ErrorCode, ServerMessage};
 pub use pairing::{
-    format_code, parse_code, qr_payload, PairingOffer, CODE_SYMBOLS, PAIRING_TTL_MS, QR_PREFIX,
+    format_code, parse_code, qr_payload, scanned_code, PairingOffer, ScannedCode, CODE_SYMBOLS,
+    PAIRING_TTL_MS, QR_PREFIX,
 };
 pub use permissions::{remotely_approvable, RemotePermissions, NEVER_REMOTE_APPROVE};
 pub use store::{

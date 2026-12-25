@@ -63,7 +63,7 @@ struct RemoteControlView: View {
                 NavigationLink {
                     ControllerView()
                 } label: {
-                    NavRow(icon: .remote, title: "Control another phone", detail: controllerDetail)
+                    NavRow(icon: .remote, title: "Control another phone", detail: model.controllerState.phoneLine)
                         .card()
                 }
                 .buttonStyle(.plain)
@@ -84,7 +84,11 @@ struct RemoteControlView: View {
         }
         .screenBackground()
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { model.remoteControlSeen() }
+        .onAppear {
+            model.remoteControlSeen()
+            // The row of the other phone says how it stands with it, also after a start of Jarvis.
+            model.controllerActivate()
+        }
         .sheet(isPresented: $pairing, onDismiss: { model.cancelPairing() }) {
             PairingSheet()
                 .runBehindSheet()
@@ -107,12 +111,6 @@ struct RemoteControlView: View {
         }
     }
 
-    private var controllerDetail: String? {
-        let state = model.controllerState
-        guard state.isPaired else { return nil }
-        return state.phoneName ?? state.statusTitle
-    }
-
     /// Where another device reaches this phone: the address and port to type there, beside
     /// the pairing code (shown in the pairing sheet).
     private var connectionDetails: some View {
@@ -126,7 +124,7 @@ struct RemoteControlView: View {
                         .textSelection(.enabled)
                         .accessibilityIdentifier("remote.address.\(index)")
                 }
-                Text("On the other device, open Control another phone. Type this address and port there, then the pairing code.")
+                Text("Only if the other device does not list this phone under Control another phone: type this address and port there.")
                     .font(Theme.meta)
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -137,7 +135,7 @@ struct RemoteControlView: View {
         }
     }
 
-    private static func text(_ address: RemotePhoneAddress) -> String {
+    fileprivate static func text(_ address: RemotePhoneAddress) -> String {
         switch address {
         case .host(let host, let port): "Address \(host) \u{00B7} port \(port)"
         default: address.description
@@ -470,6 +468,14 @@ private struct PairingSheet: View {
             .accessibilityIdentifier("remote.pair.cancel")
         }
         .onAppear { before = Set(model.remoteDevices.map(\.id)) }
+        // The phone would go dark after its Auto-Lock time, often half a minute, and what the other
+        // device connects to with it. Awake for as long as the code is good and this page is open.
+        .task(id: model.remotePairing?.expiresAtMs) {
+            guard model.remotePairing != nil else { return }
+            UIApplication.shared.isIdleTimerDisabled = true
+            defer { UIApplication.shared.isIdleTimerDisabled = false }
+            try? await Task.sleep(for: .seconds(model.pairingSecondsLeft()))
+        }
         .onChange(of: model.remotePending.isEmpty, initial: true) { _, none in
             if !none { waited = true }
         }
@@ -486,7 +492,7 @@ private struct PairingSheet: View {
 
     @ViewBuilder private func offerView(_ offer: RemotePairingOffer, seconds: Int) -> some View {
         VStack(alignment: .leading, spacing: Theme.gutter) {
-            Text("On the other device, scan this or type the code. It works once.")
+            Text("On the other device, open Jarvis, not the Camera app: Control, Remote control, Control another phone. Tap this phone there and scan this, or type the code. It works once.")
                 .font(Theme.body)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -511,6 +517,17 @@ private struct PairingSheet: View {
                 .textSelection(.disabled)
                 .accessibilityLabel("Pairing code")
                 .accessibilityIdentifier("remote.pair.code")
+            // Not every network lets the phones find each other, and closing this page to look the
+            // address up withdraws the code.
+            if let address = model.remoteAddresses.first {
+                Text("Not listed there? Type this too: \(RemoteControlView.text(address))")
+                    .font(Theme.meta)
+                    .foregroundStyle(Theme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("remote.pair.address")
+            }
             Text("Expires in \(seconds / 60):" + String(format: "%02d", seconds % 60))
                 .font(Theme.meta.monospacedDigit())
                 .foregroundStyle(Theme.textTertiary)

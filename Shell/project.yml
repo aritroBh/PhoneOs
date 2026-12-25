@@ -97,11 +97,14 @@ targets:
         NSLocalNetworkUsageDescription: "Jarvis uses your local network for what you set up: to reach a model you connected there, and for Remote control, where your paired devices reach this iPhone and it finds another one running Jarvis."
         NSBonjourServices:
           - _jarvis-remote._tcp
+        # The camera: only to scan another phone's pairing code (App/Jarvis/Platform/PairingCamera.swift);
+        # iOS asks at the first touch on Scan. (The QA Playground also raises this prompt once in
+        # simulator tests.)
+        NSCameraUsageDescription: "Jarvis uses the camera only to scan the pairing code another iPhone shows, after you tap Scan under Control another phone. It keeps no picture."
         # Probe round 3 (Playground fixture screens only, App/Jarvis/Playground/ProbeFixtures3.swift):
         # the simulator probes raise each permission prompt once to record its tree. A request
         # without its usage description crashes the app, so every permission asked has its key.
         # Jarvis itself asks for none of those that say so outside the Playground.
-        NSCameraUsageDescription: "Only the QA Playground asks for this, to record the system prompt in simulator tests."
         # Voice (App/Jarvis/Platform/VoiceAdapters.swift): the microphone for push to talk and,
         # when the owner turns it on, "Hey Jarvis" (behind other apps only with a second
         # switch). Recognition is
