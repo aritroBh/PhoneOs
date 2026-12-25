@@ -176,6 +176,7 @@ public final class WorkflowRunner {
             }
             if looksFirst {
                 if let block = await self.center.missingForTask(origin, unasked: unasked) {
+                    await self.note(slot, heldBackBy: block)
                     self.refused(slot, block, before: before)
                     return WorkflowOutcome(status: .failed, stepsRun: 0, summary: block.sentence.text, failedStep: nil)
                 }
@@ -331,6 +332,15 @@ public final class WorkflowRunner {
         } else {
             try await Task.sleep(for: duration)
         }
+    }
+
+    /// An automation came for nothing because of the battery: nobody was there, so Activity says it.
+    /// (Of a time of the schedule the scheduler says it.) Written before anyone hears of the end, and
+    /// not on the main thread.
+    private func note(_ slot: TaskCenter.WorkflowSlot, heldBackBy block: ReadinessBlock) async {
+        guard block.isLowBattery, slot.unasked != .schedule else { return }
+        let entry = TaskRecord.heldBack(workflowRun: slot.runId, name: slot.name, summary: block.sentence.text, at: wallClock())
+        await Task.detached { [ledger = center.coordinator.ledger] in ledger.add([entry]) }.value
     }
 
     /// The run did not begin: nothing in the history, and what there was to show before it is

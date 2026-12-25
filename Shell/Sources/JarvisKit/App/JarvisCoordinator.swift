@@ -29,6 +29,8 @@ public struct JarvisPaths: Sendable, Equatable {
     public var models: URL { directory.appendingPathComponent("Models", isDirectory: true) }
     /// Which scheduled minutes already fired (`WorkflowScheduler`).
     public var workflowSchedule: URL { directory.appendingPathComponent("workflow-schedule.json") }
+    /// What the owner typed to be done next (`WaitingRequests`).
+    public var waitingRequests: URL { directory.appendingPathComponent("waiting-requests.json") }
     /// One file per run that has not ended (`TaskLedger`).
     public var running: URL { directory.appendingPathComponent("running", isDirectory: true) }
     /// The alarms and timers Jarvis set (`AlarmBook`).

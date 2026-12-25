@@ -35,6 +35,8 @@ public struct ReadinessCheckID: RawRepresentable, Hashable, Sendable, Expressibl
     public static let connections: Self = "connections"
     public static let localNetwork: Self = "localNetwork"
     public static let away: Self = "away"
+    /// No check of the list: `BatteryRule` holds a run back with it.
+    public static let battery: Self = "battery"
 }
 
 /// What the owner may want to do.
@@ -97,6 +99,8 @@ public struct SetupPage: RawRepresentable, Hashable, Sendable, Identifiable, Exp
     public static let runnerAgain: Self = "runnerAgain"
     /// For a runner that another app keeps busy.
     public static let runnerBusy: Self = "runnerBusy"
+    /// For a runner that has not answered since iOS was updated.
+    public static let runnerUpdated: Self = "runnerUpdated"
     public static let model: Self = "model"
     public static let room: Self = "room"
     public static let installation: Self = "installation"
@@ -109,7 +113,7 @@ public struct SetupPage: RawRepresentable, Hashable, Sendable, Identifiable, Exp
 
     /// The check this page is about (a page about none gives an id without a check).
     public var check: ReadinessCheckID {
-        [.runnerFirst, .runnerAgain, .runnerBusy].contains(self) ? .runner : ReadinessCheckID(rawValue: rawValue)
+        [.runnerFirst, .runnerAgain, .runnerBusy, .runnerUpdated].contains(self) ? .runner : ReadinessCheckID(rawValue: rawValue)
     }
 }
 

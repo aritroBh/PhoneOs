@@ -18,6 +18,7 @@ struct AskView: View {
                 .navigationDestination(isPresented: $showingActivity) { ActivityView() }
         }
         .task { await model.setup.watch() }
+        .task { await model.watchBattery() }
     }
 
     private var content: some View {
@@ -76,8 +77,10 @@ struct AskView: View {
                     }
                     DeviceNewsCard()
                     StorageCard()
+                    BatteryNote()
                     AutoLockReminder()
                     SetupCard().id(SetupCard.place)
+                    NextRequests()
                     if !model.suggestions.isEmpty {
                         VStack(spacing: 10) {
                             SectionLabel(text: "Try one")
@@ -173,6 +176,27 @@ struct AskView: View {
         .buttonStyle(.plain)
         .disabled(model.isRunning)
         .accessibilityIdentifier("ask.suggestion.\(index)")
+    }
+}
+
+/// The battery is nearly empty, or Low Power Mode is on (`BatteryRule`). A task starts all the same.
+private struct BatteryNote: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        if let line = model.batteryLine {
+            Label {
+                Text(line).font(Theme.meta).fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image.decorative(.batteryLow, size: Theme.iconStandard)
+            }
+            .foregroundStyle(Theme.textPrimary)
+            .padding(Theme.gap)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .card(radius: Theme.radiusElement)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("ask.battery")
+        }
     }
 }
 

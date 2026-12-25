@@ -28,6 +28,7 @@ extension AppModel {
     func startBackups() {
         // The copy for the share sheet that an earlier launch left behind.
         BackupFile.removeShared()
+        RunLogFile.removeShared()
         if BackupQA.opensOne || BackupQA.opensADamagedOne { Task { await openExampleBackup() } }
     }
 

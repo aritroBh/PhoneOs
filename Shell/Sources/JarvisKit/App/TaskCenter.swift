@@ -108,9 +108,10 @@ public final class TaskCenter {
 
         /// Whether it begins on Jarvis's own page. A run that a paired device or a workflow asked
         /// for does not mean what happens to be on the screen, unless the step says so. A typed or
-        /// spoken request can ("answer this"), and a typed one begins in Jarvis anyway.
+        /// spoken request can ("answer this"), and a typed one begins in Jarvis anyway: one that was
+        /// typed to be done next as well, whatever app the task before it left open.
         var startsOnOwnPage: Bool {
-            !onScreen && (origin.workflow != nil || origin.isRemote)
+            !onScreen && (origin.workflow != nil || origin.isRemote || unasked == .next)
         }
     }
 
@@ -316,13 +317,7 @@ public final class TaskCenter {
                       voiceRequest: UInt64? = nil, wantsAnswer: Bool = false, unasked: UnaskedRun?, onScreen: Bool = false)
         -> Result<Task<TaskRunOutcome, Never>, Refusal> {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // One rule for whoever asks, the one a paired device's text has: something visible, and
-        // not more than the model gets to read (the rest was cut off without a word).
-        switch try? remoteTaskProblem(text: trimmed) {
-        case .empty?: return .failure(.emptyTask)
-        case .tooLong(let characters, let limit)?: return .failure(.taskTooLong(Int(clamping: characters), limit: Int(clamping: limit)))
-        case nil: break
-        }
+        if let refusal = Self.refusal(ofWords: trimmed) { return .failure(refusal) }
         if let why = settingsProblem() { return .failure(.settingsUnavailable(why)) }
         guard session == nil else { return .failure(.busy) }
         if let workflow, origin.workflow?.runId != workflow.runId {
@@ -348,6 +343,17 @@ public final class TaskCenter {
         }
         sessionTask = task
         return .success(task)
+    }
+
+    /// Why these words are no task. One rule for whoever asks, the one a paired device's text has:
+    /// something visible, and not more than the model gets to read (the rest was cut off without a
+    /// word).
+    static func refusal(ofWords words: String) -> Refusal? {
+        switch try? remoteTaskProblem(text: words) {
+        case .empty?: .emptyTask
+        case .tooLong(let characters, let limit)?: .taskTooLong(Int(clamping: characters), limit: Int(clamping: limit))
+        case nil: nil
+        }
     }
 
     /// Announces `current` and runs it to its end.

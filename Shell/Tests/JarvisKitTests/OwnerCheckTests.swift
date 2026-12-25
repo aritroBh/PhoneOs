@@ -107,6 +107,7 @@ private struct Touch: Sendable, CustomTestStringConvertible {
     static let looser: [Touch] = [
         Touch(testDescription: "guarded instead of step by step", from: { $0.policyMode = .stepByStep }) { $0.policyMode = .guarded },
         Touch(testDescription: "does not ask before sending") { $0.setAsksBefore(.sendMessage, false) },
+        Touch(testDescription: "no Face ID before payments", from: { $0.ownerCheckBeforePaying = true }) { $0.ownerCheckBeforePaying = false },
         Touch(testDescription: "no longer never pays", from: { $0.denyCategories = [.payment] }) { $0.denyCategories = [] },
         Touch(testDescription: "does not ask at the first use") { $0.firstUseApproval = false },
         Touch(testDescription: "more steps") { $0.maxSteps += 5 },
@@ -288,7 +289,7 @@ struct SettingsChangesTests {
     func everySetting() {
         let compared = Set(BackupSettings.CodingKeys.allCases.map(\.rawValue)).union(["model_backend", "model_base_url", "runner_kind", "runner_base_url"])
         let free: Set = ["on_device_model", "model_name", "model_context_tokens", "model_prompt_caching", "remote_control_enabled",
-                         "away_acknowledged", "setup_progress", "local_network_asked"]
+                         "away_acknowledged", "setup_progress", "local_network_asked", "runner_answered_on"]
         let undecided = Set(JarvisSettings.CodingKeys.allCases.map(\.rawValue)).subtracting(compared).subtracting(free).sorted()
         #expect(undecided.isEmpty, "New settings: \(undecided). Do they let Jarvis or anybody do more? Then `SettingsChange.loosened` has to say so.")
     }

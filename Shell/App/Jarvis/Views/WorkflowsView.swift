@@ -1010,6 +1010,7 @@ struct WorkflowRunView: View {
         .padding(.top, 20)
         .padding(.bottom, 12)
         .screenBackground(underBars: false)
+        .questionWaits()
         .ownerPrompts(active: model.covers.shown == .workflow)
     }
 
