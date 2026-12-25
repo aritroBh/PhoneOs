@@ -246,8 +246,11 @@ fn event(rng: &mut Rng, spoken: &[u64], last_request: Option<u64>) -> (u64, Voic
             began: rng.below(2) == 0,
             should_resume: rng.below(2) == 0,
         },
-        18 if rng.below(2) == 0 => VoiceEvent::AudioRefused,
-        18 => VoiceEvent::RouteChanged,
+        18 => match rng.below(5) {
+            0 | 1 => VoiceEvent::AudioRefused,
+            2 => VoiceEvent::MicrophoneLost,
+            _ => VoiceEvent::RouteChanged,
+        },
         19 => VoiceEvent::SettingsChanged(settings(rng)),
         20 => VoiceEvent::TranscriptConfirmed { text: text(rng) },
         21 => VoiceEvent::TranscriptDiscarded,
@@ -280,8 +283,17 @@ struct Model {
     interrupted: bool,
     /// It was refused, and has not been activated since.
     refused: bool,
+    /// It was last asked for by itself; whether it was interrupted then.
+    asked_again: Option<bool>,
     /// It was interrupted or refused, and nothing has brought the microphone back since.
     lost: bool,
+    /// The microphone stopped by itself, and neither the owner nor iOS has brought it back.
+    gone: bool,
+    /// The audio session is active.
+    audio: bool,
+    /// Something took it, and with it a microphone that iOS may let go on afterwards behind
+    /// another app: Jarvis has not given it up by itself (a lock, the setting) since.
+    taken: bool,
     /// The current listening stream heard a transcript outside a stop context.
     stream_dirty: bool,
     /// When the words of the current stream's partials last changed.
@@ -310,7 +322,7 @@ impl Model {
 
     /// Something may listen at all.
     fn may_listen(&self) -> bool {
-        let lost = self.interrupted || self.refused;
+        let lost = self.interrupted || self.refused || self.gone;
         !self.locked && !lost && (self.scene != AppScene::Background || self.background)
     }
 
@@ -331,6 +343,7 @@ fn random_sequences_keep_every_safety_property() {
     let mut repeats = 0usize;
     let mut not_active_heard = 0usize;
     let mut background_starts = 0usize;
+    let mut opened_again = 0usize;
     let mut window_stops = 0usize;
     let mut started_over_stops = 0usize;
     for seq in 0..4_000 {
@@ -379,13 +392,32 @@ fn random_sequences_keep_every_safety_property() {
                 }
                 VoiceEvent::SceneChanged { scene } => model.scene = *scene,
                 VoiceEvent::LockChanged { locked } => model.locked = *locked,
-                VoiceEvent::AudioInterrupted { began, .. } => {
+                VoiceEvent::AudioInterrupted {
+                    began,
+                    should_resume,
+                } => {
                     model.interrupted = *began;
                     model.lost = *began;
+                    model.taken |= *began && model.audio;
+                    model.taken &= *began || *should_resume;
+                    model.gone &= *began || !*should_resume;
+                    model.audio &= !*began;
                 }
                 VoiceEvent::AudioRefused => {
+                    // (Of a try of its own nothing is left; else it takes the place of the
+                    // interruption, and what is said later may bring the session back.)
+                    model.interrupted = model.asked_again.take().unwrap_or_default();
+                    model.gone = false;
                     model.refused = true;
                     model.lost = true;
+                    model.taken |= model.audio;
+                    model.audio = false;
+                }
+                // (During an interruption it is gone anyway, and may come back.)
+                VoiceEvent::MicrophoneLost if !model.interrupted => {
+                    model.gone = true;
+                    model.lost = false;
+                    model.taken = false;
                 }
                 VoiceEvent::SettingsChanged(s) => {
                     model.speak_answers = s.speak_answers == SpeakAnswers::WhenUnlocked;
@@ -396,12 +428,37 @@ fn random_sequences_keep_every_safety_property() {
             let ctx = format!("seq {seq} step {step}: {e:?}");
             let status = session.status();
             let before = status.phase.clone();
+            // Behind another app the microphone goes on, or is there again after what took it.
+            let behind = model.scene == AppScene::Background;
+            model.taken &= !behind || (model.background && !model.locked);
+            let had = !behind || model.audio || model.taken;
             let out = session.step(now, e.clone());
             if out.contains(&VoiceEffect::RetryAudioSession) {
                 assert!(
-                    e == VoiceEvent::Tick && model.lost && !model.not_active(),
+                    e == VoiceEvent::Tick
+                        && model.lost
+                        && (model.scene == AppScene::Active || (behind && had)),
                     "{ctx}: asks for the audio session by itself: {out:?}"
                 );
+            }
+            for effect in &out {
+                match effect {
+                    VoiceEffect::ActivateAudioSession | VoiceEffect::RetryAudioSession => {
+                        let again = *effect == VoiceEffect::RetryAudioSession;
+                        model.asked_again = again.then_some(model.interrupted);
+                        model.audio = true;
+                    }
+                    VoiceEffect::DeactivateAudioSession => model.audio = false,
+                    VoiceEffect::ArmWakeWord | VoiceEffect::StartRecognizer => {
+                        assert!(
+                            had,
+                            "{ctx}: opens the microphone behind another app: {out:?}"
+                        );
+                        opened_again += usize::from(behind && model.taken);
+                        model.taken = false;
+                    }
+                    _ => {}
+                }
             }
             // (Something is said: it is there again.)
             model.refused &= !out.contains(&VoiceEffect::ActivateAudioSession);
@@ -421,6 +478,7 @@ fn random_sequences_keep_every_safety_property() {
             model.interrupted &= !over;
             model.refused &= !over;
             model.lost &= !over;
+            model.gone &= !over;
             if !model.may_listen() {
                 let now = session.status();
                 assert!(
@@ -798,6 +856,10 @@ fn random_sequences_keep_every_safety_property() {
     assert!(
         background_starts > 50,
         "only {background_starts} starts in the background"
+    );
+    assert!(
+        opened_again > 50,
+        "only {opened_again} times there again behind another app"
     );
     assert!(
         window_stops > 20,

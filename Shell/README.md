@@ -227,8 +227,9 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   refuses `start` and `beginWorkflow` with `Refusal.settingsUnavailable(text)` while it
   returns a text (`WorkflowRunner.StartRefusal.settingsUnavailable`; the scheduler retries
   inside its window; a remote start is answered as a failed task).
-- **`TaskHistoryStore`**: `read()`; `append` throws while unreadable; a damaged file is set
-  aside and the list starts again.
+- **`TaskHistoryStore`**: `read()`; `append` and `remove` throw while unreadable; a damaged file
+  is set aside and the list starts again. Nothing private goes in or comes out
+  (`TaskRecord.safeToKeep`); a file an older version wrote is masked when it is read.
 - **`WaitingRequests`** (`waiting-requests.json`): what the owner typed to be done next, at most
   three. Read once after the launch, and again while it was unreadable; all of it then waits for a
   touch. A change that cannot be saved is not made, and the owner hears why. A request is taken out

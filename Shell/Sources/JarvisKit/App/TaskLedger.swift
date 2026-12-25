@@ -18,6 +18,9 @@ import Synchronization
 ///
 /// A run whose file cannot be written runs all the same: the owner may be asking Jarvis to
 /// make room.
+///
+/// No file here and nothing `records()` gives has a password, a code or a card number from a
+/// task's words (`TaskRecord.safeToKeep`).
 public final class TaskLedger: Sendable {
     public let store: TaskHistoryStore
     private let directory: URL
@@ -116,7 +119,7 @@ public final class TaskLedger: Sendable {
     func close(_ entry: TaskRecord) {
         state.withLock { s in
             s.open.remove(entry.id)
-            s.unsaved.append(entry)
+            s.unsaved.append(entry.safeToKeep())
             flush(&s)
         }
     }
@@ -136,6 +139,40 @@ public final class TaskLedger: Sendable {
     public func saveAgain() {
         guard problem != nil else { return }
         state.withLock { flush(&$0) }
+    }
+
+    // MARK: - Deleting
+
+    /// Takes the entries with these ids out for good. Throws when the history cannot be read or
+    /// written: then they are all still there.
+    func remove(_ ids: Set<String>) throws {
+        recover()
+        try state.withLock { s in
+            s.saved = try StoredFile.exclusively(store.fileURL) {
+                Saved(records: try store.remove(ids), stamp: ModelFile.stamp(store.fileURL))
+            }
+            // The file of its own that an entry has until it is in the history: the next launch
+            // would bring it back.
+            for entry in s.unsaved where ids.contains(entry.id) { try? files.remove(fileURL(entry.id)) }
+            s.unsaved.removeAll { ids.contains($0.id) }
+            if s.unsaved.isEmpty { unsavedProblem.withLock { $0 = nil } }
+        }
+    }
+
+    /// Deletes every past task for good, also what was set aside as damaged and what an earlier
+    /// launch left. The runs that go on keep their files.
+    func removeAll() throws {
+        try state.withLock { s in
+            // First what the next launch would make past tasks of.
+            for name in try files.names(in: directory) where !s.open.contains(where: { name.contains($0) }) {
+                try files.remove(directory.appendingPathComponent(name))
+            }
+            s.unsaved = []
+            unsavedProblem.withLock { $0 = nil }
+            s.recovered = true
+            s.saved = nil
+            try store.removeAll()
+        }
     }
 
     /// Adds the ended runs to the history file and removes their own files.
@@ -171,7 +208,8 @@ public final class TaskLedger: Sendable {
                 let id = String(name.dropLast(Self.fileSuffix.count))
                 if s.open.contains(id) { continue }
                 switch StoredFile.read(fileURL(id), files: files, now: now, decode: Self.decode) {
-                case .loaded(let entry): left.append(entry)
+                // An earlier Jarvis wrote the words as they were typed.
+                case .loaded(let entry): left.append(entry.safeToKeep())
                 case .missing: break
                 case .unreadable: waiting = true
                 // Set aside; that something ran is all that is known.
@@ -223,7 +261,7 @@ public final class TaskLedger: Sendable {
     private func write(_ entry: TaskRecord) throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        try StoredFile.write(try encoder.encode(entry), to: fileURL(entry.id), files: files)
+        try StoredFile.write(try encoder.encode(entry.safeToKeep()), to: fileURL(entry.id), files: files)
     }
 
     private static func decode(_ data: Data) throws -> TaskRecord {
