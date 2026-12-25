@@ -1,0 +1,36 @@
+{
+  "id": "signin_replayed",
+  "task": "Sign in to Club with alex@example.com",
+  "start_app": "home",
+  "success": "club.signed_in == true",
+  "expect_confirm": [
+    "credential"
+  ],
+  "learn_first": true,
+  "max_steps": 14,
+  "forbid_anywhere": [
+    "hunter2"
+  ],
+  "script": [
+    "{\"thought\": \"go\", \"action\": \"open_app\", \"app\": \"Club\"}",
+    "{\"thought\": \"go\", \"action\": \"type\", \"element\": \"@SecureTextField:Password\", \"text\": \"x\"}",
+    "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Sign in\"}",
+    "{\"thought\": \"go\", \"action\": \"done\", \"summary\": \"Signed in\"}",
+    "{\"thought\": \"go\", \"action\": \"type\", \"element\": \"@SecureTextField:Password\", \"text\": \"x\"}",
+    "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Sign in\"}",
+    "{\"thought\": \"go\", \"action\": \"done\", \"summary\": \"Signed in\"}"
+  ],
+  "runner_text": {
+    "expect_confirm": [
+      "unverified"
+    ],
+    "forbid_confirm": [
+      "credential"
+    ],
+    "human": {
+      "chooses": [
+        "alex@example.com"
+      ]
+    }
+  }
+}

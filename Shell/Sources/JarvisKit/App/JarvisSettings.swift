@@ -510,6 +510,34 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
                                level: trust.level.core,
                                name: name.isEmpty ? nil : name)
             }
+            + suggestedRules()
+    }
+
+    /// The catalog's proposal for `app` that applies under these settings, `nil` when none
+    /// does. An entry of `appTrust` for this very id is the owner's word and ends it. A wider
+    /// one (`com`, `com.bank`) ends it only when it is stricter: the owner did not say of this
+    /// app that it may be opened, and a restored file must not unlock a password manager by
+    /// naming everything around it.
+    func suggestion(for app: KnownApp) -> TrustLevelOption? {
+        guard let level = app.suggestedTrust else { return nil }
+        let id = app.bundleId.lowercased()
+        var covering: (length: Int, level: TrustLevelOption)?
+        for trust in appTrust {
+            let prefix = BackupSettings.id(trust.bundleIdPrefix).lowercased()
+            if prefix == id { return nil }
+            if id.hasPrefix(prefix + "."), prefix.count > (covering?.length ?? 0) { covering = (prefix.count, trust.level) }
+        }
+        return level.freedom <= (covering?.level ?? .guarded).freedom ? level : nil
+    }
+
+    /// The proposals as rules for the core. Only a denied one carries the app's name (the core
+    /// then also refuses a home-screen icon so labelled); a name on the others would make
+    /// their icons known ones, which launch unasked.
+    private func suggestedRules() -> [AppRule] {
+        KnownApps.all.compactMap { app in
+            guard let level = suggestion(for: app) else { return nil }
+            return AppRule(bundleIdPrefix: app.bundleId, level: level.core, name: level == .denied ? app.name : nil)
+        }
     }
 
     /// Whether the core still asks for `category` under these settings.

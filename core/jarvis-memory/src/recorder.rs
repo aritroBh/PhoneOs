@@ -24,6 +24,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use jarvis_proto::{Action, CompactScreen, Element, RiskCategory, Role};
+use jarvis_safety::signin::takes_a_code;
 use jarvis_safety::{classify, credential_like_field, owner_gave_url};
 
 use crate::flow::{
@@ -75,6 +76,7 @@ enum Why {
     NotShown,
     Picture,
     Failed,
+    Owners,
 }
 
 impl Why {
@@ -92,6 +94,7 @@ impl Why {
             Why::NotShown => "the page does not show what was asked for",
             Why::Picture => "chosen from a picture of the screen",
             Why::Failed => "a step did not work here",
+            Why::Owners => "this part is the owner's",
         }
     }
 }
@@ -174,6 +177,15 @@ impl Recorder {
             .collect();
     }
 
+    /// Registers one more such value: a text typed into a field whose content is never shown (a
+    /// code, a card's number).
+    pub fn add_sensitive_value(&mut self, value: &str) {
+        let value = value.trim();
+        if !value.is_empty() {
+            self.sensitive_values.push(value.to_owned());
+        }
+    }
+
     /// Why the session cannot become a flow, if it already cannot.
     pub fn non_recordable_reason(&self) -> Option<&'static str> {
         self.spoiled
@@ -207,6 +219,12 @@ impl Recorder {
     /// elements says why, so nothing can say later that it still means the same.
     pub fn chosen_from_picture(&mut self) {
         self.cut_here(Why::Picture);
+    }
+
+    /// The next part of the task was the owner's (Face ID, a purchase sheet, a password iOS or
+    /// they filled in): a replay goes up to here and no further.
+    pub fn owners_part(&mut self) {
+        self.cut_here(Why::Owners);
     }
 
     fn cut_here(&mut self, why: Why) {
@@ -590,7 +608,7 @@ impl Recorder {
     fn private_field(&self, step: &Taken) -> bool {
         let screen = &step.look.screen;
         match step.target.and_then(|i| screen.get(i)) {
-            Some(e) => e.secure || credential_like_field(e),
+            Some(e) => e.secure || credential_like_field(e) || takes_a_code(e),
             // No field known: taken for private when the last control used was a password
             // field, or the screen has one and nothing is focused.
             None => {

@@ -3,7 +3,8 @@
 use jarvis_agent::Session;
 use jarvis_memory::MemoryStore;
 use jarvis_proto::{
-    AppRule, ModelProfile, Policy, PolicyMode, RiskCategory, SessionConfig, TaskSpec, TrustLevel,
+    AppRule, CatalogApp, ModelProfile, Policy, PolicyMode, RiskCategory, SessionConfig, TaskSpec,
+    TrustLevel,
 };
 use serde::{Deserialize, Serialize};
 
@@ -68,10 +69,14 @@ pub struct RunSetup {
     pub first_use_approval: bool,
     /// Per-app trust levels added to the policy.
     pub app_rules: Vec<AppRule>,
+    /// Apps `open_app` can name besides the phone's own (`SessionConfig::catalog`).
+    pub catalog: Vec<CatalogApp>,
     /// Bundle ids approved in memory before the run (no first-use prompt for them).
     pub approved_apps: Vec<String>,
     /// Overrides the policy's limit on waiting for an unlock (simulated milliseconds).
     pub max_locked_wait_ms: Option<u64>,
+    /// Overrides the policy's limit on waiting for the owner (simulated milliseconds).
+    pub max_owner_wait_ms: Option<u64>,
     /// Faults injected into the phone (locks, failing observations, dropped characters).
     pub faults: Faults,
     /// Tool groups that are on (`calendar`); none by default, as in the app.
@@ -95,8 +100,10 @@ impl Default for RunSetup {
             step_by_step: false,
             first_use_approval: Policy::default().first_use_approval,
             app_rules: Vec::new(),
+            catalog: Vec::new(),
             approved_apps: Vec::new(),
             max_locked_wait_ms: None,
+            max_owner_wait_ms: None,
             faults: Faults::default(),
             tools: Vec::new(),
             deny_categories: Vec::new(),
@@ -133,6 +140,9 @@ impl RunSetup {
         if let Some(ms) = self.max_locked_wait_ms {
             policy.max_locked_wait_ms = ms;
         }
+        if let Some(ms) = self.max_owner_wait_ms {
+            policy.max_owner_wait_ms = ms;
+        }
         SessionConfig {
             policy,
             tools: phone.tool_specs(),
@@ -145,6 +155,7 @@ impl RunSetup {
             agent_bundle_ids: Vec::new(),
             drive_own_app: false,
             skill: None,
+            catalog: self.catalog.clone(),
         }
     }
 

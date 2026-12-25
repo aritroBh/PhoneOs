@@ -262,7 +262,7 @@ struct SetupServiceTests {
     }
 
     private func session(_ text: String, origin: TaskOrigin = .owner) -> TaskCenter.Session {
-        TaskCenter.Session(id: UUID(), text: text, skill: nil, origin: origin, voiceRequest: nil)
+        TaskCenter.Session(id: UUID(), text: text, skill: nil, origin: origin, voiceRequest: nil, unasked: nil, onScreen: false)
     }
 
     private func outcome(_ status: OutcomeStatus, _ summary: String) -> TaskRunOutcome {
@@ -317,6 +317,19 @@ struct SetupServiceTests {
         #expect(rig.setup.progress.phase == .finished)
         rig.setup.startOver()
         #expect(rig.setup.progress == SetupProgress(phase: .open, step: .welcome))
+    }
+
+    /// SwiftUI says that a cover is gone after it is, whoever took it away: on the simulator Ask
+    /// said "One step is left" right after "Start using Jarvis".
+    @Test("gone through to its end it is finished, also when its cover is reported as closed after that")
+    func finishedStays() async {
+        let rig = Rig(SetupProgress(phase: .open, step: .tryIt))
+        rig.allReady()
+        await rig.setup.list.look()
+        rig.setup.finish()
+        rig.setup.leave()
+        #expect(rig.saved == [SetupProgress(phase: .finished, step: .tryIt)])
+        #expect(rig.setup.notice == nil)
     }
 
     @Test("the notice on Ask: what is missing, then the end of the installation, then the step that is left")

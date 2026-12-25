@@ -323,6 +323,9 @@ pub fn random_compact_screen(seed: u64) -> CompactScreen {
             unplaced: Vec::new(),
             named_by: Vec::new(),
             truncated: false,
+            offers: Vec::new(),
+            maybe_offers: Vec::new(),
+            filled: Vec::new(),
         },
     }
 }

@@ -184,6 +184,7 @@ fn session(s: &mut Src<'_>) {
                 },
                 f::Effect::AskUser { .. } => f::Event::UserAnswer { text: text(s) },
                 f::Effect::AwaitUnlock { .. } => f::Event::DeviceUnlocked,
+                f::Effect::AwaitOwner { .. } => f::Event::Tick,
                 f::Effect::Finished { .. } => break,
             }
         };

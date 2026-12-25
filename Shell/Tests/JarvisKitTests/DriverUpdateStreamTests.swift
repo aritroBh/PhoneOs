@@ -48,9 +48,9 @@ struct DriverUpdateStreamTests {
                     pendingConfirm = false
                 }
                 open = nil
-            case .questionPending, .ioFailed, .note, .awaitingUnlock, .lockDetected:
+            case .questionPending, .ioFailed, .note, .awaitingUnlock, .awaitingOwner, .lockDetected:
                 #expect(open != nil)
-            case .unlockWaitEnded:
+            case .unlockWaitEnded, .ownerWaitEnded:
                 #expect(sawProgressForOpen)
             case .started, .finished:
                 Issue.record("\(update) in the middle of the stream")

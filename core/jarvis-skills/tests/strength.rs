@@ -15,8 +15,8 @@ use std::collections::BTreeMap;
 
 use common::*;
 use jarvis_skills::{
-    Ambiguity, RunLimits, Schedule, Skill, SkillMatch, SkillStore, Step, Trigger, Weekday,
-    Workflow, WorkflowEffect, WorkflowEvent, WorkflowRun, WorkflowStatus, WorkflowStore,
+    match_skills, Ambiguity, RunLimits, Schedule, Skill, SkillMatch, SkillStore, Step, Trigger,
+    Weekday, Workflow, WorkflowEffect, WorkflowEvent, WorkflowRun, WorkflowStatus, WorkflowStore,
 };
 
 fn skill(id: &str, triggers: &[&str], params: &[&str]) -> Skill {
@@ -124,6 +124,31 @@ fn another_word_is_not_yet_the_opposite() {
     assert_eq!(s.match_task("leave kitchen lamp off tonight").len(), 1);
 }
 
+/// "Turn on the lights" never runs the skill that turns them off, whichever of the two words
+/// the skill has. Another word in the same place is near enough to be suggested.
+#[test]
+fn a_request_never_runs_its_opposite() {
+    let pairs = [
+        ("turn on", "turn off"),
+        ("open", "close"),
+        ("lock", "unlock"),
+        ("play", "pause"),
+        ("show", "hide"),
+        ("connect", "disconnect"),
+    ];
+    let request = |verb: &str| format!("{verb} living room kitchen garage music tonight");
+    for (one, other) in pairs {
+        for (own, opposite) in [(one, other), (other, one)] {
+            let s = store_with(vec![skill("music", &[&request(own)], &[])]);
+            let found = |verb: &str| s.match_task(&request(verb)).len();
+            assert_eq!([found(own), found("test")], [1, 1], "{own}");
+            assert_eq!(found(opposite), 0, "{own}, asked for {opposite}");
+            // The same without a store.
+            assert_eq!(match_skills(s.list(), &request(own)).len(), 1);
+        }
+    }
+}
+
 /// What is written onto a value belongs to it, also at the very beginning of the request;
 /// a quotation mark whose partner is missing does not.
 #[test]
@@ -221,7 +246,11 @@ fn a_workflow_is_as_big_as_allowed_and_no_bigger() {
     let values = |n: usize| {
         let args = (0..n).map(|i| (format!("p{i}"), "x".to_owned())).collect();
         let skill_id = "text-someone".into();
-        let run = Step::RunSkill { skill_id, args };
+        let run = Step::RunSkill {
+            skill_id,
+            args,
+            on_screen: false,
+        };
         workflow("w", vec![run]).validate().is_ok()
     };
     assert!(values(j::MAX_STEP_ARGS) && !values(j::MAX_STEP_ARGS + 1));
@@ -264,6 +293,30 @@ fn ended(steps: Vec<Step>, limits: RunLimits, after_ms: u64) -> (WorkflowStatus,
     panic!("it never ended")
 }
 
+/// Two waits that take the whole hour a run has: that is said once, not also that they leave
+/// the task too little of it.
+#[test]
+fn waits_that_leave_nothing_are_told_once() {
+    let task = Step::RunTask {
+        text: "Turn off the lights".into(),
+        on_screen: false,
+    };
+    let told = |last_ms: u64| {
+        let steps = vec![wait(1_800_000), wait(last_ms), task.clone()];
+        WorkflowStore::warnings(&workflow("w", steps), &store_with(vec![]))
+    };
+    let all = told(1_800_000);
+    assert!(
+        all.len() == 1 && all[0].contains("ends after 60"),
+        "{all:?}"
+    );
+    let nearly = told(1_799_000);
+    assert!(
+        nearly.len() == 1 && nearly[0].contains("too much"),
+        "{nearly:?}"
+    );
+}
+
 /// A run may take all of its time and all of its steps, and not more.
 #[test]
 fn a_run_may_use_up_what_it_has() {
@@ -291,6 +344,7 @@ fn a_run_without_a_last_word_is_simply_done() {
     let summary = |said: &str| {
         let task = Step::RunTask {
             text: "check the weather".into(),
+            on_screen: false,
         };
         let mut run = WorkflowRun::new(workflow("w", vec![task]), RunLimits::default());
         run.step(0, WorkflowEvent::Start, &skills).unwrap();

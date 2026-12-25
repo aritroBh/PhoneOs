@@ -28,7 +28,7 @@ public final class LiveViewModel: Sendable {
     /// Wireframes kept in the cache.
     public static let maxCachedScreens = 4
     /// Apps named by their display name in "Open …" captions.
-    public static var knownApps: [AppInfo] { KnownApps.common + DemoPhone.knownApps }
+    public static var knownApps: [AppInfo] { KnownApps.all.map { AppInfo(bundleId: $0.bundleId, name: $0.name) } + DemoPhone.knownApps }
 
     private struct State {
         var timeline: CoreViewerTimeline = .empty
@@ -79,7 +79,8 @@ public final class LiveViewModel: Sendable {
             case .awaitingUnlock: .awaitingUnlock
             case .effectCompleted(let effect, let event): .effectCompleted(effect: effect, event: event)
             case .finished(let result): .finished(status: result.outcome.status)
-            case .lockDetected, .unlockWaitEnded, .ioFailed, .note: .ignored
+            // The wait for the owner is in its effect (`awaitOwner`).
+            case .lockDetected, .unlockWaitEnded, .awaitingOwner, .ownerWaitEnded, .ioFailed, .note: .ignored
             }
         }
     }

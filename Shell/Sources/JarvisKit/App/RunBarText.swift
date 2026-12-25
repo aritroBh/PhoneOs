@@ -11,8 +11,7 @@ public struct RunBarText: Sendable, Equatable {
     public init(isRunning: Bool, live: LiveRun, workflow: WorkflowRunner.Progress?) {
         let name = workflow?.workflow.name ?? live.task
         if isRunning {
-            // Between a workflow's steps there is no session, but it works.
-            status = live.isRunning ? live.status : .driving
+            status = live.status(in: workflow)
             title = switch status {
             case .needsYou: "Jarvis needs you"
             case .locked: status.title

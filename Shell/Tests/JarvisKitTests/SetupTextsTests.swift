@@ -152,6 +152,16 @@ struct SetupTextsTests {
         for (id, states) in SetupFixture.states {
             #expect(seen[id] == Set(states.map { "\($0)" }), "not every state of \(id) is shown")
         }
+        // The one for the UI test goes through the same states in one list.
+        let column = SetupFixture.Column()
+        let all = await ReadinessList(checks: SetupFixture.checks(SetupFixture.allColumns, column: column))
+        for n in 0..<SetupFixture.columns {
+            let name = "\(SetupFixture.columnPrefix)\(n)"
+            #expect(column.name == name)
+            let expected = await ReadinessList(checks: SetupFixture.checks(name)).look().rows
+            #expect(await all.look().rows == expected, "\(name)")
+            column.next()
+        }
         let fresh = await ReadinessList(checks: SetupFixture.checks(SetupFixture.fresh)).look()
         #expect(fresh.block(for: .task)?.missing.map(\.id) == [.runner, .model])
     }

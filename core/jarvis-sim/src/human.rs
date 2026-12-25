@@ -17,6 +17,31 @@ pub enum ConfirmPolicy {
     DeclineCategories(BTreeSet<RiskCategory>),
 }
 
+/// What the owner does with something only they can do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OwnerMove {
+    /// They go through with it: Face ID matches, the purchase is confirmed.
+    Confirm,
+    /// They close it.
+    Cancel,
+    /// They are not there.
+    Ignore,
+}
+
+/// What the simulated owner does while the session waits for them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OwnerDeed {
+    /// Acts on the sheet that is up.
+    Sheet(OwnerMove),
+    /// Types this into the field that waits.
+    Type(String),
+    /// Taps the offered entry of this account.
+    Choose(String),
+    /// Nothing.
+    Nothing,
+}
+
 /// The simulated owner.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Human {
@@ -24,6 +49,8 @@ pub struct Human {
     answers: VecDeque<String>,
     typed: VecDeque<String>,
     otherwise: String,
+    sheets: VecDeque<OwnerMove>,
+    chooses: VecDeque<String>,
 }
 
 impl Human {
@@ -55,6 +82,8 @@ impl Human {
             answers: VecDeque::new(),
             typed: VecDeque::new(),
             otherwise: String::new(),
+            sheets: VecDeque::new(),
+            chooses: VecDeque::new(),
         }
     }
 
@@ -76,6 +105,46 @@ impl Human {
     pub fn types_on_ask<S: AsRef<str>>(mut self, typed: &[S]) -> Self {
         self.typed = typed.iter().map(|a| a.as_ref().to_owned()).collect();
         self
+    }
+
+    /// What they do with each sheet that is theirs, in order; they go through with it once
+    /// these run out.
+    pub fn with_sheets(mut self, sheets: &[OwnerMove]) -> Self {
+        self.sheets = sheets.iter().copied().collect();
+        self
+    }
+
+    /// The account they choose each time the choice is theirs, in order.
+    pub fn chooses<S: AsRef<str>>(mut self, accounts: &[S]) -> Self {
+        self.chooses = accounts.iter().map(|a| a.as_ref().to_owned()).collect();
+        self
+    }
+
+    /// What they do while the session waits for them: `sheet` says whether a system process's
+    /// sheet is up, `need` what is asked. A password or code is typed only from
+    /// [`Self::types_on_ask`]; without one they do nothing.
+    pub fn deed(&mut self, need: jarvis_proto::OwnerNeed, sheet: bool) -> OwnerDeed {
+        use jarvis_proto::OwnerNeed as N;
+        if sheet {
+            return match self.sheets.front() {
+                // Not there stays not there.
+                Some(OwnerMove::Ignore) => OwnerDeed::Sheet(OwnerMove::Ignore),
+                _ => OwnerDeed::Sheet(self.sheets.pop_front().unwrap_or(OwnerMove::Confirm)),
+            };
+        }
+        match need {
+            N::Password | N::Code | N::NewPassword if !self.typed.is_empty() => self
+                .typed
+                .pop_front()
+                .map_or(OwnerDeed::Nothing, OwnerDeed::Type),
+            // With nothing to type they use what iOS offers above the keyboard, if they know
+            // an entry.
+            N::Account | N::Password | N::Code => self
+                .chooses
+                .pop_front()
+                .map_or(OwnerDeed::Nothing, OwnerDeed::Choose),
+            _ => OwnerDeed::Nothing,
+        }
     }
 
     /// A few words for transcripts: how this owner decides.
