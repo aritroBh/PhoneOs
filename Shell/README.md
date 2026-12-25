@@ -118,6 +118,11 @@ with the code before the crashing call. It also refuses one source pattern befor
   (`freed pointer was not the last allocation`). Linux (Swift 6.4) does not show it. Take an
   optional and do the default in the body, as `WorkflowRunner`'s `sleep` does.
 
+`scripts/sanitize.py thread` and `scripts/sanitize.py address` run the same tests on Linux
+under a sanitizer (ten minutes; `fuzz.yml` does it once a week). Every report is a bug: a data
+race, or memory used after it was freed. The script says why it builds a copy of the package
+for the thread sanitizer.
+
 ## Bootstrap and test on a Mac
 
 ```sh
@@ -316,15 +321,17 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   `workflow-schedule.json`, so a relaunch catches up once); per workflow the latest fired UTC
   minute and the latest fired local slot (local date + minute, `LocalTime.localDay`) are kept,
   never pruned by age (only workflows that no longer exist are dropped): a fire whose local
-  slot already fired is refused (01:30 on the night the clocks go back, flying west), and a
-  clock that ran ahead and was set back cannot re-fire a minute. The window is real time: when
+  slot already fired is refused (01:30 on the night the clocks go back, flying west), and an
+  ordinary correction of the clock cannot re-fire a minute. A recorded minute more than an hour
+  ahead of now comes from a clock that was set wrong: it counts as fired up to now, and the
+  next run is not lost. The window is real time: when
   the clocks go forward inside it, it is widened on the wall clock by the skipped minutes, so a
   02:30 schedule on the spring-forward night fires once at the first check after the gap
   (03:00…03:14), never twice; minutes that ended before the
   workflow was saved are skipped; while something runs it waits for the next check. A workflow
   that something else starts in its minute (`heard` gets every start: an automation, a
   phrase, Run now, a paired device) has had that minute's run, and an automation that comes
-  just after the schedule started it is told so (`externalRefusal`). iOS does
+  within two minutes after the schedule started it is told so (`externalRefusal`). iOS does
   not wake the app: schedules run while Jarvis is open (the UI says so); exact times come from
   a Shortcuts automation calling `RunJarvisWorkflowIntent`.
 - **`RemoteControlService`** (main actor) over `JarvisRemoteHub`: every hub call goes through

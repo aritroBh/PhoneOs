@@ -30,7 +30,7 @@
       ],
       "elements": [{ "kind": "list", "children": [
         { "kind": "header", "label": "Previous 30 Days" },
-        { "kind": "cell", "h": 64, "for_each": "notes", "item": "n", "when": "query == '' || finds(n.body, query)", "label": "{n.title}", "subtitle": "{n.date}, Handwritten and typed notes", "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "note" }] }
+        { "kind": "cell", "h": 64, "for_each": "notes", "item": "n", "empty": "{query == '' ? '' : 'No Results'}", "when": "query == '' || finds(n.body, query)", "label": "{n.title}", "subtitle": "{n.date}, Handwritten and typed notes", "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "goto", "screen": "note" }] }
       ] }]
     },
     "note": {

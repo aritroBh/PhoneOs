@@ -31,11 +31,34 @@ It prints how many inputs each target tried, and fails when one of them found so
 | `runner` | the runner's messages and a channel whose bytes are damaged on the way | what arrives is what was sent, or nothing |
 | `viewer` | the live view's timelines and deltas | bounds, one resync per break, two readers of one stream agree |
 | `voice` | transcripts and whole voice sessions | no spoken approval, nothing on a locked phone, no answer read aloud there |
+| `wake` | any sound in any pieces, and model files with odd numbers in them | no panic; the same sound gives the same detections however it is cut |
 | `words` | labels, card numbers and links in every disguise | nothing invisible gets through; a disguised risky word is still asked |
 | `gate` | a screen, and the same screen with something added | what was asked or refused never becomes free |
 | `session` | a whole task: random screens, replies, faults and answers | it ends; nothing risky without a fresh approval on the phone; nothing of a secure field or the lock screen in any effect, prompt or file; the same events give the same effects |
 | `phone` | one to three tasks on the simulator's phones, whose apps react | nothing is sent, bought, called or deleted more often than the owner agreed to; a denied app is never touched; a typed password is nowhere; what was learned does nothing unasked in the next task |
 | `ffi` | the entry points the app calls, in any order | no panic, also none that the bridge would catch |
+
+## The engine that runs model files
+
+`llm/` holds the targets for `core/jarvis-llm` with llama.cpp in it, compiled with the
+address and the undefined-behaviour sanitizer: the only part of the core with code that is not
+safe by itself. It is a crate of its own because llama.cpp takes minutes to compile.
+
+```
+core/fuzz/llm/run.sh 300            every target for five minutes (needs clang, cmake, libclang)
+```
+
+| Target | Input | What must hold |
+|---|---|---|
+| `open` | a model file whose header is damaged anywhere | refused or used, no memory error, the process lives |
+| `header` | the header with a few values changed, the rest valid | the same |
+| `words` | any text through the vocabularies of the models the app offers | the prompt has the template's control tokens and no other, and spells exactly the text |
+| `grammar` | any text as a grammar, then replies that follow it | refused or followed |
+| `reply` | whole requests: texts, grammar, temperature, length | the reply keeps to its limits and holds no control token |
+
+`models.py` fetches the models (50 MB, pinned and checked) and makes the small one whose
+header is damaged. A changed sanitizer flag in `run.sh` takes effect after
+`cargo clean -p llama-cpp-sys-2`.
 
 ## When something fails
 

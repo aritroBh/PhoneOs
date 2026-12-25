@@ -1,0 +1,132 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+observation 1: com.apple.Spotlight
+screen 440x956 pt, keyboard visible
+nodes 122, XCUITest snapshot 125 ms
+types without a core role: Other×62
+note: front app: private path (XCUIDevice.accessibilityInterface.activeApplications -> processIdentifier -> applicationProcessTracker -> monitoredApplicationWithProcessIdentifier: -> bundleID): active applications: com.apple.Spotlight, com.apple.springboard (no app over SpringBoard) -> com.apple.springboard
+note: Spotlight (com.apple.Spotlight) is in front: this observation is Spotlight's tree
+note: lock signals: notify(com.apple.springboard.lockstate)=false, lock screen=false, front=SpringBoard -> unlocked
+
+== typed tree (what the core receives) ==
+Application "Spotlight" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 54}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{-160, -480}, {760, 1596}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                    Other(Other) {{0, 0}, {440, 956}}
+                      CollectionView {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                          Other(Other) {{0, 0}, {440, 102}}
+                          Other(Other) {{0, 545}, {440, 131}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                        Other(Other) id=Identifier:SectionHeader,Section:0,Title:Top Hit {{20, 62}, {400, 36}}
+                          Other(Other) {{20, 62}, {400, 36}}
+                            Other(Other) {{20, 62}, {400, 36}}
+                              Other(Other) {{20, 62}, {400, 36}}
+                                StaticText "Top Hit" {{20, 74}, {51, 18}}
+                        Other(Other) {{20, 98}, {400, 126}}
+                          Other(Other) {{20, 98}, {400, 126}}
+                            Other(Other) {{20, 98}, {400, 126}}
+                        Cell "Settings" id=Identifier:GridCell,Section:0,Row:0 {{25.3, 98}, {389.3, 126}}
+                          Other(Other) {{25.3, 98}, {389.3, 126}}
+                          Other(Other) {{25.3, 98}, {389.3, 126}}
+                          Other(Other) {{25.3, 98}, {389.3, 126}}
+                            Other(Other) {{25.3, 98}, {389.3, 126}}
+                              Other(Other) "Settings" {{25.3, 98}, {389.3, 126}}
+                                Other(Other) {{25.3, 98}, {389.3, 126}}
+                                  Button "Settings" id=Settings {{38.0, 116}, {72, 94.7}}
+                                    Other(Other) {{37.0, 115}, {74, 74}}
+                                    Other(Other) {{40.0, 118}, {68, 82}}
+                                      Other(Other) {{40.0, 118}, {68, 68}}
+                                        Other(Other) {{40.0, 118}, {68, 68}}
+                                          Other(Other) {{40.0, 118}, {68, 68}}
+                                      Image id=label-view {{41.7, 189}, {64, 19.7}}
+                        Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 62}, {30, 809}}
+                          Other(Other) {{434, 696}, {3, 172}}
+                        Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 838}, {316, 30}}
+                          Other(Other) {{65, 865}, {310, 3}}
+                        Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 62}, {30, 809}}
+                          Other(Other) {{434, 696}, {3, 172}}
+                        Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 838}, {316, 30}}
+                          Other(Other) {{65, 865}, {310, 3}}
+            Toolbar "Toolbar" id=Toolbar {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 585}, {440, 51}}
+            Other(Other) {{8, 585}, {424, 51}}
+              Other(Other) {{8, 585}, {424, 48}}
+                TextField "Settings" value="Settings" placeholder="Search" id=SpotlightSearchField {{8, 585}, {424, 48}} [focused]
+                  Image "Search" id=magnifyingglass {{20, 599}, {20.7, 19.3}}
+                  Button "Clear text" {{394.7, 598.7}, {19.7, 19.7}}
+                  Other(Other) {{48.7, 585}, {349.3, 48}}
+                    Other(Other) {{48.7, 599}, {349.3, 20.3}}
+                      StaticText "Settings" {{48.7, 599}, {65, 20.3}}
+                      Other(Other) {{113.6, 599}, {70.1, 20.3}}
+                      StaticText " — " {{113.7, 599}, {27.7, 20.3}}
+                      StaticText "Open" {{141.3, 599}, {37.3, 20.3}}
+                      Other(Other) {{178.7, 599}, {219.3, 20.3}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 636}, {440, 320}}
+        Other(Other) id=inputView {{0, 636}, {440, 320}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 636}, {440, 320}}
+        Other(Other) {{0, 636}, {440, 321}}
+          Other(Other) {{0, 636}, {440, 321}}
+            Other(Other) {{0, 636}, {440, 321}}
+        Other(Other) {{0, 653}, {440, 245}}
+          Keyboard {{0, 653}, {440, 245}}
+            Other(Other) {{0, 653}, {440, 245}}
+              Other(Other) id=UIKeyboardLayoutStar Preview {{0, 653}, {440, 245}}
+                Key "Padding-Left" {{0, 653}, {0, 0}} [hidden]
+                Key "q" {{4.7, 660}, {43, 56}}
+                Key "w" {{47.7, 660}, {43.3, 56}}
+                Key "e" {{91.0, 660}, {43.3, 56}}
+                Key "r" {{134.3, 660}, {43.3, 56}}
+                Key "t" {{177.7, 660}, {43.3, 56}}
+                Key "y" {{221, 660}, {43.3, 56}}
+                Key "u" {{264.3, 660}, {43.3, 56}}
+                Key "i" {{307.7, 660}, {43.3, 56}}
+                Key "o" {{351, 660}, {43.3, 56}}
+                Key "p" {{394.3, 660}, {43.3, 56}}
+                Key "Padding-Right" {{0, 653}, {0, 0}} [hidden]
+                Key "Padding-Left" {{0, 653}, {0, 0}} [hidden]
+                Key "a" {{26.0, 716}, {43.3, 56}}
+                Key "s" {{69.3, 716}, {43.3, 56}}
+                Key "d" {{112.7, 716}, {43.3, 56}}
+                Key "f" {{156, 716}, {43.3, 56}}
+                Key "g" {{199.3, 716}, {43.3, 56}}
+                Key "h" {{242.7, 716}, {43.3, 56}}
+                Key "j" {{286, 716}, {43.3, 56}}
+                Key "k" {{329.3, 716}, {43.3, 56}}
+                Key "l" {{372.7, 716}, {43.3, 56}}
+                Key "Padding-Right" {{0, 653}, {0, 0}} [hidden]
+                Button "shift" id=shift {{4.7, 772}, {56, 56}}
+                Key "Padding-Left" {{0, 653}, {0, 0}} [hidden]
+                Key "z" {{69.3, 772}, {43.3, 56}}
+                Key "x" {{112.7, 772}, {43.3, 56}}
+                Key "c" {{156, 772}, {43.3, 56}}
+                Key "v" {{199.3, 772}, {43.3, 56}}
+                Key "b" {{242.7, 772}, {43.3, 56}}
+                Key "n" {{286, 772}, {43.3, 56}}
+                Key "m" {{329.3, 772}, {43.3, 56}}
+                Key "Padding-Right" {{0, 653}, {0, 0}} [hidden]
+                Key "delete" id=delete {{381.3, 772}, {56.3, 56}}
+                Key "numbers" id=more {{4.7, 828}, {108, 56}}
+                Key "space" id=space {{112.7, 828}, {216.7, 56}}
+                Button "go" id=Go {{329.3, 828}, {108.3, 56}}
+        Other(Other) {{0, 653}, {440, 303}}
+          Button "Emoji" {{2.5, 887.7}, {80.1, 68.7}}
+            StaticText {{2.5, 887.7}, {0, 0}} [hidden]
+          Button "Dictate" id=dictation {{357.4, 887.4}, {80.1, 68.7}}
+            StaticText {{357.4, 887.4}, {0, 0}} [hidden]
+          Button "Dictate" id=dictation {{357.4, 887.4}, {80.1, 68.7}}
+            StaticText {{357.4, 887.4}, {0, 0}} [hidden]
