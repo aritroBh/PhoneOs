@@ -176,7 +176,7 @@ use crate::commands::{
 };
 use crate::conversation::Conversation;
 use crate::evidence::{changed_beside, weight, Before, Doubt, Evidence, Silence, Tried, Weight};
-use crate::history::{clean, describe, Entry, History, MAX_SHOWN, OPEN_URL};
+use crate::history::{clean, describe, Entry, History, ASK_USER, MAX_SHOWN, OPEN_URL};
 use crate::owner::OwnerWords;
 use crate::parser::{
     cut_off_answer, open_text, parse_model_output, ParseError, DEFAULT_LONG_PRESS_MS,
@@ -2118,6 +2118,7 @@ impl Session {
         flow: Option<&FlowAsk>,
     ) {
         self.recorder.spoil("the owner declined a step");
+        self.dead_ends.acted(action);
         self.left_app = None;
         // Doing it a second time was declined: that denies nothing that the first time did.
         let again = approves.is_none()
@@ -2233,6 +2234,9 @@ impl Session {
     /// Records the owner's answer to a question.
     fn record_answer(&mut self, question: String, described: String, text: String) {
         self.refused_answers = 0;
+        if described.starts_with(ASK_USER) {
+            self.dead_ends.answered(&text);
+        }
         self.answers.push(prompt::Answer { question, text });
         self.history.push(described, prompt::RESULT_ANSWERED, false);
         self.budget.record_success();
@@ -6196,6 +6200,7 @@ impl Session {
 
     /// Sends the first command (or the tool call) of an approved action.
     fn execute(&mut self, now: u64, mut pending: Pending) -> Out {
+        self.dead_ends.acted(&pending.action);
         // Sent again after a try nobody knows the result of: the owner said yes to that, or
         // the screens since show that nothing came of it.
         if self.evidence.any_tried() {
