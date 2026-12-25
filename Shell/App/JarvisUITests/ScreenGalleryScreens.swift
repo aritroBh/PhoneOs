@@ -182,6 +182,9 @@ enum GalleryScreens {
         .then("activity-steps", pages: true, .back, .tap("activity.row.example-3"), .wait("activity.record.line.0")),
         .start("activity-learned", .tap("ask.suggestion.0"), .tap("confirm.approve"), .wait("run.status"), .tap("run.newTask"), .tap("ask.history"), .wait("activity.flows")),
         .then("activity-save-as-skill", .tapFirst("activity.promote."), .waitName("Save as a skill")),
+        .start("learned-tasks", .tap("ask.suggestion.0"), .tap("confirm.approve"), .wait("run.status"), .tap("run.newTask"), .tap("ask.history"),
+               .tap("activity.flows.list"), .tap("learned.task.0"), .wait("learned.task.0.steps")),
+        .then("learned-task-forget", .tap("learned.task.0.forget"), .waitName("Forget \u{201C}Turn off Wi-Fi\u{201D}?")),
         .start("away-explained", pages: true, .tap("ask.away"), .wait("away.explain.title")),
         .then("away", .tap("away.acknowledge"), .wait("away.screen")),
     ]
