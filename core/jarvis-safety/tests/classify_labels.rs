@@ -343,7 +343,6 @@ fn harmless_labels() {
             "Add to Cart",
             "Archive",
             "Mark as Read",
-            "Forgot password?",
             "Sign In",
             "Log In",
             "Learn more",

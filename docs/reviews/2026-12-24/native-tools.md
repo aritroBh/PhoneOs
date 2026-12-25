@@ -4,27 +4,27 @@ One reviewer attacked what landed on 24 December in this area, across the border
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| TOOL-1 | high | A Shortcut that ran is reported as "did not run", so it can be run a second time (paid or sent twice) | reported |
-| TOOL-2 | high | Cancelling tomorrow's alarm ends the whole repeating alarm, and the question names only the one time | reported |
-| TOOL-3 | medium | The same alarm or timer set twice rings twice, and neither of the two can be cancelled any more | reported |
-| TOOL-4 | medium | An event the owner wants in a named calendar goes into the default one without a question, for example a private appointment into the work calendar that colleagues see | reported |
-| TOOL-5 | medium | Ticking off a reminder with a long title can tick off a different one | reported |
-| TOOL-6 | medium | About one in ten mobile numbers with country code from Germany, China or Brazil is hidden as a "card number": in the contact's result, in the question about the call, and in the final answer | reported |
-| TOOL-7 | medium | Year and month of an appointment, reminder or alarm disappear for the model when its title or place has a word like code, PIN or login in it | reported |
-| TOOL-8 | medium | A listed Shortcut with certain emoji, brackets, an arrow or quotes in its name is offered to the model but can never be run by a task | reported |
-| TOOL-9 | medium | Events, reminders, lists and songs with square brackets, an arrow, a backtick or certain emoji in the title cannot be deleted, ticked off, added to or played by the title the model was shown | reported |
-| TOOL-10 | medium | A skill that stays inside Calendar or Reminders can never learn what day it is, and trying to ends the task | reported |
-| TOOL-11 | medium | A skill is not offered the tools its own instructions name, because tools are chosen by the words of the request alone | reported |
-| TOOL-12 | medium | "Put milk on my shopping list" is not offered the tool that adds a reminder | reported |
-| TOOL-13 | low | Ticking off a repeating reminder a second time also ticks off tomorrow's, so it does not remind then | reported |
-| TOOL-14 | low | A repeating alarm asked for on a day outside its days does not ring on that day, and the reason given is false | reported |
-| TOOL-15 | low | contacts_find for "Sam" keeps quiet about Sam Rivera and Sam Lee when one card is named just "Sam" | reported |
-| TOOL-16 | low | A one-time alarm for 7 in the morning rings at 9 after a flight, while a daily one still rings at 7 | reported |
-| TOOL-17 | low | "Pause the music" is answered with "Paused" while another app goes on playing | reported |
-| TOOL-18 | low | After its list file is damaged Jarvis denies having an alarm that still rings every day, and cannot cancel it | reported |
-| TOOL-19 | medium | A Shortcut whose name has only short words, such as "TV on" or "Get up", is not offered when the owner asks for it by exactly that name | reported |
-| TOOL-20 | medium | Deleting a meeting that others are invited to cancels it for all of them, and neither the question nor the result says so | reported |
-| TOOL-21 | low | A song or album with a name longer than 60 characters cannot be chosen among several: the name the tool itself shows is answered with "Nothing in the music library is called ..." | reported |
+| TOOL-1 | high | A Shortcut that ran is reported as "did not run", so it can be run a second time (paid or sent twice) | in progress: tools |
+| TOOL-2 | high | Cancelling tomorrow's alarm ends the whole repeating alarm, and the question names only the one time | in progress: tools |
+| TOOL-3 | medium | The same alarm or timer set twice rings twice, and neither of the two can be cancelled any more | in progress: tools |
+| TOOL-4 | medium | An event the owner wants in a named calendar goes into the default one without a question, for example a private appointment into the work calendar that colleagues see | in progress: tools |
+| TOOL-5 | medium | Ticking off a reminder with a long title can tick off a different one | in progress: tools |
+| TOOL-6 | medium | About one in ten mobile numbers with country code from Germany, China or Brazil is hidden as a "card number": in the contact's result, in the question about the call, and in the final answer | in progress: tools |
+| TOOL-7 | medium | Year and month of an appointment, reminder or alarm disappear for the model when its title or place has a word like code, PIN or login in it | in progress: tools |
+| TOOL-8 | medium | A listed Shortcut with certain emoji, brackets, an arrow or quotes in its name is offered to the model but can never be run by a task | in progress: tools |
+| TOOL-9 | medium | Events, reminders, lists and songs with square brackets, an arrow, a backtick or certain emoji in the title cannot be deleted, ticked off, added to or played by the title the model was shown | in progress: tools |
+| TOOL-10 | medium | A skill that stays inside Calendar or Reminders can never learn what day it is, and trying to ends the task | in progress: tools |
+| TOOL-11 | medium | A skill is not offered the tools its own instructions name, because tools are chosen by the words of the request alone | in progress: tools |
+| TOOL-12 | medium | "Put milk on my shopping list" is not offered the tool that adds a reminder | in progress: tools |
+| TOOL-13 | low | Ticking off a repeating reminder a second time also ticks off tomorrow's, so it does not remind then | in progress: tools |
+| TOOL-14 | low | A repeating alarm asked for on a day outside its days does not ring on that day, and the reason given is false | in progress: tools |
+| TOOL-15 | low | contacts_find for "Sam" keeps quiet about Sam Rivera and Sam Lee when one card is named just "Sam" | in progress: tools |
+| TOOL-16 | low | A one-time alarm for 7 in the morning rings at 9 after a flight, while a daily one still rings at 7 | in progress: tools |
+| TOOL-17 | low | "Pause the music" is answered with "Paused" while another app goes on playing | in progress: tools |
+| TOOL-18 | low | After its list file is damaged Jarvis denies having an alarm that still rings every day, and cannot cancel it | in progress: tools |
+| TOOL-19 | medium | A Shortcut whose name has only short words, such as "TV on" or "Get up", is not offered when the owner asks for it by exactly that name | in progress: tools |
+| TOOL-20 | medium | Deleting a meeting that others are invited to cancels it for all of them, and neither the question nor the result says so | in progress: tools |
+| TOOL-21 | low | A song or album with a name longer than 60 characters cannot be chosen among several: the name the tool itself shows is answered with "Nothing in the music library is called ..." | in progress: tools |
 
 ## TOOL-1. A Shortcut that ran is reported as "did not run", so it can be run a second time (paid or sent twice)
 

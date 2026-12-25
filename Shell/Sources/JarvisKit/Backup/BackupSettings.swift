@@ -293,11 +293,11 @@ extension BackupSettings {
         }
         // On, the lock screen shows more to whoever looks at it.
         if let on = liveActivity {
-            add("live_activity", "Live Activity", now: settings.liveActivity, then: on,
+            add("live_activity", "Show tasks on the lock screen", now: settings.liveActivity, then: on,
                 loosens: on, .liveActivity(on))
         }
         if let on = liveActivityAppName {
-            add("live_activity_app_name", "Show the app\u{2019}s name in the Live Activity", now: settings.liveActivityAppName, then: on,
+            add("live_activity_app_name", "Show the app\u{2019}s name on the lock screen", now: settings.liveActivityAppName, then: on,
                 loosens: on, .liveActivityAppName(on))
         }
         if let on = awayProximity {
@@ -334,11 +334,12 @@ extension BackupSettings {
     }
 
     /// What an app in the file is called: the phone's own name for an id it knows; else the
-    /// file's, unless that is the name of another app the phone knows; else the id.
+    /// file's, unless that is the name of another app the phone knows; else the id. A denied
+    /// app keeps its name in any case: the core refuses every app that is called so.
     static func name(of trust: AppTrust) -> String {
         if let known = KnownApps.common.first(where: { $0.bundleId == trust.bundleIdPrefix }) { return known.name }
         let name = BackupText.oneLine(trust.name, most: 60)
-        let taken = KnownApps.common.contains { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+        let taken = trust.level != .denied && KnownApps.common.contains { $0.name.caseInsensitiveCompare(name) == .orderedSame }
         return name.isEmpty || taken ? trust.bundleIdPrefix : name
     }
 }

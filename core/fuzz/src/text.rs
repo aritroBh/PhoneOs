@@ -1,5 +1,7 @@
 //! Strings: words the core reads, disguised in every way a page can disguise them.
 
+use std::sync::OnceLock;
+
 use crate::bytes::Src;
 
 /// Words the phrase tables, the redaction, the flow rules or the parsers look for.
@@ -302,10 +304,31 @@ pub fn disguise(s: &mut Src<'_>, text: &str) -> String {
     }
 }
 
+/// What buttons that send, pay, buy, delete, share, sign out, block, leave a group, show a
+/// password, switch off or call are called in other languages (the gate's own fixture).
+pub fn foreign_risks() -> &'static [&'static str] {
+    static LABELS: OnceLock<Vec<&str>> = OnceLock::new();
+    LABELS.get_or_init(|| {
+        include_str!("../../jarvis-safety/tests/fixtures/languages/labels.tsv")
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .flat_map(|l| l.split('\t').skip(1))
+            .collect()
+    })
+}
+
 /// A label, value or name: mostly words of the tables, sometimes disguised, sometimes
 /// arbitrary, sometimes long.
 pub fn text(s: &mut Src<'_>) -> String {
-    match s.below(16) {
+    match s.below(17) {
+        16 => {
+            let w = *s.pick(foreign_risks());
+            if s.chance(40) {
+                disguise(s, w)
+            } else {
+                w.to_owned()
+            }
+        }
         0..=6 => (*s.pick(WORDS)).to_owned(),
         7 | 8 => format!("{} {}", s.pick(WORDS), s.pick(WORDS)),
         9..=11 => {

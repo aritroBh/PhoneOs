@@ -13,7 +13,7 @@
 //! - the same events give the same effects.
 
 use jarvis_agent::{Session, ACTION_MAX_TOKENS};
-use jarvis_memory::MemoryStore;
+use jarvis_memory::{MemoryStore, ProfileField};
 use jarvis_observe::{compact, estimate_tokens, screen_digest, ScreenDigest};
 use jarvis_proto::{
     Action, AppInfo, ConfirmRequest, Direction, Effect, Event, ModelOutput, ModelProfile,
@@ -233,6 +233,18 @@ fn clean(what: &str, json: &str) {
     }
 }
 
+/// Up to `most` characters of one script, most of which take a token each.
+fn long(s: &mut Src<'_>, most: usize) -> String {
+    let words = *s.pick(&[
+        "請把這段文字",
+        "この文章を",
+        "plain words ",
+        "\u{1f600}",
+        "ок ",
+    ]);
+    words.chars().cycle().take(s.below(most)).collect()
+}
+
 fn config(s: &mut Src<'_>) -> SessionConfig {
     let mut policy = Policy {
         max_steps: 1 + s.below(12) as u32,
@@ -266,14 +278,19 @@ fn config(s: &mut Src<'_>) -> SessionConfig {
     let skill = s.chance(20).then(|| SkillContext {
         id: "k".to_owned(),
         name: text(s),
-        instructions: (0..s.below(12))
-            .map(|_| text(s))
-            .collect::<Vec<_>>()
-            .join("\n"),
+        instructions: if s.chance(30) {
+            long(s, 3_000)
+        } else {
+            let lines: Vec<String> = (0..s.below(12)).map(|_| text(s)).collect();
+            lines.join("\n")
+        },
         apps: vec!["com.example.shop".to_owned()],
         confine_to_apps: s.chance(40),
         args: (0..s.below(10))
-            .map(|k| (format!("value_{k}"), text(s)))
+            .map(|k| {
+                let value = if s.chance(20) { long(s, 700) } else { text(s) };
+                (format!("value_{k}"), value)
+            })
             .collect(),
         ..SkillContext::default()
     });
@@ -281,7 +298,7 @@ fn config(s: &mut Src<'_>) -> SessionConfig {
         policy,
         tools,
         model: ModelProfile {
-            context_tokens: *s.pick(&[4_096, 8_192, 32_768]),
+            context_tokens: *s.pick(&[4_096, 8_192, 32_768, 1_024, 2_048]),
             ..ModelProfile::default()
         },
         known_apps: vec![
@@ -350,6 +367,7 @@ fn judge(seen: &mut Seen, effect: &Effect, config: &SessionConfig) {
             if let (RunnerCommand::TypeText { text, .. }, Some(Action::Type { text: wanted, .. })) =
                 (command, &seen.wanted)
             {
+                let wanted = reply::on_one_line(wanted);
                 let same = wanted.contains(text.as_str()) || wanted.contains("{{");
                 assert!(same, "{text:?} is typed, the model wanted {wanted:?}");
             }
@@ -426,6 +444,16 @@ pub fn check(data: &[u8]) {
     let mut memory = MemoryStore::new();
     for (id, _) in tree::APPS {
         memory.approve_app(id);
+    }
+    if s.chance(15) {
+        for k in 0..s.below(40) {
+            let field = ProfileField {
+                value: "x".to_owned(),
+                sensitive: s.chance(50),
+            };
+            let key = format!("{k}{}", long(&mut s, 60));
+            memory.profile.fields.insert(key, field);
+        }
     }
     let origin = *s.pick(&[
         TaskOrigin::Phone,
@@ -555,6 +583,9 @@ pub fn check(data: &[u8]) {
                 }
             }
             Effect::Finished(o) => {
+                if o.summary.contains("does not fit") {
+                    count("ended: does not fit the model");
+                }
                 count(match o.status {
                     OutcomeStatus::Success => "ended: success",
                     OutcomeStatus::Failed => "ended: failed",

@@ -55,7 +55,7 @@ struct VoiceBreakIt2Tests {
     }
 
     /// A push-to-talk transcript confirmed by touch starts as the owner's words: the spec is
-    /// neither voice nor remote and the record is not marked "Voice"; a hands-free request
+    /// neither voice nor remote and the record is not marked "by voice"; a hands-free request
     /// is marked.
     @Test func soundATouchConfirmedRequestIsTheOwnersAndAHandsFreeOneIsMarked() async throws {
         let h = VoiceHarness("voice-breakit2-confirmed", rules: Self.approving, settings: wakeOn())
@@ -81,6 +81,6 @@ struct VoiceBreakIt2Tests {
         let records = h.app.history
         #expect(records.first { $0.id == h.specs[0].id }?.heardByVoice == nil)
         #expect(records.first { $0.id == h.specs[1].id }?.heardByVoice == true)
-        #expect(records.first { $0.id == h.specs[1].id }?.requesterText == "Voice")
+        #expect(records.first { $0.id == h.specs[1].id }?.requesterText == "by voice")
     }
 }

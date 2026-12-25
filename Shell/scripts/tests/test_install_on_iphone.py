@@ -184,6 +184,15 @@ class WholeWay(Mac):
                 self.assertIn(part, build)
         self.assertEqual(self.calls("codesign"), [], "a runner without test libraries keeps Xcode's signature")
 
+    def test_the_facts_to_send_along_are_about_the_runner_just_built(self):
+        self.run_script()
+        self.assertEqual(self.code, 0, self.said)
+        facts = shutil.copy(os.path.join(SCRIPTS, "device-facts.sh"), os.path.join(self.shell, "scripts"))
+        done = subprocess.run(["/bin/bash", facts], cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120, check=True,
+                              env={"PATH": os.path.join(self.fake, "bin") + ":" + BASE, "HOME": self.home, "FAKE_MAC": self.fake, "TMPDIR": self.temporary})
+        self.assertNotIn("not built:", done.stdout.decode())
+        self.assertIn("\nJarvisRunner-Runner.app\n", done.stdout.decode())
+
     def test_dry_run_changes_nothing(self):
         for devices, settings in (([phone()], ONE_TEAM), ([], {}), ([phone(mode="disabled", os_version="18.5")], ONE_TEAM)):
             for arguments in ((), ("--refresh",), ("--start",), ("--through-xcode",)):
@@ -751,6 +760,17 @@ class Starting(Mac):
             self.assertEqual(self.code, 0, self.said)
             self.says("The runner closed again", "Leave this window open")
             self.assertEqual(len(self.calls("xcodebuild test-without-building")), 1)
+
+    def test_a_runner_ios_does_not_allow_to_see_the_screen(self):
+        """The passcode was not entered in time, or the switch is off: the start through Xcode ends
+        for the same reason, and asks for the passcode once more."""
+        refused = 'Testing failed:\n\tFailed to initialize for UI testing: Error Domain=x "Timed out while enabling automation mode."'
+        os.makedirs(os.path.join(self.shell, "build", "iphone", "DerivedData", "Build", "Products", "Release-iphoneos", "JarvisRunner-Runner.app"))
+        for arguments, starts in (((), 2), (("--through-xcode",), 1)):
+            self.scenario(processes=[[], [[70, RUNNER]], []], fail={"test-without-building": refused})
+            self.run_script("--start", "--bundle-id", "org.example.jarvis", *arguments)
+            self.stops("iOS did not allow the runner to see the screen and tap", "Enable UI Automation has to be on", "iPhone Mirroring")
+            self.assertEqual(self.said.split("Stopped: ")[0].count("If the iPhone asks for your passcode"), starts, self.said)
 
     def test_without_a_build_it_cannot_go_through_xcode(self):
         self.start([], [])
