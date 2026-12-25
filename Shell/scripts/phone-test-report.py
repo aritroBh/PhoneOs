@@ -517,6 +517,13 @@ def reading(r):
         todo.append("DriverConfiguration.actTimeout from 20 s to %d s, and JarvisRunnerTiming with it" % round(max(opening.values()) * 2.5 / 1000))
     if slowest > 8000:
         todo.append("DriverConfiguration.observeTimeout from 20 s to %d s, and JarvisRunnerTiming with it" % round(slowest * 2.5 / 1000))
+    page = r.step("page")
+    if page.get("page_seen") is False and page.get("page_asked") is not None:
+        if page.get("page_asked"):
+            said += " Safari loaded the test's page, and the runner did not see it."
+            todo.append("The runner's reading of web pages: look at Safari's tree on this version of iOS")
+        else:
+            said += " Safari did not load the test's page within a minute."
     link = r.step("runner_link")
     if link.get("lacks_direct_tree"):
         said += " The runner asks for every tree as a whole, which has no time limit."
