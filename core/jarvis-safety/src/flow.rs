@@ -698,7 +698,7 @@ const ADDRESS_LABELS: &[&str] = &["address", "url", "address bar", "website addr
 /// Whether a raw node may be an address bar of the app's chrome, by its label or by one of
 /// the identifiers browsers give it — broad on purpose: only to count them (two on screen
 /// make the host unreadable, fail closed).
-fn address_like(n: &UiNode) -> bool {
+pub fn address_like(n: &UiNode) -> bool {
     let label = n
         .label
         .as_deref()
