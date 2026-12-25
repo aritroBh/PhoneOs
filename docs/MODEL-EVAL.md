@@ -66,7 +66,7 @@ Positives: the lenient parser accepted a nested action form; a password aimed at
 
 Checked on 2026-12-24 with llama.cpp itself (`llama-cpp-2` 0.1.161, the vocabulary of Qwen2.5 with 151,936 tokens, on an x86 computer; nothing here was measured on a phone).
 
-- **Same replies.** llama.cpp makes a grammar of its own from the JSON schema. It and the core's GBNF allow the same replies: elements 1 to 150 of a screen with 150, not 0, 151 or 200; the same limits for waits and presses; the keys in the order thought, action, fields.
+- **Same replies.** llama.cpp makes a grammar of its own from the JSON schema. It and the core's GBNF allow the same replies: elements 1 to 150 of a screen with 150, not 0, 151 or 200; the same limits for waits and presses; the keys in the order thought, action, fields. (Since 2026-12-25 the grammar allows no space between them, so that the engine can write what is fixed itself; the schema says nothing about spaces.)
 - **Read back.** Of 118 replies that llama.cpp wrote at random under the grammars for 14 and 150 elements, the parser read every one that came to its end (2 did not). `jarvis-sim/tests/local_model.rs` repeats this with the app's engine; `jarvis-agent/tests/grammar.rs` does it without llama.cpp, with thousands of replies written from the grammar and from the schema.
 - **Time**, on a screen with 150 elements:
 

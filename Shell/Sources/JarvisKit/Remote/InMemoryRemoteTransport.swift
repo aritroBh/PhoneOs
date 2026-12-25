@@ -109,6 +109,16 @@ public final class InMemoryRemoteTransport: RemoteTransport {
         events?.yield(.failed(why))
     }
 
+    /// Test hook: iOS keeps the phone out of the local network, as after the owner said no.
+    /// New connections are refused until `start(port:)` is called again.
+    public func refuseNetwork() {
+        let events = state.withLock { s -> AsyncStream<RemoteTransportEvent>.Continuation? in
+            s.listening = false
+            return s.events
+        }
+        events?.yield(.networkRefused)
+    }
+
     // MARK: Remote side
 
     /// Opens a connection to the phone; `nil` while it is not listening.

@@ -150,6 +150,7 @@ struct NetworkDialer: RemoteDialer {
 final class CuttableDialer: RemoteDialer {
     private let transport: InMemoryRemoteTransport
     private let isCut = Mutex(false)
+    private let isRefused = Mutex(false)
     private let made = Mutex(0)
 
     init(_ transport: InMemoryRemoteTransport) { self.transport = transport }
@@ -157,8 +158,11 @@ final class CuttableDialer: RemoteDialer {
     /// Connections opened.
     var dials: Int { made.withLock { $0 } }
     func cut(_ cut: Bool = true) { isCut.withLock { $0 = cut } }
+    /// iOS keeps this device out of the local network, or no longer does.
+    func refuse(_ refuse: Bool = true) { isRefused.withLock { $0 = refuse } }
 
     func dial(_ address: RemotePhoneAddress) async throws -> any RemoteConnection {
+        if isRefused.withLock({ $0 }) { throw RemoteDialError.networkRefused }
         guard !isCut.withLock({ $0 }), let endpoint = transport.connect() else {
             throw RemoteDialError.unreachable("no answer")
         }

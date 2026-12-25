@@ -86,3 +86,27 @@ fn loading_applies_caps_to_oversized_files() {
     assert_eq!(store.log.len(), MAX_ENTRIES);
     assert_eq!(store.log.entries()[0].task, "t20");
 }
+
+/// Only the word before it says that "swordfish" is a password: such a text goes as a whole,
+/// when it is written and when an older version's file is read.
+#[test]
+fn a_private_request_is_not_in_the_log() {
+    let private = "Connect to CafeNet, the password is swordfish";
+    let mut log = TaskLog::new();
+    log.push(entry(private));
+    let mut told = entry("Connect to CafeNet");
+    told.summary = "Connected with the password swordfish".into();
+    log.push(told);
+    log.push(entry("Turn off Wi-Fi"));
+    let tasks: Vec<_> = log.entries().iter().map(|e| e.task.as_str()).collect();
+    assert_eq!(
+        tasks,
+        ["[redacted secret]", "Connect to CafeNet", "Turn off Wi-Fi"]
+    );
+    assert_eq!(log.entries()[1].summary, "[redacted secret]");
+
+    let old = format!(r#"{{"log":{{"entries":[{{"task":"{private}","outcome":"success"}}]}}}}"#);
+    let loaded = MemoryStore::from_json(&old).unwrap();
+    assert_eq!(loaded.log.len(), 1);
+    assert!(!loaded.to_json().unwrap().contains("swordfish"));
+}
