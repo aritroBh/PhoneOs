@@ -5,7 +5,7 @@
 //! sanitised, tool output and user answers are sanitised.
 
 use jarvis_proto::{Action, CompactScreen};
-use jarvis_safety::{redact, sanitize_screen_text_with_limit};
+use jarvis_safety::{redact_lines, sanitize_screen_text_with_limit};
 
 /// Characters of a label or text quoted in a history line.
 const QUOTE_CHARS: usize = 32;
@@ -118,7 +118,7 @@ impl History {
 
 /// Prompt-safe short text: redacted, sanitised, quotes turned into `'`, capped.
 pub(crate) fn clean(text: &str, max_chars: usize) -> String {
-    sanitize_screen_text_with_limit(&redact(text), max_chars).replace('"', "'")
+    sanitize_screen_text_with_limit(&redact_lines(text), max_chars).replace('"', "'")
 }
 
 fn quoted(text: &str) -> String {
