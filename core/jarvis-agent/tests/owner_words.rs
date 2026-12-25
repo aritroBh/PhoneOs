@@ -268,11 +268,15 @@ fn an_answer_that_is_too_long_is_asked_for_again() {
         ])
         .answers(&[&long, "The left one."]),
     );
+    // Before SEC-2 without the line that says where Jarvis is; it stands above both.
+    let place = "Jarvis is in Notes; what you answer may be entered there.\n";
     assert_eq!(
         run.questions,
         [
-            "Which door is it?",
-            "Your answer is too long: 2005 characters, at most 2000. Which door is it?"
+            format!("{place}Which door is it?"),
+            format!(
+                "{place}Your answer is too long: 2005 characters, at most 2000. Which door is it?"
+            )
         ]
     );
     let u = &run.requests[1].user;

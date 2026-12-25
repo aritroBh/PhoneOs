@@ -367,7 +367,7 @@ impl Session {
                 account: s.account.as_deref().map(|a| a.trim().to_lowercase()),
             },
             what: self.safe_text(&s.what(), MAX_WHAT_CHARS),
-            place: shown_place(&self.sign_in_place_name()),
+            place: place_text(&self.sign_in_place_name()),
             field: self.focused_field().map(|e| e.fingerprint),
             before: self.form_fields(),
             sheet: false,
@@ -585,7 +585,7 @@ impl Session {
     ) -> Vec<QuestionRow> {
         let row = |kind, text: String| QuestionRow { kind, text };
         let place = self.sign_in_place_name();
-        let shown = shown_place(&place);
+        let shown = place_text(&place);
         let masked = |t: &String| mask(t, &self.memory.profile);
         let what = Suggestion {
             account: s.account.as_ref().map(masked),
@@ -962,7 +962,7 @@ impl Session {
                 need,
                 base: need,
                 app: self.current.screen.app_bundle_id.clone(),
-                place: shown_place(&place),
+                place: place_text(&place),
                 unexpected: false,
                 no_offer,
                 warnings: warnings.into_iter().flatten().collect(),
@@ -994,7 +994,7 @@ impl Session {
                 need: step.need,
                 base: step.need,
                 app: self.current.screen.app_bundle_id.clone(),
-                place: shown_place(&place),
+                place: place_text(&place),
                 unexpected: false,
                 no_offer: false,
                 warnings: String::new(),
@@ -1303,3 +1303,13 @@ fn closed_key(action: &Action, target: &Element, screen: &CompactScreen) -> (Str
 
 /// Longest name of a place or an entry in a question or a history line.
 const MAX_WHAT_CHARS: usize = 100;
+
+/// The name of an app or a site as the owner reads it in a question or a wait, on one line. A
+/// host is not masked like other text of a screen: the owner judges by it, and a site can choose
+/// one that the masking takes for a secret (`pin.evil.example`). One that is too long keeps its
+/// start and its end: whose a site is stands at the end of its host. Review pass 41 (F4): as
+/// every question names a place, an app's name that is not plain in quotes, and what a cut
+/// leaves out is counted.
+pub(super) fn place_text(name: &str) -> String {
+    shown_place(name)
+}
