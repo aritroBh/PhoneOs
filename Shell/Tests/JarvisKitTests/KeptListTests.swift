@@ -92,7 +92,8 @@ struct KeptListTests {
             flows: (root["flows"]?["flows"]?.arrayValue ?? []).map { f in
                 MemorySnapshot.LearnedFlow(id: f["id"]?.stringValue ?? "", intentKey: f["intent_key"]?.stringValue ?? "",
                                            app: f["app_bundle_id"]?.stringValue ?? "", steps: f["steps"]?.arrayValue?.count ?? 0,
-                                           successes: int(f["successes"]), failures: int(f["failures"]))
+                                           successes: int(f["successes"]), failures: int(f["failures"]),
+                                           retired: f["retired"]?.boolValue ?? false)
             },
             approvedApps: (root["approved_apps"]?.arrayValue ?? []).compactMap(\.stringValue)
         )
@@ -101,7 +102,7 @@ struct KeptListTests {
     @Test("the memory reads as it did before the parser changed, also with values of another kind", arguments: [
         HeavyUse.memoryJSON(routines: 6), "", "[]", "3", "{", "null", "{}",
         #"{"flows":[],"log":{"entries":{}},"approved_apps":"x"}"#,
-        #"{"flows":{"flows":[1,"x",null,{},{"id":4,"intent_key":null,"steps":"s","successes":"3","failures":2.9}]},"approved_apps":["a",1,null,"b"]}"#,
+        #"{"flows":{"flows":[1,"x",null,{},{"id":4,"intent_key":null,"steps":"s","successes":"3","failures":2.9,"retired":true}]},"approved_apps":["a",1,null,"b"]}"#,
         #"{"log":{"entries":[{"task":"é \u0041 \ud83d\ude00","steps":[{"app":"x"},{"app":"x"},{"app":""},7,{"app":"y"}],"started_ms":5,"finished_ms":3},{"finished_ms":1e300},{"started_ms":-1e300,"finished_ms":1e300}]}}"#,
     ])
     func memoryParser(json: String) {

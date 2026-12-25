@@ -388,10 +388,9 @@ struct SkillDetailView: View {
         // its text off when the text is large.
         .alert("Delete this skill?", isPresented: $confirmingDelete) {
             Button("Delete", role: .destructive) {
-                if let message = model.deleteSkill(id: skillID) {
-                    error = message
-                } else {
-                    dismiss()
+                Task {
+                    error = await model.deleteSkill(id: skillID)
+                    if error == nil { dismiss() }
                 }
             }
             .accessibilityIdentifier("skill.detail.confirmDelete")
@@ -478,7 +477,7 @@ struct SkillDetailView: View {
                         GuardrailRow(title: skill.confineToApps ? "Stays inside" : "Works in",
                                      value: appsLine(skill), identifier: "skill.detail.apps")
                         Divider().overlay(Theme.bezel)
-                        GuardrailRow(title: "App actions", value: toolsLine(skill), identifier: "skill.detail.tools")
+                        GuardrailRow(title: "App actions", value: skill.toolsLine, identifier: "skill.detail.tools")
                         Divider().overlay(Theme.bezel)
                         GuardrailRow(title: "Your rules", value: "Always apply", identifier: "skill.detail.rules")
                     }
@@ -490,7 +489,14 @@ struct SkillDetailView: View {
                         get: { skill.enabled },
                         set: { on in error = model.setSkillEnabled(on, id: skill.id) }
                     )) {
-                        Text("Use this skill").font(Theme.body).foregroundStyle(Theme.textPrimary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Use this skill").font(Theme.body).foregroundStyle(Theme.textPrimary)
+                            Text("When you switch it off, Jarvis forgets the way it learned for it.")
+                                .font(Theme.meta)
+                                .foregroundStyle(Theme.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.vertical, 8)
                     }
                     .tint(Theme.connected)
                     .padding(.horizontal, Theme.gutter)
@@ -540,11 +546,6 @@ struct SkillDetailView: View {
 
     private func appsLine(_ skill: Skill) -> String {
         skill.apps.isEmpty ? "Any app your rules allow" : skill.apps.map(model.name(ofApp:)).joined(separator: ", ")
-    }
-
-    private func toolsLine(_ skill: Skill) -> String {
-        if !skill.tools.isEmpty { return skill.tools.joined(separator: ", ") }
-        return skill.confineToApps ? "Only those of these apps" : "All that your rules allow"
     }
 }
 
