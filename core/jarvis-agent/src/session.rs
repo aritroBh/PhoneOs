@@ -195,6 +195,7 @@ use crate::typing::{
 mod offers;
 mod routine;
 
+use offers::DeadEnds;
 use routine::Fit;
 pub use signin::{FILL_WAIT_MS, TYPING_REST_MS};
 
@@ -595,6 +596,8 @@ pub struct Session {
     app_denials: u32,
     /// How often each action was chosen on each exact screen.
     tries: BTreeMap<(u64, String), Tries>,
+    /// What came to nothing on the screen in front, and is not offered there again.
+    dead_ends: DeadEnds,
     /// What the model did on each screen it has left since (by [`screen_hash`]), told when it
     /// is back on one ([`prompt::back_note`]).
     left: BTreeMap<u64, Vec<String>>,
@@ -953,6 +956,7 @@ impl Session {
             declined: BTreeSet::new(),
             app_denials: 0,
             tries: BTreeMap::new(),
+            dead_ends: DeadEnds::default(),
             left: BTreeMap::new(),
             read: BTreeMap::new(),
             echo_told: false,
@@ -3492,6 +3496,7 @@ impl Session {
 
     /// Run 147: the typing's field did not take focus: a failed step, nothing typed.
     fn focus_not_taken(&mut self, now: u64, pending: &Pending) -> Out {
+        self.dead_ends.no_focus();
         self.record_failure(pending, prompt::RESULT_FOCUS_NOT_TAKEN);
         self.decide(now)
     }
@@ -4174,6 +4179,11 @@ impl Session {
 
     /// Asks the model for the next action; ends the task when the question does not fit it.
     fn infer(&mut self, now: u64, kind: RequestKind) -> Out {
+        let dead_end = self.note_dead_end();
+        // Only a model that is held to the grammar has it taken away.
+        if let Some(note) = dead_end.filter(|_| self.config.model.supports_grammar) {
+            self.notes.push(note.to_owned());
+        }
         // Sixteenth review (Rule T): everything this prompt carries — the screen, history
         // lines and notes derived from earlier screens, tool results — is now read.
         // Seventeenth review: the places of the screen in front are read last (a question
@@ -4400,7 +4410,9 @@ impl Session {
                 .map(|t| &t.user)
                 .chain([&user])
                 .any(|u| prompt::lists_tools(u)),
-            vision: self.config.model.supports_vision && !self.own_hidden,
+            vision: self.config.model.supports_vision
+                && !self.own_hidden
+                && !self.is_repeated(&Action::Look),
             picture: vision,
             thought: self.thought,
             ..self.offer_on(&rows)
@@ -4456,6 +4468,7 @@ impl Session {
         self.action_allowed.clear();
         self.budget.record_step(now);
         self.last_action = Some(action.clone());
+        self.chose(&action);
         match &action {
             // The question again is no answer: said once, then taken as it is.
             Action::Done { summary } if !self.echo_told && is_echo(&self.task.text, summary) => {
@@ -4539,19 +4552,11 @@ impl Session {
             self.last_try = Some(key.clone());
             let tries = self.tries.entry(key).or_default();
             tries.times = tries.times.saturating_add(1);
+            let tries = *tries;
             // What works and leads back here is a circle; what does nothing is a dead end.
             let circle = tries.worked;
             let waiting = matches!(action, Action::Wait { .. });
-            let limit = if waiting {
-                STUCK_WAIT_REPEATS
-            } else if circle {
-                // "Blink the light five times" comes back here five times.
-                let asked = u32::try_from(self.asked_times).unwrap_or(0);
-                STUCK_REPEATS.max(asked.saturating_add(1))
-            } else {
-                STUCK_REPEATS
-            };
-            if tries.times >= limit {
+            if tries.times >= self.stuck_after(&action, tries) {
                 if self.stuck_hinted {
                     let summary = if circle && !waiting {
                         "Stuck: the same steps kept leading back to the same screen."
@@ -4601,6 +4606,32 @@ impl Session {
         }
         let prepared = self.prepare(&action, source);
         self.dispatch(now, &action, source, prepared)
+    }
+
+    /// The time `action` is chosen on one screen, tried there as `tries` says, that counts as
+    /// stuck.
+    fn stuck_after(&self, action: &Action, tries: Tries) -> u32 {
+        if matches!(action, Action::Wait { .. }) {
+            STUCK_WAIT_REPEATS
+        } else if tries.worked {
+            // "Blink the light five times" comes back here five times.
+            let asked = u32::try_from(self.asked_times).unwrap_or(0);
+            STUCK_REPEATS.max(asked.saturating_add(1))
+        } else {
+            STUCK_REPEATS
+        }
+    }
+
+    /// Whether `action` would be refused as one that was chosen too often on this screen.
+    fn is_repeated(&self, action: &Action) -> bool {
+        let place = self.place_for(action);
+        let mut here = self.tries.range((place, String::new())..);
+        if here.next().is_none_or(|((at, _), _)| *at != place) {
+            return false;
+        }
+        let asked = serde_json::to_string(action).unwrap_or_default();
+        let tries = self.tries.get(&(place, asked));
+        tries.is_some_and(|t| t.times.saturating_add(1) >= self.stuck_after(action, *t))
     }
 
     /// Carries out what `prepare` decided for `action`.
@@ -4921,6 +4952,7 @@ impl Session {
         result: &str,
         advice: &str,
     ) -> Out {
+        self.dead_ends.refused();
         self.evidence
             .failed(format!("{described} -> {}", clean(result, 120)));
         self.history.push(
@@ -7083,6 +7115,9 @@ impl Session {
             Action::Tap { element } if !changed && self.has_keyboard(&pending, *element) => {
                 changed = true;
                 pending.note = Some(prompt::FIELD_FOCUSED);
+            }
+            Action::OpenApp { .. } if !changed && !pending.expect_change => {
+                pending.note = Some(prompt::OPEN_ALREADY);
             }
             _ => {}
         }

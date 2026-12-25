@@ -352,6 +352,15 @@ pub(crate) const STUCK_CIRCLE_HINT: &str =
 pub(crate) const STUCK_WAIT_HINT: &str =
     "You waited several times and the screen did not change. Waiting longer will not help. Try something different, scroll, go back, or use fail.";
 
+/// The note when the grammar leaves out a step because nothing came of it twice on this screen
+/// (`crate::session`, `offers`): the step stands in the line above.
+pub(crate) const DEAD_END: &str =
+    "That did nothing here twice, so it is not offered again on this screen. Try another way, go back, or use fail.";
+
+/// The same for waiting.
+pub(crate) const NO_MORE_WAITING: &str =
+    "The screen stayed the same all the time you waited, so waiting is not offered here any more. Try another way, go back, or use fail.";
+
 /// Most earlier actions a [`back_note`] names (the last ones).
 const MAX_BACK_ACTIONS: usize = 3;
 
@@ -428,6 +437,8 @@ pub(crate) const RETURN_IDLE: &str = "pressing Return changed nothing on the scr
 pub(crate) const RETURN_NEW_LINE: &str = "Return only added a line to the text";
 /// Behind the result of a tap that gave a field the keyboard and changed nothing else.
 pub(crate) const FIELD_FOCUSED: &str = "the field has the keyboard now";
+/// Behind the result of an `open_app` that names the app in front.
+pub(crate) const OPEN_ALREADY: &str = "it was open already: go on from this screen";
 /// Behind the result of a typing without Return after which a button came up, while it is the
 /// newest step: small models take "typed" for "sent", say so and stop, or type the same text
 /// again. Left in the list after the text was sent, it made them send it once more.
