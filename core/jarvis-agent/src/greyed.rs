@@ -13,6 +13,8 @@
 //! being booked, and a small model would fill it in), and nothing about a button that does not
 //! finish what the page is for (Back, the arrows above the keyboard, a stepper's minus).
 
+use std::borrow::Cow;
+
 use jarvis_proto::{Action, CompactScreen, Element, RiskCategory, Role};
 use jarvis_safety::{
     classify_from, fold_char, presumed_submit, strong_recipient_field_name, ScreenSource,
@@ -78,18 +80,24 @@ impl Form<'_> {
         Some(format!("{label} is disabled; {}", self.missing_for(does)?))
     }
 
+    /// Whether the page has a button, greyed out or not, that sends by its own words the form
+    /// Jarvis typed into. (One that shares or posts may stand beside any text: "Share" above a
+    /// note.)
+    pub(crate) fn can_be_sent(&self) -> bool {
+        let buttons = self.screen.elements.iter();
+        buttons.filter(|b| b.role == Role::Button).any(|button| {
+            let (tap, pressed) = self.pressing(button);
+            classify_from(&tap, &pressed, None, self.source) == RiskCategory::SendMessage
+                && presumed_submit(&tap, &pressed, Some(self.tree), self.typed)
+        })
+    }
+
     /// `None`: `button` is not greyed out, or it is none that finishes anything.
     fn does(&self, button: &Element) -> Option<Does> {
         if button.role != Role::Button || button.enabled {
             return None;
         }
-        let mut pressed = self.screen.clone();
-        for e in &mut pressed.elements {
-            e.enabled |= e.index == button.index;
-        }
-        let tap = Action::Tap {
-            element: button.index,
-        };
+        let (tap, pressed) = self.pressing(button);
         let (at, size) = (button.frame.center(), self.screen.size);
         match classify_from(&tap, &pressed, None, self.source) {
             RiskCategory::SendMessage | RiskCategory::PublicPost => Some(Does::Sends),
@@ -100,6 +108,21 @@ impl Form<'_> {
             }
             _ => None,
         }
+    }
+
+    /// A tap on `button`, and the screen as it would be with the button not greyed out.
+    fn pressing(&self, button: &Element) -> (Action, Cow<'_, CompactScreen>) {
+        let tap = Action::Tap {
+            element: button.index,
+        };
+        if button.enabled {
+            return (tap, Cow::Borrowed(self.screen));
+        }
+        let mut pressed = self.screen.clone();
+        for e in &mut pressed.elements {
+            e.enabled |= e.index == button.index;
+        }
+        (tap, Cow::Owned(pressed))
     }
 
     fn missing_for(&self, does: Does) -> Option<String> {

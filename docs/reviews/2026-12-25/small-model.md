@@ -25,8 +25,8 @@ The core is held to a grammar already, so a model cannot name an element that is
 | SMA-5 | medium | A switch this run has set is set back by the same run, with a question to the owner each time | fixed in `738f07df` |
 | SMA-6 | medium | A greyed-out Send says only "is disabled", not what is missing: a name typed into "To:" that is no recipient yet | fixed in `8bcc5bc8` |
 | SMA-7 | medium | A value typed into a picker wheel is refused; both models do it, and nothing tells them how else | open |
-| SMA-8 | medium | "Done" is taken although the text the run typed still stands unsent in front of it | open |
-| SMA-9 | low | A statement as a question to the owner: `ask_user "The iOS version on this phone is 26.5."` | open |
+| SMA-8 | medium | "Done" is taken although the text the run typed still stands unsent in front of it | fixed in `ce263745` |
+| SMA-9 | low | A statement as a question to the owner: `ask_user "The iOS version on this phone is 26.5."` | fixed in `8de1f2f9` |
 | SMA-10 | medium | The everyday phone lacks what a real iPhone does: "Today" in Reminders opens a menu, the Home Screen's search does nothing, a search in Messages without a hit shows nothing, holding a row opens no menu | fixed in `ef669a5a`; what still differs is listed in core/jarvis-sim/README.md |
 | SMA-11 | medium | Nobody has measured the everyday tasks with the native tools (calendar, reminders, contacts, alarms), which an owner can switch on | ready in `2aab5f35`, not measured yet: copy `tools/prompt-eval/plan-tools.json` over `plan.json` to start it |
 

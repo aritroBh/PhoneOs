@@ -4855,6 +4855,9 @@ impl Session {
                         self.log_step(&action, false);
                         return self.decide(now);
                     }
+                    if let Some(told) = self.leaves_unsent() {
+                        return self.tell_once(now, &action, told);
+                    }
                 }
                 self.private_end = self.guarded && doubt.is_some();
                 return match doubt {
@@ -5034,6 +5037,11 @@ impl Session {
                 question,
                 described,
             }) => {
+                if source == Source::Model {
+                    if let Some(told) = self.is_no_question(action) {
+                        return self.tell_once(now, action, told);
+                    }
+                }
                 self.left_app = self.app_in_use();
                 if let Some(step) = self.chosen_step(action).filter(|_| source == Source::Model) {
                     let before = self.current.safe.clone();
@@ -6509,6 +6517,7 @@ impl Session {
     /// Sends the first command (or the tool call) of an approved action.
     fn execute(&mut self, now: u64, mut pending: Pending) -> Out {
         self.dead_ends.acted(&pending.action);
+        self.told_once.carried_out(&pending.action);
         if pending.check.is_some() || pending.clear.is_some() {
             self.in_field = None;
         }
