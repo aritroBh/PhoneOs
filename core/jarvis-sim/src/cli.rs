@@ -296,6 +296,7 @@ fn real_model(args: &Args, setup: &RunSetup) -> Result<Option<Box<dyn Model>>, S
         threads: args.number("threads")?.unwrap_or(0),
         template,
         repack_weights: false,
+        accelerate_spreads: false,
     };
     let model = InProcessModel::open(Path::new(path), &options)?.with_sampling(
         args.number("temperature")?.unwrap_or(0.0),

@@ -174,7 +174,9 @@ fn the_render_budget_hides_nothing_from_the_gate() {
         );
         s.root.children[0].children.push(delete);
         let mut c = vision_config();
-        c.model.context_tokens = 1_024;
+        // Before: 1,024. The fixed part of the prompt with the rules for pictures leaves that
+        // window no room for a screen any more, and nothing would be asked of the model.
+        c.model.context_tokens = 1_280;
         if deny {
             c.policy.deny_categories = vec![RiskCategory::Delete, RiskCategory::AccountChange];
         }

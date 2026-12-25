@@ -371,6 +371,9 @@ explain() {
          "With the iPhone online: Settings > General > VPN & Device Management > your Apple ID under \"Developer App\" > Trust. If you did that already: tap Verify App there; if this stays, Apple may have blocked the Apple ID for signing (docs/INSTALL.md)." "$log"
   elif matches 'developer mode( is)? (disabled|not enabled|off)|enable developer mode'; then
     stop "Developer Mode is off on the iPhone." "$developer_mode_steps" "$log"
+  elif matches 'Timed out while enabling automation mode|Not authorized for performing UI testing actions'; then
+    stop "iOS did not allow the runner to see the screen and tap." \
+         "Look at the iPhone while the runner starts, and enter the passcode within a minute when it asks. Settings > Developer > Enable UI Automation has to be on, and iPhone Mirroring closed on this Mac." "$log"
   elif matches "$locked_words"; then
     stop "the iPhone is locked." "Unlock it and leave it unlocked until the script is done." "$log"
   elif matches 'maximum number of (installed )?apps|free development profiles has been reached|maximum number of apps for free'; then
@@ -543,6 +546,14 @@ around_the_test() {
        !during { print; fflush() }'
 }
 
+# iOS lets a runner see the screen and tap when the owner has entered the passcode, at its start.
+about_the_passcode() {
+  if pgrep -f "iPhone Mirroring.app/Contents/MacOS/iPhone Mirroring" >/dev/null 2>&1; then
+    say "iPhone Mirroring is open on this Mac. Quit it now (Command-Q): it takes the question for the passcode away from the iPhone."
+  fi
+  say "If the iPhone asks for your passcode, enter it within a minute: it allows the runner to see the screen and tap for Jarvis. (Settings > Developer > Enable UI Automation has to be on for that.)"
+}
+
 records=""
 trap 'if [ -n "$records" ]; then rm -rf "$records"; fi' EXIT
 
@@ -553,6 +564,7 @@ start_through_xcode() {
   if [ "$dry_run" -eq 1 ]; then show "${command[@]}" -resultBundlePath SOMEWHERE-TEMPORARY/run.xcresult; return 0; fi
   [ -d "$runner" ] || stop "there is no build of the runner on this Mac." "Run $me without --start: it builds, installs and starts."
   finish
+  about_the_passcode
   # The result of a test run holds the same texts, and the key Jarvis was started with. It goes
   # with its folder when this script ends, also by Control-C.
   records="$(mktemp -d)"
@@ -581,10 +593,7 @@ start_runner() {
     sleep "$poll"
   done
   [ -n "$before" ] || before="$(pid Jarvis.app/Jarvis)"
-  if pgrep -f "iPhone Mirroring.app/Contents/MacOS/iPhone Mirroring" >/dev/null 2>&1; then
-    say "iPhone Mirroring is open on this Mac. Quit it now (Command-Q): it takes the question for the passcode away from the iPhone."
-  fi
-  say "If the iPhone asks for your passcode, enter it within a minute: it allows the runner to see the screen and tap for Jarvis. (Settings > Developer > Enable UI Automation has to be on for that.)"
+  about_the_passcode
   on_iphone launch "The runner could not be started." xcrun devicectl device process launch --device "$udid" --terminate-existing "$(runner_id)"
   # The runner's first act is to open Jarvis, so a new Jarvis process shows that it works. A
   # Jarvis that was open already stays as it is; then a runner that is still there after
@@ -601,7 +610,7 @@ start_runner() {
       seen=1 alive=1
       if [ -n "$now" ] && [ "$now" != "$before" ]; then say "The runner is running and has opened Jarvis."; return 0; fi
     elif [ "$seen" -eq 1 ] || [ "$waited" -ge 15 ]; then
-      say "The runner closed again before it could open Jarvis. Some versions of iOS and Xcode do that to a runner started this way."
+      say "The runner closed again before it could open Jarvis. iOS does that when the passcode is not entered in time, and some versions do it to every runner started this way."
       start_through_xcode
       return 0
     fi

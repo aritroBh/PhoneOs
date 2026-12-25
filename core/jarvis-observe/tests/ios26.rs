@@ -455,7 +455,9 @@ fn scroll_cues_follow_the_scroll_indicator_of_real_trees() {
     }
 }
 
-/// SpringBoard's page control ("Page 1 of 2") survives as one line under the header.
+/// SpringBoard's page control ("Page 1 of 2") survives as one line under the header. The way to
+/// the next page is worded as every other cue is, as a scroll: told to "swipe left", small
+/// models chose `scroll` with `left`, which goes back, until they were stuck.
 #[test]
 fn home_screen_keeps_its_page_indicator_as_one_line() {
     let c = compact_fixture("springboard_home");
@@ -465,7 +467,7 @@ fn home_screen_keeps_its_page_indicator_as_one_line() {
     assert!(lines.next().unwrap().starts_with("App: "));
     assert_eq!(
         lines.next().unwrap(),
-        "Page 1 of 2 (swipe left for the next page)"
+        "Page 1 of 2 (scroll right for the next page)"
     );
     assert_eq!(text.matches("Page 1 of 2").count(), 1, "{text}");
     for name in FIXTURES.iter().filter(|n| **n != "springboard_home") {

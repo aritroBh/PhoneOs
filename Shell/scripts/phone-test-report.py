@@ -39,6 +39,7 @@ class Step:
         "not_allowed": "not allowed on this iPhone", "not_needed": "an earlier step answered it", "stopped": "the test was stopped",
         "left_out": "the owner left it out", "took_too_long": "it took too long", "not_there": "what it needs was not on the screen",
         "refused": "the runner could not do it", "fell_asleep": "iOS had put Jarvis to sleep", "too_little_memory": "too little memory",
+        "no_model": "there is no model on this iPhone: install one and run the test again",
     }
 
     def __init__(self, name, line=None):
@@ -150,11 +151,16 @@ def mb(value):
     return "%s MB" % format(round(value), ",")
 
 
+def no_limit(r):
+    """One thread, busy all the time, lived: iOS set no limit in this run."""
+    return r.step("limit_one").get("survived") is True
+
+
 def per_thread(r):
     """How iOS counts: True (every thread by itself), False (all together), None (not known)."""
     two = r.step("limit_two")
     if two.get("survived"):
-        return True
+        return None if no_limit(r) else True
     return False if two.state == "ended" and two.cause == "processor" else None
 
 
@@ -220,6 +226,8 @@ def silent_audio(r):
 def counting(r):
     counts = per_thread(r)
     two = r.step("limit_two")
+    if counts is None and two.get("survived"):
+        raise Unanswered("one busy thread lived as well (Q5): iOS set no limit in this run, so nothing was counted")
     if counts is None:
         raise Unanswered(two.why_not() if two.state != "missing" else "\"How much may Jarvis compute?\" was not ticked")
     if counts:
@@ -238,10 +246,10 @@ def limit_applies(r):
     one = r.step("limit_one")
     if one.state == "ended" and one.cause == "processor":
         said += "One busy thread ended Jarvis after %.0f s." % one.busy_for
-    elif one.get("survived"):
-        again = "once more on battery, then" if one.get("charging") else ""
-        return change(said + "One busy thread for 90 s, and Jarvis lived.",
-                      ("No limit was found: " + again).rstrip() + " the engine's rests behind another app can go (LocalModel.setCpuLimits with an empty list)")
+    elif no_limit(r):
+        return keep(said + "One busy thread for 90 s, and Jarvis lived.",
+                    "The engine's rests stay all the same: something lifts the limit here, and Q4 and Q27 prove nothing. Find out what (%s)" % (
+                        "it was charging: once more on battery" if one.get("charging") else "the way it was installed, Xcode, a setting for developers"))
     elif per_thread(r) is False:
         said += "Jarvis was ended for it."
     elif not said:
@@ -255,6 +263,8 @@ def limit_applies(r):
 @question(27, "A new thread begins at zero")
 def new_threads(r):
     step = r.step("limit_new")
+    if step.get("survived") and no_limit(r):
+        raise Unanswered("one busy thread lived as well (Q5): iOS set no limit in this run")
     if step.get("survived"):
         return change("Yes: a new thread every 20 s, one after another without a pause for 150 s, and Jarvis lived.",
                       "core/jarvis-llm/src/pace.rs: 30 s for every call instead of one budget for all; each has a thread of its own "
@@ -306,15 +316,35 @@ def memory(r):
     if behind and abs(behind - limit) > 200:
         said += " Behind another app it is %s." % mb(behind)
         todo.append("Plan with the smaller of the two (ModelLibrary: ModelMemoryReading.limitBytes)")
-    if limit >= 6000:
-        return change(said, "The 4B models fit: offer Qwen3.5 4B first (LocalModelCatalog.standard, docs/INSTALL.md)", *todo)
-    if entitled is True:
+    raised = step.number("raised_limit_mb")
+    if entitled is True and limit < 0.9 * (raised or 6000):
         todo.append("The profile allows the entitlement and it has no effect: is it in the signature too? (codesign -d --entitlements -)")
-    elif step.number("raised_limit_mb"):
-        todo.append("Sign with com.apple.developer.kernel.increased-memory-limit: this iPhone would give %s (docs/INSTALL.md)" % mb(step.number("raised_limit_mb")))
+    elif entitled is not True and raised:
+        todo.append("Sign with com.apple.developer.kernel.increased-memory-limit: this iPhone would give %s (docs/INSTALL.md)" % mb(raised))
     if limit < 3300:
         todo.append("LocalModelCatalog: less than the 3,376 MB it is made for")
+    pages = r.step("work").numbers("page_reads")[5:]
+    if pages:
+        # A reply that finds the model in memory reads nothing.
+        said += " While the model worked for ten minutes, %d of its pages were read from storage again in each reply." % statistics.median(pages)
+        if statistics.median(pages) > 200:
+            todo.append("iOS takes the model out of memory while it works: offer a smaller one on this iPhone (LocalModelCatalog.standard)")
     return change(said, *todo) if todo else keep(said)
+
+
+@question(32, "The memory of a model that was given back")
+def given_back(r):
+    step = r.step("reload")
+    fix = ("The correction in the build (core/jarvis-llm/cmake/jarvis.cmake, llama.cpp's change 31437) is not enough: until it is, Jarvis keeps "
+           "its model open instead of giving it back")
+    after = step.numbers("after_mb")
+    if step.state == "ended" and step.cause == "memory":
+        return change("iOS ended Jarvis for its memory after the model had been given back %d times." % len(after), fix)
+    before = step.need("before_mb")
+    if not after:
+        raise Unanswered(step.why_not())
+    said = "Jarvis uses %s before, and %s after the model was opened and given back %d times." % (mb(before), mb(after[-1]), len(after))
+    return change(said, fix) if after[-1] - before > 100 else keep(said)
 
 
 def step_seconds(step, threads):
@@ -375,7 +405,7 @@ def typing(r):
         lost, added = lost + settings.number("missing"), added + settings.number("extra")
         said += " In the search field of Settings %d lost, %d too many." % (settings.number("missing"), settings.number("extra"))
     if lost or added:
-        return change(said, "XCUITestPhoneRunner: type in pieces of ten characters and read the field back after each")
+        return change(said, "XCUITestPhoneRunner: the first character alone, wait until the field shows it, then the rest; still missing: tap the visible keys")
     return keep(said)
 
 
@@ -389,12 +419,24 @@ def taps(r):
         said += ", at most %.1f points beside the mark, after at most %s" % (off, ms(slowest))
     todo = []
     if landed < sent:
-        todo.append("XCUITestPhoneRunner.point: taps get lost; look at the edges of the screen first")
+        todo.append("XCUITestPhoneRunner: taps get lost; hold each touch for 0.2 s")
     if off is not None and off > 3:
         todo.append("XCUITestPhoneRunner.point: correct the place (%.1f points)" % off)
-    if slowest is not None and slowest > 700:
-        todo.append("XCUITestPhoneRunner.Configuration.settleAfterAction from 700 ms to %d ms" % (round(slowest * 1.3 / 100) * 100))
+    if slowest is not None and slowest > 2000:
+        todo.append("Something holds a tap back: XCTest still waits for an app to be idle (XCTestHabits.withoutIdleWait), or the runner's checks "
+                    "before it are slow (XCUITestPhoneRunner.checkAndSend)")
     return change(said + ".", *todo) if todo else keep(said + ".")
+
+
+@question(33, "An alert that comes up during a touch")
+def alerts(r):
+    came, answered = r.step("odd_screens").need("alerts_shown", "alerts_answered")
+    if not came:
+        raise Unanswered("no alert came up")
+    if answered:
+        return change("The test framework pressed a button in %d of %d, and nobody was asked." % (answered, came),
+                      "XCTestHabits.leaveAlertsAlone: the switch does not work on this version of iOS; no task in other apps until it does")
+    return keep("The test framework left all %d alone." % came)
 
 
 @question(29, "First taps, moving screens, pressing Home")
@@ -404,12 +446,12 @@ def first_taps(r):
     if back.number("first_taps") is not None:
         said.append("%d of %d taps landed on an app that had only just opened" % (back.number("first_taps_landed"), back.number("first_taps")))
         if back.number("first_taps_landed") < back.number("first_taps"):
-            todo.append("XCUITestPhoneRunner: wait half a second after opening an app before the first touch")
+            todo.append("XCUITestPhoneRunner: after opening an app that was closed, up to 3 s before the first touch; one that was open, half a second")
     if tap.number("moving_sent") is not None:
         took = tap.numbers("moving_ms")
         said.append("beside something that moves %d of %d landed%s" % (len(took), tap.number("moving_sent"), ", after " + ms(max(took)) if took else ""))
         if len(took) < tap.number("moving_sent") or max(took) > 2000:
-            todo.append("XCUITestPhoneRunner: the touch waits until nothing moves; send it without that wait")
+            todo.append("XCTestHabits.withoutIdleWait does not work on this version of iOS: the touch waits until nothing moves")
     if home.number("home_pressed") is not None:
         said.append("Home came %d of %d times" % (home.number("home_came"), home.number("home_pressed")))
         if home.number("home_came") < home.number("home_pressed"):
@@ -441,6 +483,18 @@ def reading(r):
     if elements > 1500 or characters > 60000 or cut:
         todo.append("Shorten trees like this before the prompt (core/jarvis-observe)")
     return change(said, *todo) if todo else keep(said)
+
+
+@question(34, "A very deep screen")
+def deep_screen(r):
+    step = r.step("odd_screens")
+    levels, seen = step.need("deep_levels", "deep_seen")
+    after = "" if step.get("sees_after") is not False else " After it the runner saw nothing any more, on any screen."
+    if seen >= levels and not after:
+        return keep("%d levels are read in %s." % (levels, ms(step.number("deep_ms") or 0)))
+    found = "It cannot be read at all" if not seen else "Only the first %d levels are there" % seen
+    return change("%s (%d levels, %s).%s" % (found, levels, ms(step.number("deep_ms") or 0), after),
+                  "XCUITestPhoneRunner.tree: read to depth 56, then on from every element where it was cut")
 
 
 @question(11, "Locking and unlocking")
@@ -648,18 +702,29 @@ def why_ended(r):
 @question(25, "The limit and the runner")
 def runner_limit(r):
     costs = [r.step(name).number("runner_busy_ms") for name in ("settings", "home", "page") if r.step(name).number("runner_busy_ms") is not None]
-    said = "A read costs the runner up to %s of processor time" % ms(max(costs)) if costs else ""
-    busy = r.step("runner_busy")
+    link, busy = r.step("runner_link"), r.step("runner_busy")
+    percent, seconds = link.number("runner_limit_percent"), link.number("runner_limit_over_s")
+    said = []
+    if percent and seconds:
+        said.append("it may use %d %% over %d s, says iOS" % (percent, seconds))
+    # 30 s in any 60, as for the engine: iOS ends a process at 48.
+    reads = 30000 / max(costs) if costs and max(costs) else None
+    step = r.step("work").number("runner_step_ms")
+    if reads:
+        said.append("a look costs it up to %s of processor time, so %d a minute are safe" % (ms(max(costs)), reads))
+    if step:
+        said.append("a look and a touch cost %s, so %d such steps a minute are" % (ms(step), 30000 / step))
     if busy.get("ended"):
-        return change((said + "; " if said else "") + "reading without a pause ended it after %.0f s." % (busy.number("lasted_s") or 0),
-                      "Pause between looks: at most 30 s of processor time in any 60" + (", that is %d reads a minute" % (30000 / max(costs)) if costs and max(costs) else ""))
-    if busy.number("lasted_s"):
-        return keep((said + "; " if said else "") + "it read for %.0f s without a pause and lived (%s of a processor)." % (busy.number("lasted_s"), busy.get("share")))
-    if not costs:
+        said.append("reading without a pause ended it after %.0f s" % (busy.number("lasted_s") or 0))
+    elif busy.number("lasted_s"):
+        said.append("it read for %.0f s without a pause and lived (%s of a processor)" % (busy.number("lasted_s"), busy.get("share")))
+    if not said:
         raise Unanswered(busy.why_not())
-    if max(costs) and 30000 / max(costs) < 30:
-        return change(said + ".", "Fewer than 30 reads a minute are safe: pause between looks")
-    return keep(said + (": %d a minute are safe." % (30000 / max(costs)) if max(costs) else "."))
+    text = "; ".join(said)
+    text = text[0].upper() + text[1:] + "."
+    if busy.get("ended") or (reads and reads < 30) or (step and 30000 / step < 10):
+        return change(text, "Hold the runner to 30 s of its processor time in any 60: pause between looks, and a picture only when somebody asked for one")
+    return keep(text)
 
 
 @question(30, "iOS tells apps that the screen is being read")
@@ -712,6 +777,8 @@ def show(report, everything=False):
         " (commit %s)" % commit if commit else "", "" if report.finished else " (not finished)"))
     if phone.get("debugger"):
         print("Xcode was attached: iOS's limits are off then. The answers to 3, 4, 5, 25 and 27 mean nothing.")
+    if phone.get("release") is False:
+        print("This was a build for debugging: Jarvis's own Swift code is slow in it. Repeat the times of Q9, Q10 and Q19 with a release build.")
     results = answer(report)
     for kind in (CHANGE, KEEP, OPEN):
         if not results[kind]:
