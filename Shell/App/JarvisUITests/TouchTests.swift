@@ -42,13 +42,19 @@ final class TouchTests: QATestCase {
         return (app, runner)
     }
 
+    /// SwiftUI tells of a switch as wide as its row, with the real one inside. The core taps that
+    /// one (`jarvis-observe`, compact.rs), so this test does.
+    private static func control(_ node: UiNode) -> UiNode {
+        node.children.first { $0.role == .switch }.map(control) ?? node
+    }
+
     /// A tap that is too short is missed by some switches.
     @MainActor
     func testTenTapsTurnASwitchTenTimes() async throws {
         let (_, runner) = try await open("playground.toggles")
         var before = try await look(for: "toggles.tips", runner)
         for turn in 1...10 {
-            let result = try await runner.perform(Self.middle(before))
+            let result = try await runner.perform(Self.middle(Self.control(before)))
             XCTAssertTrue(result.ok, result.error ?? "")
             let after = try await look(for: "toggles.tips", runner)
             XCTAssertNotEqual(after.value, before.value, "tap \(turn) did nothing")
@@ -64,8 +70,15 @@ final class TouchTests: QATestCase {
         let row = try await look(for: "list.item.12", runner)
         let result = try await runner.perform(.swipe(from: Point(x: 200, y: row.frame.y), to: Point(x: 200, y: row.frame.y - 300), durationMs: 300))
         XCTAssertTrue(result.ok, result.error ?? "")
-        let moved = row.frame.y - (try await look(for: "list.item.12", runner)).frame.y
+        let after = try await look(for: "list.item.12", runner).frame.y
+        let moved = row.frame.y - after
         print("TouchTests: a drag of 300 points moved the list by \(moved)")
+        // For comparison XCTest's own drag back down, with its rest at the end.
+        let ground = XCUIApplication(bundleIdentifier: XCUITestPhoneRunner.springboard).coordinate(withNormalizedOffset: .zero)
+        ground.withOffset(CGVector(dx: 200, dy: 400)).press(
+            forDuration: Touching.grip, thenDragTo: ground.withOffset(CGVector(dx: 200, dy: 600)), withVelocity: .default, thenHoldForDuration: 0.5)
+        let back = try await look(for: "list.item.12", runner).frame.y - after
+        print("TouchTests: XCTest's drag of 200 points with a rest of 0.5 s moved it by \(back)")
         // A list keeps the first few points to find out that it is a drag.
         XCTAssertGreaterThan(moved, 270)
         XCTAssertLessThan(moved, 312)
@@ -84,8 +97,8 @@ final class TouchTests: QATestCase {
         func process(_ x: CGFloat, _ y: CGFloat) -> Int32? { direct.process(atX: Double(size.width * x), y: Double(size.height * y)) }
         let clock = ContinuousClock()
         let began = clock.now
-        XCTAssertEqual(process(0.5, 0.5), mine)
-        print("TouchTests: whose element it is was answered in \(clock.now - began)")
+        XCTAssertEqual(process(0.5, 0.5), mine, "no answer: \(DirectTree.noHit ?? "-")")
+        print("TouchTests: whose element it is was answered in \(clock.now - began), \(DirectTree.noHit ?? "with an answer")")
         XCTAssertEqual(process(0.5, 0.75), mine)
         print("TouchTests: app \(mine), SpringBoard \(system), status bar \(String(describing: process(0.1, 0.03))), "
             + "bottom line \(String(describing: process(0.5, 0.995))), active \(direct.activeProcesses)")

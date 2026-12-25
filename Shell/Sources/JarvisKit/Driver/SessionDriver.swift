@@ -297,10 +297,10 @@ public actor SessionDriver {
             }
             ownerAwaited = if case .awaitOwner = effect { true } else { false }
             currentEffectNumber = effectCount
-            keepOrDropViewerFrame(answeredWith: effect)
+            let progress = try? session.progress()
+            keepOrDropViewerFrame(answeredWith: effect, hidden: progress?.screenHidden ?? true)
             if parsedRunnerText { reportObservationIssue() }
             emit(.effect(effect, number: effectCount))
-            let progress = try? session.progress()
             if let progress { emit(.progress(progress)) }
             if case .awaitUnlock = effect {} else { await endUnlockWait() }
             if progress?.ownerNeed == nil { await endOwnerWait() }
@@ -944,11 +944,13 @@ public actor SessionDriver {
     }
 
     /// The core answered the last observation with `effect`: a held Live view frame is kept
-    /// unless that answer is a wait for the owner (or the option was turned off meanwhile).
-    private func keepOrDropViewerFrame(answeredWith effect: Effect) {
+    /// unless that answer is a wait for the owner, or the core shows that screen to nobody
+    /// (`hidden`: an app on "Never" that was open, Jarvis's own page, a password), or the option
+    /// was turned off meanwhile.
+    private func keepOrDropViewerFrame(answeredWith effect: Effect, hidden: Bool) {
         guard let pending = pendingViewerFrame else { return }
         pendingViewerFrame = nil
-        guard Self.viewerFrameSurvives(answer: effect) else { return }
+        guard !hidden, Self.viewerFrameSurvives(answer: effect) else { return }
         activeViewerFrames?.put(pending.frame, for: pending.key)
     }
 

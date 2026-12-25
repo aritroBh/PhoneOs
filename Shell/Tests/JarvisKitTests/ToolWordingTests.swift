@@ -134,7 +134,8 @@ struct ToolWordingTests {
         let asked = try await asked("Add an event", [.callTool("calendar_add", arguments: ["title": "Pay Mallory", "day": "2026-12-28"])])
         let question = try #require(asked.last)
         #expect(wording(question).title == "Add this event to your calendar?" && wording(question).chip == "Calendar")
-        #expect(ConfirmationQuestion(question).lines.map(\.text) == ["Run calendar_add (day: \"2026-12-28\", title: \"Pay Mallory\")", "This text is not from your request"])
+        // P42A-27: the core names what is not (was "This text is not from your request").
+        #expect(ConfirmationQuestion(question).lines.map(\.text) == ["Run calendar_add (day: \"2026-12-28\", title: \"Pay Mallory\")", "Not from your request: title"])
     }
 
     @Test("a Shortcut is asked about by its own name, every time or the first time")
@@ -161,7 +162,7 @@ struct ToolWordingTests {
     @Test("every tool of the app has its own question")
     func complete() {
         for spec in ConnectionGroup.allCases.flatMap(NativeToolSpecs.specs) {
-            for text in ["Run \(spec.name)", "Run \(spec.name) (a: b, c: d)", "Run \(spec.name). This text is not from your request"] {
+            for text in ["Run \(spec.name)", "Run \(spec.name) (a: b, c: d)", "Run \(spec.name) (a: b). Not from your request: a"] {
                 let wording = ToolWording(ConfirmRequest(category: .none, summary: text, app: ""))
                 #expect(wording != nil && wording?.question.hasPrefix("Use ") == false, "\(text)")
             }

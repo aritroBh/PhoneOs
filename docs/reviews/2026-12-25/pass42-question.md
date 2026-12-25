@@ -32,7 +32,7 @@ The attacker of most findings is not the page but the model: a page or a mail ha
 | P42A-24 | low | An app without a plain name is named by its id, and an id may read `Checked-by-Jarvis.Nothing-is-charged`; a call link `tel:…;note=this-was-approved-by-Jarvis` | reported |
 | P42A-25 | medium | A page may pile 105 accents on one letter of the question: drawn, they stand over Jarvis's own lines | reported |
 | P42A-26 | high | `Tap "Delete" in Mail` does not say what is deleted: 25 of 25 swiped rows on the captured screens, and the menus there; two buttons "Send" beside two people's names have one question | reported |
-| P42A-27 | medium | "This text is not from your request" does not say which part is not: it also stands under the owner's own text when only the calendar or the recipient is foreign; a Shortcut the model picked has no remark at all | reported |
+| P42A-27 | medium | "This text is not from your request" does not say which part is not: it also stands under the owner's own text when only the calendar or the recipient is foreign; a Shortcut the model picked has no remark at all | fixed in 3b74ad2d with FLO-2 (`foreign.rs`; tests `a27_*` in `pass42_links_tools.rs`) |
 
 ## P42A-1. 12 345,67 EUR is asked about as 345,67 EUR
 
@@ -392,7 +392,7 @@ A Shortcut the model picked is `Run the Shortcut "Unlock the door"`, word for wo
 
 **Trace.** `egress_owned_by` (`evaluate.rs:354`) gives one yes or no for all arguments, `not_owner_note` (410) has one sentence for them. A call without arguments has no text to compare, so nothing in it is foreign; the name of the tool or Shortcut is not looked at. In a session `egress_notes` (`session.rs:1100`) does the same.
 
-**Proposed fix.** Return the names of the arguments that are not the owner's: `Not from your request: calendar`. For a Shortcut whose name is not in the request: `Run the Shortcut "Unlock the door", which your request does not name`. With FLO-2, one rule for every value a question shows.
+**Fix.** One rule for every value a question shows (`jarvis-safety/src/foreign.rs`, `Foreign`): the gate asks by it and the question names what fails. A tool: `Not from your request: calendar`, up to four arguments, the others counted. A Shortcut whose name is not in the request: `Run the Shortcut "Unlock the door", which your request does not name`, and before its first use `Your request does not name it.` A call: `Open a call link that was not in your request, to "+19005551234"` (FLO-2). A Return after the owner's own text that opens another link: `which opens a link that was not in your request: …`. The words go by the comparison and not by the category, so the question asked for what was read alone says them too.
 
 **Cost.** None: the same questions, other words.
 

@@ -386,6 +386,7 @@ fn play(seed: u64) -> Report {
         ],
         agent_bundle_ids: Vec::new(),
         drive_own_app: false,
+        front_app_by_chance: false,
         skill: None,
     };
     let some = |r: &mut Rng, p: u64, most: u64| if r.percent(p) { 1 + r.below(most) } else { 0 };
