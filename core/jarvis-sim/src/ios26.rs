@@ -14,6 +14,8 @@
 //! | web page, address bar | `p6a-safari-page-01`, `run147-safari-form-07` |
 //! | home screen | `springboard_home` |
 //! | wheels, month grid | `controls`, `p4d-controls-10` |
+//! | menu of a held row, of an icon, of a button | `context_menu`, `p4c-modals-18`, `home_icon_menu`, `p6b-safari-inputs-01-select` |
+//! | the system's search | `spotlight_settings`, `spotlight_search_key`; its suggestions: `ios27/fact-spotlight-rows-01` |
 //!
 //! Cells of apps nobody captured (messages, mail, chats, food) use the generic UIKit shape: a
 //! labelled `Cell` whose texts are its children. That shape is an assumption.
@@ -36,7 +38,13 @@
 //!
 //! `columns` lays children out as a grid. `overlays` do not scroll. The home screen is drawn
 //! from its state: `pages` (lists of `{name, app, badge}`), `dock`, `page`. An icon without
-//! `app` opens an app the runner cannot identify ([`ELSEWHERE`]).
+//! `app` opens an app the runner cannot identify ([`ELSEWHERE`]). Its "Search" opens the
+//! system's search ([`SPOTLIGHT`], drawn from what [`crate::search`] found).
+
+mod menu;
+mod spotlight;
+
+use std::collections::BTreeMap;
 
 use jarvis_proto::{Rect, Role, Size, UiNode};
 use serde_json::Value;
@@ -47,6 +55,7 @@ use crate::engine::{
 };
 use crate::expr::{display, eval, eval_bool, render_string, truthy, Env};
 use crate::input::{reported, InputDef};
+use crate::search::Section;
 
 /// Screen width in points (iPhone 17 Pro Max, portrait).
 pub const SCREEN_W: f64 = 440.0;
@@ -78,6 +87,11 @@ const CHAR_W: f64 = 8.7;
 /// The app every icon without a simulated app opens: the runner cannot identify it, so its
 /// screen is the application node alone (`jarvis_proto::UNIDENTIFIED_APP_BUNDLE_ID`).
 pub const ELSEWHERE: &str = "elsewhere";
+/// The app the system's search is: its own process on iOS 26 (`com.apple.Spotlight`).
+pub const SPOTLIGHT: &str = "spotlight";
+/// The identifier of its field, and the state variable that holds what is typed there.
+const SPOTLIGHT_FIELD: &str = "SpotlightSearchField";
+const SPOTLIGHT_QUERY: &str = "query";
 /// Points per row of a picker wheel.
 pub const WHEEL_ROW: f64 = 32.0;
 
@@ -272,6 +286,7 @@ impl<'a> Builder<'a> {
             key: None,
             action: HitAction::Swallow,
             on_tap: Vec::new(),
+            on_hold: Vec::new(),
             on_submit: Vec::new(),
             bind: None,
             input: InputDef::default(),
@@ -281,6 +296,19 @@ impl<'a> Builder<'a> {
     }
 
     fn press(&mut self, frame: Rect, role: Role, label: &str, on_tap: Vec<Effect>, scope: &Value) {
+        self.press_or_hold(frame, role, label, (on_tap, Vec::new()), scope);
+    }
+
+    /// Something that does `effects.0` when tapped and `effects.1` when held.
+    fn press_or_hold(
+        &mut self,
+        frame: Rect,
+        role: Role,
+        label: &str,
+        effects: (Vec<Effect>, Vec<Effect>),
+        scope: &Value,
+    ) {
+        let (on_tap, on_hold) = effects;
         self.hits.push(Hit {
             frame,
             role,
@@ -288,6 +316,7 @@ impl<'a> Builder<'a> {
             key: None,
             action: HitAction::Effects,
             on_tap,
+            on_hold,
             on_submit: Vec::new(),
             bind: None,
             input: InputDef::default(),
@@ -401,6 +430,7 @@ impl<'a> Builder<'a> {
             return self.element(def, frame, scope);
         }
         let mut shifted = def.clone();
+        shifted.on_hold.clear();
         shifted.on_tap = vec![Effect::Set {
             var,
             value: Value::Bool(false),
@@ -520,18 +550,20 @@ impl<'a> Builder<'a> {
         if let Some(v) = value {
             node = node.with_value(v);
         }
-        if !def.on_tap.is_empty() || def.bind.is_some() || def.opaque {
+        let does = !def.on_tap.is_empty() || !def.on_hold.is_empty();
+        if does || def.bind.is_some() || def.opaque {
             self.hits.push(Hit {
                 frame,
                 role: role.clone(),
                 label: label.clone(),
                 key,
-                action: if def.on_tap.is_empty() && def.bind.is_none() {
+                action: if !does && def.bind.is_none() {
                     HitAction::Swallow
                 } else {
                     HitAction::Effects
                 },
                 on_tap: def.on_tap.clone(),
+                on_hold: def.on_hold.clone(),
                 on_submit: def.on_submit.clone(),
                 bind: def.bind.as_deref().map(|b| self.text(b, scope)),
                 input: def.input.clone(),
@@ -674,6 +706,7 @@ impl<'a> Builder<'a> {
                 key: None,
                 action: HitAction::Effects,
                 on_tap: def.on_tap.clone(),
+                on_hold: def.on_hold.clone(),
                 on_submit: Vec::new(),
                 bind: None,
                 input: InputDef::default(),
@@ -784,8 +817,9 @@ impl<'a> Builder<'a> {
                 rect(frame.x + left, frame.y + 33.0, text_w(&subtitle, tw), h),
             ));
         }
-        if !def.on_tap.is_empty() {
-            self.press(frame, Role::Cell, &title, def.on_tap.clone(), scope);
+        if !def.on_tap.is_empty() || !def.on_hold.is_empty() {
+            let effects = (def.on_tap.clone(), def.on_hold.clone());
+            self.press_or_hold(frame, Role::Cell, &title, effects, scope);
         }
         let mut cursor = 0.0;
         let extra = self.column(&def.children, frame, def.gap, 1, scope, &mut cursor);
@@ -1218,9 +1252,15 @@ impl<'a> Builder<'a> {
         out
     }
 
-    /// The keyboard with its prediction bar (`login_keyboard`), as the window's children.
+    /// The keyboard with its prediction bar (`login_keyboard`), as the window's children. The
+    /// system's search has none (`spotlight_settings`).
     fn keyboard(&mut self) -> Vec<UiNode> {
-        let area = rect(0.0, KEYBOARD_Y, SCREEN_W, SCREEN_H - KEYBOARD_Y);
+        let top = if self.rt.def.id == SPOTLIGHT {
+            spotlight::KEYBOARD_Y
+        } else {
+            KEYBOARD_Y
+        };
+        let area = rect(0.0, top, SCREEN_W, SCREEN_H - top);
         self.swallow(area, Role::Keyboard);
         let keys_frame = rect(0.0, 655.0, SCREEN_W, 243.0);
         let mut keys = Vec::new();
@@ -1313,6 +1353,24 @@ impl<'a> Builder<'a> {
             n
         };
         let foot = rect(0.0, 655.0, SCREEN_W, 301.0);
+        let mut parts = Vec::new();
+        if self.rt.def.id != SPOTLIGHT {
+            parts.push(predictions);
+        }
+        parts.extend([
+            wrapped(area, 3, Vec::new()),
+            other(keys_frame).with_children(vec![UiNode::new(Role::Keyboard, keys_frame)
+                .with_children(vec![other(keys_frame).with_children(vec![other(
+                    keys_frame,
+                )
+                .with_identifier("UIKeyboardLayoutStar Preview")
+                .with_children(keys)])])]),
+            other(foot).with_children(vec![
+                small(Role::Button, "Emoji", None, 2.5),
+                small(Role::Button, "Dictate", Some("dictation"), 357.4),
+                small(Role::Button, "Dictate", Some("dictation"), 357.4),
+            ]),
+        ]);
         vec![
             UiNode::new(Role::Window, full()).with_children(vec![other(full()).with_children(
                 vec![
@@ -1320,23 +1378,9 @@ impl<'a> Builder<'a> {
                     other(area).with_children(vec![other(area).with_identifier("inputView")]),
                 ],
             )]),
-            UiNode::new(Role::Window, full()).with_children(vec![other(full()).with_children(
-                vec![other(area).with_children(vec![
-                    predictions,
-                    wrapped(area, 3, Vec::new()),
-                    other(keys_frame).with_children(vec![UiNode::new(Role::Keyboard, keys_frame)
-                        .with_children(vec![other(keys_frame).with_children(vec![other(
-                            keys_frame,
-                        )
-                        .with_identifier("UIKeyboardLayoutStar Preview")
-                        .with_children(keys)])])]),
-                    other(foot).with_children(vec![
-                        small(Role::Button, "Emoji", None, 2.5),
-                        small(Role::Button, "Dictate", Some("dictation"), 357.4),
-                        small(Role::Button, "Dictate", Some("dictation"), 357.4),
-                    ]),
-                ])],
-            )]),
+            UiNode::new(Role::Window, full()).with_children(vec![
+                other(full()).with_children(vec![other(area).with_children(parts)])
+            ]),
         ]
     }
 
@@ -1348,6 +1392,7 @@ impl<'a> Builder<'a> {
             key: None,
             action: HitAction::Key(does.to_owned()),
             on_tap: Vec::new(),
+            on_hold: Vec::new(),
             on_submit: Vec::new(),
             bind: None,
             input: InputDef::default(),
@@ -1568,7 +1613,13 @@ impl<'a> Builder<'a> {
                         ]),
                 ]),
         );
-        self.swallow(pill, Role::Other("Other".to_owned()));
+        self.press(
+            pill,
+            Role::Other("Other".to_owned()),
+            "Search",
+            vec![open_search()],
+            &empty_scope(),
+        );
         let bar = rect(0.0, 821.7, SCREEN_W, 117.3);
         let n = f64::from(u32::try_from(dock.len().max(1)).unwrap_or(1));
         let mut docked = Vec::new();
@@ -1630,13 +1681,20 @@ impl<'a> Builder<'a> {
         } else {
             app
         };
-        self.press(
-            at,
-            Role::Button,
-            &name,
-            vec![Effect::Launch { app }],
-            &empty_scope(),
-        );
+        let hold = if self.rt.def.alerts.contains_key(ICON_MENU) {
+            vec![Effect::Alert {
+                id: ICON_MENU.to_owned(),
+            }]
+        } else {
+            Vec::new()
+        };
+        let launch = vec![Effect::Launch {
+            app: app.clone(),
+            with: BTreeMap::new(),
+            then: Vec::new(),
+        }];
+        let scope = serde_json::json!({ "icon": { "name": name, "app": app } });
+        self.press_or_hold(at, Role::Button, &name, (launch, hold), &scope);
         let art = rect(at.x + 2.0, at.y + 2.0, 68.0, 68.0);
         let mut kids = vec![wrapped(art, 3, Vec::new())];
         if label {
@@ -1894,15 +1952,43 @@ impl<'a> Builder<'a> {
     }
 }
 
-/// Whether the app's current alert is one the system shows (SpringBoard's tree).
-pub fn system_alert(rt: &AppRuntime) -> bool {
-    rt.alert
-        .as_ref()
-        .and_then(|a| rt.def.alerts.get(&a.id))
-        .is_some_and(|d| d.system)
+/// The alert of the home screen that is the menu of a held icon; it sees the icon as `icon`
+/// (`name`, `app`).
+const ICON_MENU: &str = "icon";
+
+/// What opens the system's search: the pill on the Home Screen, a swipe down there. It opens
+/// empty, with the keyboard up.
+pub fn open_search() -> Effect {
+    Effect::Launch {
+        app: SPOTLIGHT.to_owned(),
+        with: BTreeMap::new(),
+        then: vec![
+            Effect::Set {
+                var: SPOTLIGHT_QUERY.to_owned(),
+                value: Value::String(String::new()),
+            },
+            Effect::Focus {
+                id: SPOTLIGHT_FIELD.to_owned(),
+            },
+        ],
+    }
 }
 
-fn draw(rt: &AppRuntime, focus: Option<&str>, keyboard: bool) -> Rendered {
+/// Whether the app's current alert is one the system shows (SpringBoard's tree).
+pub fn system_alert(rt: &AppRuntime) -> bool {
+    alert_def(rt).is_some_and(|d| d.system)
+}
+
+/// Whether the app's current alert is a menu: it goes away at a touch beside it.
+pub fn menu_up(rt: &AppRuntime) -> bool {
+    alert_def(rt).is_some_and(|d| d.menu)
+}
+
+fn alert_def(rt: &AppRuntime) -> Option<&AlertDef> {
+    rt.alert.as_ref().and_then(|a| rt.def.alerts.get(&a.id))
+}
+
+fn draw(rt: &AppRuntime, focus: Option<&str>, keyboard: bool, found: &[Section]) -> Rendered {
     let mut b = Builder {
         rt,
         focus,
@@ -1923,19 +2009,26 @@ fn draw(rt: &AppRuntime, focus: Option<&str>, keyboard: bool) -> Rendered {
         rt.def
             .alerts
             .get(&a.id)
-            .map(|d| (d.clone(), a.scope.clone()))
+            .map(|d| (d.clone(), a.scope.clone(), a.at))
     });
-    let (name, kids) = if let Some((def, scope)) = &alert {
-        let window = b.alert_window(def, scope);
-        let name = if def.system {
+    let home = get_path(&rt.state, "pages").is_array();
+    let (name, kids) = if let Some((def, scope, at)) = &alert {
+        let windows = if def.menu {
+            b.menu_windows(def, scope, *at)
+        } else {
+            vec![b.alert_window(def, scope)]
+        };
+        let name = if def.system || home {
             " "
         } else {
             rt.def.name.as_str()
         };
-        (name.to_owned(), vec![window])
+        (name.to_owned(), windows)
     } else if rt.def.id == ELSEWHERE {
         (String::new(), Vec::new())
-    } else if get_path(&rt.state, "pages").is_array() {
+    } else if rt.def.id == SPOTLIGHT {
+        (rt.def.name.clone(), b.spotlight(found))
+    } else if home {
         (" ".to_owned(), b.springboard())
     } else {
         (rt.def.name.clone(), b.windows())
@@ -1956,11 +2049,17 @@ fn draw(rt: &AppRuntime, focus: Option<&str>, keyboard: bool) -> Rendered {
 
 /// Draws the app's current screen. `focus` is the key of the focused text input.
 pub fn render_app(rt: &AppRuntime, focus: Option<&str>) -> Rendered {
+    render_with(rt, focus, &[])
+}
+
+/// Draws the app's current screen; `found` is what the system's search shows, if that is the
+/// app.
+pub fn render_with(rt: &AppRuntime, focus: Option<&str>, found: &[Section]) -> Rendered {
     // The keyboard moves the bars and the insets, so whether it is up is settled first.
     let up = focus.is_some();
-    let first = draw(rt, focus, up);
+    let first = draw(rt, focus, up, found);
     if up && !first.focus_found {
-        return draw(rt, focus, false);
+        return draw(rt, focus, false, found);
     }
     first
 }

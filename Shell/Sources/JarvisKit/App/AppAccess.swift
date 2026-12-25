@@ -119,13 +119,14 @@ public enum AppAccessCatalog {
         func matches(_ key: String, _ prefix: String) -> Bool {
             key == prefix || key.hasPrefix(prefix + ".")
         }
-        let levels = AppLevels(settings.appTrust)
+        let levels = settings.levels
         let denied = coreDeniedApps.map(AppTrust.key)
         let toolKeys = tools.map { $0.app.map(AppTrust.key) }
+        let groups = ConnectionGroup.allCases.map { ($0, $0.app.map(AppTrust.key)) }
         return order.map { key in
             let id = ids[key] ?? key
             let own = zip(tools, toolKeys).filter { _, app in app.map { matches($0, key) || matches(key, $0) } ?? false }.map(\.0)
-            let connection = ConnectionGroup.allCases.first { $0.app.map(AppTrust.key) == key }
+            let connection = groups.first { $0.1 == key }?.0
             return AppAccess(
                 bundleId: id,
                 name: names[key] ?? KnownApps.name(of: id) ?? id,
