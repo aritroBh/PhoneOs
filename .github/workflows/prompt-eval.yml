@@ -4,7 +4,7 @@ name: prompt-eval
 # the prompts and with another: the app's own engine on an Arm processor, every task of the
 # simulator several times. tools/prompt-eval/plan.json says which models, ways and seeds.
 # A run takes hours, so it starts only when that plan changes; work on the scripts starts
-# nothing. The Arm machines are free for a public repository. docs/MODEL-EVAL.md has the results.
+# nothing. The Arm machines are free for a public repository. docs/STEP-COST.md has the results.
 on:
   push:
     paths:
