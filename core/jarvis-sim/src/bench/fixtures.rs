@@ -44,6 +44,17 @@ pub fn load_all(dir: &Path) -> Result<Vec<Fixture>, String> {
     Ok(out)
 }
 
+/// [`parse_screen`] of a capture of the fact probes: a dump with its own headings, followed by
+/// the raw XCUITest snapshot, which is not read.
+pub fn parse_capture(text: &str) -> Result<Screen, String> {
+    let dump = text
+        .split("\n== raw XCUITest snapshot")
+        .next()
+        .unwrap_or_default();
+    let lines: Vec<&str> = dump.lines().filter(|l| !l.starts_with("== ")).collect();
+    parse_screen(&lines.join("\n"))
+}
+
 /// Parses a whole dump (header and tree) into a [`Screen`].
 pub fn parse_screen(text: &str) -> Result<Screen, String> {
     let mut bundle = String::new();
