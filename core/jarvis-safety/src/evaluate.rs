@@ -4161,7 +4161,7 @@ const SLASH_PERIODS: &[&str] = &[
 
 /// Whether `el` is an on/off switch, and if so whether it is on (`value` "1"/"on"/"true"
 /// or "0"/"off"/"false"; any other value is unknown).
-pub(crate) fn switch_is_on(el: &Element) -> Option<bool> {
+pub fn switch_is_on(el: &Element) -> Option<bool> {
     if !is_switch_like(&el.role) {
         return None;
     }

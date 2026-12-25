@@ -10,8 +10,8 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 
 | # | Check | Status |
 |---|---|---|
-| N1 | Linux checks green on the newest commit (`core`, `shell`) | pass on Linux: 3,953 core tests (`60b3b42` with `da9846f`, 0 failed, 8 ignored), clippy and format clean; 1,880 Swift tests with Swift 6.4.3 (`201357cb`, 0 failed) |
-| N2 | UI tests green on iOS 26 | **fail** on `d0430ad` (run 51686808243): 122 app tests, 85 passed, 11 failed, 26 skipped (25 need a real model); 2 of 1,367 Swift tests failed on the Mac. One real bug that matters: a run that starts by itself closed an open form. All but one fixed since, not yet seen on a Mac: SIM-9 to 15 in `docs/reviews/2026-12-24/ios27-tests.md` |
+| N1 | Linux checks green on the newest commit (`core`, `shell`) | pass on Linux: 4,017 core tests (`d4ba7cdd`, 0 failed, 8 ignored), clippy and format clean; 1,880 Swift tests with Swift 6.4.3 (`201357cb`, 0 failed). GitHub's `core` was red on `749e9a4`: its speed job found that each step had become 3 to 17 times slower (SMA-1); being fixed |
+| N2 | UI tests green on iOS 26 | **fail**, better: run 51719784390 on `5b18e88` (25 December, 03:49 UTC; iPhone 17 Pro Max, iOS 26.5): 142 app tests, 106 passed, 10 failed, 26 skipped (these need a real model). Every test behind SIM-1 to 17 passes but one, which was fixed after that commit. Seven of the ten are the runner's: its two fast questions to iOS are refused (RUN-24), an app that is not installed holds it up for minutes (RUN-25), a list runs on after a drag, a switch is touched beside itself; its builder is on them. Three were faults of tests or of the test's patience, fixed (SIM-14, 18, 19). `docs/reviews/2026-12-24/ios27-tests.md` |
 | N2b | The same UI tests on iOS 27, the version the owner's phone runs | **fail**, much better than the first time: run 51694700935 on `dab8239` (25 December, 00:33 UTC; iPhone 18 Pro Max, iOS 27.2): 138 app tests, 95 passed, 17 failed, 26 skipped (these need a real model). 13 of the 17 have been fixed since, not yet seen on a Mac. The other four have one cause: on iOS 27.2 the runner cannot use its own fast way of reading a screen and falls back to Apple's, which has no time limit and cannot read a screen of 90 levels (RUN-24, high, being fixed). Each failure: `docs/reviews/2026-12-24/ios27-tests.md` |
 | N2c | Tree probes on iOS 27: what the screens look like there | pass, read and built in: first part 17 of 19 passed (one time limit, one skipped); of the system's screens 24 passed, 3 failed and the rest was skipped, each for a known reason (iOS 27.2, run 51694659042, `c15ef65`). The one difference in the trees that mattered (IPH-6) is built in |
 | N3 | The app and its runner compile for a real iPhone with Xcode 27 and with Xcode 26; two `.ipa` files come out | pass with both. Xcode 26.6: three times in a row, with the model engine and all script tests of the installer (last `2ee63e8`, run 51725188773, 41 minutes on GitHub's Mac; Jarvis 13.7 MB and runner 11.0 MB on `5b18e88`). Xcode 27: `dab8239` with the engine (run 51694700935, both `.ipa` files, 23.6 MB together). Installing them on an iPhone: phone |
@@ -43,7 +43,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `flow-checker.md` | 6 | 1 | 5 | 0 | 1 | 0 |
 | `hidden-characters.md` | 6 | 0 | 5 | 0 | 1 | 0 |
 | `install.md` | 21 | 0 | 21 | 0 | 0 | 0 |
-| `ios27-tests.md` | 17 | 1 | 16 | 1 | 0 | 0 |
+| `ios27-tests.md` | 19 | 1 | 18 | 1 | 0 | 0 |
 | `last-loop.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `memory-replay.md` | 30 | 12 | 30 | 0 | 0 | 0 |
 | `model-io.md` | 17 | 2 | 17 | 0 | 0 | 0 |
@@ -60,16 +60,16 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `real-tasks.md` | 10 | 3 | 4 | 0 | 6 | 2 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
 | `restart.md` | 12 | 0 | 12 | 0 | 0 | 0 |
-| `runner.md` | 12 | 2 | 9 | 1 | 2 | 0 |
+| `runner.md` | 13 | 3 | 9 | 1 | 3 | 1 |
 | `session.md` | 29 | 8 | 28 | 0 | 1 | 0 |
 | `skills-workflows.md` | 24 | 4 | 24 | 0 | 0 | 0 |
-| `small-model.md` | 11 | 3 | 5 | 0 | 6 | 0 |
+| `small-model.md` | 11 | 3 | 6 | 0 | 5 | 0 |
 | `time-limits.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `together.md` | 18 | 0 | 18 | 0 | 0 | 0 |
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 573 | 75 | 473 | 2 | 98 | 17 |
+| **all** | 576 | 76 | 476 | 2 | 98 | 18 |
 
 ### High findings still open
 
@@ -92,6 +92,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | P42C-15 | One run in which the model wrote to the wrong person teaches a routine that does it again: "Tell Mom: …", asked for while Bob's chat is open, goes to Bob from then on, whatever the text, without the model and, when that question is off, without any question; the same for a call, sharing the location, blocking | reported |
 | REAL-1 | In Contacts the rows vanish from what the model sees as soon as their photos have loaded: "Tove Lindqvist" is then a text and a photo button, no row to open | reported |
 | REAL-2 | On a contact card "Back" and "Edit" count as covered by the poster behind them and every tap on them is refused: Jarvis cannot change or leave a contact | reported |
+| RUN-24 | On iOS 27.2 the runner never reads through the direct request: its time limit is said not to hold, so every tree comes from `snapshot()`, which fails on deep pages and waits as long as an app hangs | built: both sides of the limit are set, and without one the request is used all the same; its simulator test on iOS 27 has not run yet |
 <!-- findings: end -->
 
 ## Installing on the phone
@@ -112,7 +113,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 
 | # | Check | Status |
 |---|---|---|
-| F1 | A fresh install says what is missing (runner, model, permissions) and each line can be fixed from there | pass on the simulator but for two tests, both fixed since (SIM-13 and one of the test itself): 12 of the 14 tests of the first run and of the Setup page on iOS 27.2 (`dab8239`, run 51694700935). To be seen again in the next run |
+| F1 | A fresh install says what is missing (runner, model, permissions) and each line can be fixed from there | pass on the simulator but for one test, fixed since: 13 of the 14 tests of the first run and of the Setup page on iOS 26.5 (`5b18e88`, run 51719784390), 12 of 14 on iOS 27.2 (`dab8239`). The first task with the cursor and its result passes. To be seen again in the next run |
 | F2 | Nothing asks for a permission before it is needed; refusing one leaves the rest working | pass, read call by call in the code on 25 December: notifications are asked for with the first task of the owner's, the microphone and speech with the first listening, calendar, reminders, contacts, alarms, music and location when a task first needs them or on the Connections page. What a refusal does is tested on Linux. On a phone: phone |
 | F3 | A task started with no model or no runner says so in one sentence and does nothing | landed, Mac pending: without a model it is refused (UI test passed on iOS 27, `77993a9`); without a runner only tested on Linux (`bf5fc25`) |
 
@@ -138,7 +139,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 |---|---|---|
 | B1 | Jarvis keeps running in the background for as long as a task runs, and not longer | pass on the simulator (iOS 27.2, `dab8239`, run 51694700935): Stop on the Live Activity ends the run, and Jarvis may sleep again. How long a real iPhone lets it run: B5 |
 | B2 | A phone call, Siri or another app's sound interrupts: Jarvis goes on afterwards or says that it cannot | pass for how the sound is taken back after an interruption (`beb46d3`, `b0a9167`), on Linux and on the Mac itself (run 51686808243, `d0430ad`). What iOS really does: phone |
-| B3 | Live Activity: step count and Stop; never the task's words, the question or screen text on the lock screen | Stop: pass from the Home Screen and from the lock screen (iOS 27.2, `dab8239`, run 51694700935). No word of the task was found on it; the test failed on something else, the hidden word "Test 2" that VoiceOver read in the small island (SIM-10), fixed since in `cecfe99`, not yet seen on a Mac |
+| B3 | Live Activity: step count and Stop; never the task's words, the question or screen text on the lock screen | pass on the simulator: the real Live Activity says nothing of the task and is not left behind (iOS 26.5, `5b18e88`, run 51719784390); Stop works from the Home Screen and from the lock screen (there and on iOS 27.2, `dab8239`). What a real iPhone shows: phone |
 | B4 | A question while Jarvis is behind another app reaches the owner (notification, Live Activity) | pass on the simulator (iOS 27.2, `dab8239`, run 51694700935): a question that waits while Jarvis is not in front posts its notification, and it goes when the run ends. On a real iPhone with Focus on: phone |
 | B5 | A 5-minute task with Jarvis never in front | phone |
 | B6 | Nothing depends on a Live Activity update arriving from the background: Stop works, and every question also comes as a notification | pass on the simulator (iOS 27.2, `dab8239`): both changes made from behind the Home Screen arrived within 1.5 s, and Stop works from the lock screen. A notification when a run ends: Linux (`9c8016f`). What a real iPhone drops: phone |
@@ -150,7 +151,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 |---|---|---|
 | T1 | Calendar, reminders, contacts, alarms: create, read, refuse; wrong dates and time zones | running. Linux: pass (`c08dbbb`). iOS 27.2, on the simulator's own data (run 51694659042, `c15ef65`): contacts and location passed. Calendar (event added, found, refused the second time, one for a whole day) and reminders (added, found, marked as done) worked as far as they came: a slow Mac, stopped at 3 minutes before the last checks, deleting an event among them; 8 minutes since `2ec741ad`. Alarms: AlarmKit said "denied" without asking the owner, which others report of that simulator too; Jarvis said so and offered Settings, and the probe goes that way since `2ec741ad`. Not seen yet: an alarm, music; on the phone the alarm permission first |
 | T2 | A tool that sends, deletes or changes asks like the screen would; its result is data, not an instruction | pass: the core's tests for tools, including that a tool's result and error are quoted data (`core` green on `17b0ed9`) |
-| T3 | A Shortcut runs only when the owner put it on the list; its answer cannot be forged by another app | pass on the simulator for the list: only a listed Shortcut runs (iOS 27.2, `dab8239`, run 51694700935); return links count once (`c118426`; Linux and Mac). With the real Shortcuts app: a probe on the simulator since `e68f6603` (`testShortcuts`), not run yet; then the phone |
+| T3 | A Shortcut runs only when the owner put it on the list; its answer cannot be forged by another app | pass on the simulator for the list: only a listed Shortcut runs (iOS 26.5, `5b18e88`; iOS 27.2, `dab8239`); return links count once (`c118426`; Linux and Mac), and a link from outside does nothing (iOS 26.5, `5b18e88`). With the real Shortcuts app: a probe on the simulator since `e68f6603` (`testShortcuts`), not run yet; then the phone |
 | T4 | Opening a link or using a tool with no known app asks the first time | pass: `first_use_links_tools.rs` (`core` green on `17b0ed9`) |
 
 ## Signing in
@@ -177,7 +178,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 
 | # | Check | Status |
 |---|---|---|
-| S1 | Pass 42 on the fixes of pass 41 | **fail**, being fixed: 57 findings on `bf535a1`, 12 of them high (the question's words 26, how controls are recognised and hit 15, what happens without a question 16; `docs/reviews/2026-12-25/`). Examples: "12 345,67 EUR" was asked about as "345,67 EUR"; a list row over "Back" took its tap; a run that wrote to the wrong person was learned. Each finder fixes their own; hidden characters are with the builder of pass 41. Then pass 43 by someone new |
+| S1 | Pass 42 on the fixes of pass 41 | **fail**, being fixed: 58 findings on `bf535a1`, 12 of them high (the question's words 27, how controls are recognised and hit 15, what happens without a question 16; `docs/reviews/2026-12-25/`). Examples: "12 345,67 EUR" was asked about as "345,67 EUR"; a list row over "Back" took its tap; a run that wrote to the wrong person was learned. Six builders are on them since 05:50; five of the six on hidden characters are fixed (`0bc3074`). Then pass 43 by someone new |
 | S2 | Risk words in the languages the owner may meet: German, French, Spanish, Italian, Portuguese, Dutch, and more | pass: risk words of 26 other languages (`b31d423b`; `core` run 51688085775 on `4ba1df5`) |
 | S3 | The new surfaces attacked together: tools, links into the app, files, paired devices, the runner that serves by itself, a person next to the phone, the order of events | done on `1502b094`: 137 attacks stopped, 18 findings (none high, 10 medium, 8 low) in `docs/reviews/2026-12-24/together.md`; 16 are fixed, SEC-5 and SEC-17 are being built |
 | S4 | The independent flow checker with the new actions in its alphabet | running: tools with arguments, spoken and remote tasks, skills, workflows and learned routines are in (`c477f2f`, `60b3b42`). It found four faults, one of them high: after a sign-in in Safari the address was hidden for the rest of the task, and a yes for the bank's page let a tap on another site go out unasked (fixed, `60b3b42`). Sign-in, answers, locks and late effects are being compared now; then a run of an hour |

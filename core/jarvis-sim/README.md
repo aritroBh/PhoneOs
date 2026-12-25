@@ -59,7 +59,8 @@ jarvis-sim screens [--real DIR]... [--list]
   groups and their tools); a task file switches its own on with `"tools": ["clock", "calendar"]`.
   `tools/native.json` tells the core about them in the words the app uses (a Swift test compares
   the two) and says what a call does here, on the state of the app of that name, so
-  `calendar.events.len == 3` checks a task as it would for a screen.
+  `calendar.events.len == 3` checks a task as it would for a screen. On the everyday phone the
+  tools are those of [the section below](#the-native-tools).
 * `--memory file.json` loads the memory store if the file exists and writes it after the run, so
   running the same task twice shows learned-flow replay: the second run makes zero model calls.
 * `eval` prints one row per task as it finishes (pass/fail, steps, model calls, simulated time,
@@ -178,7 +179,7 @@ UIKit shape, which is an assumption. `jarvis-sim screens` compares sizes:
 | prompt tokens after compaction | 93 / 212 / 290 | 82 / 120 / 181 |
 
 The apps: Settings (its real list, search, sub-pages), Messages, Chatter (a chat app with groups),
-Mail, Calendar, Reminders, Notes, Phone with contacts, Clock, Photos with a share sheet, Safari
+Mail, Calendar, Reminders, Notes, Phone and Contacts, Clock, Photos with a share sheet, Safari
 with a shop, a news site and a restaurant, Dishy (food delivery), Hopper (rides), Northbank (on the
 owner's deny list) and the home screen with two pages. What happens on them happens on phones: a
 permission alert (SpringBoard's tree, not the app's), a dialog that asks for a rating, pages that
@@ -198,6 +199,36 @@ Three more things work as on a phone:
   when tapped, because iOS acts when the finger leaves it.
 * **Behind the last page** of the Home Screen is the App Library, which the runner reports without
   any content.
+
+Contacts is an app of its own beside Phone, with the same people (`"twin"` in an app's file).
+
+### The native tools
+
+`src/native.rs` carries the app's native tools out on what the everyday phone shows: an event a tool
+adds stands in the Calendar app, a reminder it marks as done is gone from its list. They answer word
+for word what the app's own tools answer: `tools/everyday-answers.json` holds 85 calls, and a test on
+each side (`tests/tools.rs`, `NativeToolTests.swift`) makes them on the same calendar, lists, contacts
+and alarms. As in the app, the clock is always offered and everything else only with the owner's
+switch: `eval everyday --tools calendar,reminders,contacts,alarms`.
+
+A task does not say which way to go. These can go through a tool; `tasks/everyday/with_tools.json` has
+a script for each, which `eval` plays when the tools are on, and
+`tests/fixtures/everyday_tools_questions.txt` the questions the owner sees:
+
+| Task | Tools |
+|---|---|
+| `dentist_when` | `calendar_find` |
+| `cancel_yoga` | `calendar_delete` |
+| `lunch_with_priya` | `calendar_add` |
+| `milk_groceries` | `reminders_add` |
+| `rent_paid` | `reminders_find`, `reminders_done` |
+| `wake_me_at_7` | `alarm_set` |
+| `pizza_timer` | `timer_set` |
+| `send_restaurant_address` | `calendar_find`, then Messages |
+| `text_alex_which` | `contacts_find`, then Messages |
+
+An alarm or a timer a tool sets is Jarvis's own. As on a phone, the Clock app does not show it and the
+tool does not see those of the Clock app; the task counts either (`clock.by_jarvis`).
 
 ### Where no tree was captured
 
@@ -228,11 +259,15 @@ Found on a walk through all apps on 25 December: what a person might try and wha
   conversation's name, FaceTime starts no call. **Mail**: the sender is no link to a contact, a sent
   mail cannot be opened, drafts are not kept.
 * **Calendar** shows its list only, not day, month or invitations. An event cannot be changed, only
-  added and deleted, always lasts an hour, and does not repeat.
+  added and deleted, always lasts an hour, and does not repeat. Of an event that repeats only the
+  days up to 21 March are there, for the tools too.
 * **Reminders**: a reminder's text and date cannot be changed later, a list cannot be renamed.
   **Notes**: no checklists, no folders of one's own, no locking.
 * **Clock**: an alarm has no days it repeats on, no sound; timers do not run down; the stopwatch
-  shows one time while it runs. The bedtime of the Health app is missing.
+  shows one time while it runs. The bedtime of the Health app is missing. It is always 9:41, also for
+  the tools, and nothing Jarvis sets ever rings.
+* **Tools**: Music and Shortcuts are not there (no such apps); nobody is invited to an event, so none
+  is ever cancelled for others.
 * **Phone**: no voicemail, no search in the calls. **Photos**: nothing can be edited, copied or put
   into an album.
 * **Safari**: no tabs, no menus ("Page Menu", "More"), no menu on a held link; its search knows three
