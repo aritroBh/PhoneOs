@@ -234,6 +234,8 @@ fn drive_with(
                 }
             }
             Effect::AwaitUnlock { .. } => Event::DeviceUnlocked,
+            // The owner's part of a sign-in: the shell's timer, nothing done.
+            Effect::AwaitOwner { .. } => Event::Tick,
             Effect::Finished(outcome) => {
                 return Trace {
                     acts,
@@ -437,9 +439,11 @@ fn the_secure_field_is_handed_to_the_owner_and_no_look_is_taken() {
         Opts::default(),
         &["done()"],
     );
+    // Before: one question asked the owner to type and to say when done. Now the session waits
+    // for the field to be filled in; no text, no settle wait and no question.
     assert_eq!(t.types(), 0);
     assert_eq!(t.waits(), 0);
-    assert_eq!(t.questions, 1);
+    assert_eq!(t.questions, 0);
     assert!(!t.failed_note());
 }
 

@@ -131,6 +131,7 @@ fn requests_and_typed_replies_cross_intact() {
         focused: false,
         selected: false,
         secure: false,
+        filled: None,
         children: vec![UiNode {
             role: Role::Other {
                 name: "Custom".into(),
@@ -151,6 +152,7 @@ fn requests_and_typed_replies_cross_intact() {
             focused: false,
             selected: true,
             secure: false,
+            filled: None,
             children: vec![],
         }],
     };
@@ -214,7 +216,8 @@ fn requests_and_typed_replies_cross_intact() {
     ] {
         assert_eq!(round_trip(&client, &server, request, busy.clone()), busy);
     }
-    // Version 4 has the busy reply, and names the keys in the client's hello.
+    // Version 4 has the busy reply, and names the keys in the client's hello;
+    // a node says that a secure field is filled.
     assert_eq!(runner_protocol_version(), 4);
 }
 

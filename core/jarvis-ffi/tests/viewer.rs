@@ -256,6 +256,8 @@ fn feed_reports_changes_and_tolerates_bad_tool_json() {
             stale_plans: 0,
             screen_locked: false,
             screen_hidden: false,
+            owner_need: None,
+            owner_wait_ms: 0,
         },
     })
     .unwrap();

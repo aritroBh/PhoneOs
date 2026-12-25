@@ -4,7 +4,8 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use jarvis_proto::{
-    Action, CompactScreen, ConfirmRequest, Outcome, Phase, RequestKind, RunnerCommand, ToolCall,
+    Action, CompactScreen, ConfirmRequest, OfferKind, Outcome, OwnerNeed, Phase, RequestKind,
+    RunnerCommand, ToolCall,
 };
 use jarvis_safety::FirstUse;
 
@@ -120,6 +121,127 @@ pub(crate) struct Pending {
     /// A command of this step was sent and what became of it is not known
     /// (`RunnerFailure::Unanswered`): the next screen is all there is to go by.
     pub unanswered: bool,
+    /// This step is part of a sign-in: what its verifying look goes on with.
+    pub secret: Option<SecretStep>,
+    /// A sheet that was the owner's came up after this action and is gone (what it was, in
+    /// fixed words): the verifying look says whether they went through with it.
+    pub sheet: Option<&'static str>,
+}
+
+/// A step of a sign-in (`Session`'s `signin` module).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum SecretStep {
+    /// The tap that puts the cursor into a field Jarvis does not type into. The look after it
+    /// uses the suggestion iOS then shows, or leaves the field to the owner.
+    Focus {
+        /// The field's fingerprint.
+        field: u64,
+    },
+    /// The tap on iOS's own suggestion. The look after it finds the form filled in, or a
+    /// sheet, or nothing yet.
+    Fill(Box<SignIn>),
+}
+
+/// One sign-in as the owner's approval covers it: this place, this kind of entry, this
+/// account. Nothing else is covered by it, and it is kept for the running task only.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct SignInKey {
+    /// The places the entry goes into (`place_key`).
+    pub place: String,
+    /// What iOS fills in.
+    pub kind: OfferKind,
+    /// The account as iOS names it, lower-cased; `None` when it names none (a code).
+    pub account: Option<String>,
+}
+
+/// A sign-in under way: what was tapped and how the form looked before.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SignIn {
+    /// What the approval covers.
+    pub key: SignInKey,
+    /// The suggestion in Jarvis's words (`the saved password for alex@example.com`).
+    pub what: String,
+    /// The place's name as the question gave it.
+    pub place: String,
+    /// The field the cursor was in, by fingerprint.
+    pub field: Option<u64>,
+    /// The form's fields before the tap.
+    pub before: Vec<FormField>,
+    /// A sheet of the system's came up since the tap (Face ID, the passcode).
+    pub sheet: bool,
+    /// The wait for the owner after the tap is over: the next look without a filled form means
+    /// that nothing came of it ...
+    pub waited: bool,
+    /// ... after this one more look.
+    pub last_look: bool,
+}
+
+/// One field of a sign-in form, as told apart on a later look: by its identifier, else its
+/// name, else its place. Holds no content: only whether it was empty, and a mark that changes
+/// with it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct FormField {
+    /// The accessibility identifier.
+    pub identifier: Option<String>,
+    /// Its label, else its placeholder.
+    pub name: Option<String>,
+    /// Its frame.
+    pub frame: jarvis_proto::Rect,
+    /// It was a secure field, or one for a one-time code.
+    pub secure: bool,
+    /// The mark of its content (`None`: empty). For a secure field the runner's own
+    /// (`UiNode::filled`), else a hash.
+    pub mark: Option<u64>,
+}
+
+/// What ends a wait for the owner, besides its limit.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Until {
+    /// The sheet is gone and the app is in front again.
+    SheetGone,
+    /// iOS filled the form in after a tap on its suggestion, or the form is gone; or nothing
+    /// came of it (no sheet, nothing filled in) for [`crate::session::FILL_WAIT_MS`].
+    Filled,
+    /// The owner filled a field in: its mark changed and has rested for
+    /// [`crate::session::TYPING_REST_MS`], or the field is gone.
+    Typed {
+        /// The field, as the form had it before.
+        field: Box<FormField>,
+        /// The mark seen last, and since when.
+        seen: Option<(u64, u64)>,
+    },
+    /// The control the owner is to use changed, or is gone.
+    Changed {
+        /// The control's fingerprint.
+        fingerprint: u64,
+        /// Its state before: value, selected, enabled.
+        was: (Option<String>, bool, bool),
+    },
+}
+
+/// A wait for something only the owner can do (`Effect::AwaitOwner`). `Debug` holds names and
+/// kinds only, as its parts do.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct OwnerWait {
+    /// What is needed now (a sheet that comes up meanwhile changes it).
+    pub need: OwnerNeed,
+    /// What was needed at first, once the sheet is gone.
+    pub base: OwnerNeed,
+    /// The app it is in (bundle id): the wait goes on while another app is in front, whose
+    /// screen is not read.
+    pub app: String,
+    /// The place as the owner is told it; empty when not known.
+    pub place: String,
+    /// Nothing the owner was asked about led to it: they are told so.
+    pub unexpected: bool,
+    /// iOS offers no saved entry for this place: the owner is told so.
+    pub no_offer: bool,
+    /// What ends it.
+    pub until: Until,
+    /// A sheet is up, or was during this wait.
+    pub sheet: bool,
+    /// What the look that ends it is for.
+    pub then: Box<ObservePurpose>,
 }
 
 /// Sixteenth review (Rule T): a flow an action's question asks the owner to allow.
@@ -269,6 +391,7 @@ impl std::fmt::Debug for Pending {
             .field("check", &self.check)
             .field("settle_looked", &self.settle_looked)
             .field("unanswered", &self.unanswered)
+            .field("secret", &self.secret)
             .finish_non_exhaustive()
     }
 }
@@ -292,6 +415,9 @@ pub(crate) enum Resume {
     /// A confirmation was pending when the phone locked: ask it again when the fresh screen
     /// is the one it was asked about, otherwise drop it and decide.
     Reconsider(Box<Pending>),
+    /// The session was waiting for the owner when the phone locked: look, and go on waiting or
+    /// end the wait.
+    Owner(Box<OwnerWait>),
 }
 
 /// The effect a lock interrupted, whose late reply is absorbed (once) while waiting.
@@ -360,6 +486,10 @@ pub(crate) enum Owed {
     AfterUnlock,
     /// (b) The look after an owner's approval (it re-checks digest, target and gate).
     AfterApproval,
+    /// The looks of a wait for the owner: one per tick of the shell's timer, whatever the
+    /// model read or chose, so their number and moments tell a place on the screen nothing
+    /// about it.
+    OwnerWait,
 }
 
 /// R24: the looks the session chooses, each with its no-look path.
@@ -415,6 +545,8 @@ pub(crate) enum ObservePurpose {
     /// its `TypeText` (or Deletes): sent only if the planned field holds the focus (see
     /// `Session::after_focus_tap`).
     Focus(Box<FocusCheck>),
+    /// A look during a wait for the owner: is it done?
+    Owner(Box<OwnerWait>),
 }
 
 /// The rest of a typing's (or a clear's) commands, held after its focusing tap until a look
@@ -580,6 +712,11 @@ pub(crate) enum State {
         /// The interrupted effect, while its reply may still arrive.
         late: Option<Late>,
     },
+    /// `Effect::AwaitOwner` is outstanding: something only the owner can do is on the phone.
+    AwaitingOwner {
+        /// What for, and how it ends.
+        wait: Box<OwnerWait>,
+    },
     /// Over; every further step returns this outcome.
     Finished(Outcome),
 }
@@ -601,13 +738,27 @@ impl State {
             State::AwaitingConfirm { .. } => "waiting for a confirmation",
             State::AwaitingAnswer { .. } => "waiting for an answer",
             State::AwaitingUnlock { .. } => "waiting for the phone to be unlocked",
+            State::AwaitingOwner { .. } => "waiting for the owner",
             State::Finished(_) => "finished",
+        }
+    }
+
+    /// The wait for the owner this state belongs to: the wait itself, or one of its looks.
+    pub(crate) fn owner_wait(&self) -> Option<&OwnerWait> {
+        match self {
+            State::AwaitingOwner { wait }
+            | State::AwaitingObservation {
+                purpose: ObservePurpose::Owner(wait),
+            } => Some(wait),
+            _ => None,
         }
     }
 
     /// The UI phase.
     pub(crate) fn phase(&self) -> Phase {
         match self {
+            _ if self.owner_wait().is_some() => Phase::WaitingForOwner,
+            State::AwaitingOwner { .. } => Phase::WaitingForOwner,
             State::Idle => Phase::Idle,
             State::AwaitingObservation {
                 purpose: ObservePurpose::Verify(_),

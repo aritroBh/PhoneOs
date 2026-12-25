@@ -262,7 +262,7 @@ extension WorkflowStatus {
         case .stopped: "Stopped by a condition"
         case .cancelled: "Stopped"
         case .blocked: "Blocked"
-        case .interrupted: "Phone stayed locked"
+        case .interrupted: "Interrupted"
         }
     }
 
@@ -949,8 +949,8 @@ struct WorkflowRunView: View {
                     .accessibilityIdentifier("workflow.run.title")
                 if let outcome = progress.outcome {
                     outcomeCard(outcome)
-                } else if now.status == .locked {
-                    UnlockCard(reason: model.live.lockReason, waitedMs: model.live.lockedWaitMs)
+                } else if model.live.waitsForOwner {
+                    OwnerWait(live: model.live)
                 } else {
                     activityLine(now)
                 }

@@ -481,10 +481,15 @@ fn sanitize_state(s: &StepState) -> StepState {
     }
 }
 
+/// What a watching device is told the task waits for, whatever it is.
+pub(crate) const OWN_STEP: &str = "a step only you can do";
+
 fn sanitize_activity(a: &Activity) -> Activity {
     match a {
         Activity::UsingTool(t) => Activity::UsingTool(cap(t)),
         Activity::WaitingForApproval(t) => Activity::WaitingForApproval(cap(t)),
+        // That the task waits for its owner, never for what (Face ID, a purchase).
+        Activity::NeedsOwner(_) => Activity::NeedsOwner(OWN_STEP.to_owned()),
         Activity::Unknown(t) => Activity::Unknown(cap(t)),
         other => other.clone(),
     }

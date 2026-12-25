@@ -6,6 +6,10 @@ extension LiveRun {
         if case .asking? = workflow?.activity { return .needsYou }
         return isRunning ? status : .driving
     }
+
+    /// It waits for something that only the owner can do on the phone: the unlock, or Face ID in
+    /// an app. A card says so.
+    public var waitsForOwner: Bool { isRunning && (status == .locked || ownerReason != nil) }
 }
 
 /// What a workflow does now, in one line for its page.

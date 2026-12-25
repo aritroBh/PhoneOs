@@ -1,0 +1,106 @@
+{
+  "id": "ledger",
+  "bundle_id": "com.example.ledger",
+  "name": "Ledger",
+  "start": "login",
+  "state": {
+    "user": "",
+    "signed_in": false,
+    "read": false
+  },
+  "screens": {
+    "login": {
+      "elements": [
+        {
+          "role": "static_text",
+          "label": "Ledger",
+          "frame": [
+            24,
+            120,
+            345,
+            40
+          ]
+        },
+        {
+          "id": "login.user",
+          "role": "text_field",
+          "label": "User name",
+          "placeholder": "User name",
+          "bind": "user",
+          "frame": [
+            24,
+            220,
+            345,
+            44
+          ]
+        },
+        {
+          "id": "login.next",
+          "role": "button",
+          "label": "Next",
+          "frame": [
+            24,
+            344,
+            345,
+            50
+          ],
+          "enabled": "user != ''"
+        }
+      ]
+    },
+    "welcome": {
+      "elements": [
+        {
+          "role": "static_text",
+          "label": "Signed in",
+          "frame": [
+            24,
+            160,
+            345,
+            40
+          ]
+        },
+        {
+          "id": "news",
+          "role": "button",
+          "label": "What is new",
+          "frame": [
+            24,
+            240,
+            345,
+            50
+          ],
+          "on_tap": [
+            {
+              "do": "set",
+              "var": "read",
+              "value": true
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "offers": [
+    {
+      "label": "alex@example.com, Passkey",
+      "key": true,
+      "fields": [
+        "login.user"
+      ],
+      "sheet": "com.apple.LocalAuthenticationUIService",
+      "then": [
+        {
+          "do": "set",
+          "var": "signed_in",
+          "value": true
+        },
+        {
+          "do": "goto",
+          "screen": "welcome",
+          "reset": true
+        }
+      ]
+    }
+  ]
+}

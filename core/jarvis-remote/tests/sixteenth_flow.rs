@@ -152,3 +152,58 @@ fn lock_screen_text_never_reaches_a_remote() {
     let msgs = rig.local_to(&mut link, progress(false, false));
     assert!(screen_text_of(&msgs).is_some());
 }
+
+/// Signing in: the question names the account and the wait says what is needed. A paired
+/// device hears neither, whatever it may see otherwise, and cannot answer.
+#[test]
+fn a_paired_device_hears_nothing_of_a_sign_in() {
+    let (mut rig, mut link) = viewer();
+    let mut ask = confirm_event(
+        jarvis_proto::RiskCategory::Credential,
+        "Sign in to Acme with the saved password for alex@example.com?",
+    );
+    if let LocalEvent::ConfirmRequested { request } = &mut ask {
+        request.phone_only = true;
+    }
+    let msgs = rig.local_to(&mut link, ask);
+    let told: Vec<&ServerMessage> = msgs
+        .iter()
+        .filter(|m| matches!(m, ServerMessage::ConfirmPending { .. }))
+        .collect();
+    let [ServerMessage::ConfirmPending {
+        summary,
+        can_approve: false,
+        ..
+    }] = told[..]
+    else {
+        panic!("{msgs:?}");
+    };
+    assert!(
+        !summary.contains("alex") && !summary.contains("Acme"),
+        "{summary}"
+    );
+
+    let (mut rig, mut link) = viewer();
+    let msgs = rig.local_to(
+        &mut link,
+        LocalEvent::Progress {
+            progress: Progress {
+                step: 2,
+                phase: Phase::WaitingForOwner,
+                owner_need: Some(jarvis_proto::OwnerNeed::Identity),
+                owner_wait_ms: 4_000,
+                ..Progress::default()
+            },
+            screen_text: Some("TextField \"Email\" value=\"alex@example.com\"".into()),
+        },
+    );
+    assert_eq!(screen_text_of(&msgs), None);
+    assert!(msgs.iter().any(|m| matches!(
+        m,
+        ServerMessage::Progress {
+            phase: Phase::WaitingForUser,
+            ..
+        }
+    )));
+    assert!(!format!("{msgs:?}").to_lowercase().contains("face"));
+}

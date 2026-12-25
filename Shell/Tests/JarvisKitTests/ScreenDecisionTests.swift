@@ -184,6 +184,16 @@ struct ScreenDecisionTests {
         #expect(now(task, .locked).text == "Unlock to continue" && now(task, .locked).status == .locked)
         #expect(now(task, .needsYou).text == "Needs you: Turn off Wi-Fi" && now(task, .needsYou).status == .needsYou)
         #expect(now(.asking("Go on?"), .done).text == "Asking you: Go on?" && now(.asking("Go on?"), .done).status == .needsYou)
+        // The card for what only the owner can do, and not for a wait that is over with its task.
+        var live = LiveRun(task: "Turn off Wi-Fi")
+        live.status = .needsYou
+        #expect(!live.waitsForOwner, "a question has its own sheet")
+        live.ownerReason = "Face ID or your passcode is needed in Acme."
+        #expect(live.waitsForOwner)
+        live.status = .done
+        #expect(!live.waitsForOwner)
+        live.status = .locked
+        #expect(live.waitsForOwner)
         for before in [LiveRun.Status.done, .stopped, .standingBy] {
             #expect(now(task, before).status == .driving, "shows how the step before ended")
             #expect(now(.waiting(untilMs: 0), before).status == .driving)

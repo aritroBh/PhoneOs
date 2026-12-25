@@ -34,6 +34,7 @@ enum GalleryScreens {
         .then("run-replaying", .tap("run.runAgain"), .wait("run.stop"), .wait("run.step.1")),
         .start("run-stopped", with: [slow], .tap("ask.suggestion.0"), .tap("confirm.approve"), .wait("run.step.1"), .tap("run.stop"), .wait("run.status")),
         .start("run-locked", with: ["-jarvis-demo-locked"], .tap("ask.suggestion.0"), .wait("run.lock.title")),
+        .start("run-needs-you", with: ["-jarvis-demo-owner-step"], .tap("ask.suggestion.0"), .tap("confirm.approve"), .wait("run.owner.title")),
         .start("run-stayed-locked", with: ["-jarvis-demo-stays-locked"], .tap("ask.suggestion.0"), .wait("run.status")),
         .start("run-with-picture", with: ["-jarvis-demo-pictures"], .tap("ask.suggestion.0"), .tap("confirm.approve"), .wait("run.status")),
         .start("run-heard-by-voice", with: ["-jarvis-voice-scripted"], .tap("confirm.decline"), .wait("run.status")),

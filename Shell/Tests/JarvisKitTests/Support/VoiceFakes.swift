@@ -9,8 +9,10 @@ import Synchronization
 final class FakeRecognizer: SpeechRecognizing {
     /// What iOS allows now.
     let allowed: Mutex<VoiceReadiness>
-    /// The owner answers iOS's questions (called while a press waits for the answers).
-    let questions = Mutex<(@Sendable () async -> Void)?>(nil)
+    /// iOS asks the owner about the microphone: `prepare`, or without it `start`, waits for the
+    /// answer.
+    let asks = Mutex(false)
+    let waits = Mutex(false)
     private let stream: AsyncStream<SpeechRecognitionEvent>
     private let sink: AsyncStream<SpeechRecognitionEvent>.Continuation
     /// Ids started, finished and stopped, in order.
@@ -25,9 +27,18 @@ final class FakeRecognizer: SpeechRecognizing {
 
     func isAvailable() async -> Bool { await readiness() == .ready }
     func readiness() async -> VoiceReadiness { allowed.withLock { $0 } }
-    func prepare() async { await questions.withLock { $0 }?() }
+    func prepare() async { await answered() }
     func events() -> AsyncStream<SpeechRecognitionEvent> { stream }
-    func start(id: UInt64) async { started.withLock { $0.append(id) } }
+    func start(id: UInt64) async {
+        started.withLock { $0.append(id) }
+        await answered()
+    }
+    private func answered() async {
+        while asks.withLock({ $0 }) {
+            waits.withLock { $0 = true }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+    }
     func finish(id: UInt64) async { finished.withLock { $0.append(id) } }
     func stop(id: UInt64) async { stopped.withLock { $0.append(id) } }
 
