@@ -104,10 +104,11 @@ public enum KnownApps {
     }
 
     private static let byId: [String: KnownApp] = Dictionary(
-        all.map { ($0.bundleId, $0) }, uniquingKeysWith: { first, _ in first }
+        all.map { (AppTrust.key($0.bundleId), $0) }, uniquingKeysWith: { first, _ in first }
     )
 
-    public static func app(_ bundleId: String) -> KnownApp? { byId[bundleId] }
+    /// The catalog's app with this id, in whatever capitals the owner typed it.
+    public static func app(_ bundleId: String) -> KnownApp? { byId[AppTrust.key(bundleId)] }
 
     /// The most results the Apps screen shows for a search.
     public static let searchLimit = 8

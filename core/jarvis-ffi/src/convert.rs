@@ -2220,7 +2220,7 @@ impl From<sk::Step> for Step {
             },
             sk::Step::RunTask { text, on_screen } => Step::RunTask { text, on_screen },
             sk::Step::AskOwner { question } => Step::AskOwner { question },
-            sk::Step::Notify { text } => Step::Notify { text },
+            sk::Step::Notify { text, with_result } => Step::Notify { text, with_result },
             sk::Step::Wait { ms } => Step::Wait { ms },
             sk::Step::StopUnless { condition } => Step::StopUnless {
                 condition: condition.into(),
@@ -2243,7 +2243,7 @@ impl From<Step> for sk::Step {
             },
             Step::RunTask { text, on_screen } => sk::Step::RunTask { text, on_screen },
             Step::AskOwner { question } => sk::Step::AskOwner { question },
-            Step::Notify { text } => sk::Step::Notify { text },
+            Step::Notify { text, with_result } => sk::Step::Notify { text, with_result },
             Step::Wait { ms } => sk::Step::Wait { ms },
             Step::StopUnless { condition } => sk::Step::StopUnless {
                 condition: condition.into(),
@@ -2485,7 +2485,9 @@ impl From<sk::WorkflowEffect> for WorkflowEffect {
                 from_file,
             },
             sk::WorkflowEffect::AskOwner { question } => WorkflowEffect::AskOwner { question },
-            sk::WorkflowEffect::Notify { text } => WorkflowEffect::Notify { text },
+            sk::WorkflowEffect::Notify { text, locked_text } => {
+                WorkflowEffect::Notify { text, locked_text }
+            }
             sk::WorkflowEffect::Wait { until_ms } => WorkflowEffect::Wait { until_ms },
             sk::WorkflowEffect::Finished { outcome } => WorkflowEffect::Finished {
                 outcome: outcome.into(),
@@ -2509,7 +2511,9 @@ impl From<WorkflowEffect> for sk::WorkflowEffect {
                 from_file,
             },
             WorkflowEffect::AskOwner { question } => sk::WorkflowEffect::AskOwner { question },
-            WorkflowEffect::Notify { text } => sk::WorkflowEffect::Notify { text },
+            WorkflowEffect::Notify { text, locked_text } => {
+                sk::WorkflowEffect::Notify { text, locked_text }
+            }
             WorkflowEffect::Wait { until_ms } => sk::WorkflowEffect::Wait { until_ms },
             WorkflowEffect::Finished { outcome } => sk::WorkflowEffect::Finished {
                 outcome: outcome.into(),

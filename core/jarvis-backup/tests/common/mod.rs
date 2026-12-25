@@ -204,6 +204,7 @@ pub fn workflow(rng: &mut Rng) -> Workflow {
             },
             3 => Step::Notify {
                 text: rng.text(200),
+                with_result: false,
             },
             4 => Step::Wait { ms: 1_000 },
             _ => Step::StopUnless {

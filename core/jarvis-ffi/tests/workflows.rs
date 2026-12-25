@@ -65,6 +65,7 @@ fn morning() -> Workflow {
             },
             Step::Notify {
                 text: "Reading the news".into(),
+                with_result: false,
             },
             Step::Wait { ms: 1_000 },
             Step::RunTask {
@@ -89,7 +90,10 @@ fn scheduled(id: &str, days: Vec<Weekday>, hour: u8, minute: u8) -> Workflow {
         trigger: Trigger::Schedule {
             schedule: Schedule { days, hour, minute },
         },
-        steps: vec![Step::Notify { text: "hi".into() }],
+        steps: vec![Step::Notify {
+            text: "hi".into(),
+            with_result: false,
+        }],
         ..morning()
     }
 }
@@ -289,7 +293,8 @@ fn a_run_end_to_end_with_a_protocol_error_that_changes_nothing() {
     assert_eq!(
         eff,
         WorkflowEffect::Notify {
-            text: "Reading the news".into()
+            text: "Reading the news".into(),
+            locked_text: None,
         }
     );
     let eff = run
@@ -343,6 +348,46 @@ fn a_run_end_to_end_with_a_protocol_error_that_changes_nothing() {
     ws.upsert(morning(), 1).unwrap();
     ws.record_run("morning".into(), 5_000, outcome).unwrap();
     assert_eq!(ws.get("morning".into()).unwrap().unwrap().runs, 1);
+}
+
+/// The session masked the answer by itself; only with the owner's words beside it is this number a
+/// code. The owner's own words are never touched when nothing is added to them.
+#[test]
+fn a_notification_that_passes_an_answer_on_is_masked_as_a_whole() {
+    let notes = |with_result: bool, text: &str| {
+        let mut workflow = morning();
+        workflow.steps = vec![
+            Step::RunTask {
+                text: "Read the last message".into(),
+                on_screen: false,
+            },
+            Step::Notify {
+                text: text.into(),
+                with_result,
+            },
+        ];
+        let run = JarvisWorkflowRun::new(workflow, default_run_limits().unwrap()).unwrap();
+        run.step(0, WorkflowEvent::Start, skills()).unwrap();
+        let end = session_finished(OutcomeStatus::Success, "482913");
+        let effect = run.step(1, end, skills()).unwrap();
+        assert_eq!(run.pending().unwrap(), Some(effect.clone()));
+        match effect {
+            WorkflowEffect::Notify { text, locked_text } => (text, locked_text),
+            other => panic!("{other:?}"),
+        }
+    };
+    let (text, locked) = notes(true, "The code from the bank");
+    assert!(
+        !text.contains("482913") && text.starts_with("The code from the bank: "),
+        "{text}"
+    );
+    assert_eq!(
+        locked.as_deref(),
+        Some("The code from the bank: Open Jarvis to read it.")
+    );
+    assert_eq!(notes(true, "Steps").0, "Steps: 482913");
+    let own = "The code from the bank: 482913";
+    assert_eq!(notes(false, own), (own.to_owned(), None));
 }
 
 #[test]

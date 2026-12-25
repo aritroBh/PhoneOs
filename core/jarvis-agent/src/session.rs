@@ -3298,8 +3298,8 @@ impl Session {
         } = check;
         self.follow_field(&mut pending);
         // Review pass 30 (M3): the text (or Deletes, or Return) of a step goes only to the
-        // place it was decided and approved on: the field's places on this look must be the
-        // step's (`Pending::places`: app, host, frame or page place, picker, top layer).
+        // place it was decided and approved on: the field's places on this look must be among
+        // the step's (`Pending::places`: app, host, frame or page place, picker, top layer).
         // Otherwise nothing more of the step is sent, as for focus that moved: the model is
         // told and decides again, through the full gate on this screen (whose question names
         // the new place).
@@ -3378,8 +3378,8 @@ impl Session {
     /// The focusing tap brings up the keyboard: the rows under it leave the list, and a field
     /// below them (a search field or a message composer at the bottom of the screen, where
     /// iOS 26 has them) is listed under another number. The number is only the line it stands
-    /// on: when exactly one input is the planned one (its fingerprint, from the same raw node),
-    /// `gate` names it by its number on this screen. Anything else stays as it is, for
+    /// on: when exactly one input is the planned one ([`Self::is_planned_field`]), `gate` names
+    /// it by its number on this screen. Anything else stays as it is, for
     /// [`Self::focus_holds`] to refuse.
     fn follow_field(&self, pending: &mut Pending) {
         let Some(planned) = typed_into(&pending.action).and_then(|i| pending.before.get(i)) else {
@@ -3404,9 +3404,41 @@ impl Session {
             Action::Tap { element: number } if pending.only_return => *number = field.index,
             _ => return,
         }
-        if self.target_source(&gate) == pending.before_target_source {
+        if self.is_planned_field(pending, &gate, field) {
             pending.gate = gate;
         }
+    }
+
+    /// Whether `field`, which `gate` names on the current screen, is the field the step of
+    /// `pending` was planned for: the same name, row and roles around it (the fingerprint), and
+    /// the same raw node.
+    ///
+    /// A raw node is known by how many nodes stand before it, and iOS puts nodes there by
+    /// itself: the tap into Safari's address field opens or closes the edit menu ("Cut, Copy"),
+    /// whose two nodes come before the field (REAL-3: `clear` never worked there). So from
+    /// another raw node it is still the planned field when no other can be meant: on both
+    /// screens it is the only control of its fingerprint, listed or not (`Around::twins`), the
+    /// app is the same and the focus is in it. Of two with the same name only the raw node
+    /// tells which is which, and a tree that was cut may hide the second one.
+    fn is_planned_field(&self, pending: &Pending, gate: &Action, field: &Element) -> bool {
+        let planned = typed_into(&pending.action).and_then(|i| pending.before.get(i));
+        let Some(planned) = planned.filter(|e| e.fingerprint == field.fingerprint) else {
+            return false;
+        };
+        if self.target_source(gate) == pending.before_target_source {
+            return true;
+        }
+        let (then, now) = (&pending.before, &self.current.screen);
+        let app = |s: &CompactScreen| s.app_bundle_id.trim().to_ascii_lowercase();
+        let alone = |around: &jarvis_memory::Around, e: &Element| {
+            around.twins.binary_search(&e.index).is_err()
+        };
+        field.focused
+            && app(then) == app(now)
+            && !then.cues.truncated
+            && !now.cues.truncated
+            && alone(&pending.around, planned)
+            && alone(&self.current.around, field)
     }
 
     /// Run 147: the typing's field did not take focus: a failed step, nothing typed.
@@ -3456,9 +3488,10 @@ impl Session {
         }
     }
 
-    /// Review pass 30 (M3): whether the step's input goes to the places it was decided on —
-    /// the gate's places on the current screen equal `pending.places` (a step that is no
-    /// input, or names none, passes).
+    /// Review pass 30 (M3): whether the step's input goes only to places it was decided on:
+    /// every place of the gate on the current screen is one of `pending.places` (a step that is
+    /// no input, or names none, passes). A place that is gone since the decision is no reason to
+    /// stop, nothing reaches it any more; a new one is, the owner has not allowed it.
     fn same_places(&self, pending: &Pending) -> bool {
         if pending.places.is_empty() {
             return true;
@@ -3466,7 +3499,7 @@ impl Session {
         let now = self.flow_targets(&pending.gate, None, None).0;
         let a: BTreeSet<String> = now.iter().map(|p| format!("{p:?}")).collect();
         let b: BTreeSet<String> = pending.places.iter().map(|p| format!("{p:?}")).collect();
-        a == b
+        a.is_subset(&b)
     }
 
     /// Run 147: the reply to the settle wait or the repeated focusing tap of a typing whose
@@ -3513,8 +3546,9 @@ impl Session {
     }
 
     /// Whether the typing of `pending` may go to the focused field of the current screen:
-    /// its target (a `type`'s or `clear`'s element) is the same control as planned (the same
-    /// identity and raw node, see [`Self::follow_field`]), and no other text input has focus.
+    /// its target (a `type`'s or `clear`'s element) is the same control as planned
+    /// ([`Self::is_planned_field`], see [`Self::follow_field`]), and no other text input has
+    /// focus.
     /// A screen that shows no focused input at all (focus not readable) does not refuse: the
     /// runner's own typing check and the typed-text check after typing stay.
     fn focus_holds(&self, pending: &Pending) -> bool {
@@ -3526,11 +3560,7 @@ impl Session {
             return false;
         };
         // `action` numbers the field as it was planned, `gate` as this screen lists it.
-        let same = typed_into(&pending.action)
-            .and_then(|planned| pending.before.get(planned))
-            .is_some_and(|e| e.fingerprint == field.fingerprint)
-            && self.target_source(&pending.gate) == pending.before_target_source;
-        same && focus_is(screen, field.fingerprint)
+        self.is_planned_field(pending, &pending.gate, field) && focus_is(screen, field.fingerprint)
     }
 
     // ---------------------------------------------------------------------------------

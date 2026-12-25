@@ -278,7 +278,7 @@ extension Step {
             return from(args.isEmpty ? name : "\(name) (\(values))", onScreen)
         case .runTask(let text, let onScreen): return from(text, onScreen)
         case .askOwner(let question): return question
-        case .notify(let text): return text
+        case .notify(let text, let withResult): return withResult ? "\(text) (and what came out)" : text
         case .wait(let ms):
             let seconds = Int(ms / 1_000)
             return OwnerText.duration(ms: seconds * 1_000)
@@ -861,8 +861,10 @@ private struct StepEditor: View {
         switch step.wrappedValue.kind {
         case .runTask:
             startsOnScreen
-        case .askOwner, .notify:
+        case .askOwner:
             EmptyView()
+        case .notify:
+            saysTheResult
         case .wait:
             Stepper(value: step.waitSeconds, in: 1...1_800, step: step.wrappedValue.waitSeconds >= 60 ? 30 : 5) {
                 TextAndTrailing {
@@ -910,6 +912,21 @@ private struct StepEditor: View {
             }
             startsOnScreen
         }
+    }
+
+    /// Whether a notification passes on what the last task answered.
+    private var saysTheResult: some View {
+        Toggle(isOn: step.withResult) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Say what came out").font(Theme.body).foregroundStyle(Theme.textPrimary)
+                Text("Adds the answer of the task before it: \u{201C}Weather: 12 degrees, rain\u{201D}. While the phone is locked, and for apps on Step by step, it says \u{201C}Open Jarvis to read it.\u{201D}")
+                    .font(Theme.meta)
+                    .foregroundStyle(Theme.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .tint(Theme.connected)
+        .accessibilityIdentifier(id(index, "withResult"))
     }
 
     /// Whether a task or a skill means what is on the screen.

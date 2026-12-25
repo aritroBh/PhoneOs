@@ -2712,7 +2712,10 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
             && rng.chance(t.lock);
         if inject_lock {
             x.locked = true;
-            log.push(format!("the phone locks instead of answering {}", effect.name()));
+            log.push(format!(
+                "the phone locks instead of answering {}",
+                effect.name()
+            ));
             // Rule 15, changed (SEC-17): "this action only" ends with a lock too (before:
             // only with the next model step, so a step that a lock had kept from running
             // still had its yes after the unlock and went ahead without a question).

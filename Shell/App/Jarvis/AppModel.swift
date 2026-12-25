@@ -2060,26 +2060,17 @@ final class AppModel: ObservableObject {
         update(\.runnerStatus, to: status)
     }
 
-    func setTrust(_ level: TrustLevelOption, for bundleIdPrefix: String, name: String? = nil) {
-        if let i = settings.appTrust.firstIndex(where: { $0.bundleIdPrefix == bundleIdPrefix }) {
-            settings.appTrust[i].level = level
-        } else {
-            settings.appTrust.append(AppTrust(bundleIdPrefix: bundleIdPrefix, name: name ?? bundleIdPrefix, level: level))
-        }
+    func setTrust(_ level: TrustLevelOption, for bundleId: String, name: String? = nil) {
+        settings.setTrust(level, for: bundleId, name: name)
     }
 
     /// Adds a catalog app at its suggested level.
     func addApp(_ app: KnownApp) {
-        guard !settings.appTrust.contains(where: { $0.bundleIdPrefix == app.bundleId }) else { return }
-        settings.appTrust.append(AppTrust(bundleIdPrefix: app.bundleId, name: app.name,
-                                          level: app.suggestedTrust ?? .guarded))
+        settings.addApp(app.bundleId, name: app.name, level: app.suggestedTrust ?? .guarded)
     }
 
     func addApp(bundleId: String, name: String) {
-        let id = bundleId.trimmingCharacters(in: .whitespaces)
-        guard !id.isEmpty, !settings.appTrust.contains(where: { $0.bundleIdPrefix == id }) else { return }
-        let display = name.trimmingCharacters(in: .whitespaces)
-        settings.appTrust.append(AppTrust(bundleIdPrefix: id, name: display.isEmpty ? id : display, level: .guarded))
+        settings.addApp(bundleId, name: name, level: .guarded)
     }
 }
 
