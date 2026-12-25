@@ -310,6 +310,25 @@ fn an_address_typed_into_safaris_field_is_opened() {
     }
 }
 
+/// On its side the phone shows a bar of tabs, where Safari's field has another name (iOS 27.2).
+#[test]
+fn an_address_is_opened_from_the_bar_of_tabs_too() {
+    let page = ios::capture("ios27/p7-landscape-02-landscape");
+    let field = |e: &&jarvis_proto::Element| e.role == Role::TextField && e.label == "Address";
+    let listed = jarvis_observe::compact(&page);
+    let fields: Vec<_> = listed.elements.iter().filter(field).collect();
+    assert_eq!(fields.len(), 1, "{fields:?}");
+    let step = format!(
+        r#"{{"action":"type","element":{},"text":"news.example"}}"#,
+        fields[0].index
+    );
+    let script = Script::model(&[&step, DONE]).decisions(&[true; 9]);
+    let task = "What's new on news.example?";
+    let r = run(cfg(), task, MemoryStore::new(), Phone::still(page), script);
+    assert_eq!(opened(&r), ["https://news.example"]);
+    assert_eq!(r.acts.len(), 1, "{:?}", r.acts);
+}
+
 /// It is `open_url` before the gate sees it: the first link to a site is asked as one, and a link
 /// the owner did not give is called that. A no opens nothing and types nothing.
 #[test]
