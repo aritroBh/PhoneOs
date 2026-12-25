@@ -41,7 +41,8 @@ final class DarkDisplay: AwayDisplay {
 struct AfterRunRuleTests {
     @Test("the owner's words say whether they wait for an answer, for an app, or for a deed", arguments: [
         ("When does my flight leave?", .answer), ("what's on my calendar today", .answer), ("Check the weather", .answer),
-        ("Jarvis, can you tell me the score", .answer), ("Will it rain tomorrow?", .answer), ("Wann fährt der nächste Zug?", .answer),
+        ("Jarvis, can you tell me the score", .answer), (TryIt.task, .answer), ("Open the weather and tell me if I need an umbrella", .answer),
+        ("Go to my bank and let me know what is left", .answer), ("Call Mom and tell her that I am late", .app), ("Will it rain tomorrow?", .answer), ("Wann fährt der nächste Zug?", .answer),
         ("Play my playlist", .app), ("Could you please open Maps?", .app), ("Show me the photos from Rome", .app), ("call Mom", .app),
         ("Turn off Wi-Fi", .deed), ("please add milk to the list", .deed), ("Schreib Mama, dass ich später komme", .deed),
         ("", .deed), ("?", .answer),
@@ -219,13 +220,48 @@ struct ComeBackTests {
         away.appLeftForeground()
         away.appWentBehind()
         away.opensItself()
-        clock.advance(by: .seconds(60))
-        away.stillRuns()
+        // (It runs all the time: a gap would be a suspension.)
+        for _ in 0..<60 {
+            clock.advance(by: .seconds(1))
+            away.stillRuns()
+        }
         away.appReturnedToForeground()
         #expect(away.phase == .off && display.brightness == 0.7)
         away.runEnded()
         #expect(away.phase == .off)
         #expect(phases == [.on, .working, .off])
+    }
+
+    /// A suspended process that is opened goes on with its timer, which is long due. That Jarvis is
+    /// in front iOS says some tenths of a second later.
+    @Test("the same as a phone does it: the first beat comes before Jarvis is in front")
+    func wokenByBeingOpened() async throws {
+        let phone = PhoneWithApps(front: PhoneWithApps.jarvis)
+        let (display, clock, thinking) = (DarkDisplay(), ManualClock(), Latch())
+        let away = AwayModeController(display: display, acknowledged: true, clock: clock)
+        away.request()
+        let h = BackgroundHarness("away-woken", demoRunner: { _, _ in phone }, demoModel: { _ in AnsweringModel(before: { await thinking.hang() }) },
+                                  away: away, clock: clock)
+        defer { thinking.release(); h.cleanUp() }
+        let run = try h.app.center.start("Check the weather").get()
+        try await eventually("the model at work behind another app") { thinking.entered == 1 }
+        away.appLeftForeground()
+        h.leave()
+        try await h.beat(3)
+        clock.advance(by: .seconds(300))
+        h.running.keepAlive.beat()
+        clock.advance(by: .milliseconds(400))
+        away.appReturnedToForeground()
+        h.open()
+        #expect(away.phase == .working && display.brightness == 0, "the room was lit up in the middle of the night")
+        // The owner is not the runner: opened again later, Away mode is over.
+        away.appLeftForeground()
+        h.leave()
+        try await h.beat(30)
+        away.appReturnedToForeground()
+        h.open()
+        #expect(away.phase == .off && display.brightness == 0.7)
+        run.cancel()
     }
 
     @Test("Jarvis was suspended in the middle of a run and is in front again: the runner may have opened it, so it stays dark")

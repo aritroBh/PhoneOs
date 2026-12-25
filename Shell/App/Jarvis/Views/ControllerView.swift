@@ -5,7 +5,8 @@ import JarvisKit
 /// "Control another phone": this device as the controller of another iPhone that runs
 /// Jarvis (`RemoteControllerModel` in JarvisKit). Pairing (a phone found on this Wi-Fi or its
 /// address, and the code that phone shows, scanned or typed), the connection, a task composer,
-/// Stop, the status timeline, the approval card for questions that phone lets this device answer
+/// that phone's skills and workflows (with a form for what a skill asks for), Stop, the status
+/// timeline, the approval card for questions that phone lets this device answer
 /// (text only, never a picture; "Answer on the phone" otherwise) and its Live view (wireframes,
 /// cursor, captions) when that phone allows "Watch the screen layout". That phone decides
 /// everything; this screen shows only what it sent and says what it does not share. Pushed from
@@ -53,6 +54,8 @@ struct ControllerView: View {
                             QuestionCard(question: question, error: $error).id(question.requestId)
                         }
                         taskCard
+                        // Nothing of it can start while something runs there.
+                        if let catalog = state.catalog, !state.hasTask { catalogSection(catalog) }
                         liveSection
                     } else if state.offersNewAddress {
                         addressCard
@@ -100,6 +103,12 @@ struct ControllerView: View {
             .runBehindSheet()
             .environmentObject(model)
             .preferredColorScheme(.dark)
+        }
+        .sheet(item: Binding(get: { state.form }, set: { if $0 == nil { model.controllerCloseForm() } })) { form in
+            RemoteSkillForm(opened: form)
+                .runBehindSheet()
+                .environmentObject(model)
+                .preferredColorScheme(.dark)
         }
         .alert("Forget this phone?", isPresented: $confirmingForget) {
             Button("Forget", role: .destructive) { model.controllerForget() }
@@ -463,6 +472,40 @@ struct ControllerView: View {
         error = why
     }
 
+    // MARK: Skills and workflows
+
+    private func catalogSection(_ catalog: RemoteControllerModel.Catalog) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(text: "Skills and workflows")
+            if catalog.isEmpty {
+                Text("That phone has no skills or workflows to run.")
+                    .font(Theme.meta)
+                    .foregroundStyle(Theme.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
+                    .accessibilityIdentifier("controller.catalog.empty")
+            } else {
+                LongList(count: catalog.skills.count + catalog.workflows.count) {
+                    ForEach(catalog.skills, id: \.id) { skill in
+                        if skill.id != catalog.skills.first?.id { Divider().overlay(Theme.bezel) }
+                        CatalogRow(entry: skill, icon: .skills, identifier: "controller.skill.\(skill.id)") {
+                            error = model.controllerRunSkill(skill.id)
+                        }
+                    }
+                    ForEach(catalog.workflows, id: \.id) { workflow in
+                        if !catalog.skills.isEmpty || workflow.id != catalog.workflows.first?.id { Divider().overlay(Theme.bezel) }
+                        CatalogRow(entry: workflow, icon: .workflows, identifier: "controller.workflow.\(workflow.id)") {
+                            error = model.controllerRunWorkflow(workflow.id)
+                        }
+                    }
+                }
+                .card()
+                // It comes back when a task ends, where a finger may be on its way to Stop.
+                .strayTapGuard()
+            }
+        }
+    }
+
     // MARK: Where the phone is
 
     /// The phone was not found where it was, nor by its announcement: the owner reads its
@@ -592,6 +635,75 @@ struct ControllerView: View {
             Button("Forget") { confirmingForget = true }
                 .buttonStyle(SecondaryButtonStyle(foreground: Theme.errorText))
                 .accessibilityIdentifier("controller.forget")
+        }
+    }
+}
+
+/// One skill or workflow of the other phone, with the button that runs it there.
+private struct CatalogRow: View {
+    var entry: CatalogEntry
+    var icon: JarvisIcon
+    var identifier: String
+    var run: () -> Void
+
+    var body: some View {
+        HStack(spacing: Theme.gap) {
+            Image.decorative(icon, size: Theme.iconStandard).foregroundStyle(Theme.textSoft)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.name).font(Theme.body).foregroundStyle(Theme.textPrimary)
+                if !entry.summary.isEmpty {
+                    Text(entry.summary).font(Theme.meta).foregroundStyle(Theme.textSecondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: run) { RoundIconLabel(icon: .play, filled: false) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Run \(entry.name) on the other phone")
+                .accessibilityIdentifier(identifier)
+        }
+        .padding(.leading, Theme.gutter)
+        .padding(.trailing, Theme.gap)
+        .padding(.vertical, 8)
+    }
+}
+
+/// What a skill of the other phone asks for. It closes by itself once that phone has begun, so
+/// that what was typed is still here when the skill does not start.
+private struct RemoteSkillForm: View {
+    @EnvironmentObject private var model: AppModel
+    /// As it was when it opened: what the sheet shows while it closes.
+    var opened: RemoteControllerModel.SkillForm
+    @State private var values: [String: String] = [:]
+
+    private var form: RemoteControllerModel.SkillForm { model.controllerState.form ?? opened }
+    private var isStarting: Bool { model.controllerState.isSendingTask }
+
+    var body: some View {
+        SheetPage {
+            Chip(text: form.skill.name, icon: .skills, foreground: Theme.textSoft, fill: Theme.raisedHigh)
+            Text(form.skill.params.count == 1 ? "That phone needs one more detail" : "That phone needs a few more details")
+                .font(Theme.question)
+                .foregroundStyle(Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("controller.form.title")
+            VStack(alignment: .leading, spacing: Theme.gap) {
+                SkillValueFields(params: form.skill.params, values: $values, identifier: "controller.form")
+                if let problem = form.problem {
+                    InlineError(text: problem, identifier: "controller.form.error")
+                }
+            }
+        } buttons: {
+            AdaptiveStack {
+                Button(isStarting ? "Close" : "Cancel") { model.controllerCloseForm() }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("controller.form.cancel")
+                Button(isStarting ? "Starting\u{2026}" : "Run") { model.controllerRunForm(values) }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(isStarting)
+                    .accessibilityIdentifier("controller.form.run")
+            }
         }
     }
 }

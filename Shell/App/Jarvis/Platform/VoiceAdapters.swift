@@ -1,5 +1,6 @@
 import AudioToolbox
 import AVFoundation
+import CallKit
 import Foundation
 import Speech
 import JarvisCore
@@ -22,13 +23,15 @@ enum VoiceAdapters {
     /// The ports over the real microphone and synthesiser, and the shared audio session.
     static func ports(audio: AudioSessionCoordinator) -> VoicePorts {
         let microphone = makeMicrophone()
+        let calls = PhoneCalls()
         return VoicePorts(
             recognizer: OnDeviceSpeechRecognizer(microphone: microphone),
             synthesizer: SystemSpeechSynthesizer(),
             wakeWord: KeywordWakeWord(engine: try? JarvisWake(), microphone: microphone,
                                       fallback: RecogniserWakeWord(microphone: microphone)),
             audio: CoordinatedVoiceAudio(coordinator: audio),
-            microphone: microphone
+            microphone: microphone,
+            isInCall: { calls.isOn }
         )
     }
 
@@ -65,6 +68,15 @@ enum VoiceAdapters {
         guard speech else { return false }
         return await AVAudioApplication.requestRecordPermission()
     }
+}
+
+/// Whether the phone is in a call: iOS tells every app that there is one, and nothing else about
+/// it. Asked only while something keeps the microphone from Jarvis.
+@MainActor
+private final class PhoneCalls {
+    private lazy var observer = CXCallObserver()
+    nonisolated init() {}
+    var isOn: Bool { observer.calls.contains { !$0.hasEnded } }
 }
 
 enum MicrophoneError: LocalizedError {
