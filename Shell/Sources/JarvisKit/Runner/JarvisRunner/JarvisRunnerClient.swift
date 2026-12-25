@@ -217,6 +217,13 @@ public final class JarvisRunnerClient: PhoneRunner {
         try await lockState(.stayAwake)
     }
 
+    /// The runner takes the plain question about the lock for it (`RunnerServer.silentSinceMs`).
+    /// Without a connection there is nothing to end.
+    public func jarvisRests() async {
+        guard isConnected else { return }
+        _ = try? await lockState()
+    }
+
     private func lockState(_ question: RunnerWireRequest) async throws -> DeviceLockState {
         switch try await call(question, configuration.readTimeout) {
         case .lockState(let state): return state.deviceLockState

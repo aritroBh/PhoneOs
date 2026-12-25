@@ -78,6 +78,7 @@ public final class BackgroundRunning {
         activity = RunActivityController(port: ports.activity, clock: clock)
         keepAlive.onBeat = { [weak self] in
             self?.beforeRun.beat()
+            self?.away?.stillRuns()
             self?.follow()
             self?.activity.tick()
         }

@@ -60,6 +60,11 @@ public protocol PhoneRunner: Sendable {
     /// no use of it to iOS. The default only answers.
     func stayAwake() async throws -> DeviceLockState
 
+    /// Jarvis's own work is over for now: it waits for the owner, or the run has ended. Jarvis's
+    /// own runner opens a Jarvis that goes silent in the middle of its work (`RunnerHost`); from
+    /// here on its silence means nothing. The default does nothing.
+    func jarvisRests() async
+
     /// A screenshot for the Live view only ("Show real screen in Live view"): the screenshot
     /// call alone, no tree read. `SessionDriver` calls it best-effort after an observation
     /// the core asked no pixels for, with its own short deadline; every error is ignored and
@@ -105,6 +110,9 @@ extension PhoneRunner {
 
     /// Default: the lock state alone.
     public func stayAwake() async throws -> DeviceLockState { try await lockState() }
+
+    /// Default: nobody waits for a sign of life.
+    public func jarvisRests() async {}
 
     /// Default: the runner cannot tell which app is in front.
     public func frontBundleId() async throws -> String? { nil }
@@ -526,6 +534,8 @@ public final class LockCheckingRunner: PhoneRunner {
     public func stayAwake() async throws -> DeviceLockState {
         try await inner.stayAwake()
     }
+
+    public func jarvisRests() async { await inner.jarvisRests() }
 
     public func viewerScreenshot() async throws -> CapturedScreenshot? {
         try await inner.viewerScreenshot()
