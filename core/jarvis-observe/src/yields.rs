@@ -140,13 +140,13 @@ impl<'a> Yields<'a> {
                 closed: true,
             });
         }
-        if !in_content {
+        if !in_content && !is_content_role(&node.role) {
             self.popover(node);
         }
     }
 
-    /// Notes the region around a popover when `node` is the container of just the two, as
-    /// in every captured tree. Anything else in there and the region covers it.
+    /// Notes the region around a popover when `node`, no page and in none, is the container of
+    /// just the two, as in every captured tree. Anything else in there and the region covers it.
     fn popover(&mut self, node: &UiNode) {
         let [a, b] = node.children.as_slice() else {
             return;

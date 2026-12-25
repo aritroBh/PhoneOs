@@ -814,8 +814,10 @@ impl Target {
     /// control covers at least [`REFINE_MIN_COVER`] of the wrapper's area: a card `Button
     /// "Wool socks"` showing its title and price beside an unlabelled trash button is the
     /// card, not the trash button (the trash button then contests the card's tap point as a
-    /// nested control). When refined, the labels and image names drawn inside the inner
-    /// frame are kept in [`Target::extra`] for the element's label.
+    /// nested control). Review pass 42: the same card without a title or a price in the tree is
+    /// known by its label, and the button in it by its identifier (`trash`). When refined, the
+    /// labels and image names drawn inside the inner frame are kept in [`Target::extra`] for
+    /// the element's label.
     ///
     /// A `Switch` is always refined to its inner `Switch`, whatever the row shows beside it:
     /// a real SwiftUI row carries its own title as a text next to the switch (captured,
@@ -832,6 +834,16 @@ impl Target {
         let mut current = node;
         while let Some(inner) = single_nested(current, layout) {
             if !same_control(node, inner) || !contains_rect(&current.frame, &inner.frame) {
+                break;
+            }
+            // The trash button on the card "Wool socks" (P42B-18): what is known by an
+            // identifier alone, in something known by its words alone, is another control.
+            if is_pressed(node)
+                && non_empty(&node.label).is_some()
+                && non_empty(&node.identifier).is_none()
+                && non_empty(&inner.label).is_none()
+                && non_empty(&inner.identifier).is_some()
+            {
                 break;
             }
             let covers = current.frame.area() > 0.0
