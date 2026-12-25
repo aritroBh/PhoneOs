@@ -51,22 +51,22 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `pass42-unasked.md` | 6 | 0 | 0 | 0 | 6 | 0 |
 | `phone-model.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `pictures.md` | 32 | 3 | 32 | 0 | 0 | 0 |
-| `privacy.md` | 8 | 0 | 5 | 0 | 3 | 0 |
-| `product-gaps.md` | 23 | 3 | 7 | 0 | 16 | 2 |
-| `real-iphone.md` | 20 | 7 | 9 | 0 | 11 | 4 |
+| `privacy.md` | 8 | 0 | 6 | 0 | 2 | 0 |
+| `product-gaps.md` | 23 | 3 | 8 | 0 | 15 | 2 |
+| `real-iphone.md` | 20 | 7 | 10 | 0 | 10 | 4 |
 | `real-tasks.md` | 10 | 3 | 2 | 0 | 8 | 2 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
 | `restart.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `runner.md` | 12 | 2 | 9 | 1 | 2 | 0 |
 | `session.md` | 29 | 8 | 27 | 0 | 2 | 0 |
 | `skills-workflows.md` | 24 | 4 | 24 | 0 | 0 | 0 |
-| `small-model.md` | 11 | 3 | 0 | 0 | 11 | 3 |
+| `small-model.md` | 11 | 3 | 2 | 0 | 9 | 2 |
 | `time-limits.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `together.md` | 18 | 0 | 12 | 0 | 6 | 0 |
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 531 | 72 | 429 | 2 | 100 | 20 |
+| **all** | 531 | 72 | 434 | 2 | 95 | 19 |
 
 ### High findings still open
 
@@ -89,7 +89,6 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | P42B-3 | A narrow space inside a word reaches the gate as a wide one, so the fix of pass 37 for "De lete" with a hair space never applies to a real screen | reported |
 | REAL-1 | In Contacts the rows vanish from what the model sees as soon as their photos have loaded: "Tove Lindqvist" is then a text and a photo button, no row to open | reported |
 | REAL-2 | On a contact card "Back" and "Edit" count as covered by the poster behind them and every tap on them is refused: Jarvis cannot change or leave a contact | reported |
-| SMA-1 | The grammar offers the same element numbers to every action: `type` can name a button, `tap` a greyed-out control, `clear` an empty field | open |
 | SMA-2 | A step that changed nothing stays on offer, is chosen again and ends the run as "Stuck" | open |
 | SMA-3 | What the pressed control did is lost when much else changed: "ok; screen changed: 0 new, 7 gone" after Wi-Fi went off, so it is switched on again | open |
 <!-- findings: end -->
