@@ -204,7 +204,7 @@ fn a_web_form_keeps_its_address_while_the_keyboard_is_up() {
         last.iter().map(shape).collect()
     };
     assert_eq!(windows(&s.root), windows(&real));
-    assert!(text(&mut p).contains("Keyboard: visible (Return key: \"go\")"));
+    assert_eq!(compact(&s).cues.return_key.as_deref(), Some("go"));
 
     let button = |p: &mut SimPhone, label: &str| {
         let s = screen(p).root;
