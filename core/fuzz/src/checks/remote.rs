@@ -394,6 +394,14 @@ pub fn check(data: &[u8]) {
                 "a code's canonical form reads back"
             );
         }
+        if let jarvis_remote::ScannedCode::Code(code) = jarvis_remote::scanned_code(&t) {
+            let secret = parse_code(&code).expect("a scanned code can be typed");
+            assert_eq!(
+                jarvis_remote::qr_payload(&secret).as_str(),
+                t,
+                "taken to the letter"
+            );
+        }
         if let Ok(kept) = task_text(&t) {
             assert_eq!(task_text(&kept).as_ref(), Ok(&kept), "cleaned twice");
         }
