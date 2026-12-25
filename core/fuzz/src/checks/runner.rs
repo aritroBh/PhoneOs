@@ -2,6 +2,7 @@
 //! channel whose bytes are cut, joined, damaged, replayed and dropped on the way.
 
 use jarvis_proto::{Expect, Key, Orientation, Point, RunnerCommand, RunnerFailure, RunnerResult};
+use jarvis_runner::crypto::Psk;
 use jarvis_runner::message::{decode_reply, decode_request, encode_reply, encode_request};
 use jarvis_runner::{
     ClientEvent, LockState, Reply, Request, RunnerClientChannel, RunnerServerChannel, Screenshot,
@@ -9,6 +10,7 @@ use jarvis_runner::{
 };
 
 use crate::bytes::Src;
+use crate::tally::count;
 use crate::text::{opt_text, text};
 use crate::tree;
 
@@ -184,11 +186,32 @@ fn pieces<'b>(s: &mut Src<'_>, bytes: &'b [u8]) -> Vec<&'b [u8]> {
 fn channel(s: &mut Src<'_>) {
     let bytes =
         |n: u8| -> [u8; 32] { std::array::from_fn(|i| n.wrapping_add((i as u8).wrapping_mul(7))) };
-    let key = bytes(7);
-    let same_key = !s.chance(10);
-    let mut client = RunnerClientChannel::new(&key, &bytes(1)).expect("a key and entropy");
-    let other = if same_key { key } else { bytes(8) };
-    let mut server = RunnerServerChannel::new(&other, &bytes(2)).expect("a key and entropy");
+    // Each side holds a lasting key, a launch key or both, out of three: they are friends when
+    // they share one of the same kind.
+    let pool = [bytes(7), bytes(8), bytes(9)];
+    type Held = (Option<usize>, Option<usize>);
+    let held = |s: &mut Src<'_>| -> Held {
+        match s.below(12) {
+            0..=5 => (Some(0), None),
+            6 | 7 => (None, Some(1)),
+            8 => (Some(0), Some(1)),
+            9 => (Some(2), Some(1)),
+            // The other's key, held as the other kind.
+            10 => (Some(1), Some(0)),
+            _ => (Some(2), None),
+        }
+    };
+    let (ours, theirs) = (held(s), held(s));
+    let shared = |a: Option<usize>, b: Option<usize>| a.is_some() && a == b;
+    let lasting = shared(ours.0, theirs.0);
+    let friends = lasting || shared(ours.1, theirs.1);
+    let key = |k: Option<usize>| k.map(|k| &pool[k][..]);
+    let mut client = RunnerClientChannel::with_keys(key(ours.0), key(ours.1), &bytes(1))
+        .expect("a key and entropy");
+    let mut server = RunnerServerChannel::with_keys(key(theirs.0), key(theirs.1), &bytes(2))
+        .expect("a key and entropy");
+    // The lasting key each side was told to keep.
+    let (mut client_keeps, mut server_keeps): (Option<Psk>, Option<Psk>) = (None, None);
     let mut now = 1_000u64;
     // Handshake, possibly damaged.
     let mut to_server = client.start().expect("the first hello");
@@ -220,15 +243,19 @@ fn channel(s: &mut Src<'_>) {
                     for e in events {
                         match e {
                             ServerEvent::Send(b) => to_client.extend(b),
+                            ServerEvent::KeepKey(k) => {
+                                assert!(!broken && friends && !lasting, "a key for a stranger");
+                                server_keeps = Some(k);
+                            }
                             ServerEvent::Authenticated => {
-                                assert!(!broken && same_key, "a stranger was let in");
+                                assert!(!broken && friends, "a stranger was let in");
                             }
                             ServerEvent::Request { .. } => panic!("a request before any was made"),
                         }
                     }
                 }
                 Err(_) => {
-                    assert!(broken || !same_key, "an honest handshake failed");
+                    assert!(broken || !friends, "an honest handshake failed");
                     return;
                 }
             }
@@ -241,15 +268,20 @@ fn channel(s: &mut Src<'_>) {
                     for e in events {
                         match e {
                             ClientEvent::Send(b) => to_server.extend(b),
+                            ClientEvent::KeepKey(k) => {
+                                assert!(!broken && friends && !lasting, "a key from a stranger");
+                                assert!(to_server.is_empty(), "the server hears of it first");
+                                client_keeps = Some(k);
+                            }
                             ClientEvent::Authenticated => {
-                                assert!(!broken && same_key, "a stranger was believed");
+                                assert!(!broken && friends, "a stranger was believed");
                             }
                             ClientEvent::Reply { .. } => panic!("a reply nobody asked for"),
                         }
                     }
                 }
                 Err(_) => {
-                    assert!(broken || !same_key, "an honest handshake failed");
+                    assert!(broken || !friends, "an honest handshake failed");
                     return;
                 }
             }
@@ -258,13 +290,26 @@ fn channel(s: &mut Src<'_>) {
             break;
         }
     }
-    if broken || !same_key {
+    if broken || !friends {
         return;
     }
     assert!(
         client.is_open() && server.is_open(),
         "an honest handshake opens both sides"
     );
+    assert_eq!(client_keeps, server_keeps, "the sides keep different keys");
+    assert_eq!(
+        client_keeps.is_none(),
+        lasting,
+        "a launch key gives a lasting one"
+    );
+    if let Some(k) = &client_keeps {
+        count("a lasting key out of a launch key");
+        assert!(
+            !pool.contains(k.as_bytes()),
+            "an old key is given out again"
+        );
+    }
     let mut old: Vec<Vec<u8>> = Vec::new();
     for _ in 0..4 {
         if s.done() {
