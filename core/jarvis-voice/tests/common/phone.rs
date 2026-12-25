@@ -190,6 +190,13 @@ pub struct Phone {
     pub refuses: Option<TaskEvent>,
     /// The audio session is active.
     pub audio_active: bool,
+    /// The microphone's hardware runs: iOS shows the orange dot.
+    pub mic: bool,
+    /// How often it was switched on.
+    pub mic_opens: usize,
+    /// iOS lets it start again behind another app once: something had taken it there, and that
+    /// is over. (Never otherwise.)
+    mic_may_come_back: bool,
     pub locked: bool,
     pub scene: AppScene,
     /// A call has the audio session: nothing else gets it.
@@ -248,6 +255,9 @@ impl Phone {
             start_hangs: false,
             refuses: None,
             audio_active: false,
+            mic: false,
+            mic_opens: 0,
+            mic_may_come_back: false,
             locked: false,
             scene: AppScene::Active,
             in_a_call: false,
@@ -337,6 +347,7 @@ impl Phone {
 
     pub fn lock(&mut self, locked: bool) {
         self.locked = locked;
+        self.mic_may_come_back &= !locked;
         self.send(VoiceEvent::LockChanged { locked });
     }
 
@@ -359,10 +370,19 @@ impl Phone {
         }
         self.told = true;
         self.audio_active = false;
+        self.mic_may_come_back |= self.mic;
+        self.mic = false;
         self.send(VoiceEvent::AudioInterrupted {
             began: true,
             should_resume: false,
         });
+    }
+
+    /// The microphone's hardware stops by itself and does not start again: the shell finds out
+    /// (iOS reports nothing).
+    pub fn microphone_is_lost(&mut self) {
+        self.mic = false;
+        self.send(VoiceEvent::MicrophoneLost);
     }
 
     /// It is over, and iOS says so.
@@ -533,6 +553,10 @@ impl Phone {
                 }
                 self.log.push((self.now, effect));
             }
+            // Nobody listens: the microphone goes off, unless the session wants it kept.
+            if !self.listens() && !self.session.status().keeps_microphone {
+                self.mic = false;
+            }
             // The row lives as long as its exchange.
             let phase = self.phase();
             if !matches!(phase, VoicePhase::Confirming { .. })
@@ -569,12 +593,14 @@ impl Phone {
         match effect {
             VoiceEffect::ArmWakeWord => {
                 assert!(!self.listens(), "two things listen at once");
+                self.opens_the_microphone();
                 self.wake = Some(self.ear(self.now + START_MS));
                 self.may_fail(Source::Wake);
             }
             VoiceEffect::DisarmWakeWord => self.wake = None,
             VoiceEffect::StartRecognizer => {
                 assert!(self.wake.is_none(), "two things listen at once");
+                self.opens_the_microphone();
                 self.start_recognizer();
                 self.may_fail(Source::Recognizer);
             }
@@ -650,10 +676,35 @@ impl Phone {
                 }
             }
             VoiceEffect::ActivateAudioSession | VoiceEffect::RetryAudioSession => {}
-            VoiceEffect::DeactivateAudioSession => self.audio_active = false,
+            VoiceEffect::DeactivateAudioSession => {
+                self.audio_active = false;
+                self.mic = false;
+                self.mic_may_come_back = false;
+            }
             VoiceEffect::ListeningFailed { reason } => self.problem = Some(reason.clone()),
             VoiceEffect::ListeningWorks => self.problem = None,
         }
+    }
+
+    /// Something starts to listen: the microphone runs already, or is switched on. Behind another
+    /// app iOS refuses that, so nobody may ask for it there.
+    fn opens_the_microphone(&mut self) {
+        if self.mic {
+            return;
+        }
+        assert!(
+            self.scene != AppScene::Background || self.mic_may_come_back,
+            "iOS opens no microphone behind another app"
+        );
+        assert!(!self.locked, "the microphone is opened on a locked phone");
+        self.mic_may_come_back = false;
+        self.mic = true;
+        self.mic_opens += 1;
+    }
+
+    /// The owner lets Jarvis listen while other apps are used.
+    pub fn listens_behind(&self) -> bool {
+        self.settings.wake_word && self.settings.listen_in_background
     }
 
     /// What was just started will fail.
