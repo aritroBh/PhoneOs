@@ -45,6 +45,7 @@ struct WorkflowsView: View {
                 }
                 if model.workflowList.isEmpty {
                     emptyState
+                    examples
                 }
                 LongList(count: model.workflowList.count, spacing: Theme.gap) {
                     ForEach(model.workflowList, id: \.id) { workflow in
@@ -76,6 +77,33 @@ struct WorkflowsView: View {
         EmptyCard(title: "No workflows yet",
                   text: "A workflow does several tasks in a row. Make one with +: say when it starts (by hand, with a phrase, at a time, or from Shortcuts) and what it does. Jarvis still asks before anything risky.",
                   identifier: "workflows.empty")
+    }
+
+    /// Workflows to start from: a tap opens one in the form, where the owner changes it, saves it
+    /// or leaves it.
+    private var examples: some View {
+        VStack(alignment: .leading, spacing: Theme.gapSmall) {
+            SectionLabel(text: "Or start from an example")
+            ForEach(Array(WorkflowDraft.examples.enumerated()), id: \.offset) { index, example in
+                Button {
+                    editing = example
+                } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(example.name).font(Theme.skillTitle).foregroundStyle(Theme.textPrimary)
+                        Text("\(example.trigger.core.summary) · \(OwnerText.steps(example.steps.count))")
+                            .font(Theme.meta)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .padding(14)
+                    .frame(maxWidth: .infinity, minHeight: Theme.minTarget, alignment: .leading)
+                    .card()
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("workflows.example.\(index)")
+            }
+        }
     }
 }
 
@@ -1021,19 +1049,6 @@ struct WorkflowRunView: View {
                     activityLine(now)
                 }
                 WorkflowChain(workflow: progress.workflow, states: progress.states, prefix: "workflow.run")
-                if case .session = progress.activity, progress.isRunning {
-                    VStack(alignment: .leading, spacing: Theme.gapSmall) {
-                        TextAndTrailing {
-                            StatusPill(status: now.status, isStarting: model.live.isStarting || model.startsAt != nil)
-                        } trailing: {
-                            Text(model.live.caption(appName: model.name(ofApp:))).font(Theme.monoSmall).foregroundStyle(Theme.textTertiary)
-                        }
-                        SightCard(live: model.live)
-                        StepTimeline(steps: model.live.shownSteps(captions: model.viewerTimeline.steps.map(\.caption)))
-                    }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("workflow.run.session")
-                }
                 if !progress.notes.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
                         SectionLabel(text: "Notifications")
@@ -1048,6 +1063,22 @@ struct WorkflowRunView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                // The step that is a task: live, and until the next one a replay of it, also when
+                // the workflow has ended.
+                if model.showsTask(of: progress) {
+                    VStack(alignment: .leading, spacing: Theme.gapSmall) {
+                        if model.live.result == nil {
+                            TextAndTrailing {
+                                StatusPill(status: now.status, isStarting: model.live.isStarting || model.startsAt != nil)
+                            } trailing: {
+                                Text(model.live.caption(appName: model.name(ofApp:))).font(Theme.monoSmall).foregroundStyle(Theme.textTertiary)
+                            }
+                        }
+                        TaskSight(prefix: "workflow.run")
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("workflow.run.session")
                 }
             }
             .padding(.bottom, Theme.edgeFade)

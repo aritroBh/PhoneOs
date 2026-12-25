@@ -260,6 +260,31 @@ pub(crate) fn open_text(text: &str) -> OpenText {
         .map_or(OpenText::Other, OpenText::Said)
 }
 
+/// The answer in `text`, a `done` that was cut off in the middle of its summary: up to the last
+/// whole word, with a sign that it went on. `None` for any other reply.
+pub(crate) fn cut_off_answer(text: &str) -> Option<String> {
+    if open_text(text) != OpenText::Said("summary") {
+        return None;
+    }
+    // An escape that was cut in the middle ("\\u00e") goes, then the string and the object end.
+    let text = text.trim_end();
+    let tail = text.char_indices().rev().take(5).map(|(i, _)| i).last()?;
+    let from = text
+        .get(tail..)?
+        .rfind('\\')
+        .map_or(text.len(), |i| tail + i);
+    let whole = |end: usize| {
+        let closed = format!("{}\"}}", text.get(..end)?);
+        match parse_model_output(&closed).ok()?.action {
+            Action::Done { summary } => Some(summary),
+            _ => None,
+        }
+    };
+    let said = whole(text.len()).or_else(|| whole(from))?;
+    let words = said.rsplit_once(char::is_whitespace)?.0.trim_end();
+    (!words.is_empty()).then(|| format!("{words} \u{2026}"))
+}
+
 fn canonical_name(a: &Action) -> &'static str {
     a.name()
 }

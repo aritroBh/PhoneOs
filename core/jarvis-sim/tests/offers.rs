@@ -242,8 +242,13 @@ const NOT_TO_BE_KNOWN: &[&str] = &[
     "not done: the screen changed after the owner approved it",
     "not done: another app came to the front",
     "not done: after the tap, the focus was not in that field",
+    // A web page scrolls the field that was tapped out from under the keyboard.
+    "not done: the page changed after the tap",
     "not done: the text is typed in the field, but",
     "failed: the typed text did not arrive intact",
+    // In the system's search Return would open the top hit; the text is in the field and its hits
+    // are there to tap.
+    "not done: Return here opens whatever is the top result",
     // How a field behaves.
     "not done: the field did not take focus",
     "failed: nothing was deleted",
@@ -283,6 +288,12 @@ fn play(setup: &RunSetup, mut phone: SimPhone, task: &str, seed: u64) -> usize {
     steps.len()
 }
 
+/// How often chance plays from each start (`CHANCE=<n>` for more).
+fn rounds(default: u64) -> u64 {
+    let more = std::env::var("CHANCE").ok();
+    more.and_then(|n| n.parse().ok()).unwrap_or(default)
+}
+
 fn everyday(setup: RunSetup) -> RunSetup {
     RunSetup {
         phone: PhoneSet::Everyday,
@@ -309,7 +320,7 @@ fn chance_is_never_refused_for_what_a_screen_shows() {
         .collect();
     let steps = AtomicUsize::new(0);
     shared(&screens, |i, (app, screen)| {
-        for seed in 0..3 {
+        for seed in 0..rounds(3) {
             let mut phone = setup.new_phone("home").unwrap();
             phone.show_screen(app, screen).unwrap();
             let n = play(&setup, phone, "Tell Sam I am late", 1_000 * seed + i as u64);
@@ -335,7 +346,7 @@ fn chance_is_never_refused_for_what_a_screen_shows_in_a_task() {
             faults: task.faults.clone(),
             ..RunSetup::default()
         });
-        for seed in 0..4 {
+        for seed in 0..rounds(4) {
             let phone = setup.new_phone(&task.start_app).unwrap();
             play(&setup, phone, &task.task, 1_000 * seed + i as u64);
         }
