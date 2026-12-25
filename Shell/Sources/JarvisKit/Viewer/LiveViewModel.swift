@@ -68,7 +68,7 @@ public final class LiveViewModel: Sendable {
     static func update(for event: RunEvent) -> CoreViewerUpdate {
         switch event {
         case .prompt(let parts): .prompt(text: parts.joined(separator: "\n"))
-        case .reply: .ignored
+        case .reply, .cost: .ignored
         case .update(let update):
             switch update {
             case .started(let spec): .started(taskId: spec.id)

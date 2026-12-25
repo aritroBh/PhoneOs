@@ -258,6 +258,7 @@ pub const EVERYDAY_APP_SOURCES: &[(&str, &str)] = &[
     everyday_app!("notes.json"),
     everyday_app!("contacts.json"),
     everyday_app!("bank.json"),
+    everyday_app!("spotlight.json"),
     everyday_app!("elsewhere.json"),
 ];
 

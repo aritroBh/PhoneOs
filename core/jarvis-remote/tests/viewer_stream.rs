@@ -944,3 +944,104 @@ fn each_watching_device_gets_what_it_may_see() {
     same_layout(&phone, &layout.view);
     assert_eq!(words_in(&all_sent(&layout.events)), Vec::<&str>::new());
 }
+
+/// While the task waits for its owner they open a private chat. Neither a device that may see
+/// and watch everything nor one that may only watch the layout is sent anything of it, or of the
+/// app that waits: no words, no name, no outline. A device that asks for the whole picture
+/// again gets no more. Once Jarvis looks for itself again, both see on.
+/// Failed before: the chat was drawn on both devices, with its words on one of them.
+#[test]
+fn what_the_owner_opens_during_a_wait_is_not_streamed() {
+    let mut rig = Rig::new();
+    let (a, creds_a) = pair_reader(&mut rig, "Mac");
+    let (b, creds_b) = rig.pair("iPad");
+    let mut watchers = [(a, &creds_a), (b, &creds_b)].map(|(link, creds)| {
+        allow(&mut rig, creds, true);
+        let mut w = Watcher::new(link);
+        let fx = w.request(&mut rig, ViewerRequest::StartWatching);
+        w.drain(&mut rig, &fx);
+        w
+    });
+    let mut phone = Phone::new("t");
+    // What the core asks for, and whether that is part of a wait for the owner.
+    let step = |phone: &mut Phone, effect: p::Effect, owner: bool, event: p::Event| {
+        phone.number += 1;
+        phone.live.apply(Update::Effect {
+            effect: effect.clone(),
+            number: phone.number,
+        });
+        phone.live.apply(Update::Progress(p::Progress {
+            owner_need: owner.then_some(p::OwnerNeed::Password),
+            ..p::Progress::default()
+        }));
+        phone.live.apply(Update::EffectCompleted { effect, event });
+    };
+    let look = p::Effect::Observe { screenshot: false };
+    let wait = p::Effect::AwaitOwner {
+        need: p::OwnerNeed::Password,
+        app: "com.example.app".into(),
+        place: "Example".into(),
+        reason: "Please enter the password in Example.".into(),
+        waited_ms: 0,
+    };
+    let form = |words: &str| observed(screen_tree(&[words.to_owned()]), false);
+    let show = |rig: &mut Rig, phone: &Phone, watchers: &mut [Watcher; 2]| {
+        rig.now += 1_000;
+        let fx = phone.publish(rig);
+        for w in watchers.iter_mut() {
+            w.drain(rig, &fx);
+        }
+    };
+
+    step(&mut phone, look.clone(), false, form("Sign in"));
+    show(&mut rig, &phone, &mut watchers);
+    assert!(
+        all_sent(&watchers[0].events).contains("Sign in"),
+        "the scenario"
+    );
+    assert!(
+        all_sent(&watchers[1].events).contains("\"frame\""),
+        "the scenario"
+    );
+    watchers.iter_mut().for_each(|w| w.events.clear());
+
+    for seen in [
+        chat_seen("See you at the clinic at nine"),
+        form("Forgot password?"),
+    ] {
+        step(&mut phone, wait.clone(), true, p::Event::Tick);
+        show(&mut rig, &phone, &mut watchers);
+        step(&mut phone, look.clone(), true, seen);
+        show(&mut rig, &phone, &mut watchers);
+        for w in &mut watchers {
+            let fx = w.request(&mut rig, ViewerRequest::ViewerResync);
+            w.drain(&mut rig, &fx);
+        }
+    }
+    for w in &watchers {
+        let sent = all_sent(&w.events);
+        assert!(sent.contains("a step only you can do"), "{sent}");
+        for told in [
+            "clinic",
+            "Meyer",
+            "Chatter",
+            "Forgot",
+            "Example",
+            "com.example",
+            "\"frame\"",
+        ] {
+            assert!(!sent.contains(told), "{told}: {sent}");
+        }
+    }
+    let drawn = |t: &ViewerTimeline| t.current_screen().map_or(0, |s| s.elements.len());
+    assert!(
+        drawn(phone.live.timeline()) > 0,
+        "the phone goes on showing the app that waits"
+    );
+
+    step(&mut phone, look, false, form("Orders"));
+    show(&mut rig, &phone, &mut watchers);
+    same_as_phone(&phone, &watchers[0].view);
+    same_layout(&phone, &watchers[1].view);
+    assert!(all_sent(&watchers[0].events).contains("Orders"));
+}

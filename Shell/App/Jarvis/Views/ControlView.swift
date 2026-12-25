@@ -204,7 +204,7 @@ struct ControlView: View {
                         }
                         .card()
                         if model.settings.voiceWakeWord {
-                            Text("Listening while you use other apps uses more battery, and iOS shows the orange dot the whole time. Locking the phone ends it until you open Jarvis again, and a phone call can too.")
+                            Text("Listening while you use other apps uses more battery, and iOS shows the orange dot the whole time. Locking the phone ends it until you open Jarvis again. A phone call or another app can end it too; then Jarvis sends you a notification.")
                                 .font(Theme.meta)
                                 .foregroundStyle(Theme.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
