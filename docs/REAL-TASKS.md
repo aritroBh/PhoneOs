@@ -1,6 +1,6 @@
 # Real tasks with a real model in real iOS apps
 
-Status: first whole run on 25 December 2026 (iOS 27.2 simulator, Qwen3.5-4B, core `bfe393b`): 3 of 15 tasks finished; the table is below. Most of the others were stopped by Jarvis, not by the model. What stopped them is written down in `docs/reviews/2026-12-24/real-tasks.md` (REAL-1 to REAL-10) and is being fixed; then the run is repeated.
+Status: first whole run on 25 December 2026 (iOS 27.2 simulator, Qwen3.5-4B, core `bfe393b`): 2 of 15 tasks finished; the table is below. (The run itself counted 3. In the third, "delete Zebulon Quist", nobody of that name was deleted because Jarvis gave up before it had opened Contacts. The test asks for more now.) Most of the others were stopped by Jarvis, not by the model. What stopped them is written down in `docs/reviews/2026-12-24/real-tasks.md` (REAL-1 to REAL-10) and is being fixed; then the run is repeated.
 
 ## What runs
 
@@ -27,13 +27,13 @@ In the whole product the test process plays the runner app and the owner. The ru
 
 ## The first whole run: iOS 27.2, 25 December 2026
 
-Run `51685546007` on `bfe393b`: iPhone 18 Pro Max simulator, Xcode 27, GitHub's free Apple-silicon Mac, the model on two of its three processors, one round. **3 of 15 tasks finished.** REAL-1 to REAL-10 are the findings in `docs/reviews/2026-12-24/real-tasks.md`.
+Run `51685546007` on `bfe393b`: iPhone 18 Pro Max simulator, Xcode 27, GitHub's free Apple-silicon Mac, the model on two of its three processors, one round. **2 of 15 tasks finished**, a third was right for the wrong reason. REAL-1 to REAL-10 are the findings in `docs/reviews/2026-12-24/real-tasks.md`.
 
 | Task | End | Steps | Seconds per step: model / runner / core | Questions | What stopped it |
 |---|---|---|---|---|---|
 | read-a-page | finished | 8 | 41.9 / 6.6 / 0.030 | 4 | Jarvis called the right answer "failed" (REAL-6) |
 | ios-version | finished | 5 | 46.2 / 7.8 / 0.034 | 1 | |
-| nobody-of-that-name | finished | 3 | 52.0 / 2.5 / 0.038 | 1 | for the wrong reason: it never got to Contacts; since then the test wants to see it there |
+| nobody-of-that-name | counted as finished then | 3 | 52.0 / 2.5 / 0.038 | 1 | for the wrong reason: it never got to Contacts; since then the test wants to see it there |
 | reduce-motion | stopped by Jarvis: "Stuck: the same action kept being chosen on an unchanged screen." | 11 | 36.7 / 7.7 / 0.026 | 1 | the model: under General, it wanted Accessibility and did not go back |
 | find-number | stopped by Jarvis: the same words | 7 | 42.3 / 5.3 / 0.098 | 1 | REAL-1 |
 | declined-deletion | stopped by Jarvis: "Gave up after 4 failed actions in a row." | 9 | 31.9 / 4.2 / 0.017 | 1 | REAL-2 |
