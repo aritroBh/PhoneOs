@@ -9,6 +9,8 @@ use jarvis_safety::{redact, sanitize_screen_text_with_limit};
 
 /// Characters of a label or text quoted in a history line.
 const QUOTE_CHARS: usize = 32;
+/// How the line of a step that opened a link begins ([`describe`]).
+pub(crate) const OPEN_URL: &str = "open_url ";
 /// Steps shown in a prompt at most.
 pub(crate) const MAX_SHOWN: usize = 8;
 
@@ -156,7 +158,7 @@ pub(crate) fn describe(action: &Action, screen: &CompactScreen) -> String {
         Action::TapPoint { x, y } => format!("tap_point ({x:.2}, {y:.2})"),
         Action::PressHome => "press_home".to_owned(),
         Action::OpenApp { app } => format!("open_app {}", quoted(app)),
-        Action::OpenUrl { url } => format!("open_url {}", quoted(url)),
+        Action::OpenUrl { url } => format!("{OPEN_URL}{}", quoted(url)),
         Action::Wait { ms } => format!("wait {ms}ms"),
         Action::CallTool { name, args } => {
             format!(

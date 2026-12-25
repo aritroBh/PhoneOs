@@ -156,7 +156,7 @@ These belong to other parts of the core or to the owner's rules. Each was seen o
 - **`type` refuses line breaks**, so a mail with a greeting on its own line needs two attempts.
 - **Different questions of a model to the owner in a row are not limited**; the same one is, at two.
 - **A `done` whose summary says less than the truth still counts**: the core knows that a step worked, not that it was the right one (the *false successes* above).
-- **The simulator knows no long-press menus** on rows, only swipes.
+- **The simulator knows no long-press menus** on rows, only swipes. (It has them since 25 December, with a working search on the Home Screen and other things listed in `core/jarvis-sim/README.md`; the numbers above are from before.)
 
 ## Repeat it
 

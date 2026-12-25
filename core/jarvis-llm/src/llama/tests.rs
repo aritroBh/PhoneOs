@@ -6,8 +6,9 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use super::*;
-use crate::backend::Grammar;
+use crate::backend::{Candidate, Grammar};
 use crate::engine::Engine;
+use crate::forced::Forced;
 use crate::pace::Control;
 use crate::prompt;
 use crate::template::{self, frame, Frame};
@@ -586,6 +587,8 @@ fn a_grammar_that_cannot_be_used_is_an_error_with_a_reason() {
         "start ::= \"a\"",
         "root ::= root \"a\"",
         "root ::= x\nx ::= y\ny ::= x",
+        // The loop llama.cpp overlooks: it filled 4 GB with this.
+        "root ::= \"x\" a\na ::= x a \"c\" | \"b\"\nx ::= y y\ny ::= \"q\" | \"\"",
         "root ::= \"a\"{3,1}",
         "root ::= *",
         "root ::= \"\\q\"",
@@ -610,6 +613,107 @@ fn a_grammar_that_cannot_be_used_is_an_error_with_a_reason() {
         }
     }
     assert!(e.generate(&ask("Hi."), &NEVER).is_ok());
+}
+
+/// Two readers of one notation: whatever `forced.rs` says has to come next must be the only byte
+/// llama.cpp allows there, and no end, over random grammars and random replies. The model writes
+/// single bytes here, so also halves of characters.
+#[test]
+fn what_is_forced_is_all_that_llama_cpp_allows() {
+    const TEXTS: [&str; 14] = [
+        "a", "ab", "\\\"", "\\\\", "", "é", "日本", "👍", "\\x41", "\\u00e9", "\\n", "]", "#",
+        "::=",
+    ];
+    const SETS: [&str; 14] = [
+        "[a]",
+        "[ab]",
+        "[a-c]",
+        "[^a]",
+        "[é]",
+        "[a-]",
+        "[-a]",
+        "[\\]a]",
+        "[^\"\\\\\\x7F\\x00-\\x1F]",
+        "[0-9]",
+        "[日-本]",
+        "[aa]",
+        "[\\U0001F44D]",
+        "[a-c-e]",
+    ];
+    /// One or more parts beside each other or to choose from, `depth` parentheses deep.
+    fn parts(below: &mut dyn FnMut(usize) -> usize, depth: usize) -> String {
+        let between = [" ", " | ", " | # x \"\n "][below(if depth < 2 { 3 } else { 2 })];
+        let one = |below: &mut dyn FnMut(usize) -> usize| {
+            let part = match below(if depth == 0 { 2 } else { 4 }) {
+                0 => format!("\"{}\"", TEXTS[below(TEXTS.len())]),
+                1 => SETS[below(SETS.len())].to_owned(),
+                _ => format!("( {} )", parts(below, depth - 1)),
+            };
+            let (least, more) = (below(3), below(3));
+            let times = match below(8) {
+                0 => "?".to_owned(),
+                1 => "*".to_owned(),
+                2 => "+".to_owned(),
+                3 => format!("{{{least}}}"),
+                4 => format!("{{{least}, {} }}", least + more),
+                _ => String::new(),
+            };
+            part + &times
+        };
+        let count = 1 + below(3);
+        let all: Vec<String> = (0..count).map(|_| one(below)).collect();
+        all.join(between)
+    }
+
+    let file = ModelFile::open(&path(TINY), Purpose::Vocabulary).unwrap();
+    let end = (0..).zip(&file.kinds).find(|(_, k)| k.end).unwrap().0;
+    let mut seed = 1u64;
+    let mut below = |n: usize| {
+        seed = seed
+            .wrapping_mul(0x5851_F42D_4C95_7F2D)
+            .wrapping_add(0x1405_7B7E_F767_814F);
+        (seed >> 33) as usize % n
+    };
+    let (mut taken, mut chosen) = (0, 0);
+    for _ in 0..1_500 {
+        let g = format!("root ::= {}", parts(&mut below, 2));
+        // (Not all are taken: nothing can be repeated where nothing is.)
+        let Ok(mut llama) = LlamaGrammar::new(&file, &g) else {
+            continue;
+        };
+        let mut ahead = Forced::new(&g).unwrap_or_else(|| panic!("not read: {g}"));
+        // The bytes that may come next, 0 for the end.
+        let next = |llama: &mut LlamaGrammar| -> Vec<u8> {
+            let mut all: Vec<Candidate> = [end]
+                .iter()
+                .chain(&file.bytes)
+                .map(|token| Candidate {
+                    token: *token,
+                    score: 0.0,
+                })
+                .collect();
+            llama.filter(&mut all).unwrap();
+            let allowed = (0..=255u8).zip(all).filter(|(_, c)| c.score == 0.0);
+            allowed.map(|(byte, _)| byte).collect()
+        };
+        for _ in 0..12 {
+            for byte in ahead.take().bytes() {
+                assert_eq!(next(&mut llama), [byte], "forced by {g}");
+                llama.accept(file.bytes[usize::from(byte) - 1]).unwrap();
+                taken += 1;
+            }
+            let mut allowed = next(&mut llama);
+            allowed.retain(|byte| *byte != 0);
+            if allowed.is_empty() {
+                break;
+            }
+            let byte = allowed[below(allowed.len())];
+            llama.accept(file.bytes[usize::from(byte) - 1]).unwrap();
+            ahead.accept(&[byte]);
+            chosen += 1;
+        }
+    }
+    assert!(taken > 1_000 && chosen > 5_000, "{taken}, {chosen}");
 }
 
 /// Found with the address sanitizer: for a model whose state is saved, the model was freed
@@ -669,6 +773,53 @@ fn a_header_that_says_the_impossible_is_a_damaged_file() {
             }
             Err(e) => panic!("{what}: {e}"),
             Ok(_) => panic!("{what}: it was opened"),
+        }
+    }
+    std::fs::remove_file(&file).unwrap();
+}
+
+/// A model of sound has no words of its own: its file says so, and how many numbers the model
+/// chooses from instead. llama.cpp opens it and asserts the first question about a word, which
+/// ended Jarvis when the owner brought such a file.
+#[test]
+fn a_model_without_a_vocabulary_is_refused() {
+    let whole = std::fs::read(path(TINY)).unwrap();
+    // A key or a text as the header has it, and pairs of a key and its value.
+    let text = |t: &str| [&(t.len() as u64).to_le_bytes(), t.as_bytes()].concat();
+    let number = |key: &str, n: u32| [text(key), [4, n].map(u32::to_le_bytes).concat()].concat();
+    let word = |key: &str, w: &str| [text(key), 8u32.to_le_bytes().to_vec(), text(w)].concat();
+    let swap = |bytes: &[u8], old: Vec<u8>, new: Vec<u8>| {
+        let at = bytes.windows(old.len()).position(|w| w == old).unwrap();
+        [&bytes[..at], &new, &bytes[at + old.len()..]].concat()
+    };
+    let file = std::env::temp_dir().join(format!("jarvis-llm-words-{}.gguf", std::process::id()));
+    for kind in ["none", "no_vocab"] {
+        let bytes = swap(
+            &whole,
+            word("tokenizer.ggml.model", "llama"),
+            word("tokenizer.ggml.model", kind),
+        );
+        let bytes = swap(
+            &bytes,
+            number("tokenizer.ggml.padding_token_id", u32::MAX),
+            number("llama.vocab_size", 512),
+        );
+        // As long as before: the weights stay where they were.
+        let name = format!("llama{}", " ".repeat(whole.len() - bytes.len()));
+        let bytes = swap(
+            &bytes,
+            word("general.name", "llama"),
+            word("general.name", &name),
+        );
+        std::fs::write(&file, bytes).unwrap();
+        for purpose in [Purpose::Measure { repack: false }, RUN] {
+            match ModelFile::open(&file, purpose) {
+                Err(LlmError::Unsupported { reason }) => {
+                    assert!(reason.contains("vocabulary"), "{reason}");
+                }
+                Err(e) => panic!("{kind}: {e}"),
+                Ok(_) => panic!("{kind}: it was opened"),
+            }
         }
     }
     std::fs::remove_file(&file).unwrap();

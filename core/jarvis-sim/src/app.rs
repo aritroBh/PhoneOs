@@ -36,8 +36,9 @@
 //! element a text input that takes focus when tapped), `input` (how that input treats what is
 //! typed: `format`, `max`, `on_full`, `shows`, see [`crate::input`]), `secure`, `layout`, `gap`, `scroll`,
 //! `for_each`, `item`, `switch` (state variable shown as an on/off switch inside a row),
-//! `opaque` (swallows taps that reach it), `reveal`, `actions` and `on_full_swipe` (a row's
-//! swipe actions, see [`ElementDef::reveal`]) and `children`.
+//! `opaque` (swallows taps that reach it), `on_hold` (what touching and holding does), `reveal`,
+//! `actions` and `on_full_swipe` (a row's swipe actions, see [`ElementDef::reveal`]) and
+//! `children`.
 //!
 //! All string fields are templates, see [`crate::expr`]: `{wifi ? '1' : '0'}`, `{total|money}`.
 //!
@@ -56,7 +57,7 @@
 //! | `remove` | `from`, `index` | remove a list item by position |
 //! | `alert` | `id` | show an alert from `alerts` |
 //! | `dismiss` | | close the alert |
-//! | `launch` | `app` | bring another app to the front |
+//! | `launch` | `app`, `with`, `then` | bring another app to the front, then effects in that app |
 //! | `focus` | `id` | the keyboard goes to the input with this id (code boxes) |
 //! | `sheet` | `owner`, `confirmed`, `cancelled` | show a system process's sheet over the app |
 //! | `if` | `cond`, `then`, `else` | conditional effects |
@@ -76,6 +77,18 @@
 //! Effects that take time: `after` runs its `then` once `ms` of simulated time passed (a
 //! slow page, a list that loads more), `banner` shows a notification banner over the app for
 //! `ms`.
+//!
+//! # Holding, and menus
+//!
+//! `on_hold` holds the effects of touching and holding an element (iOS 26 look), as a rule
+//! `alert` of a menu: an alert with `"menu": true` is drawn as the menu iOS shows over a held
+//! row or under a pressed button, and goes away at a touch anywhere else. A control without
+//! `on_hold` does when held what it does when tapped: iOS acts when the finger leaves it.
+//!
+//! # What the system's search finds
+//!
+//! `"finds"` lists what the search of the Home Screen (Spotlight) shows of an app's contents:
+//! see [`FindDef`].
 //!
 //! # What iOS offers above the keyboard
 //!
@@ -144,6 +157,34 @@ pub struct AppDef {
     /// What iOS offers to fill in above the keyboard.
     #[serde(default)]
     pub offers: Vec<OfferDef>,
+    /// iOS 26 look: what of its contents the system's search finds.
+    #[serde(default)]
+    pub finds: Vec<FindDef>,
+}
+
+/// Contents of an app the system's search shows, one row for every item of a list that
+/// matches. The expressions and templates see `query` (what was typed), the item, then the
+/// app's state.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FindDef {
+    /// The title it stands under (default: the app's name).
+    #[serde(default)]
+    pub section: Option<String>,
+    /// The items (expression).
+    pub for_each: String,
+    /// Name an item is bound to.
+    pub item: String,
+    /// Whether the search finds an item (expression).
+    pub when: String,
+    /// The row's title (template).
+    pub label: String,
+    /// The row's second line (template).
+    #[serde(default)]
+    pub subtitle: String,
+    /// Effects in the app once a tap on the row has brought it to the front.
+    #[serde(default)]
+    pub then: Vec<Effect>,
 }
 
 /// One entry iOS offers in the bar above the keyboard (see the module docs).
@@ -237,6 +278,8 @@ pub struct ElementDef {
     pub selected: Option<String>,
     /// Effects of a tap.
     pub on_tap: Vec<Effect>,
+    /// iOS 26 look: effects of touching and holding it (see the module docs).
+    pub on_hold: Vec<Effect>,
     /// Effects of the Return key while this input is focused.
     pub on_submit: Vec<Effect>,
     /// State variable edited by typing.
@@ -321,17 +364,27 @@ pub struct AlertDef {
     /// iOS 26 look: an action sheet instead of an alert.
     #[serde(default)]
     pub sheet: bool,
+    /// iOS 26 look: a menu instead of an alert. With a `title` it is a held row's, and the
+    /// title is what the preview of the row says; without, a pressed button's.
+    #[serde(default)]
+    pub menu: bool,
 }
 
 /// One alert button; tapping it closes the alert, then runs `then`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AlertButton {
-    /// Button label.
+    /// Button label (template).
     pub label: String,
     /// Effects after the alert closes.
     #[serde(default)]
     pub then: Vec<Effect>,
+    /// Shown when this expression is true (default: always).
+    #[serde(default)]
+    pub when: Option<String>,
+    /// Menus: the symbol beside the label (template).
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 /// A state change or navigation caused by a tap.
@@ -393,12 +446,19 @@ pub enum Effect {
     Dismiss,
     /// Bring another app to the front.
     Launch {
-        /// App id.
+        /// App id (template).
         app: String,
+        /// Values of this app for `then` (templates), by the name they have there.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        with: BTreeMap<String, Value>,
+        /// Effects in that app once it is there: the conversation a contact's card opens. The
+        /// scope is the one of the element that was tapped, and `with`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        then: Vec<Effect>,
     },
-    /// The keyboard goes to another input of the screen.
+    /// The keyboard goes to another input of the screen, or away.
     Focus {
-        /// Its id (template).
+        /// Its id (template); empty: the keyboard goes away.
         id: String,
     },
     /// Effects once this much simulated time has passed.

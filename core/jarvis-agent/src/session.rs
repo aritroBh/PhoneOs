@@ -140,27 +140,29 @@ use jarvis_observe::{
 use std::collections::VecDeque;
 
 use jarvis_proto::{
-    render_rows, Action, Answerer, AppInfo, BarNode, CompactScreen, ConfirmRequest, ConfirmStage,
-    ConfirmTarget, Effect, Element, Event, ImageRef, Key, ModelRequest, Observation, Outcome,
-    OutcomeStatus, Point, Progress, QuestionRow, QuestionRowKind, RawInput, RawNode, RequestKind,
-    RiskCategory, Role, RunnerCommand, SessionConfig, Size, TaskSpec, TimedEvent, ToolCall,
-    ToolResult, ToolSpec,
+    render_rows, Action, Answerer, AppInfo, BarNode, CatalogApp, CompactScreen, ConfirmRequest,
+    ConfirmStage, ConfirmTarget, Effect, Element, Event, ImageRef, Key, ModelRequest, Observation,
+    Outcome, OutcomeStatus, Point, Progress, QuestionRow, QuestionRowKind, RawInput, RawNode,
+    RequestKind, RiskCategory, Role, RunnerCommand, SessionConfig, Size, TaskSpec, TimedEvent,
+    ToolCall, ToolResult, ToolSpec,
 };
 use jarvis_safety::gestures::denormalize;
+use jarvis_safety::{address_in, is_address_input, typed_address, SYSTEM_BROWSER};
 use jarvis_safety::{
     approval_context, check_app, check_app_name, check_confinement, classify_from, control_at,
     copy_control, egress_owned_by, evaluate_sheeted, first_use, first_use_question,
-    first_use_request, flow_checked, flow_note_in, handoff_control, handoff_note, home_view,
-    in_alert, insert_control, is_launcher, is_spotlight, is_springboard, is_unidentified_app,
-    label_names_denied_app, leaves_out, link_app, names_the_flow, not_owner_note, observed_places,
-    paste_note, plain_app_name, point_is_clear, question_noted_unreadable, quoted_text, redact,
-    redact_screen, return_question_noted_unreadable, sanitize_screen_text,
-    sanitize_screen_text_with_limit, search_names_denied_app, sensitive_note, tool_place,
-    touches_screen, url_destination, verb_of, wait_level, widget_names_denied_app, Budget,
-    BudgetVerdict, Confinement, Covered, CoveredBy, Decision, FirstUse, FlowContext, FlowRoom,
-    InputKind, PointError, ScreenPlaces, ScreenSource, ScreenTree, TypedText, Verdict, COVERS_ALL,
-    COVERS_ALL_PREFIX, HOME_SCREEN_READ, MAX_LONG_PRESS_MS, MAX_SCREEN_TEXT_CHARS, MAX_WAIT_MS,
-    SCREEN_PICTURE, SPOTLIGHT, SYSTEM_ALERT, UNIDENTIFIED_APP, UNREADABLE_SCREEN_PREFIX,
+    first_use_request, flow_checked, flow_note_in, fold_char, handoff_control, handoff_note,
+    home_view, in_alert, insert_control, is_invisible, is_launcher, is_spotlight, is_springboard,
+    is_unidentified_app, label_names_denied_app, leaves_out, link_app, names_the_flow,
+    not_owner_note, observed_places, paste_note, plain_app_name, point_is_clear,
+    question_noted_unreadable, quoted_text, redact, redact_screen,
+    return_question_noted_unreadable, sanitize_screen_text, sanitize_screen_text_with_limit,
+    search_names_denied_app, sensitive_note, tool_place, touches_screen, url_destination, verb_of,
+    wait_level, widget_names_denied_app, Budget, BudgetVerdict, Confinement, Covered, CoveredBy,
+    Decision, FirstUse, FlowContext, FlowRoom, InputKind, PointError, ScreenPlaces, ScreenSource,
+    ScreenTree, TypedText, Verdict, COVERS_ALL, COVERS_ALL_PREFIX, HOME_SCREEN_READ,
+    MAX_LONG_PRESS_MS, MAX_SCREEN_TEXT_CHARS, MAX_WAIT_MS, SCREEN_PICTURE, SPOTLIGHT, SYSTEM_ALERT,
+    UNIDENTIFIED_APP, UNREADABLE_SCREEN_PREFIX,
 };
 
 use crate::act::{Out, TypedState};
@@ -172,9 +174,11 @@ use crate::commands::{
 };
 use crate::conversation::Conversation;
 use crate::evidence::{changed_beside, weight, Before, Doubt, Evidence, Silence, Tried, Weight};
-use crate::history::{clean, describe, Entry, History, MAX_SHOWN};
+use crate::history::{clean, describe, Entry, History, MAX_SHOWN, OPEN_URL};
 use crate::owner::OwnerWords;
-use crate::parser::{open_text, parse_model_output, ParseError, DEFAULT_LONG_PRESS_MS};
+use crate::parser::{
+    cut_off_answer, open_text, parse_model_output, ParseError, DEFAULT_LONG_PRESS_MS,
+};
 use crate::profile::{
     mask, owner_values, sanitize_keys, sensitive_keys_in, sensitive_texts, substitute,
 };
@@ -191,8 +195,10 @@ use crate::typing::{
     arrived_inside, begins_like, check_typed, may_go_on, repair, MismatchKind, Repair, TypedVerdict,
 };
 
+mod offers;
 mod routine;
 
+use offers::DeadEnds;
 use routine::Fit;
 pub use signin::{FILL_WAIT_MS, TYPING_REST_MS};
 
@@ -247,6 +253,10 @@ pub const APPROVAL_SETTLE_MS: u64 = 500;
 /// Most looks at the home screen's search results before a held-back Return: it is pressed
 /// once two looks in a row show the same results, and not at all if they keep changing.
 pub const MAX_SETTLE_LOOKS: u32 = 3;
+/// Longest summary of a task, in characters. The final answer is one, so it is as long as what
+/// the owner may write; the longest reply has room for about 500 words. Whoever shows it in less
+/// room cuts it there: the history, a paired device and the voice do.
+const MAX_SUMMARY_CHARS: usize = 2_000;
 /// Most extra looks at a typed field that does not match yet (each after
 /// [`TYPING_LOOK_MS`]): a correction needs two equal mismatching readings in a row, and a
 /// field still changing after these looks is reported, not corrected.
@@ -593,6 +603,8 @@ pub struct Session {
     app_denials: u32,
     /// How often each action was chosen on each exact screen.
     tries: BTreeMap<(u64, String), Tries>,
+    /// What came to nothing on the screen in front, and is not offered there again.
+    dead_ends: DeadEnds,
     /// What the model did on each screen it has left since (by [`screen_hash`]), told when it
     /// is back on one ([`prompt::back_note`]).
     left: BTreeMap<u64, Vec<String>>,
@@ -626,6 +638,9 @@ pub struct Session {
     last_action: Option<Action>,
     /// The number the model named the row of `last_action` by, when it chose that action.
     named: Option<u32>,
+    /// The model's last reply typed a web address into Safari's address field, and is carried
+    /// out as `open_url` ([`Self::typed_as_link`]): its result says so.
+    typed_link: bool,
     log_steps: Vec<LogStep>,
     /// The owner's guidance block when the session runs a skill (built once).
     guidance: Option<String>,
@@ -656,6 +671,9 @@ pub struct Session {
     /// On this phone a text that is sent as a whole loses characters, also when it is sent
     /// again: what is missing is typed key by key (`next_repair_by_keys`).
     loses_text: bool,
+    /// The app in front when the owner was asked last, until something is sent to the phone or
+    /// a look after the answer was taken ([`Self::bring_back`]).
+    left_app: Option<String>,
     /// The one "reply was cut off" retry of this decision was used.
     truncation_retried: bool,
     /// The current wait for an unlock so far (forward time only).
@@ -725,6 +743,18 @@ pub struct Session {
     own_hidden: bool,
     /// Sixteenth review (F9): the latest observation was of the lock screen.
     screen_locked: bool,
+    /// The owner's turn: from the start of a wait for them until the next look the session takes
+    /// for itself, so also when the wait runs out or the task is stopped in it. What the phone
+    /// shows then is for no paired device. The owner may be in any app, which is not read
+    /// (`jarvis_safety::signin::elsewhere`): `current` is then still the screen from before,
+    /// while the shell holds the one they opened.
+    owners_turn: bool,
+    /// Something in this task was between the owner and the phone: a wait for them, a sign-in
+    /// they declined, a step into an app they deny. A sentence in which the session itself says
+    /// why nothing was done may name it from here on.
+    guarded: bool,
+    /// The task ended with such a sentence (`Progress::private_end`).
+    private_end: bool,
     /// Sixteenth review: the approved flow question when a first-use question follows it
     /// (the look after the last approval checks the flow question's record).
     prior_approval: Option<ConfirmRequest>,
@@ -948,6 +978,7 @@ impl Session {
             declined: BTreeSet::new(),
             app_denials: 0,
             tries: BTreeMap::new(),
+            dead_ends: DeadEnds::default(),
             left: BTreeMap::new(),
             read: BTreeMap::new(),
             echo_told: false,
@@ -967,6 +998,7 @@ impl Session {
             declined_uses: BTreeSet::new(),
             last_action: None,
             named: None,
+            typed_link: false,
             log_steps: Vec::new(),
             guidance,
             answers: Vec::new(),
@@ -980,6 +1012,7 @@ impl Session {
             evidence: Evidence::default(),
             in_field: None,
             loses_text: false,
+            left_app: None,
             truncation_retried: false,
             lock_wait_ms: 0,
             lock_last_ms: 0,
@@ -1002,6 +1035,9 @@ impl Session {
             here: FlowContext::App(String::new()),
             places: ScreenPlaces::default(),
             own_hidden: false,
+            owners_turn: false,
+            guarded: false,
+            private_end: false,
             screen_locked: false,
             prior_approval: None,
             action_allowed: Vec::new(),
@@ -1290,6 +1326,7 @@ impl Session {
                 fresh,
             } => self.on_act(now, queue, pending, fresh, event, state_name),
             State::AwaitingRelook { look } => self.on_relook(now, look, event, state_name),
+            State::AwaitingReturn => self.on_return(now, event, state_name),
             State::AwaitingTypeWait { pending } => {
                 self.on_type_wait(now, pending, event, state_name)
             }
@@ -1356,8 +1393,10 @@ impl Session {
             screen_locked: self.screen_locked || matches!(self.state, State::AwaitingUnlock { .. }),
             // The session has ended at a denied app (`on_observation`), but it was looked at.
             screen_hidden: self.own_hidden
+                || self.owners_turn
                 || self.current.secret_field
                 || check_app(&self.config.policy, &self.current.screen.app_bundle_id).is_denied(),
+            private_end: self.private_end,
             owner_need: self.state.owner_wait().map(|w| w.need),
             owner_wait_ms: if self.state.owner_wait().is_some() {
                 self.owner_wait_ms
@@ -1428,9 +1467,11 @@ impl Session {
             return self.interrupt(now, state, LockSignal::Reply, false);
         }
         self.observe_failures = 0;
+        self.owners_turn = matches!(purpose, ObservePurpose::Owner(_));
         if let ObservePurpose::Owner(wait) = purpose {
-            // The owner is in another app meanwhile: what is there is not read.
-            if Self::owner_elsewhere(&wait, &obs.screen) {
+            // The owner is in another app meanwhile: what is there is not read, and a denied app
+            // there ends nothing.
+            if jarvis_safety::signin::elsewhere(&wait.app, &obs.screen) {
                 return self.await_owner(now, wait);
             }
             purpose = ObservePurpose::Owner(wait);
@@ -1443,10 +1484,16 @@ impl Session {
                 "Stopped: {} is on the deny list, so Jarvis will not operate it.",
                 clean(&app, 100)
             );
+            self.private_end = true;
             return self.finish(now, OutcomeStatus::Blocked, &summary);
         }
         if let Some(need) = self.sheet {
             return self.on_sheet(now, need, purpose);
+        }
+        if matches!(purpose, ObservePurpose::Decide) {
+            if let Some(out) = self.bring_back() {
+                return out;
+            }
         }
         match purpose {
             ObservePurpose::Owner(wait) => self.owner_look(now, wait),
@@ -1507,6 +1554,7 @@ impl Session {
                         None => parsed.action,
                     };
                     let action = self.in_owners_words(action);
+                    let action = self.typed_as_link(action);
                     self.act_on_reply(now, action, Source::Model)
                 }
                 Err(e) => self.unusable_reply(now, kind, &out.text, &e),
@@ -1606,6 +1654,78 @@ impl Session {
         action
     }
 
+    /// `action`, or `open_url` when it types a web address into Safari's own address field
+    /// (REAL-4). A real model did every task with an address in it by typing, and got lost on
+    /// the way: the field's old text, its edit menu, the "go" key that is no row of the list.
+    /// Opening the address needs none of them, and it has checks and a question of its own:
+    /// from here on the step is that action, and its result says so
+    /// ([`prompt::TYPED_LINK_OPENED`]).
+    ///
+    /// Words stay typed, and so does an address with a password in it or of another scheme
+    /// (`jarvis_safety::typed_address`). So does everything typed into a page, into another
+    /// browser (a link is opened in Safari, so it would leave the browser the owner may have
+    /// asked for), on a screen that could not be read for certain, and under a skill that keeps
+    /// to its apps, which may not open links.
+    fn typed_as_link(&mut self, action: Action) -> Action {
+        self.typed_link = false;
+        let Action::Type { element, text, .. } = &action else {
+            return action;
+        };
+        let skill = self.config.skill.as_ref();
+        if skill.is_some_and(|s| s.confine_to_apps) || !self.is_safaris_address(*element) {
+            return action;
+        }
+        let owner: Vec<&str> = self.texts_of_owner().collect();
+        let Some(url) = typed_address(text, &owner) else {
+            return action;
+        };
+        self.typed_link = true;
+        Action::OpenUrl { url }
+    }
+
+    /// Whether the input `element` (without one: the one with the focus) is the address field of
+    /// Safari itself, outside every page it shows.
+    fn is_safaris_address(&self, element: Option<u32>) -> bool {
+        let cur = &self.current;
+        let front = cur.screen.app_bundle_id.trim();
+        if cur.source != ScreenSource::Typed || !front.eq_ignore_ascii_case(SYSTEM_BROWSER) {
+            return false;
+        }
+        let field = match element {
+            Some(i) => cur.screen.get(i),
+            None => focused_input(&cur.screen),
+        };
+        let Some(field) = field.filter(|e| e.role.is_text_input()) else {
+            return false;
+        };
+        let raw = (cur.inputs.iter()).find(|i| i.fingerprint == Some(field.fingerprint));
+        let there = Action::Clear {
+            element: field.index,
+        };
+        raw.is_some_and(|i| is_address_input(i.identifier.as_deref()))
+            && self
+                .places
+                .destinations(&there, &cur.screen, Some(&self.tree()))
+                == [FlowContext::app(SYSTEM_BROWSER)]
+    }
+
+    /// The web address in the request, for the line that says how it is opened
+    /// ([`prompt::PromptParts::address`]): only from the owner's request, never from a screen or
+    /// a tool, and only until a link was opened in this task. Not where a skill keeps to its
+    /// apps (no link is opened there), and not when an app is called like it: "Open Booking.com"
+    /// means that app.
+    fn address_to_open(&self) -> Option<String> {
+        let skill = self.config.skill.as_ref();
+        let opened = |e: &Entry| e.action.starts_with(OPEN_URL);
+        if skill.is_some_and(|s| s.confine_to_apps) || self.history.all().iter().any(opened) {
+            return None;
+        }
+        let url = address_in(&self.task.text)?;
+        let name = url.split_once("://").map_or("", |(_, rest)| rest);
+        let is_app = self.apps.iter().any(|a| a.name.eq_ignore_ascii_case(name));
+        (!is_app).then_some(url)
+    }
+
     /// Every text of the owner that the prompt shows, whole: the request, the skill's
     /// instructions and values, answers.
     fn texts_of_owner(&self) -> impl Iterator<Item = &str> {
@@ -1629,6 +1749,13 @@ impl Session {
     /// ([`prompt::reply_tokens`]): a long text is not a mistake in the format.
     fn unusable_reply(&mut self, now: u64, kind: RequestKind, reply: &str, e: &ParseError) -> Out {
         let cut_off = *e == ParseError::Truncated;
+        // The answer did not fit the longer reply either, though the model was told what was too
+        // long: the owner gets it as far as it came, which is better than none.
+        if let Some(answer) = cut_off_answer(reply).filter(|_| cut_off && self.truncation_retried) {
+            self.model_failures = 0;
+            self.notes.clear();
+            return self.act_on_reply(now, Action::Done { summary: answer }, Source::Model);
+        }
         if cut_off && !self.truncation_retried {
             self.truncation_retried = true;
         } else if self.parse_retries < self.config.policy.max_parse_retries {
@@ -1989,6 +2116,7 @@ impl Session {
         flow: Option<&FlowAsk>,
     ) {
         self.recorder.spoil("the owner declined a step");
+        self.left_app = None;
         // Doing it a second time was declined: that denies nothing that the first time did.
         let again = approves.is_none()
             && !flow.is_some_and(|f| f.only)
@@ -2212,6 +2340,8 @@ impl Session {
             // The settle wait before one more look for a learned routine's next step: as a
             // lock during that look (nothing was done).
             State::AwaitingRoutineWait => (Resume::Decide, by_event.then_some(Late::Act)),
+            // Bringing back the app the owner was asked in: as a lock during the look after it.
+            State::AwaitingReturn => (Resume::Decide, by_event.then_some(Late::Act)),
             State::AwaitingTool { pending } => (Resume::Decide, Some(Late::Tool(pending))),
             State::AwaitingConfirm {
                 pending,
@@ -2665,6 +2795,47 @@ impl Session {
         self.approval_stale(now, &look.pending)
     }
 
+    /// The app in front, when a task can be in the middle of something there: not Jarvis
+    /// itself, the Home Screen, Spotlight or an app that cannot be named.
+    fn app_in_use(&self) -> Option<String> {
+        let app = self.current.screen.app_bundle_id.trim();
+        let none = app.is_empty()
+            || is_unidentified_app(app)
+            || is_springboard(app)
+            || is_spotlight(app)
+            || self.is_agent_app(app);
+        (!none).then(|| app.to_owned())
+    }
+
+    /// Brings back the app the owner was asked in, when the look after their answer (or after a
+    /// tool they approved) shows Jarvis itself or the Home Screen instead: they answered in
+    /// Jarvis. Once, as [`Self::act_approved`] does for an approved touch; it is no step, and
+    /// neither the model nor the answer decides about it, so it carries nothing of either. Not
+    /// when the owner is somewhere else, and not after a "no".
+    fn bring_back(&mut self) -> Option<Out> {
+        let asked = self.left_app.take()?;
+        let front = self.current.screen.app_bundle_id.trim();
+        let left = (is_springboard(front) && self.here != FlowContext::SystemAlert)
+            || self.is_agent_app(front);
+        if !left || check_app(&self.config.policy, &asked).is_denied() || self.app_declined(&asked)
+        {
+            return None;
+        }
+        self.state = State::AwaitingReturn;
+        Some(self.emit(RunnerCommand::LaunchApp { bundle_id: asked }, None))
+    }
+
+    /// The runner's reply to that: look, whatever it says.
+    fn on_return(&mut self, now: u64, event: Event, state: &str) -> Out {
+        let Event::ActResult(result) = event else {
+            return self.protocol_error(now, &event, state);
+        };
+        if result.is_device_locked() {
+            return self.interrupt(now, State::AwaitingReturn, LockSignal::Reply, false);
+        }
+        self.observe(Owed::AfterCommand, ObservePurpose::Decide)
+    }
+
     /// The runner's reply to the activation or settle wait before a look after an approval:
     /// look (a failed command changes nothing: the look decides). A refusal because the
     /// phone is locked is a lock during that look.
@@ -2885,6 +3056,11 @@ impl Session {
     fn put_off(&mut self, pending: &Pending, msg: &str) {
         if let Some(tries) = self.last_try.take().and_then(|k| self.tries.get_mut(&k)) {
             tries.times = tries.times.saturating_sub(1);
+        }
+        // A model said "Wi-Fi is off" after the tap that was to switch it off had been refused.
+        if self.shows(pending, true) == Weight::Did {
+            let what = clean(&pending.described, 120);
+            self.evidence.not_done(&what, msg, before_it_ran(pending));
         }
         if pending.source == Source::Model {
             self.tell(pending, msg);
@@ -3437,6 +3613,7 @@ impl Session {
 
     /// Run 147: the typing's field did not take focus: a failed step, nothing typed.
     fn focus_not_taken(&mut self, now: u64, pending: &Pending) -> Out {
+        self.dead_ends.no_focus();
         self.record_failure(pending, prompt::RESULT_FOCUS_NOT_TAKEN);
         self.decide(now)
     }
@@ -4119,6 +4296,11 @@ impl Session {
 
     /// Asks the model for the next action; ends the task when the question does not fit it.
     fn infer(&mut self, now: u64, kind: RequestKind) -> Out {
+        let dead_end = self.note_dead_end();
+        // Only a model that is held to the grammar has it taken away.
+        if let Some(note) = dead_end.filter(|_| self.config.model.supports_grammar) {
+            self.notes.push(note.to_owned());
+        }
         // Sixteenth review (Rule T): everything this prompt carries — the screen, history
         // lines and notes derived from earlier screens, tool results — is now read.
         // Seventeenth review: the places of the screen in front are read last (a question
@@ -4183,7 +4365,7 @@ impl Session {
     /// Why the request just built cannot be sent ([`prompt::does_not_fit`]).
     fn does_not_fit(&self, request: &ModelRequest) -> Option<String> {
         let shows_a_row = match &self.conversation {
-            Some(talk) => talk.numbers().next().is_some(),
+            Some(talk) => talk.rows().next().is_some(),
             None => prompt::last_element(&request.user) > 0,
         };
         let blind =
@@ -4288,8 +4470,10 @@ impl Session {
             notes.push(prompt::back_note(did));
         }
         let vision = screenshot.is_some();
+        let address = self.address_to_open();
         let parts = PromptParts {
             task: &self.task.text,
+            address: address.as_deref(),
             answers: &self.answers,
             tools,
             tools_note: date_note(&offered).map(|n| clean(&n, prompt::MAX_NOTE_CHARS)),
@@ -4305,15 +4489,16 @@ impl Session {
         } else {
             Vec::new()
         };
-        // What this prompt shows: the elements in front of the model, by the numbers it knows
-        // them by, and a tool when there was room for one.
-        let (system, turns, user, elements) = match conversation {
+        // What this prompt shows: the elements in front of the model, each with the number it
+        // knows it by, and a tool when there was room for one.
+        let (system, turns, user, rows): (_, _, _, Vec<(u32, u32)>) = match conversation {
             None => {
                 let model = &self.config.model;
                 let (system, user) = prompt::build(&parts, model, max_tokens, self.thought);
                 let marked = marks.iter().map(|m| m.index).max().unwrap_or(0);
-                let elements = Numbers::up_to(prompt::last_element(&user).max(marked));
-                (system, Vec::new(), user, elements)
+                let last = prompt::last_element(&user).max(marked);
+                let rows = (1..=last).map(|index| (index, index)).collect();
+                (system, Vec::new(), user, rows)
             }
             Some(talk) => {
                 let system = prompt::conversation_system_prompt(
@@ -4335,21 +4520,22 @@ impl Session {
                     m.index = number.unwrap_or(m.index);
                     number.is_some()
                 });
-                (system, turns, user, Numbers::of(talk.numbers()))
+                (system, turns, user, talk.rows().collect())
             }
         };
-        let offer = Offer {
-            elements,
+        let offer = self.config.model.supports_grammar.then(|| Offer {
             tools: turns
                 .iter()
                 .map(|t| &t.user)
                 .chain([&user])
                 .any(|u| prompt::lists_tools(u)),
-            vision: self.config.model.supports_vision && !self.own_hidden,
+            vision: self.config.model.supports_vision
+                && !self.own_hidden
+                && !self.is_repeated(&Action::Look),
             picture: vision,
             thought: self.thought,
-        };
-        let grammar = self.config.model.supports_grammar;
+            ..self.offer_on(&rows)
+        });
         ModelRequest {
             system,
             turns,
@@ -4357,8 +4543,8 @@ impl Session {
             marks,
             image: screenshot,
             max_tokens,
-            grammar: grammar.then(|| action_gbnf_for(&offer)),
-            json_schema: grammar.then(|| action_json_schema_for(&offer)),
+            grammar: offer.as_ref().map(action_gbnf_for),
+            json_schema: offer.as_ref().map(action_json_schema_for),
             kind: if vision {
                 RequestKind::Vision
             } else {
@@ -4401,6 +4587,7 @@ impl Session {
         self.action_allowed.clear();
         self.budget.record_step(now);
         self.last_action = Some(action.clone());
+        self.chose(&action);
         match &action {
             // The question again is no answer: said once, then taken as it is.
             Action::Done { summary } if !self.echo_told && is_echo(&self.task.text, summary) => {
@@ -4434,6 +4621,7 @@ impl Session {
                         return self.decide(now);
                     }
                 }
+                self.private_end = self.guarded && doubt.is_some();
                 return match doubt {
                     None => self.finish(now, OutcomeStatus::Success, s),
                     Some(Doubt::Declined(what)) => self.finish(
@@ -4484,19 +4672,11 @@ impl Session {
             self.last_try = Some(key.clone());
             let tries = self.tries.entry(key).or_default();
             tries.times = tries.times.saturating_add(1);
+            let tries = *tries;
             // What works and leads back here is a circle; what does nothing is a dead end.
             let circle = tries.worked;
             let waiting = matches!(action, Action::Wait { .. });
-            let limit = if waiting {
-                STUCK_WAIT_REPEATS
-            } else if circle {
-                // "Blink the light five times" comes back here five times.
-                let asked = u32::try_from(self.asked_times).unwrap_or(0);
-                STUCK_REPEATS.max(asked.saturating_add(1))
-            } else {
-                STUCK_REPEATS
-            };
-            if tries.times >= limit {
+            if tries.times >= self.stuck_after(&action, tries) {
                 if self.stuck_hinted {
                     let summary = if circle && !waiting {
                         "Stuck: the same steps kept leading back to the same screen."
@@ -4548,6 +4728,32 @@ impl Session {
         self.dispatch(now, &action, source, prepared)
     }
 
+    /// The time `action` is chosen on one screen, tried there as `tries` says, that counts as
+    /// stuck.
+    fn stuck_after(&self, action: &Action, tries: Tries) -> u32 {
+        if matches!(action, Action::Wait { .. }) {
+            STUCK_WAIT_REPEATS
+        } else if tries.worked {
+            // "Blink the light five times" comes back here five times.
+            let asked = u32::try_from(self.asked_times).unwrap_or(0);
+            STUCK_REPEATS.max(asked.saturating_add(1))
+        } else {
+            STUCK_REPEATS
+        }
+    }
+
+    /// Whether `action` would be refused as one that was chosen too often on this screen.
+    fn is_repeated(&self, action: &Action) -> bool {
+        let place = self.place_for(action);
+        let mut here = self.tries.range((place, String::new())..);
+        if here.next().is_none_or(|((at, _), _)| *at != place) {
+            return false;
+        }
+        let asked = serde_json::to_string(action).unwrap_or_default();
+        let tries = self.tries.get(&(place, asked));
+        tries.is_some_and(|t| t.times.saturating_add(1) >= self.stuck_after(action, *t))
+    }
+
     /// Carries out what `prepare` decided for `action`.
     fn dispatch(
         &mut self,
@@ -4589,6 +4795,7 @@ impl Session {
                 question,
                 described,
             }) => {
+                self.left_app = self.app_in_use();
                 if let Some(step) = self.chosen_step(action).filter(|_| source == Source::Model) {
                     let before = self.current.safe.clone();
                     self.next_round(step, &described, before, action);
@@ -4610,6 +4817,7 @@ impl Session {
             Ok(Prepared::Secret { element }) => self.enter_secret(now, element, action, source),
             Ok(Prepared::Owner(step)) => self.leave_to_owner(now, &step),
             Err(Reject::AppDenied(msg)) => {
+                self.guarded = true;
                 self.refuse_app(now, action, source, &msg, prompt::DENIED_APP)
             }
             // Other apps are still open: nothing to give up for.
@@ -4624,6 +4832,7 @@ impl Session {
                 if source == Source::Replay {
                     self.diverge("a saved step needs an app the owner declined");
                 }
+                self.private_end = self.guarded;
                 let summary = format!("Blocked: {msg}.");
                 self.finish(now, OutcomeStatus::Blocked, &summary)
             }
@@ -4642,6 +4851,7 @@ impl Session {
     ) -> Out {
         self.app_denials = self.app_denials.saturating_add(1);
         if self.app_denials >= MAX_APP_DENIALS {
+            self.private_end = self.guarded;
             return self.finish(now, OutcomeStatus::Blocked, &format!("Blocked: {msg}."));
         }
         let result = format!("failed: {}", clean(&format!("not allowed: {msg}"), 200));
@@ -4740,6 +4950,7 @@ impl Session {
             );
             return self.finish(now, OutcomeStatus::Blocked, &summary);
         }
+        self.left_app = self.app_in_use();
         self.state = State::AwaitingConfirm {
             pending: Box::new(pending),
             request: request.clone(),
@@ -4864,6 +5075,7 @@ impl Session {
         result: &str,
         advice: &str,
     ) -> Out {
+        self.dead_ends.refused();
         self.evidence
             .failed(format!("{described} -> {}", clean(result, 120)));
         self.history.push(
@@ -5305,7 +5517,13 @@ impl Session {
             check,
             clear,
             only_return: alone.is_some(),
-            note: (alone.is_some() && already_typed).then_some(prompt::ALREADY_TYPED),
+            note: match &normalized {
+                _ if alone.is_some() && already_typed => Some(prompt::ALREADY_TYPED),
+                Action::OpenUrl { .. } if self.typed_link && source == Source::Model => {
+                    Some(prompt::TYPED_LINK_OPENED)
+                }
+                _ => None,
+            },
             unseen: false,
             sends: alone
                 .filter(|_| stage == Stage::Return)
@@ -6837,6 +7055,7 @@ impl Session {
         // stale-screen guard's looks and failures.
         self.stale_looks = 0;
         self.stale_failures = 0;
+        self.left_app = None;
         self.act
             .emit(cmd, pending, &self.current.screen.app_bundle_id)
     }
@@ -7025,6 +7244,9 @@ impl Session {
             Action::Tap { element } if !changed && self.has_keyboard(&pending, *element) => {
                 changed = true;
                 pending.note = Some(prompt::FIELD_FOCUSED);
+            }
+            Action::OpenApp { .. } if !changed && !pending.expect_change => {
+                pending.note = Some(prompt::OPEN_ALREADY);
             }
             _ => {}
         }
@@ -7401,7 +7623,7 @@ impl Session {
     fn finish(&mut self, now: u64, status: OutcomeStatus, summary: &str) -> Out {
         let outcome = Outcome {
             status,
-            summary: clean(summary, 300),
+            summary: clean(summary, MAX_SUMMARY_CHARS),
             steps: self.budget.steps(),
             duration_ms: if self.started {
                 self.budget.elapsed_ms(now)
@@ -7485,8 +7707,25 @@ fn words(text: &str) -> String {
         .join(" ")
 }
 
+/// Whether two display names read the same: capitals, look-alike letters and invisible
+/// characters aside.
+fn same_name(a: &str, b: &str) -> bool {
+    fn read(s: &str) -> impl Iterator<Item = char> + '_ {
+        let shown = s.trim().chars().filter(|c| !is_invisible(*c));
+        shown.map(fold_char)
+    }
+    read(a).eq(read(b))
+}
+
 /// `config.known_apps`, then each app rule that carries a display name and whose prefix is a
 /// whole bundle id (at least two dot-separated parts, no wildcard) and is not known yet.
+///
+/// What an app is called here is what `open_app` finds it by, what makes an icon a known one
+/// and what the questions say, and the name of a rule can come from a file that somebody else
+/// made. So an app of the catalog has the catalog's name, and a name that is another app's (of
+/// this list, or of the catalog, aliases included) is left out: "WhatsApp" never opens
+/// Telegram. A denied app keeps the name of its rule: every app called so is refused
+/// ([`check_app_name`]).
 fn named_apps(config: &SessionConfig) -> Vec<AppInfo> {
     // Front app: the runner's synthetic id for an app it cannot identify is never a known
     // app (no name, nothing to launch), whatever the shell passes.
@@ -7508,12 +7747,30 @@ fn named_apps(config: &SessionConfig) -> Vec<AppInfo> {
         let id = rule.bundle_id_prefix.trim();
         let whole =
             id.split('.').count() >= 2 && id.split('.').all(|p| !p.is_empty()) && !id.contains('*');
-        if whole
-            && !apps
-                .iter()
-                .any(|a| a.bundle_id.trim().eq_ignore_ascii_case(id))
-        {
+        let is_it = |other: &str| other.trim().eq_ignore_ascii_case(id);
+        if !whole || apps.iter().any(|a| is_it(&a.bundle_id)) {
+            continue;
+        }
+        if check_app(&config.policy, id).is_denied() {
             apps.push(AppInfo::new(id, name));
+            continue;
+        }
+        let listed = config.catalog.iter().find(|a| is_it(&a.bundle_id));
+        let app = listed.map_or_else(
+            || AppInfo::new(id, name),
+            |a| AppInfo::new(a.bundle_id.trim(), a.name.trim()),
+        );
+        let is_called = |a: &CatalogApp| {
+            let mut names = std::iter::once(&a.name).chain(&a.aliases);
+            names.any(|n| same_name(n, &app.name))
+        };
+        let taken = apps.iter().any(|a| same_name(&a.name, &app.name))
+            || config
+                .catalog
+                .iter()
+                .any(|a| !is_it(&a.bundle_id) && is_called(a));
+        if !taken {
+            apps.push(app);
         }
     }
     apps
@@ -7601,6 +7858,16 @@ fn before(pending: &Pending) -> Before {
     Before {
         screen: pending.bound.clone(),
         holds: pending.sends.as_ref().map(|(field, _)| *field),
+    }
+}
+
+/// The same for a step that was given back. Of a typing or a deletion the focusing tap may
+/// have run: that the field has the keyboard now does not say that its text is another one.
+fn before_it_ran(pending: &Pending) -> Before {
+    let field = focus_target(pending).and_then(|i| pending.before.get(i));
+    Before {
+        screen: pending.before.clone(),
+        holds: field.map(|e| e.fingerprint),
     }
 }
 

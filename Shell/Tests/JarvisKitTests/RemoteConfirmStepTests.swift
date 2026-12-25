@@ -357,8 +357,11 @@ struct RemoteOwnerTests {
             try r.service.setPermissions(deviceId: id, permissions)
         }
         for more: (inout RemotePermissions) -> Void in [{ $0.approve = true }, { $0.seeScreenText = true }, { $0.approve = true; $0.startTasks = false }] {
+            // The app tries it like this first, and has iOS ask only when it is refused.
+            #expect(throws: RemoteControlError.notOwner) { try set(more) }
             await #expect(throws: RemoteControlError.notOwner) { try await r.service.asOwner(of: id) { try set(more) } }
         }
+        #expect(throws: RemoteControlError.notOwner) { try r.service.setWatchScreen(deviceId: id, true) }
         await #expect(throws: RemoteControlError.notOwner) {
             try await r.service.asOwner(of: id) { try r.service.setWatchScreen(deviceId: id, true) }
         }

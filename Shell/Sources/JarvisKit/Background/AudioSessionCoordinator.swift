@@ -192,6 +192,8 @@ public actor AudioSessionCoordinator {
     /// What was done to other apps' sound since the last deactivation, which is what ends it.
     private var owed = AudioSessionConfiguration.Toll.none
     private var inFront = true
+    /// Only the silence was started anew, and it has not been seen to move since.
+    private var isRestarted = false
     /// Between a reported interruption and its end.
     private var interrupted = false
     private var pump: Task<Void, Never>?
@@ -295,7 +297,25 @@ public actor AudioSessionCoordinator {
             stands = position == last.position
         }
         looked = (position, now)
-        guard stands || !port.isPlayingSilence else { return }
+        guard stands || !port.isPlayingSilence else {
+            isRestarted = false
+            return
+        }
+        restartSilence()
+    }
+
+    /// The silence stopped, or may have: a new player. That the session went with it nobody has
+    /// said, so everything is applied again too, except while Jarvis listens behind another app.
+    /// A microphone goes on there and iOS lets none begin, so the session it runs in is left alone
+    /// unless the new player does not help.
+    private func restartSilence() {
+        if isListening, !inFront, applied.isActive, !isRestarted {
+            isRestarted = true
+            looked = nil
+            port.stopSilence()
+            if (try? port.startSilence()) != nil { return }
+        }
+        isRestarted = false
         reapply()
     }
 
@@ -324,7 +344,8 @@ public actor AudioSessionCoordinator {
             publish(.routeChanged)
         case .outputChanged:
             guard applied.playsSilence else { return }
-            reapply()
+            isRestarted = false
+            restartSilence()
         case .silenceStopped:
             // Late news when nobody stays awake any more, or it was started again already.
             check()
@@ -416,13 +437,9 @@ public final class CoordinatedVoiceAudio: AudioSessionControlling {
     private let coordinator: AudioSessionCoordinator
     private let stream: AsyncStream<AudioSessionEvent>
     private let reader: Task<Void, Never>
-    private let beforeGivingUp: (@Sendable () -> Void)?
 
-    /// `beforeGivingUp` is called each time voice is about to give the session back: the
-    /// microphone's hardware stops first.
-    public init(coordinator: AudioSessionCoordinator, beforeGivingUp: (@Sendable () -> Void)? = nil) {
+    public init(coordinator: AudioSessionCoordinator) {
         self.coordinator = coordinator
-        self.beforeGivingUp = beforeGivingUp
         let (stream, sink) = AsyncStream.makeStream(of: AudioSessionEvent.self)
         self.stream = stream
         let events = coordinator.events()
@@ -479,7 +496,6 @@ public final class CoordinatedVoiceAudio: AudioSessionControlling {
     }
 
     public func deactivate() async {
-        beforeGivingUp?()
         await coordinator.release(.voiceListening, .voiceListeningBesideOthers, .voiceSpeaking)
     }
 }

@@ -247,6 +247,38 @@ struct PastTasksTests {
         #expect(AppHarness("past-unsaved", relaunchOf: h).coordinator.ledger.records() == [])
     }
 
+    // MARK: - Allowed once
+
+    @Test("what the owner allowed once is listed, and asked about again when they take it back")
+    func askAgain() async throws {
+        let h = AppHarness("past-allowed")
+        defer { h.cleanUp() }
+        guard case .success(let run) = h.center.start("Turn off Wi-Fi") else { Issue.record("refused"); return }
+        _ = try await value(of: run, "the task")
+        let app = OnceAllowed(kind: .app, name: DemoPhone.bundleId)
+        var memory = await h.coordinator.memorySnapshot()
+        #expect(OnceAllowed.all(in: memory) == [app])
+        #expect(app.title { _ in "Demo Settings" } == "Demo Settings")
+
+        try await h.coordinator.askAgain(about: app)
+        memory = await h.coordinator.memorySnapshot()
+        #expect(OnceAllowed.all(in: memory) == [] && memory.flows.count == 1)
+        // The question is there again; the routine Jarvis has learned does not go round it.
+        let before = h.owner.confirmCategories.filter { $0 == .firstUse }.count
+        guard case .success(let again) = h.center.start("Turn off Wi-Fi") else { Issue.record("refused"); return }
+        _ = try await value(of: again, "the task again")
+        #expect(h.owner.confirmCategories.filter { $0 == .firstUse }.count == before + 1, "\(h.owner.confirmCategories)")
+    }
+
+    @Test("sites and tools are listed as well, in the owner's words")
+    func allowedSitesAndTools() {
+        let json = #"{"approved_apps":["com.apple.mobilenotes"],"approved_sites":["example.com"],"approved_tools":["clock_now"]}"#
+        let all = OnceAllowed.all(in: MemorySnapshot(json: json))
+        #expect(all.map(\.kind) == [.app, .site, .tool])
+        #expect(all.map { $0.title { _ in "Notes" } }.prefix(2) == ["Notes", "example.com"])
+        #expect(Set(all.map(\.id)).count == 3 && Set(all.map(\.detail)).count == 3)
+    }
+
     @Test("the question before it says what goes and what stays")
     func texts() {
         #expect(record("a", "Turn off Wi-Fi").deletionText.hasSuffix("What Jarvis learned from it stays."))

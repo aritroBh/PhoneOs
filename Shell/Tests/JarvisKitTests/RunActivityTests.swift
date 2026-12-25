@@ -61,6 +61,10 @@ struct RunActivityContentTests {
         let task = try h.app.center.start("Turn off Wi-Fi").get()
         h.leave()
         try await eventually("the silence") { h.phone.now.keepsRunning }
+        // The clock goes on only when the activity is up: iOS is told at most once a second, and a
+        // start that ended after the first beat made its news wait for the next.
+        try await eventually("the activity") { h.screen.now.up != nil }
+        try await h.settle()
         for (pause, phase) in [(.processorLimit, .resting), (.heat, .cooling), (nil, .working)] as [(ModelPause?, RunActivityState.Phase)] {
             h.model.state.withLock { $0.pause = pause }
             try await h.beat()
@@ -113,13 +117,14 @@ struct RunActivityContentTests {
     @Test("the app's name only with the setting, and only a name the owner or Jarvis gave it")
     func appName() async throws {
         var settings = JarvisSettings()
-        settings.appTrust = [AppTrust(bundleIdPrefix: "com.bank", name: "My  bank\nCall +49 123", level: .guarded),
+        settings.appTrust = [AppTrust(bundleIdPrefix: "com.Bank.app", name: "My  bank\nCall +49 123", level: .guarded),
                              AppTrust(bundleIdPrefix: "com.empty", name: "  ", level: .guarded)]
         let known = [AppInfo(bundleId: "com.apple.mobilenotes", name: "Notes"), AppInfo(bundleId: "com.bank.app", name: "Bank")]
         func name(_ id: String) -> String? { RunActivityState.name(ofApp: id, settings: settings, knownApps: known) }
         #expect(name("com.apple.mobilenotes") == "Notes")
         #expect(name("com.bank.app") == "My bank Call +49 123", "the owner's name first, on one line")
-        #expect(name("com.bankrobber") == nil, "a prefix ends at a dot")
+        #expect(name("com.bank.app.robber") == nil, "a name is one app's, not that of every id that goes on after it")
+        #expect(name("com.bank.application") == nil)
         #expect(name("com.evil.app") == nil, "its own name for itself is text from the screen")
         #expect(name("com.empty") == nil)
         settings.appTrust = [AppTrust(bundleIdPrefix: "com.long", name: String(repeating: "x", count: 200), level: .guarded)]
