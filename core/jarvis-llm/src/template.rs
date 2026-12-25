@@ -1,9 +1,9 @@
 //! Prompt templates: what a model expects around the system and user texts.
 //!
-//! A template is three pieces of fixed text. Only these pieces are tokenised with control
-//! tokens recognised; the two texts between them never are (`prompt.rs`). The first piece,
-//! the system text and the second piece are the same at every step, so they are what is
-//! evaluated once and reused.
+//! A template is four pieces of fixed text. Only these pieces are tokenised with control
+//! tokens recognised; the texts between them never are (`prompt.rs`). The first piece, the
+//! system text and the second piece are the same at every step, so they are what is evaluated
+//! once and reused.
 
 use crate::backend::Vocabulary;
 use crate::types::LlmError;
@@ -18,6 +18,8 @@ pub(crate) struct Frame {
     pub middle: &'static str,
     /// After the user text, up to where the model's reply starts.
     pub close: &'static str,
+    /// Between a reply and the next user text.
+    pub next: &'static str,
     /// The control tokens among these pieces. A model whose vocabulary lacks one was not
     /// trained on this template.
     pub markers: &'static [&'static str],
@@ -32,6 +34,7 @@ pub(crate) fn frame(template: Template) -> Option<Frame> {
             open: "<|im_start|>system\n",
             middle: "<|im_end|>\n<|im_start|>user\n",
             close: "<|im_end|>\n<|im_start|>assistant\n",
+            next: "<|im_end|>\n<|im_start|>user\n",
             markers: &["<|im_start|>", "<|im_end|>"],
         },
         // The empty thinking block is what these models' own template writes when thinking is
@@ -40,18 +43,21 @@ pub(crate) fn frame(template: Template) -> Option<Frame> {
             open: "<|im_start|>system\n",
             middle: "<|im_end|>\n<|im_start|>user\n",
             close: "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+            next: "<|im_end|>\n<|im_start|>user\n",
             markers: &["<|im_start|>", "<|im_end|>", "<think>", "</think>"],
         },
         Template::Gemma => Frame {
             open: "<start_of_turn>user\n",
             middle: "\n\n",
             close: "<end_of_turn>\n<start_of_turn>model\n",
+            next: "<end_of_turn>\n<start_of_turn>user\n",
             markers: &["<start_of_turn>", "<end_of_turn>"],
         },
         Template::Llama3 => Frame {
             open: "<|start_header_id|>system<|end_header_id|>\n\n",
             middle: "<|eot_id|><|start_header_id|>user<|end_header_id|>\n\n",
             close: "<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n",
+            next: "<|eot_id|><|start_header_id|>user<|end_header_id|>\n\n",
             markers: &["<|start_header_id|>", "<|end_header_id|>", "<|eot_id|>"],
         },
         // Thinking is on only when the system turn starts with `<|think|>`.
@@ -59,6 +65,7 @@ pub(crate) fn frame(template: Template) -> Option<Frame> {
             open: "<|turn>system\n",
             middle: "<turn|>\n<|turn>user\n",
             close: "<turn|>\n<|turn>model\n",
+            next: "<turn|>\n<|turn>user\n",
             markers: &["<|turn>", "<turn|>"],
         },
     })
@@ -147,11 +154,30 @@ mod tests {
         assert_eq!(frame(Template::FromFile), None);
     }
 
+    /// Between a reply and the next user text, too, as their own templates write it. (What
+    /// Qwen3.5's own then leaves out, the empty thinking block before an earlier reply, stays:
+    /// it is in the model's memory where the reply was generated.)
+    #[test]
+    fn a_reply_ends_and_the_next_text_begins_as_the_models_own_template_has_it() {
+        for (template, between) in [
+            (Template::ChatMl, "<|im_end|>\n<|im_start|>user\n"),
+            (Template::ChatMlNoThink, "<|im_end|>\n<|im_start|>user\n"),
+            (Template::Gemma, "<end_of_turn>\n<start_of_turn>user\n"),
+            (
+                Template::Llama3,
+                "<|eot_id|><|start_header_id|>user<|end_header_id|>\n\n",
+            ),
+            (Template::Gemma4, "<turn|>\n<|turn>user\n"),
+        ] {
+            assert_eq!(frame(template).unwrap().next, between, "{template:?}");
+        }
+    }
+
     #[test]
     fn every_marker_is_in_its_template_and_no_control_text_is_left_unnamed() {
         for t in ALL {
             let f = frame(t).unwrap();
-            let mut rest = format!("{}{}{}", f.open, f.middle, f.close);
+            let mut rest = format!("{}{}{}{}", f.open, f.middle, f.close, f.next);
             for m in f.markers {
                 assert!(rest.contains(m), "{t:?} does not write {m}");
                 rest = rest.replace(m, "");

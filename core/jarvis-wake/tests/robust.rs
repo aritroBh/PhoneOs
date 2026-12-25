@@ -54,6 +54,33 @@ fn a_reset_forgets_everything() {
     assert_eq!(hear(&mut used, &said, 1_600), whole);
 }
 
+/// What is heard is told at once, also when the gate closes while the engine waits to see
+/// whether the score goes on rising.
+#[test]
+fn a_detection_is_never_told_late() {
+    // Three steps it waits, the step that is being filled, and the half second before a sound
+    // that it hears again when the gate opens.
+    const LATE: u64 = 4 * 1_280 + 8_000;
+    let said = samples(SAID);
+    let quiet = [0.0; 48_000];
+    let mut spotter = Spotter::hey_jarvis().unwrap();
+    // Everything counts as the phrase, so that one is often on its way when the gate closes.
+    spotter.set_threshold(0.0);
+    let (mut heard, mut told) = (0, 0);
+    for round in 0..20 {
+        for sound in [&said[..16_000 + round * 1_600], &quiet[..]] {
+            for part in sound.chunks(160) {
+                heard += part.len() as u64;
+                spotter.feed(part, |d| {
+                    told += 1;
+                    assert!(heard - d.at <= LATE, "round {round}: {} late", heard - d.at);
+                });
+            }
+        }
+    }
+    assert!(told >= 20, "{told}");
+}
+
 #[test]
 fn sound_that_is_no_sound_is_survived_and_forgotten() {
     let said = samples(SAID);

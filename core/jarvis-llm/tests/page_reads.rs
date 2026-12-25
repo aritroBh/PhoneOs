@@ -66,6 +66,7 @@ fn a_reply_counts_the_waits_for_weights_that_were_taken_away() {
     model.set_in_front(true);
     let reads = |user: &str| {
         let request = Request {
+            turns: Vec::new(),
             system: "Answer with one word.".to_owned(),
             user: user.to_owned(),
             grammar: None,

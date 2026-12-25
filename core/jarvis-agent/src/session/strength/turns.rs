@@ -133,7 +133,7 @@ fn a_model_that_sees_is_offered_a_look() {
             agent_bundle_ids: own.iter().map(|&o| o.to_owned()).collect(),
             ..SessionConfig::default()
         };
-        let s = at_with(config, page(SHOP, vec![button("Like", 0)]));
+        let mut s = at_with(config, page(SHOP, vec![button("Like", 0)]));
         let grammar = s.build_request(None, 200).grammar.unwrap_or_default();
         assert!(grammar.contains("press_home"), "{grammar}");
         grammar.contains("look")
