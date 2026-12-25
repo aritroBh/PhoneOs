@@ -48,6 +48,8 @@ pub struct ActiveAlert {
     pub id: String,
     /// The `for_each` scope of the element that opened it.
     pub scope: Value,
+    /// Where that element is on the screen (a menu opens beside it).
+    pub at: Rect,
 }
 
 impl AppRuntime {
@@ -104,6 +106,8 @@ pub struct Hit {
     pub action: HitAction,
     /// Effects of a tap.
     pub on_tap: Vec<Effect>,
+    /// Effects of touching and holding it ([`ElementDef::on_hold`]).
+    pub on_hold: Vec<Effect>,
     /// Effects of Return while focused.
     pub on_submit: Vec<Effect>,
     /// State variable a text input edits.
@@ -512,6 +516,7 @@ impl<'a> Builder<'a> {
                     HitAction::Effects
                 },
                 on_tap: def.on_tap.clone(),
+                on_hold: def.on_hold.clone(),
                 on_submit: def.on_submit.clone(),
                 bind: def.bind.clone(),
                 input: def.input.clone(),
@@ -568,6 +573,7 @@ impl<'a> Builder<'a> {
                 key: None,
                 action: HitAction::Effects,
                 on_tap: vec![Effect::Toggle { var }],
+                on_hold: Vec::new(),
                 on_submit: Vec::new(),
                 bind: None,
                 input: InputDef::default(),
@@ -666,6 +672,7 @@ impl<'a> Builder<'a> {
                 key: None,
                 action: HitAction::Effects,
                 on_tap: vec![Effect::Back],
+                on_hold: Vec::new(),
                 on_submit: Vec::new(),
                 bind: None,
                 input: InputDef::default(),
@@ -696,6 +703,7 @@ impl<'a> Builder<'a> {
             key: None,
             action: HitAction::Swallow,
             on_tap: Vec::new(),
+            on_hold: Vec::new(),
             on_submit: Vec::new(),
             bind: None,
             input: InputDef::default(),
@@ -738,6 +746,7 @@ impl<'a> Builder<'a> {
                 key: None,
                 action: HitAction::Effects,
                 on_tap: effects,
+                on_hold: Vec::new(),
                 on_submit: Vec::new(),
                 bind: None,
                 input: InputDef::default(),
@@ -794,6 +803,7 @@ impl<'a> Builder<'a> {
                 key: None,
                 action: HitAction::Offer(i),
                 on_tap: Vec::new(),
+                on_hold: Vec::new(),
                 on_submit: Vec::new(),
                 bind: None,
                 input: InputDef::default(),
@@ -821,6 +831,7 @@ impl<'a> Builder<'a> {
             key: None,
             action: HitAction::Swallow,
             on_tap: Vec::new(),
+            on_hold: Vec::new(),
             on_submit: Vec::new(),
             bind: None,
             input: InputDef::default(),
@@ -841,6 +852,7 @@ impl<'a> Builder<'a> {
                 key: None,
                 action: HitAction::Key(label.to_owned()),
                 on_tap: Vec::new(),
+                on_hold: Vec::new(),
                 on_submit: Vec::new(),
                 bind: None,
                 input: InputDef::default(),
