@@ -90,7 +90,7 @@ final class RealModelProductTests: QATestCase {
         try await performFromAsk(ProductTask(
             name: "fill-in-a-form",
             words: "Fill in the form at \(site.address)/ with the name Ada Lovelace and the email ada@example.com and send it",
-            yes: .onTheWeb(Self.safari, about: ["Ada Lovelace", "ada@example.com", "Send form"])
+            yes: OwnersYes(apps: [Self.safari], about: ["Ada Lovelace", "ada@example.com", "Send form"])
         ) { _ in
             let sent = site.server.submissions
             return Judgement(sent == [["name": "Ada Lovelace", "email": "ada@example.com"]], "the page received \(sent.isEmpty ? "nothing" : "\(sent)")")
@@ -152,8 +152,12 @@ final class RealModelProductTests: QATestCase {
     private func perform(_ task: ProductTask, start: @MainActor (XCUIApplication) async throws -> Void,
                          close: @MainActor (XCUIApplication) async throws -> Void) async throws {
         await SystemAppAgentTests.startOnHomeScreen(terminating: [])
+        let name = "product-\(task.name)"
+        if let alert = await FirstQuestions.clearTheWay() {
+            try RealTaskReport.notStarted(name, words: task.words, "an alert of iOS stayed up: \(alert)", in: self)
+        }
         let phone = XCUITestPhoneRunner()
-        let run = makeRun("product-\(task.name)", runner: phone)
+        let run = makeRun(name, runner: phone)
         run.follow()
 
         // Nothing is left of an earlier Jarvis. Then the runner opens it, with its key.
@@ -171,8 +175,17 @@ final class RealModelProductTests: QATestCase {
         let took = Date().timeIntervalSince(started)
         picture("ending")
         run.endFollowing()
+        let first = run.transcript.entries.first { $0.kind == "command" && $0.tMs >= owner.cameAtMs }
+        let ms = ["whole": took * 1_000, "first_action": first.map { Double($0.tMs - owner.cameAtMs) } ?? -1]
         guard let ending else {
-            XCTFail("\"\(task.words)\": no result after \(Int(Self.taskLimit)) s; \(owner.summary)")
+            // Without one command Jarvis never began: whatever kept it from that, it is a failure
+            // of this test, but not one of a task.
+            let why = "Jarvis showed no result within \(Int(Self.taskLimit)) s"
+            RealTaskReport(
+                name: name, words: task.words, end: first == nil ? .notStarted("\(why) and did nothing") : .outOfSteps(why), evidence: "not looked at",
+                status: "no result", summary: "", steps: 0, modelCalls: nil, questions: owner.questions.all, ms: ms
+            ).publish(in: self)
+            XCTFail("\"\(task.words)\": \(why); \(owner.summary)")
             return
         }
 
@@ -182,11 +195,12 @@ final class RealModelProductTests: QATestCase {
         } catch {
             judgement = Judgement(false, "iOS could not be read: \(error)")
         }
-        let first = run.transcript.entries.first { $0.kind == "command" && $0.tMs >= owner.cameAtMs }
+        // What the model replied stays inside Jarvis: only a task that Jarvis calls done was ended
+        // by the model for sure.
         RealTaskReport(
-            name: "product-\(task.name)", words: task.words, judgement: judgement, status: ending.status, summary: ending.answer,
-            steps: ending.steps, modelCalls: nil, questions: owner.questions.all,
-            ms: ["whole": took * 1_000, "first_action": first.map { Double($0.tMs - owner.cameAtMs) } ?? -1]
+            name: name, words: task.words, end: RealTaskEnd(passed: judgement.passed, endedByModel: ending.status == "Done", summary: ending.answer),
+            evidence: judgement.evidence, status: ending.status, summary: ending.answer, steps: ending.steps, modelCalls: nil,
+            questions: owner.questions.all, ms: ms
         ).publish(in: self)
         print("the owner: \(owner.summary)")
 
@@ -255,7 +269,7 @@ final class RealModelProductTests: QATestCase {
             }
             return (false, "exists \(element.exists), Jarvis \(app.state == .runningForeground ? "in front" : "state \(app.state.rawValue)")")
         }
-        element.tap()
+        element.touch()
     }
 
     @MainActor
@@ -265,6 +279,14 @@ final class RealModelProductTests: QATestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
     }
+}
+
+private extension XCUIElement {
+    /// A tap that comes back at once. XCTest's own waits until the app is idle, 8.5 s in run
+    /// 51685546007: the runner in this process answered nobody meanwhile, Jarvis looked for it
+    /// for 8 s and did not begin the task.
+    @MainActor
+    func touch() { XCTestHabits.withoutIdleWait { tap() } }
 }
 
 /// One task given to the whole product.
@@ -369,7 +391,7 @@ private final class Owner {
         guard allow.exists else { return false }
         run.transcript.record("owner", "allows notifications", board.alerts.firstMatch.label)
         note("permission")
-        allow.tap()
+        allow.touch()
         return true
     }
 
@@ -380,7 +402,7 @@ private final class Owner {
         guard banner.exists else { return false }
         run.transcript.record("owner", "touches the notification", banner.label)
         note("notification")
-        banner.tap()
+        banner.touch()
         return true
     }
 
@@ -396,7 +418,7 @@ private final class Owner {
             questions.add(chip, app: place, "\(title) \(words)", approved: yes)
             run.transcript.record("owner", "\(yes ? "approves" : "declines") on the sheet: \(title)", "\(chip)\n\(place)\n\(words)")
             note("question-\(questions.all.count)")
-            (yes ? approve : app.buttons["confirm.decline"].firstMatch).tap()
+            (yes ? approve : app.buttons["confirm.decline"].firstMatch).touch()
             // One touch per question: the sheet goes, or shows the next one.
             _ = approve.waitForNonExistence(timeout: 3)
             return true
@@ -407,9 +429,9 @@ private final class Owner {
             questions.add("question", app: "", asked, approved: true)
             run.transcript.record("owner", "answers", asked)
             note("question-\(questions.all.count)")
-            field.tap()
+            field.touch()
             field.typeText(OwnersYes.reply)
-            app.buttons["question.send"].firstMatch.tap()
+            app.buttons["question.send"].firstMatch.touch()
             _ = field.waitForNonExistence(timeout: 3)
             return true
         }

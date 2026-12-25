@@ -18,7 +18,7 @@ final class RemoteNetworkTests: XCTestCase {
         private let directory = FileManager.default.temporaryDirectory.appendingPathComponent("remote-network-\(UUID().uuidString)")
 
         private struct Silent: WorkflowNotifier {
-            func post(_ text: String, workflow: String) async throws {}
+            func post(_ note: WorkflowNote, workflow: String) async throws {}
         }
 
         init() {

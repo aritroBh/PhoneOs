@@ -251,6 +251,15 @@ public final class TaskCenter {
 
     public var isBusy: Bool { session != nil || workflow != nil }
 
+    /// Whether the owner set `app` to "Step by step" or "Denied" themselves: what a task says about
+    /// it then stays in Jarvis.
+    func isStrict(about app: String) -> Bool {
+        switch settings().trust(for: app) {
+        case .stepByStep, .denied: true
+        case .trusted, .guarded, nil: false
+        }
+    }
+
     /// Who asked for what runs now. `nil` while nothing does, and while Jarvis still looks
     /// whether something a start needs is missing: that start holds the slot, but no observer
     /// was told of it, and it may come to nothing.
