@@ -46,8 +46,8 @@ fn file(passphrase: Option<&str>) -> Vec<u8> {
     .unwrap()
 }
 
-/// The gate's own answer: the longest id wins whatever its case, a `*` at its end says
-/// nothing, and without a rule the mode counts.
+/// The gate's own answer: the longest id wins whatever its case, and without a rule the mode
+/// counts, also for an app whose id goes on after a trusted one's.
 #[test]
 fn what_counts_for_an_app_is_what_the_gate_finds() {
     let rule = |id: &str, level| AppRule {
@@ -66,6 +66,7 @@ fn what_counts_for_an_app_is_what_the_gate_finds() {
     let apps = [
         "com.bank.app",
         "com.bank.demo",
+        "com.bank.demo.other",
         "com.bankother",
         "com.apple.Passwords",
     ];
@@ -76,6 +77,7 @@ fn what_counts_for_an_app_is_what_the_gate_finds() {
         [
             (TrustLevel::Denied, true),
             (TrustLevel::Trusted, true),
+            (TrustLevel::Denied, true),
             (TrustLevel::StepByStep, false),
             (TrustLevel::Denied, true),
         ]

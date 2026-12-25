@@ -393,6 +393,11 @@ impl Numbers {
         Self(ranges)
     }
 
+    /// Whether there is none.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     /// Whether `number` is one of them.
     pub fn has(&self, number: u32) -> bool {
         self.0.iter().any(|(a, b)| (*a..=*b).contains(&number))
@@ -404,13 +409,45 @@ impl Numbers {
     }
 }
 
+/// Where a scroll or a swipe in one direction can be made.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Drag {
+    /// On the page as a whole (no element is named).
+    pub page: bool,
+    /// On one of these elements.
+    pub elements: Numbers,
+}
+
+/// The four directions, in the order of [`DIRECTIONS`].
+pub type Drags = [Drag; 4];
+
+/// The directions as a reply writes them.
+const DIRECTIONS: [&str; 4] = ["up", "down", "left", "right"];
+
 /// What a reply to one request can use. The schema and the grammar of the request allow
 /// nothing else: a model that is held to them cannot name an element the prompt does not
-/// list, or an action that would be refused whatever is on the screen.
+/// list, type into a button, tap what is greyed out, or choose an action that would be
+/// refused whatever is on the screen (`crate::session`, `offers`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Offer {
-    /// The elements in front of the model.
-    pub elements: Numbers,
+    /// The elements that can be tapped.
+    pub tap: Numbers,
+    /// Those that can be held down.
+    pub long_press: Numbers,
+    /// Those that take a text.
+    pub type_into: Numbers,
+    /// Those that hold a text to clear.
+    pub clear: Numbers,
+    /// Where a scroll can be made, by direction.
+    pub scroll: Drags,
+    /// Where a swipe can be made, by direction.
+    pub swipe: Drags,
+    /// Home (`press_home`).
+    pub home: bool,
+    /// The shortest wait in milliseconds; `None`: waiting is no use.
+    pub wait: Option<u64>,
+    /// The owner can be asked (`ask_user`).
+    pub ask: bool,
     /// The prompt lists a tool (`call_tool`).
     pub tools: bool,
     /// The model can be shown the screen (`look`).
@@ -424,8 +461,26 @@ pub struct Offer {
 impl Offer {
     /// Every action, on a screen of any length: more elements than any screen has.
     pub fn any() -> Self {
+        Self::on(Numbers::up_to(99_999))
+    }
+
+    /// Every action, each on all of `elements`.
+    pub fn on(elements: Numbers) -> Self {
+        let drag = Drag {
+            page: true,
+            elements: elements.clone(),
+        };
+        let drags = std::array::from_fn(|_| drag.clone());
         Offer {
-            elements: Numbers::up_to(99_999),
+            tap: elements.clone(),
+            long_press: elements.clone(),
+            type_into: elements.clone(),
+            clear: elements,
+            scroll: drags.clone(),
+            swipe: drags,
+            home: true,
+            wait: Some(1),
+            ask: true,
             tools: true,
             vision: true,
             picture: true,
@@ -433,51 +488,180 @@ impl Offer {
         }
     }
 
-    /// Whether `spec` can be carried out in this request.
-    fn has(&self, spec: &ActionSpec) -> bool {
+    /// The ways to write `spec` in a reply to this request; none when it cannot be used.
+    fn forms(&self, spec: &'static ActionSpec) -> Vec<Form> {
+        let on = |elements: &Numbers| {
+            let field = |f: &'static FieldSpec| match f.kind {
+                FieldKind::Element => Part::of(f, Holds::Element(elements.clone())),
+                _ => Part::plain(f),
+            };
+            let form = spec.fields.iter().map(field).collect();
+            (!elements.is_empty()).then_some(form).into_iter().collect()
+        };
+        let plain = |open: bool| {
+            let form = spec.fields.iter().map(Part::plain).collect();
+            open.then_some(form).into_iter().collect()
+        };
         match spec.name {
-            "call_tool" => self.tools,
-            "look" => self.vision,
-            "tap_point" => self.picture,
-            _ => spec
-                .fields
-                .iter()
-                .all(|f| f.need == Need::Optional || self.has_field(f)),
+            "tap" => on(&self.tap),
+            "long_press" => on(&self.long_press),
+            "type" => on(&self.type_into),
+            "clear" => on(&self.clear),
+            "scroll" => drag_forms(spec, &self.scroll),
+            "swipe" => drag_forms(spec, &self.swipe),
+            "press_home" => plain(self.home),
+            "wait" => self
+                .wait
+                .map(|from| wait_form(spec, from))
+                .into_iter()
+                .collect(),
+            "ask_user" => plain(self.ask),
+            "call_tool" => plain(self.tools),
+            "look" => plain(self.vision),
+            "tap_point" => plain(self.picture),
+            _ => plain(true),
         }
     }
 
-    fn has_field(&self, field: &FieldSpec) -> bool {
-        field.kind != FieldKind::Element || self.elements.ends().is_some()
-    }
-
-    /// The actions of this request, each with the fields it can have.
-    fn actions(&self) -> impl Iterator<Item = (&'static ActionSpec, Vec<&'static FieldSpec>)> + '_ {
-        ACTIONS.iter().filter(|a| self.has(a)).map(|a| {
-            let fields = a.fields.iter().filter(|f| self.has_field(f)).collect();
-            (a, fields)
-        })
+    /// The actions of this request, each with the ways to write it.
+    fn actions(&self) -> impl Iterator<Item = (&'static ActionSpec, Vec<Form>)> + '_ {
+        let forms = ACTIONS.iter().map(|a| (a, self.forms(a)));
+        forms.filter(|(_, forms)| !forms.is_empty())
     }
 }
 
-fn field_schema(kind: FieldKind, offer: &Offer) -> String {
-    let whole =
-        |min: u64, max: u64| format!(r#"{{"type":"integer","minimum":{min},"maximum":{max}}}"#);
-    match kind {
-        // From the first number to the last: the session refuses one between them that names
-        // nothing any more. (A list of ranges would leave some clients without a schema.)
-        FieldKind::Element => {
-            let (first, last) = offer.elements.ends().unwrap_or_default();
-            whole(u64::from(first), u64::from(last))
+/// One way to write an action: its fields, in canonical order.
+type Form = Vec<Part>;
+
+/// A field in one [`Form`].
+struct Part {
+    name: &'static str,
+    /// It may be left out.
+    optional: bool,
+    holds: Holds,
+}
+
+/// What a field can hold in one request.
+#[derive(Clone)]
+enum Holds {
+    Element(Numbers),
+    Direction(Vec<&'static str>),
+    Any(FieldKind),
+}
+
+impl Part {
+    fn of(field: &FieldSpec, holds: Holds) -> Self {
+        Part {
+            name: field.name,
+            optional: field.need == Need::Optional,
+            holds,
         }
+    }
+
+    fn plain(field: &FieldSpec) -> Self {
+        Self::of(field, Holds::Any(field.kind))
+    }
+}
+
+/// The ways to write a scroll or a swipe: one for all the directions that go the same way.
+fn drag_forms(spec: &ActionSpec, drags: &Drags) -> Vec<Form> {
+    let mut groups: Vec<(&Drag, Vec<&'static str>)> = Vec::new();
+    for (drag, direction) in drags.iter().zip(DIRECTIONS) {
+        if !drag.page && drag.elements.is_empty() {
+            continue;
+        }
+        match groups.iter_mut().find(|(d, _)| *d == drag) {
+            Some((_, directions)) => directions.push(direction),
+            None => groups.push((drag, vec![direction])),
+        }
+    }
+    let form = |(drag, directions): (&Drag, Vec<&'static str>)| {
+        let field = |f: &FieldSpec| match f.kind {
+            FieldKind::Direction => Some(Part::of(f, Holds::Direction(directions.clone()))),
+            FieldKind::Element if drag.elements.is_empty() => None,
+            FieldKind::Element => Some(Part {
+                optional: drag.page,
+                ..Part::of(f, Holds::Element(drag.elements.clone()))
+            }),
+            _ => Some(Part::plain(f)),
+        };
+        spec.fields.iter().filter_map(field).collect()
+    };
+    groups.into_iter().map(form).collect()
+}
+
+/// A wait of at least `from` milliseconds. One without a duration is a short one, so a longer
+/// one has to be written out.
+fn wait_form(spec: &ActionSpec, from: u64) -> Form {
+    let field = |f: &FieldSpec| match f.kind {
+        FieldKind::Millis(least, most) if from > least => Part {
+            optional: false,
+            ..Part::of(f, Holds::Any(FieldKind::Millis(from.min(most), most)))
+        },
+        _ => Part::plain(f),
+    };
+    spec.fields.iter().map(field).collect()
+}
+
+fn whole_schema(min: u64, max: u64) -> String {
+    format!(r#"{{"type":"integer","minimum":{min},"maximum":{max}}}"#)
+}
+
+fn field_schema(kind: FieldKind) -> String {
+    match kind {
+        FieldKind::Element => r#"{"type":"integer"}"#.to_owned(),
         FieldKind::Text => r#"{"type":"string"}"#.to_owned(),
         FieldKind::Bool => r#"{"type":"boolean"}"#.to_owned(),
-        FieldKind::Direction => {
-            r#"{"type":"string","enum":["up","down","left","right"]}"#.to_owned()
-        }
+        FieldKind::Direction => direction_schema(&DIRECTIONS),
         FieldKind::Fraction => r#"{"type":"number","minimum":0,"maximum":1}"#.to_owned(),
-        FieldKind::Millis(min, max) => whole(min, max),
+        FieldKind::Millis(min, max) => whole_schema(min, max),
         FieldKind::Object => r#"{"type":"object"}"#.to_owned(),
     }
+}
+
+fn direction_schema(directions: &[&str]) -> String {
+    let quoted: Vec<String> = directions.iter().map(|d| format!("\"{d}\"")).collect();
+    format!(r#"{{"type":"string","enum":[{}]}}"#, quoted.join(","))
+}
+
+/// A property of one variant of the schema: its name, whether it is required, what it holds.
+type Property = (&'static str, bool, String);
+
+/// `form` as variants of the schema. A client can hold a whole number between two limits and to
+/// nothing finer (Apple's guided generation), so elements with others between them take one
+/// variant for each range; the variants exclude each other.
+fn variants(form: &Form) -> Vec<Vec<Property>> {
+    let mut out: Vec<Vec<Property>> = vec![Vec::new()];
+    for part in form {
+        let every = |out: &mut Vec<Vec<Property>>, required: bool, schema: String| {
+            for variant in out {
+                variant.push((part.name, required, schema.clone()));
+            }
+        };
+        match &part.holds {
+            Holds::Any(kind) => every(&mut out, !part.optional, field_schema(*kind)),
+            Holds::Direction(list) => every(&mut out, !part.optional, direction_schema(list)),
+            Holds::Element(numbers) => {
+                let ranges: Vec<String> = numbers
+                    .0
+                    .iter()
+                    .map(|(first, last)| whole_schema(u64::from(*first), u64::from(*last)))
+                    .collect();
+                if let [one] = ranges.as_slice() {
+                    every(&mut out, !part.optional, one.clone());
+                    continue;
+                }
+                let without = part.optional.then(|| out.clone()).into_iter().flatten();
+                let with = ranges.into_iter().flat_map(|range| {
+                    let mut of_range = out.clone();
+                    every(&mut of_range, true, range);
+                    of_range
+                });
+                out = without.chain(with).collect();
+            }
+        }
+    }
+    out
 }
 
 /// [`action_json_schema_for`] any request.
@@ -485,8 +669,9 @@ pub fn action_json_schema() -> String {
     action_json_schema_for(&Offer::any())
 }
 
-/// JSON schema (draft 2020-12 subset) of the canonical action object: a `oneOf` with one
-/// closed object schema per action.
+/// JSON schema (draft 2020-12 subset) of the canonical action object: a `oneOf` of closed object
+/// schemas, one for each way to write an action (one an action, unless what it can name or where
+/// it can go has gaps: [`variants`]). It allows exactly what [`action_gbnf_for`] allows.
 ///
 /// The text is put together by hand because its order is part of what it says. llama.cpp
 /// makes a model write the required properties in the order in which they stand here, then
@@ -494,9 +679,9 @@ pub fn action_json_schema() -> String {
 /// canonical reply holds is required. A JSON map would sort the keys; whoever sends the
 /// schema on sends this text as it is.
 pub fn action_json_schema_for(offer: &Offer) -> String {
-    let variants: Vec<String> = offer
-        .actions()
-        .map(|(action, fields)| {
+    let mut all = Vec::new();
+    for (action, forms) in offer.actions() {
+        for fields in forms.iter().flat_map(variants) {
             let mut properties = Vec::new();
             let mut required = Vec::new();
             if offer.thought {
@@ -507,22 +692,22 @@ pub fn action_json_schema_for(offer: &Offer) -> String {
             }
             properties.push(format!(r#""action":{{"const":"{}"}}"#, action.name));
             required.push(r#""action""#.to_owned());
-            for f in fields {
-                properties.push(format!(r#""{}":{}"#, f.name, field_schema(f.kind, offer)));
-                if f.need != Need::Optional {
-                    required.push(format!(r#""{}""#, f.name));
+            for (name, needed, schema) in fields {
+                properties.push(format!(r#""{name}":{schema}"#));
+                if needed {
+                    required.push(format!(r#""{name}""#));
                 }
             }
-            format!(
+            all.push(format!(
                 r#"{{"type":"object","properties":{{{}}},"required":[{}],"additionalProperties":false}}"#,
                 properties.join(","),
                 required.join(",")
-            )
-        })
-        .collect();
+            ));
+        }
+    }
     format!(
         r#"{{"$schema":"https://json-schema.org/draft/2020-12/schema","title":"JarvisAction","oneOf":[{}]}}"#,
-        variants.join(",")
+        all.join(",")
     )
 }
 
@@ -608,6 +793,58 @@ fn gbnf_value(kind: FieldKind) -> String {
     }
 }
 
+/// The rules for the numbers of elements: one for each different set of them.
+#[derive(Default)]
+struct ElementRules(Vec<Numbers>);
+
+impl ElementRules {
+    /// The name of the rule for `numbers`.
+    fn name(&mut self, numbers: &Numbers) -> String {
+        let place = self.0.iter().position(|n| n == numbers).unwrap_or_else(|| {
+            self.0.push(numbers.clone());
+            self.0.len() - 1
+        });
+        match place {
+            0 => "element".to_owned(),
+            n => format!("element-{}", n + 1),
+        }
+    }
+
+    fn write(&self, out: &mut String) {
+        let mut names = Self::default();
+        for numbers in &self.0 {
+            let ranges = numbers.0.iter();
+            let ranges: Vec<String> = ranges
+                .map(|(first, last)| whole_number(u64::from(*first), u64::from(*last)))
+                .collect();
+            let name = names.name(numbers);
+            out.push_str(&format!("{name} ::= {}\n", ranges.join(" | ")));
+        }
+    }
+}
+
+/// `form` without the action's name.
+fn gbnf_form(form: &Form, elements: &mut ElementRules) -> String {
+    let field = |part: &Part| {
+        let value = match &part.holds {
+            Holds::Element(numbers) => elements.name(numbers),
+            Holds::Direction(list) if list.len() == DIRECTIONS.len() => "direction".to_owned(),
+            Holds::Direction(list) => {
+                let texts: Vec<String> = list.iter().map(|d| format!("\"\\\"{d}\\\"\"")).collect();
+                format!("({})", texts.join(" | "))
+            }
+            Holds::Any(kind) => gbnf_value(*kind),
+        };
+        let written = format!("\",\\\"{}\\\":\" {value}", part.name);
+        if part.optional {
+            format!(" ( {written} )?")
+        } else {
+            format!(" {written}")
+        }
+    };
+    form.iter().map(field).collect()
+}
+
 /// [`action_gbnf_for`] any request.
 pub fn action_gbnf() -> String {
     action_gbnf_for(&Offer::any())
@@ -633,33 +870,23 @@ pub fn action_gbnf_for(offer: &Offer) -> String {
         .map(|(a, _)| gbnf_rule_name(a.name))
         .collect();
     out.push_str(&format!("action ::= {}\n", names.join(" | ")));
-    for (action, fields) in offer.actions() {
-        let mut rule = format!(
-            "{} ::= \"\\\"{}\\\"\"",
+    let mut elements = ElementRules::default();
+    for (action, forms) in offer.actions() {
+        let forms: Vec<String> = forms
+            .iter()
+            .map(|form| gbnf_form(form, &mut elements))
+            .collect();
+        let fields = match forms.as_slice() {
+            [one] => one.clone(),
+            several => format!(" ({} )", several.join(" |")),
+        };
+        out.push_str(&format!(
+            "{} ::= \"\\\"{}\\\"\"{fields}\n",
             gbnf_rule_name(action.name),
             action.name
-        );
-        for f in fields {
-            let part = format!("\",\\\"{}\\\":\" {}", f.name, gbnf_value(f.kind));
-            if f.need == Need::Optional {
-                rule.push_str(&format!(" ( {part} )?"));
-            } else {
-                rule.push(' ');
-                rule.push_str(&part);
-            }
-        }
-        out.push_str(&rule);
-        out.push('\n');
+        ));
     }
-    let elements: Vec<String> = offer
-        .elements
-        .0
-        .iter()
-        .map(|(first, last)| whole_number(u64::from(*first), u64::from(*last)))
-        .collect();
-    if !elements.is_empty() {
-        out.push_str(&format!("element ::= {}\n", elements.join(" | ")));
-    }
+    elements.write(&mut out);
     if offer.picture {
         out.push_str("fraction ::= \"0\" (\".\" [0-9]{1,4})? | \"1\" (\".\" \"0\"{1,4})?\n");
     }

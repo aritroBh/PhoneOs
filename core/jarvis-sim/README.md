@@ -163,19 +163,19 @@ Without it, and without a matrix library, a token of the prompt costs as much as
 
 `--phone everyday` (and every task of `eval everyday`) runs on a second phone: fifteen apps in
 `apps/everyday/` drawn with `"look": "ios26"` (`src/ios26.rs`). Their trees have the shapes captured
-on iOS 26.5: a settings row, a switch row, an alert, a permission alert and the keyboard nest the
-same roles in the same order as the captured ones (`tests/everyday.rs`). Cells of apps nobody
-captured (messages, mail, chats, food) use a generic UIKit shape, which is an assumption.
-`jarvis-sim screens` compares sizes:
+on iOS 26.5: a settings row, a switch row, an alert, a permission alert, a menu, the results of the
+system's search and the keyboard nest the same roles in the same order as the captured ones
+(`tests/everyday.rs`). Cells of apps nobody captured (messages, mail, chats, food) use a generic
+UIKit shape, which is an assumption. `jarvis-sim screens` compares sizes:
 
-| | captured (142), quartiles | simulated (94), quartiles |
+| | captured (142), quartiles | simulated (117), quartiles |
 |---|---|---|
-| nodes | 109 / 151 / 196 | 74 / 95 / 124 |
+| nodes | 109 / 151 / 196 | 65 / 82 / 118 |
 | levels | 18 / 23 / 24 | 21 / 22 / 22 |
-| nodes without a name, % | 62 / 69 / 79 | 67 / 73 / 76 |
-| controls without a label, % | 0 / 22 / 44 | 0 / 14 / 50 |
-| elements after compaction | 6 / 14 / 24 | 8 / 9 / 14 |
-| prompt tokens after compaction | 90 / 212 / 286 | 96 / 140 / 194 |
+| nodes without a name, % | 62 / 69 / 79 | 69 / 74 / 79 |
+| controls without a label, % | 0 / 22 / 44 | 0 / 29 / 52 |
+| elements after compaction | 6 / 14 / 24 | 6 / 9 / 13 |
+| prompt tokens after compaction | 93 / 212 / 290 | 82 / 120 / 181 |
 
 The apps: Settings (its real list, search, sub-pages), Messages, Chatter (a chat app with groups),
 Mail, Calendar, Reminders, Notes, Phone with contacts, Clock, Photos with a share sheet, Safari
@@ -185,6 +185,64 @@ permission alert (SpringBoard's tree, not the app's), a dialog that asks for a r
 load for seconds, lists that load more at their end, a search that finds nothing and says so, a
 cookie banner over a page, a keyboard over a button, a floating button over a list, a share sheet
 whose rows report no position, picker wheels.
+
+Three more things work as on a phone:
+
+* **The system's search** ("Search" on the Home Screen, or a swipe down there) is a process of its
+  own, `com.apple.Spotlight`. It finds apps by name (Return opens the best one) and what the apps
+  hold: a message, a mail, an event, a reminder, a note, a person, a setting (`"finds"` in an app's
+  file, `src/search.rs`). Without a match it says "No Results".
+* **Holding.** A conversation, a mail, a note, a photo, a chat, a person and a Home Screen icon open
+  a menu when held (`"on_hold"`, an alert with `"menu": true`). Nothing of the app behind it is in
+  the tree, and a touch or a drag beside it closes it. Any other control does when held what it does
+  when tapped, because iOS acts when the finger leaves it.
+* **Behind the last page** of the Home Screen is the App Library, which the runner reports without
+  any content.
+
+### Where no tree was captured
+
+These are drawn from other captures or from Apple's user guide, and may be wrong in detail:
+
+* which items the menus of a conversation, a mail, a note, a photo, a person and a chat have, and
+  their order (the menu's shape, and all of an icon's menu, are captured); the preview of a held
+  row is as large as the row, a phone shows more of its contents;
+* where a pressed button's menu stands (its list is the one of a page's `select`);
+* the lists behind Reminders' tiles, a reminder's second line and its swipe actions;
+* the system's search: where "No Results" stands, the field without the keyboard, and the
+  suggestions before anything is typed, which are those of iOS 27;
+* the question before a conversation is deleted.
+
+### What still differs from an iPhone
+
+Found on a walk through all apps on 25 December: what a person might try and what is not here.
+
+* **System's search**: no suggestions and websites from the network (as if switched off in Settings);
+  a phone would offer to search the web instead of saying "No Results". No calculations.
+* **Swipes to the right** on a row (Messages: pin, mark as unread; Mail: mark as read; Notes: pin) do
+  nothing.
+* **Selecting several** ("Select", "Select Messages", "Select Notes", "Select Reminders") and what
+  goes with it: mark all as read, delete several photos.
+* **Messages**: no menu on a single message (reply, copy, delete), no contact page behind a
+  conversation's name, FaceTime starts no call. **Mail**: the sender is no link to a contact, a sent
+  mail cannot be opened, drafts are not kept.
+* **Calendar** shows its list only, not day, month or invitations. An event cannot be changed, only
+  added and deleted, always lasts an hour, and does not repeat.
+* **Reminders**: a reminder's text and date cannot be changed later, a list cannot be renamed.
+  **Notes**: no checklists, no folders of one's own, no locking.
+* **Clock**: an alarm has no days it repeats on, no sound; timers do not run down; the stopwatch
+  shows one time while it runs. The bedtime of the Health app is missing.
+* **Phone**: no voicemail, no search in the calls. **Photos**: nothing can be edited, copied or put
+  into an album.
+* **Safari**: no tabs, no menus ("Page Menu", "More"), no menu on a held link; its search knows three
+  sites.
+* **Settings**: more than eighty rows lead to one page that says that the system manages this, and a
+  typed passcode leads nowhere.
+* **Chatter, Dishy, Hopper** are invented, and some of their buttons lead nowhere: a new group, a call,
+  the address and the card at the checkout.
+* **An icon's "Edit Home Screen"** does nothing, and an app removed from the Home Screen can still be
+  opened by name.
+* Text is not selected, copied or pasted anywhere, and there is no second language.
+
 Tasks add what depends on the moment as faults: a notification banner (`screen_changes` with
 `banner_ms`: no gesture is made while it is up) and wrong autocorrections (`autocorrect`).
 
@@ -203,7 +261,7 @@ The runner-text mode is not covered by these tasks.
 Apps are JSON files in `apps/`, embedded with `include_str!`. The schema (screens, elements with
 relative frames, `column` layout, `scroll`, `for_each`, `when`/`enabled` conditions,
 `{state}` templates, effects such as `goto`, `toggle`, `append`, `alert`, `sheet` (a system
-process's sheet over the app), and `offers`, what iOS suggests above the keyboard: saved
+process's sheet over the app), `on_hold` and menus, `finds` for the system's search, and `offers`, what iOS suggests above the keyboard: saved
 passwords, passkeys, codes) is documented in `src/app.rs`; the expression language in `src/expr.rs`. Built in: `home` (SpringBoard),
 `settings` (Wi-Fi, Bluetooth, Dark Mode), `messages`, `acme` (login), `club` (one saved
 password), `forum` (two accounts), `ledger` (a passkey), `parcel` (a code from a message), `arcade`

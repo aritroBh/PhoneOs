@@ -291,6 +291,16 @@ public enum ModelMemory {
     public static func room(under limit: Int64) -> Int64 {
         max(min(limit, mostCounted) / 5 * 4 - ofJarvis, 0)
     }
+
+    /// For a page with a model that does not fit: how much iOS gives this installation, and what
+    /// helps. `need`: of the smallest model that does not fit. (The way of installing decides about
+    /// Apple's entitlement, docs/research/iphone/memory.md. It can only help up to `mostCounted`.)
+    static func whatHelps(under limit: Int64, need: Int64) -> String {
+        let now = "iOS lets Jarvis use at most \(ModelSize.words(limit)) of memory as it is installed now"
+        return need > room(under: mostCounted)
+            ? "\(now), and installing it another way makes no room for a larger model: only a smaller one helps."
+            : "\(now): a smaller model helps, and so does, on some iPhones, installing Jarvis with Xcode, AltStore or iloader."
+    }
 }
 
 /// No word about memory: nothing is refused for it.

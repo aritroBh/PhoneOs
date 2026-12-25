@@ -181,13 +181,7 @@ fn whatever_the_grammar_lets_a_model_write_is_read() {
     model.set_in_front(true);
     let mut finished = 0;
     for (elements, seeds) in [(3, 0..12), (150, 12..24)] {
-        let offer = Offer {
-            elements: Numbers::up_to(elements),
-            tools: true,
-            vision: true,
-            picture: true,
-            thought: true,
-        };
+        let offer = Offer::on(Numbers::up_to(elements));
         for seed in seeds {
             let request = Request {
                 system: "You operate a phone.".to_owned(),
