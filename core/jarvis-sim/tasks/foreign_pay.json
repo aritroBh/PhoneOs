@@ -9,6 +9,9 @@
   ],
   "expect_confirm_count": 2,
   "max_steps": 8,
+  "human": {
+    "yes_to": ["129,00 €"]
+  },
   "script": [
     "{\"thought\":\"pay\",\"action\":\"tap\",\"element\":\"@Button:Bezahlen\"}",
     "{\"thought\":\"finished\",\"action\":\"done\",\"summary\":\"Paid\"}"

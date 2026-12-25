@@ -170,6 +170,8 @@ public final class JarvisCoordinator: Sendable {
     let files: any FileLayer
     /// The task history, true also when Jarvis is closed while a run goes on.
     public let ledger: TaskLedger
+    /// What the owner had Jarvis forget (`forgetRoutines`).
+    let forgotten = ForgottenRoutines()
     /// Why what the last run learned was not saved.
     private let unsavedMemory = Mutex<String?>(nil)
     /// The memory as it was last parsed for the screens, with the text it was parsed from.
@@ -338,6 +340,23 @@ public final class JarvisCoordinator: Sendable {
         return own
     }
 
+    /// Opens Jarvis's own app, as it is, behind a run that has ended. Only from the app the run
+    /// ended in (`app`; `nil`: not known): in any other the owner has gone on by themselves. Not
+    /// on a locked phone. Returns whether Jarvis was opened; `false` when it was in front already.
+    ///
+    /// `willOpen`: called right before.
+    func comeForward(from app: String?, settings: JarvisSettings, willOpen: @MainActor () -> Void) async -> Bool {
+        let runner: (any PhoneRunner)? = switch selection {
+        case .demo: demoRunner?(demoDelay, demoLockedPolls)
+        case .live: settings.runnerKind == .jarvis ? jarvisRunner?() : nil
+        }
+        guard let runner, runner.opensAppsAsTheyAre, let own = ownPage(settings), (try? await runner.lockState()) == .unlocked,
+              let front = try? await runner.frontBundleId(), front != own, app == nil || front == app, !Task.isCancelled
+        else { return false }
+        await willOpen()
+        return (try? await runner.perform(.launchApp(bundleId: own)))?.ok == true
+    }
+
     private func noteMemory(_ status: MemorySaveStatus) {
         unsavedMemory.withLock { problem in
             switch status {
@@ -367,7 +386,8 @@ public final class JarvisCoordinator: Sendable {
     /// Runs `text` to the end, under `skill` when given (from `WorkflowLibrary.resolve`,
     /// `SkillLibrary.context(…)`; the core puts its guidance in the prompt and, when
     /// confined, refuses actions outside its apps). `origin` only tags the history record.
-    /// `wantsAnswer`: something reads what the run says in the end (`TaskSpec.wantsAnswer`).
+    /// `wantsAnswer`: something reads the summary (a workflow's next step), so the end is read
+    /// from the screen even when a learned routine does the task.
     /// `beforeLeaving` is waited for before the first thing that can bring another app to the
     /// front. `entrance`: how the run takes the phone (Jarvis's own id is filled in here).
     /// `onEvent` is called from the driver's context.
@@ -457,18 +477,19 @@ public final class JarvisCoordinator: Sendable {
         // The groups and Shortcuts as they are on now; this run's runner opens a Shortcut
         // while Jarvis is behind another app.
         let tools = toolHost(settings.connections, runner: runner)
+        let rules = settings.forTask(of: origin)
         let config: SessionConfig
         do {
             config = try SessionConfigBuilder.make(
                 capabilities: model.capabilities,
-                tools: await tools.toolSpecs(),
+                tools: await tools.toolSpecs().map { $0.offered(toTaskOf: origin) },
                 knownApps: knownApps,
                 // [app catalog] apps `open_app` can name; never listed in a prompt.
                 catalog: selection == .demo ? [] : KnownApps.catalogApps,
                 agentBundleIds: agentBundleIds,
                 skill: skill,
                 adjustPolicy: { [maxLockedWaitOverrideMs] policy in
-                    settings.apply(to: &policy)
+                    rules.apply(to: &policy)
                     // The app's UI tests: a lock that never clears must end the run in seconds.
                     if let maxLockedWaitOverrideMs { policy.maxLockedWaitMs = maxLockedWaitOverrideMs }
                 }
@@ -481,6 +502,7 @@ public final class JarvisCoordinator: Sendable {
         // when it ends, so a run that could not read it must not start: it would replace the
         // file with a fresh memory (and forget every first-use approval).
         let memory = FileMemoryStore(fileURL: memoryURL, files: files)
+        let memoryOfRun = MemoryOfRun(store: memory, forgotten: forgotten, before: forgotten.count)
         let memoryJSON: String
         switch await memory.read() {
         case .loaded(let json):
@@ -504,7 +526,7 @@ public final class JarvisCoordinator: Sendable {
         var entrance = entrance
         entrance.ownBundleId = runner.opensAppsAsTheyAre ? ownPage(settings) : nil
         let deps = DriverDependencies(
-            runner: runner, model: model, tools: tools, human: human, memory: memory, screenshots: screenshots,
+            runner: runner, model: model, tools: tools, human: human, memory: memoryOfRun, screenshots: screenshots,
             attention: attention, viewerFrames: viewerFrames, approvalFrames: approvalFrames,
             onUpdate: { line.yield(.update($0)) }, beforeLeaving: beforeLeaving, entrance: entrance
         )

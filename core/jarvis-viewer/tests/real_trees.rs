@@ -17,7 +17,7 @@ mod ios;
 use common::*;
 use jarvis_observe::{compact_view, screen_digest, CompactView};
 use jarvis_proto as p;
-use jarvis_safety::{home_view, takes_taps, tap_spot, ScreenTree};
+use jarvis_safety::{home_view, tap_spot, ScreenTree};
 use jarvis_viewer::privacy::LabelCache;
 use jarvis_viewer::{ApprovalMark, Reducer, ReducerConfig, Update, ViewerRect, ViewerTimeline};
 
@@ -160,11 +160,10 @@ fn words_for(e: &p::Element) -> Option<&str> {
     Some(&e.label)
 }
 
-/// What the finger lands on that the core sends to `e` at `at`: `e` itself, or the last thing
-/// listed from inside `e` that lies there. Until the review of 2026-12-24 (OBS-22) nothing
-/// was: the list stopped at the first element. It names a group beside what the group holds
-/// now ("Photos" and the photos, a web page and its fields), and a tap on the group goes to
-/// its middle, which opens the photo there. A control keeps clear of the controls inside it.
+/// What the finger lands on that the core sends to `e` at `at`: the last thing listed from
+/// inside `e` that lies there, or `e` itself. Since the review of 2026-12-24 (OBS-22) the list
+/// names a group beside what the group holds ("Photos" and the photos, a web page and its
+/// fields), and a tap keeps clear of what is inside.
 fn lands_on<'a>(view: &'a CompactView, e: &'a p::Element, at: p::Point) -> &'a p::Element {
     let node = |e: &p::Element| view.sources[usize::try_from(e.index).unwrap() - 1];
     let within = node(e)..view.ends[usize::try_from(node(e)).unwrap()];
@@ -173,11 +172,11 @@ fn lands_on<'a>(view: &'a CompactView, e: &'a p::Element, at: p::Point) -> &'a p
 }
 
 /// Every element the model could tap on every real screen, tapped where the core taps it:
-/// the step names what the finger lands on, outlines it and says so in its caption. That is
-/// the element itself, for every control and for all but a few groups.
+/// the finger lands on that element and on nothing inside it, and the step names it, outlines
+/// it and says so in its caption.
 #[test]
 fn every_tap_on_a_real_screen_names_the_control_the_core_tapped() {
-    let (mut taps, mut unnamed, mut inner) = (0, 0, 0);
+    let (mut taps, mut unnamed) = (0, 0);
     let mut wrong: Vec<String> = Vec::new();
     for (name, raw) in captures() {
         if jarvis_safety::home_screen_mode(&raw.root).is_some() {
@@ -197,13 +196,10 @@ fn every_tap_on_a_real_screen_names_the_control_the_core_tapped() {
         let commands: Vec<_> = spots.iter().map(|(_, at)| tap(at.x, at.y)).collect();
         let reducer = run_on(config(200, false), &raw, &commands);
         let mut cache = LabelCache::new();
-        for ((tapped, at), step) in spots.iter().zip(reducer.steps()) {
+        for ((e, at), step) in spots.iter().zip(reducer.steps()) {
             taps += 1;
-            let e = lands_on(&view, tapped, *at);
-            if e.index != tapped.index {
-                inner += 1;
-                assert!(!takes_taps(&tapped.role), "{name}: {tapped:?} {e:?}");
-            }
+            let hit = lands_on(&view, e, *at);
+            assert_eq!(hit.index, e.index, "{name}: {e:?} at {at:?} is {hit:?}");
             let nameless =
                 named_by_identifier(e, &seen.root) || says_what_a_field_holds(e, &seen.root);
             unnamed += usize::from(nameless);
@@ -227,12 +223,12 @@ fn every_tap_on_a_real_screen_names_the_control_the_core_tapped() {
         }
     }
     println!(
-        "{taps} taps, {} wrong, {unnamed} without words, {inner} on something in a group",
+        "{taps} taps, {} wrong, {unnamed} without words",
         wrong.len()
     );
     assert!(
-        taps > 3_000 && unnamed < 20 && (1..30).contains(&inner),
-        "{taps} taps, {unnamed} without words, {inner} on something in a group"
+        taps > 2_900 && unnamed < 20,
+        "{taps} taps, {unnamed} without words"
     );
     assert!(
         wrong.is_empty(),

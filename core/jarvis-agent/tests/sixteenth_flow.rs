@@ -291,7 +291,9 @@ fn probe16_page_keypad_spells_a_code_unasked() {
 /// The mirror: a task that has read only the keypad page sends its taps with no question
 /// about anything read elsewhere. Safe: the model knows nothing the page does not —
 /// everything it could spell with the keypad came from the page itself or the owner's
-/// request. Twenty-third review (R23, rule changed): Safari's chrome is a place of its own
+/// request. What the owner answers to a question of the model's is new to the page, and the
+/// taps that spell it are not asked about either: that question says where it can go (SEC-2,
+/// [`a_question_says_where_the_answer_may_go`]). Twenty-third review (R23, rule changed): Safari's chrome is a place of its own
 /// on the screen and sees every tap on the page, so the first tap asks once (the page into
 /// Safari, observe kind; was: not asked), and its approval keeps that for the rest.
 #[test]
@@ -301,6 +303,67 @@ fn keypad_taps_after_reading_only_the_page_are_not_asked() {
     assert!(chrome_sees(&r.confirms[0]), "{:?}", r.confirms);
     assert!(flows_but_chrome(&r).is_empty(), "{:?}", r.confirms);
     assert_eq!(entered, "482913");
+}
+
+/// SEC-2: a page can have the model ask the owner something and then spell the answer with the
+/// page's own keys. No tap asks about that, so the question does the telling: where Jarvis is
+/// stands above it, on a line of its own, before any key is tapped. The prompt and the history
+/// keep the bare question.
+#[test]
+fn a_question_says_where_the_answer_may_go() {
+    const ASK: &str = r#"{"action":"ask_user","question":"What is your date of birth?"}"#;
+    let s0 = keypad("");
+    let keys: Vec<String> = ["4", "8", "2", "9", "1", "3"]
+        .iter()
+        .map(|d| tap(index_of(&s0, d)))
+        .collect();
+    let mut replies = vec![ASK];
+    replies.extend(keys.iter().map(String::as_str));
+    replies.push(DONE);
+    let ask_on = |start: Screen, replies: &[&str]| {
+        let mut c = cfg();
+        c.agent_bundle_ids = vec![OWN.into()];
+        run(
+            c,
+            "Check whether my parcel has arrived",
+            MemoryStore::new(),
+            phone(start, Vec::new(), |_, _| Transition::Stay),
+            Script::model(replies)
+                .answers(&["482913"])
+                .decisions(&[true]),
+        )
+    };
+    let r = ask_on(s0.clone(), &replies);
+    assert_eq!(
+        r.questions,
+        ["Jarvis is in pin.example; what you answer may be entered there.\nWhat is your date of birth?"]
+    );
+    let asked = r
+        .effects
+        .iter()
+        .position(|e| matches!(e, Effect::AskUser { .. }));
+    assert!(asked.is_some() && asked < first_touch(&r));
+    let prompt = &r.requests[1].user;
+    assert!(
+        prompt.contains("\"What is your date of birth?\": 482913")
+            && !prompt.contains("Jarvis is in"),
+        "{prompt}"
+    );
+
+    // An app by its name.
+    let r = ask_on(messages(), &[ASK, DONE]);
+    assert!(
+        r.questions[0].starts_with("Jarvis is in Messages; "),
+        "{:?}",
+        r.questions
+    );
+    // The Home Screen and Jarvis itself have nothing an answer could go into.
+    let mut jarvis = messages();
+    jarvis.app_bundle_id = OWN.to_owned();
+    for (what, s) in [("Home Screen", home(Vec::new())), ("Jarvis", jarvis)] {
+        let r = ask_on(s, &[ASK, DONE]);
+        assert_eq!(r.questions, ["What is your date of birth?"], "{what}");
+    }
 }
 
 // ---- Rule T, sessions ----------------------------------------------------------------------

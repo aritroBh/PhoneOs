@@ -249,11 +249,10 @@ public final class WorkflowRunner {
                 let tag = WorkflowRunTag(runId: slot.runId, workflowId: slot.workflowId, name: slot.name,
                                          step: progress?.current ?? 0)
                 let began = clock.nowMs()
-                // A condition on what the task says is about today, not about the day it was
-                // learned: then the last words are asked for anew. (Asked in vain costs a moment.)
+                // Not known: then the end is read, which costs one model call at most.
                 let wantsAnswer = (try? run.answerNeeded()) ?? true
-                let ended = await center.run(text, skill: skill, origin: .workflow(tag), unasked: unasked, onScreen: onScreen,
-                                             wantsAnswer: wantsAnswer)
+                let ended = await center.run(text, skill: skill, origin: .workflow(tag), wantsAnswer: wantsAnswer,
+                                             unasked: unasked, onScreen: onScreen)
                 switch ended {
                 case .failure(let refusal):
                     markCurrent(.failed)
@@ -374,6 +373,7 @@ public final class WorkflowRunner {
             try? library.recordRun(id: slot.workflowId, outcome: outcome)
             ledger.close(record)
         }.value
+        await center.beforeEnding?(.workflow(slot, outcome))
         task = nil
         center.endWorkflow(slot, outcome: outcome)
         changed()

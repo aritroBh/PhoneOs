@@ -35,6 +35,17 @@ public enum TaskOrigin: Sendable, Equatable {
     public var isRemote: Bool { remoteTaskId != nil }
     public var isVoice: Bool { self == .voice }
 
+    /// Whether such a task runs on the owner's own words (the core's
+    /// `TaskOrigin::is_owner_words`): typed or confirmed by touch here, or written by them as a
+    /// workflow's step. Nobody can tell from a voice, or from a paired device, that it is the
+    /// owner. A full match, so that a new origin has to choose.
+    public var isOwnersWords: Bool {
+        switch self {
+        case .owner, .workflow: true
+        case .remote, .voice: false
+        }
+    }
+
     public var workflow: WorkflowRunTag? {
         if case .workflow(let tag) = self { return tag }
         return nil
@@ -78,14 +89,14 @@ public final class TaskCenter {
         /// events with it); nil for every other start. Only a start with it is the voice
         /// task.
         public let voiceRequest: UInt64?
+        /// Something reads the session's summary: the next step of its workflow
+        /// (`JarvisWorkflowRun.answerNeeded`).
+        public var wantsAnswer = false
         /// What began it when no touch did.
         public let unasked: UnaskedRun?
         /// It means the app in front as it is ("save this page"): Jarvis does not come to the
         /// front first.
         public let onScreen: Bool
-        /// Something reads what it says in the end (a workflow's next step): the words have to come
-        /// from this run, also when Jarvis has learned the task (`TaskSpec.wantsAnswer`).
-        public let wantsAnswer: Bool
 
         /// Whether it begins on Jarvis's own page. A run that a paired device or a workflow asked
         /// for does not mean what happens to be on the screen, unless the step says so. A typed or
@@ -191,6 +202,19 @@ public final class TaskCenter {
     /// the phone, right before it looks at the screen: tells the owner and returns when they had
     /// the time to stop it (`Entrance.tellFirst`). `nil`: nobody is told, and nothing waits.
     var tellFirst: (@MainActor @Sendable (UnaskedRun) async -> Told)?
+    /// Called right before a run opens Jarvis's own app (`Entrance.opensItself`).
+    var opensItself: (@MainActor @Sendable () async -> Void)?
+
+    /// A run that is over, before anybody has been told.
+    enum Ending: Sendable {
+        /// A task that is not a workflow's.
+        case task(Session, TaskRunOutcome)
+        case workflow(WorkflowSlot, WorkflowOutcome)
+    }
+
+    /// Waited for before the end of a run is announced, while it still counts as running
+    /// (`BackgroundRunning` sets it): Jarvis's own page can come to the front with the result.
+    var beforeEnding: (@MainActor @Sendable (Ending) async -> Void)?
     private var observers: [UUID: @MainActor (Event) -> Void] = [:]
     private var observerOrder: [UUID] = []
 
@@ -274,15 +298,14 @@ public final class TaskCenter {
     /// `.sessionFinished` went to every observer. `voiceRequest`: voice's id for its request
     /// when voice asks (kept on the session). `unasked`: what began it when no touch on this
     /// phone did. It has no default: whoever forgets it would start a run as the owner's own tap.
-    /// `onScreen`: it means the app in front (`Session.onScreen`). `wantsAnswer`: something reads
-    /// what it says in the end (`Session.wantsAnswer`).
+    /// `onScreen`: it means the app in front (`Session.onScreen`). `wantsAnswer`: see `Session`.
     ///
     /// When something the task needs is missing, the observers get `.sessionRefused` in place of
     /// every other event, and the returned task ends with `.notStarted` and the sentence that
     /// says what it is. The session holds its slot while Jarvis looks (a second start is
     /// refused as busy).
     public func start(_ text: String, skill: SkillContext? = nil, origin: TaskOrigin = .owner,
-                      voiceRequest: UInt64? = nil, unasked: UnaskedRun?, onScreen: Bool = false, wantsAnswer: Bool = false)
+                      voiceRequest: UInt64? = nil, wantsAnswer: Bool = false, unasked: UnaskedRun?, onScreen: Bool = false)
         -> Result<Task<TaskRunOutcome, Never>, Refusal> {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // One rule for whoever asks, the one a paired device's text has: something visible, and
@@ -299,7 +322,7 @@ public final class TaskCenter {
         }
         if missing == nil, let why = modelProblem() { return .failure(.modelUnavailable(why)) }
         let current = Session(id: UUID(), text: trimmed, skill: skill, origin: origin, voiceRequest: voiceRequest,
-                              unasked: unasked, onScreen: onScreen, wantsAnswer: wantsAnswer)
+                              wantsAnswer: wantsAnswer, unasked: unasked, onScreen: onScreen)
         session = current
         let task: Task<TaskRunOutcome, Never>
         if let missing {
@@ -337,13 +360,15 @@ public final class TaskCenter {
         let attention = attention
         let settings = settings()
         let beforeLeaving = beforeLeaving
-        let entrance = Entrance(unasked: current.unasked, startsOnOwnPage: current.startsOnOwnPage, tellFirst: tellFirst)
+        let entrance = Entrance(unasked: current.unasked, startsOnOwnPage: current.startsOnOwnPage, tellFirst: tellFirst,
+                                opensItself: opensItself)
         return Task { @MainActor [weak self] () -> TaskRunOutcome in
             let outcome = await coordinator.run(task: current.text, settings: settings, skill: current.skill, origin: current.origin,
-                                                wantsAnswer: current.wantsAnswer, human: broker, attention: attention, beforeLeaving: beforeLeaving,
-                                                entrance: entrance) { _ = sink.yield($0) }
+                                                wantsAnswer: current.wantsAnswer, human: broker, attention: attention,
+                                                beforeLeaving: beforeLeaving, entrance: entrance) { _ = sink.yield($0) }
             sink.finish()
             await consumer.value
+            if current.origin.workflow == nil { await self?.beforeEnding?(.task(current, outcome)) }
             self?.sessionEnded(current, outcome)
             return outcome
         }
@@ -351,9 +376,9 @@ public final class TaskCenter {
 
     /// Runs a session to the end (a workflow step). Cancelling the calling task stops the
     /// session.
-    public func run(_ text: String, skill: SkillContext?, origin: TaskOrigin, unasked: UnaskedRun?,
-                    onScreen: Bool = false, wantsAnswer: Bool = false) async -> Result<TaskRunOutcome, Refusal> {
-        switch start(text, skill: skill, origin: origin, unasked: unasked, onScreen: onScreen, wantsAnswer: wantsAnswer) {
+    public func run(_ text: String, skill: SkillContext?, origin: TaskOrigin, wantsAnswer: Bool = false, unasked: UnaskedRun?,
+                    onScreen: Bool = false) async -> Result<TaskRunOutcome, Refusal> {
+        switch start(text, skill: skill, origin: origin, wantsAnswer: wantsAnswer, unasked: unasked, onScreen: onScreen) {
         case .failure(let refusal):
             return .failure(refusal)
         case .success(let task):

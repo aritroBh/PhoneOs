@@ -703,10 +703,12 @@ pub(crate) enum State {
     },
     /// `Effect::AskUser` is outstanding.
     AwaitingAnswer {
-        /// The question as the owner sees it.
+        /// The question alone, as the history and the prompt keep it.
         question: String,
         /// History description of the question.
         described: String,
+        /// The place said before it (`Session::question_place`).
+        place: Option<String>,
     },
     /// `Effect::AwaitUnlock` is outstanding: the phone is locked.
     AwaitingUnlock {

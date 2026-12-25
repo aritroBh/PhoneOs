@@ -222,24 +222,31 @@ final class WorkflowRemoteUITests: QATestCase {
         XCTAssertTrue(tab("Skills", in: app).isHittable, "the tabs are still covered")
     }
 
-    /// Away mode is on and a schedule starts a workflow: its run view takes the place of the
-    /// black screen, and Away mode does not come back when it is left.
+    /// Away mode is on and a schedule starts a workflow: afterwards the screen is black again, and
+    /// the outcome is there for whoever leaves Away mode. (Until GAP-6 the first run ended Away mode:
+    /// its result stayed lit, and the phone locked itself.)
     @MainActor
-    func testWorkflowInAwayModeTakesItsPlace() {
+    func testWorkflowInAwayModeLeavesItDark() {
         let app = launch(["-jarvis-playground", "-jarvis-reset", "-jarvis-seed-scheduled-workflow", "-jarvis-workflow-when", "away"])
         tab("Ask", in: app).tap()
         require(app.buttons["ask.away"], "the Away button on Ask", in: app)
         app.buttons["ask.away"].tap()
         require(app.buttons["away.acknowledge"], "the explanation of Away mode", in: app)
         app.buttons["away.acknowledge"].tap()
+        // The workflow starts a second later and only shows a note.
+        RunLoop.current.run(until: Date().addingTimeInterval(4))
+        let screen = app.descendants(matching: .any)["away.screen"].firstMatch
+        require(screen, "the black screen after the workflow", in: app)
+        XCTAssertFalse(app.buttons["workflow.run.done"].exists, "the outcome lights up a dark room")
 
+        screen.press(forDuration: 2.5)
+        XCTAssertTrue(screen.waitForNonExistence(timeout: 5), "touch and hold did not leave Away mode")
         let done = app.buttons["workflow.run.done"]
-        require(done, "the workflow's outcome in place of the black screen", timeout: 30, in: app)
+        require(done, "the workflow's outcome once Away mode was left", in: app)
         XCTAssertEqual(app.staticTexts["workflow.run.title"].label, "Morning note")
-        XCTAssertFalse(app.descendants(matching: .any)["away.screen"].firstMatch.exists, "the black screen is still there")
         done.tap()
         require(app.textFields["ask.composer"], "Ask after the workflow's view was left", in: app)
-        XCTAssertFalse(app.descendants(matching: .any)["away.screen"].firstMatch.exists, "Away mode came back")
+        XCTAssertFalse(screen.exists, "Away mode came back")
         XCTAssertTrue(tab("Skills", in: app).isHittable, "the tabs are still covered")
     }
 

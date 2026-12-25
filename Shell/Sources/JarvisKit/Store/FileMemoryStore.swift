@@ -71,6 +71,24 @@ public final class FileMemoryStore: MemoryPersisting {
         try await onQueue { try self.saveSync(memoryJSON) }
     }
 
+    /// Writes what `make` returns when its turn comes, after everything asked for before.
+    func save(_ make: @escaping @Sendable () throws -> String) async throws {
+        try await onQueue { try self.saveSync(try make()) }
+    }
+
+    /// Changes the saved memory in one go: nothing is saved between the reading and the writing.
+    /// `change` gets the saved text (`""` when there is none) and returns the new one, or `nil`
+    /// to leave the file as it is. Whether something was written. Throws when the file cannot
+    /// be read: what is in it is never written over unseen.
+    @discardableResult
+    func change(_ change: @escaping @Sendable (String) throws -> String?) async throws -> Bool {
+        try await onQueue {
+            guard let changed = try change(try self.loadSync()) else { return false }
+            try self.saveSync(changed)
+            return true
+        }
+    }
+
     /// Renames the current file aside (if any) and returns the quarantine file's URL.
     @discardableResult
     public func quarantine() async throws -> URL? {

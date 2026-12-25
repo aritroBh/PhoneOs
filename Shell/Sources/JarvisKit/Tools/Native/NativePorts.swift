@@ -316,6 +316,10 @@ public protocol LinkOpener: Sendable {
 }
 
 /// Everything the native tools reach, together.
+///
+/// A call that is under way cannot be taken back, and reading can take iOS a while. So a tool
+/// looks right before each call that changes something whether its task was stopped meanwhile
+/// (Stop, the lock, the time limit: `Task.checkCancellation`).
 public struct NativePorts: Sendable {
     public var permissions: any PermissionPort
     public var calendar: any CalendarPort

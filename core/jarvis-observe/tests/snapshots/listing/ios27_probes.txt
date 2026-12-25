@@ -1,6 +1,6 @@
 == p6a-safari-page-01-page-tree
 App: Safari (com.apple.mobilesafari)
-[1] Other "Probe3 web" @ 0,62 440x796
+[1] Other "Probe3 web" @ 0,62 440x796 tap 220,593
 [2] StaticText "Web probe" @ 10,72 111x27
 [3] Button "Probe tap target" @ 10,107 152x29
 [4] StaticText "taps:0" @ 166,111 46x21

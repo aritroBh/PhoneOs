@@ -142,8 +142,8 @@ use jarvis_proto::{
     render_rows, Action, Answerer, AppInfo, BarNode, CompactScreen, ConfirmRequest, ConfirmStage,
     ConfirmTarget, Effect, Element, Event, ImageRef, Key, ModelRequest, Observation, Outcome,
     OutcomeStatus, Point, Progress, QuestionRow, QuestionRowKind, RawInput, RawNode, RequestKind,
-    RiskCategory, RunnerCommand, SessionConfig, Size, TaskSpec, TimedEvent, ToolCall, ToolResult,
-    ToolSpec,
+    RiskCategory, Role, RunnerCommand, SessionConfig, Size, TaskSpec, TimedEvent, ToolCall,
+    ToolResult, ToolSpec,
 };
 use jarvis_safety::gestures::denormalize;
 use jarvis_safety::{
@@ -547,6 +547,9 @@ enum Reject {
     NotDone(String),
     /// The action targets a deny-listed app.
     AppDenied(String),
+    /// The action goes where this session may not go: out of the apps the skill keeps to, or
+    /// into an app, a site or a tool the owner has not approved and will not be asked about.
+    OutOfReach(String),
     /// The action targets an app the owner declined in this session: finish `Blocked`.
     Blocked(String),
 }
@@ -594,6 +597,11 @@ pub struct Session {
     /// The model was told that the question it gave back as its summary is no answer.
     echo_told: bool,
     stuck_hinted: bool,
+    /// The alert the task began with, if any, is still the one that is open: every step that
+    /// touches the phone was chosen with an alert in front. It is not Jarvis's to finish.
+    alert_before: bool,
+    /// A `done` was refused because of an open alert ([`Session::unfinished_alert`]).
+    alert_told: bool,
     vision_hash: Option<u64>,
     last_request_vision: bool,
     parse_retries: u32,
@@ -936,6 +944,8 @@ impl Session {
             read: BTreeMap::new(),
             echo_told: false,
             stuck_hinted: false,
+            alert_before: true,
+            alert_told: false,
             vision_hash: None,
             last_request_vision: false,
             parse_retries: 0,
@@ -1300,7 +1310,8 @@ impl Session {
             State::AwaitingAnswer {
                 question,
                 described,
-            } => self.on_answer(now, question, described, event, state_name),
+                place,
+            } => self.on_answer(now, (question, described, place), event, state_name),
             State::AwaitingUnlock { resume, late } => {
                 self.on_locked(now, resume, late, event, state_name)
             }
@@ -1548,6 +1559,7 @@ impl Session {
             described,
             Source::Model,
             &prompt::no_such_row(number),
+            "",
         )
     }
 
@@ -2031,6 +2043,11 @@ impl Session {
                     prompt::RESULT_DECLINED_AGAIN
                 } else if stage == Stage::Return {
                     prompt::RESULT_RETURN_DECLINED
+                } else if matches!(
+                    request.category,
+                    RiskCategory::None | RiskCategory::FirstUse
+                ) {
+                    prompt::RESULT_STEP_DECLINED
                 } else {
                     prompt::RESULT_DECLINED
                 }
@@ -2047,8 +2064,7 @@ impl Session {
     fn on_answer(
         &mut self,
         now: u64,
-        question: String,
-        described: String,
+        (question, described, place): (String, String, Option<String>),
         event: Event,
         state: &str,
     ) -> Out {
@@ -2061,10 +2077,11 @@ impl Session {
                 let summary = format!("{problem} {ANSWERS_DO_NOT_FIT}");
                 return self.finish(now, OutcomeStatus::Failed, &summary);
             }
-            let again = format!("{problem} {question}");
+            let again = asked_in(place.as_deref(), &format!("{problem} {question}"));
             self.state = State::AwaitingAnswer {
                 question,
                 described,
+                place,
             };
             return Out::ask_user(again);
         }
@@ -2225,6 +2242,7 @@ impl Session {
             State::AwaitingAnswer {
                 question,
                 described,
+                ..
             } => (
                 Resume::Decide,
                 Some(Late::Answer {
@@ -3603,7 +3621,7 @@ impl Session {
             view.suggestions.clear();
         } else if self.sheet.is_none() && !is_unidentified_app(&obs.screen.app_bundle_id) {
             let app = obs.screen.app_bundle_id.trim().to_owned();
-            let name = obs.screen.app_name.as_deref().map(|n| clean(n, 60));
+            let name = obs.screen.app_name.as_deref().map(signin::place_text);
             self.front = (app, name.unwrap_or_default());
         }
         let around = Arc::new(routine::around(&mut view, &self.places));
@@ -4244,7 +4262,17 @@ impl Session {
                 // The session does not judge whether a summary is true. It only refuses to
                 // call it a success while something speaks against it (`crate::evidence`).
                 let said = clean(s, 120);
-                return match self.evidence.doubt() {
+                let doubt = self.evidence.doubt();
+                // Only while there is a step left to say it again.
+                if doubt.is_none() && self.budget.check(now) == BudgetVerdict::Ok {
+                    if let Some(result) = self.unfinished_alert() {
+                        let described = describe(&action, &self.current.safe);
+                        self.history.push(described, result, false);
+                        self.log_step(&action, false);
+                        return self.decide(now);
+                    }
+                }
+                return match doubt {
                     None => self.finish(now, OutcomeStatus::Success, s),
                     Some(Doubt::Declined(what)) => self.finish(
                         now,
@@ -4272,6 +4300,9 @@ impl Session {
                 return self.finish(now, OutcomeStatus::Failed, s);
             }
             _ => {}
+        }
+        if action.is_ui() && !matches!(action, Action::Wait { .. }) {
+            self.alert_before &= self.alert_open();
         }
         if let Some(stop) = self.round_check(now, &action, source) {
             return stop;
@@ -4400,24 +4431,27 @@ impl Session {
                     let before = self.current.safe.clone();
                     self.next_round(step, &described, before, action);
                 }
-                self.state = State::AwaitingAnswer {
-                    question: question.clone(),
-                    described,
+                let place = match action {
+                    Action::AskUser { .. } => self.question_place(),
+                    // Jarvis's own ("Which app do you mean?").
+                    _ => None,
                 };
-                Out::ask_user(question)
+                let shown = asked_in(place.as_deref(), &question);
+                self.state = State::AwaitingAnswer {
+                    question,
+                    described,
+                    place,
+                };
+                Out::ask_user(shown)
             }
             Ok(Prepared::Look) => self.look_now(now, action),
             Ok(Prepared::Secret { element }) => self.enter_secret(now, element, action, source),
             Ok(Prepared::Owner(step)) => self.leave_to_owner(now, &step),
             Err(Reject::AppDenied(msg)) => {
-                self.app_denials = self.app_denials.saturating_add(1);
-                if self.app_denials >= MAX_APP_DENIALS {
-                    let summary = format!("Blocked: {msg}.");
-                    return self.finish(now, OutcomeStatus::Blocked, &summary);
-                }
-                let result = format!("failed: {}", clean(&format!("not allowed: {msg}"), 200));
-                self.reject(now, action, source, &result)
+                self.refuse_app(now, action, source, &msg, prompt::DENIED_APP)
             }
+            // Other apps are still open: nothing to give up for.
+            Err(Reject::OutOfReach(msg)) => self.refuse_app(now, action, source, &msg, ""),
             Err(Reject::Failed(msg)) => {
                 let result = format!("failed: {}", clean(&msg, 200));
                 self.reject(now, action, source, &result)
@@ -4432,6 +4466,57 @@ impl Session {
                 self.finish(now, OutcomeStatus::Blocked, &summary)
             }
         }
+    }
+
+    /// An action in an app it may not act in (`msg`: why, for the owner too; `advice`: what
+    /// only the model is told). The second one ends the task.
+    fn refuse_app(
+        &mut self,
+        now: u64,
+        action: &Action,
+        source: Source,
+        msg: &str,
+        advice: &str,
+    ) -> Out {
+        self.app_denials = self.app_denials.saturating_add(1);
+        if self.app_denials >= MAX_APP_DENIALS {
+            return self.finish(now, OutcomeStatus::Blocked, &format!("Blocked: {msg}."));
+        }
+        let result = format!("failed: {}", clean(&format!("not allowed: {msg}"), 200));
+        let described = describe(action, &self.current.safe);
+        self.rejected(now, action, described, source, &result, advice)
+    }
+
+    /// Whether an alert or the sheet of a question is open (the list then shows nothing else).
+    /// iOS asks "Delete Contact?" in a sheet with a name; share sheets, pickers and pages that
+    /// come up as a sheet have none.
+    fn alert_open(&self) -> bool {
+        self.current
+            .nodes
+            .iter()
+            .any(|n| n.role == Role::Alert || (n.role == Role::Sheet && n.label.is_some()))
+    }
+
+    /// What to say to a `done` while an alert is open that a step of this task brought up: the
+    /// step is probably not finished ("Delete Note?"). Once in a task; the next `done` counts.
+    fn unfinished_alert(&mut self) -> Option<String> {
+        // A notice with nothing but OK asks nothing, and a question of iOS itself ("Allow
+        // notifications?") is the owner's to answer.
+        let buttons = |e: &&Element| e.role == Role::Button && e.enabled;
+        let asks = self.here != FlowContext::SystemAlert
+            && self.current.safe.elements.iter().filter(buttons).count() > 1;
+        if self.alert_told || self.alert_before || !asks || !self.alert_open() {
+            return None;
+        }
+        self.alert_told = true;
+        let title = self
+            .current
+            .safe
+            .elements
+            .iter()
+            .find(|e| e.role == Role::StaticText && !e.label.trim().is_empty())
+            .map(|e| clean(&e.label, 60));
+        Some(prompt::alert_open(title.as_deref()))
     }
 
     /// A model-chosen `look` that may be taken (no flow question, or its question approved):
@@ -4505,6 +4590,11 @@ impl Session {
 
     /// Whether the owner approved `first` (in memory or in this session), or it is acting in
     /// the agent's own app.
+    ///
+    /// SEC-15: a tool the owner approved in an earlier task is approved for their own tasks
+    /// only. A call of it need not hold a word that would show whose request it is (a Shortcut
+    /// without text), so in a task the microphone heard or a device sent nothing else would
+    /// ask. The yes given in such a task covers it (`task_uses`).
     fn use_approved(&self, first: &FirstUse) -> bool {
         // Front app: no approval ever covers an app the runner cannot identify, nor a site
         // Jarvis cannot read.
@@ -4514,7 +4604,9 @@ impl Session {
         let remembered = match first {
             FirstUse::App(app) => self.memory.is_app_approved(app) || self.is_agent_app(app),
             FirstUse::Site(host) => self.memory.is_site_approved(host),
-            FirstUse::Tool(name) => self.memory.is_tool_approved(name),
+            FirstUse::Tool(name) => {
+                self.task.origin.is_owner_words() && self.memory.is_tool_approved(name)
+            }
             FirstUse::UnreadableSite => false,
         };
         remembered || self.approved_uses.contains(first) || self.task_uses.contains(first)
@@ -4596,10 +4688,11 @@ impl Session {
     /// failure, decide again on the same screen.
     fn reject(&mut self, now: u64, action: &Action, source: Source, result: &str) -> Out {
         let described = describe(action, &self.current.safe);
-        self.rejected(now, action, described, source, result)
+        self.rejected(now, action, described, source, result, "")
     }
 
-    /// [`Self::reject`] with the action already put into words.
+    /// [`Self::reject`] with the action already put into words. `advice`: what only the model
+    /// is told; the result alone can end up in the closing words the owner reads.
     fn rejected(
         &mut self,
         now: u64,
@@ -4607,12 +4700,15 @@ impl Session {
         described: String,
         source: Source,
         result: &str,
+        advice: &str,
     ) -> Out {
-        let result = result.to_owned();
         self.evidence
-            .failed(format!("{described} -> {}", clean(&result, 120)));
-        self.history
-            .push(described, result, source == Source::Replay);
+            .failed(format!("{described} -> {}", clean(result, 120)));
+        self.history.push(
+            described,
+            format!("{result}{advice}"),
+            source == Source::Replay,
+        );
         self.budget.record_failure();
         self.recorder.step_refused();
         self.log_step(action, false);
@@ -4920,7 +5016,7 @@ impl Session {
         if let Verdict::Deny(reason) =
             check_confinement(self.config.skill.as_ref(), &normalized, screen, tool)
         {
-            return Err(Reject::AppDenied(reason));
+            return Err(Reject::OutOfReach(reason));
         }
         // 1c. Signing in (the `signin` module): text for a field Jarvis does not type into, a
         //     choice that is the owner's, a control whose sheet they closed.
@@ -4964,7 +5060,18 @@ impl Session {
         //    is at least `Unverified` (asks), with a warning in its summary.
         let mut decision = self.gate_decision(&executed, &gate, tool);
         if let Decision::Deny(reason) = &decision {
-            return Err(Reject::Failed(format!("not allowed: {reason}")));
+            let field = |e: &Element| e.role.is_text_input() && e.enabled;
+            let advice = match &executed {
+                Action::Type { .. } if reason.contains(NOT_TEXT_INPUT) => {
+                    if screen.elements.iter().any(field) {
+                        prompt::FIELD_IS_LISTED
+                    } else {
+                        prompt::TAP_FOR_A_FIELD
+                    }
+                }
+                _ => "",
+            };
+            return Err(Reject::Failed(format!("not allowed: {reason}{advice}")));
         }
         // The owner's yes to a sign-in covers the same suggestion in the same place for this
         // task, and the button that sends the form iOS then filled in; nothing else, and
@@ -5130,7 +5237,7 @@ impl Session {
             unknown_launch.filter(|(_, always)| *always || policy.first_use_approval)
         {
             if policy.denies_category(RiskCategory::FirstUse) {
-                return Err(Reject::AppDenied(format!(
+                return Err(Reject::OutOfReach(format!(
                     "{what} on {} is not a known app, and new apps are not allowed",
                     launcher_name(&screen.app_bundle_id)
                 )));
@@ -5159,7 +5266,7 @@ impl Session {
             first_use(policy, &executed, screen, tool).filter(|f| !self.use_approved(f))
         {
             if policy.denies_category(RiskCategory::FirstUse) {
-                return Err(Reject::AppDenied(match &first {
+                return Err(Reject::OutOfReach(match &first {
                     FirstUse::App(app) => {
                         format!("{} has not been approved for Jarvis", clean(app, 80))
                     }
@@ -5494,6 +5601,20 @@ impl Session {
             .places
             .destinations(gate, &self.current.screen, Some(&self.tree()));
         self.flow_name(places.first().unwrap_or(&self.here))
+    }
+
+    /// Where Jarvis is while the model asks the owner something, for the line above the question
+    /// (SEC-2): what is on the screen can have put the question there, and the answer can go
+    /// back to it by taps, about which nothing asks. The page in front, else the app; `None` on
+    /// the Home Screen and in Jarvis itself.
+    fn question_place(&self) -> Option<String> {
+        if self.own_hidden || self.is_agent_app(&self.current.screen.app_bundle_id) {
+            return None;
+        }
+        match self.places.embedded().unwrap_or(&self.here) {
+            FlowContext::App(b) if is_springboard(b) => None,
+            place => Some(signin::place_text(&self.flow_name(place))),
+        }
     }
 
     /// How a question names `context` (an app by its display name; eighteenth review: an
@@ -6491,6 +6612,12 @@ impl Session {
     /// reviews), naming the target and what covers it from the prompt-safe screen: another
     /// listed element, a bar, the keyboard, or an unlisted node by its label.
     fn covered_message(&self, c: Covered) -> String {
+        if c.by == CoveredBy::OutOfView {
+            return format!(
+                "not done: {} is covered by the edge of its list: a tap there would land beside the list, so nothing was sent; scroll first",
+                self.element_name(c.target)
+            );
+        }
         format!(
             "not done: {} is covered by {}: a tap there could land on it instead, so nothing was sent; choose another control or scroll first",
             self.element_name(c.target),
@@ -6518,6 +6645,7 @@ impl Session {
         match by {
             CoveredBy::Control(i) => self.element_name(i),
             CoveredBy::Bar(bar) => bar.name().to_owned(),
+            CoveredBy::OutOfView => "the edge of its list".to_owned(),
             CoveredBy::Keyboard => "the keyboard".to_owned(),
             CoveredBy::Inner(n) => match self.node_label(n) {
                 Some(l) => format!("a control inside it labelled \"{l}\""),
@@ -6701,6 +6829,7 @@ impl Session {
         let is = &self.current.safe;
         let change = describe_change(&pending.action, &pending.before_safe, is);
         let mut remark = String::new();
+        let unsent = pending.note.is_none() && left_unsent(&pending.action, &change);
         let here = place(is);
         if here != place(&pending.before_safe) && !is_launcher(&is.app_bundle_id) {
             if let Some(last) = self.read.get(&here) {
@@ -6713,6 +6842,7 @@ impl Session {
         }
         remark.push_str(&self.went_round(&pending));
         self.record_success(&pending, prompt::RESULT_OK, Some(change), remark);
+        self.history.mark_unsent(unsent);
         if pending.unseen && !(is_return && changed) {
             let what = clean(&pending.described, 120);
             self.evidence.unchecked(&what, self.current.screen.clone());
@@ -6936,6 +7066,7 @@ impl Session {
             result: result.to_owned(),
             change,
             remark,
+            unsent: false,
             replayed: pending.source == Source::Replay,
         });
         if weight != Weight::Nothing {
@@ -7074,6 +7205,17 @@ impl Session {
             locked_ms: self.locked_total_ms,
         };
         self.memory.log.push(entry);
+    }
+}
+
+/// A question as the owner sees it: `place` ([`Session::question_place`]) on a line of its own
+/// before the model's text, so that no length of that text moves it out of sight.
+fn asked_in(place: Option<&str>, question: &str) -> String {
+    match place {
+        Some(p) => {
+            format!("Jarvis is in {p}; what you answer may be entered there.\n{question}")
+        }
+        None => question.to_owned(),
     }
 }
 
@@ -7442,6 +7584,19 @@ fn next_repair(
 fn app_display_name(label: &str) -> String {
     let head = label.split(',').next().unwrap_or(label).trim();
     clean(if head.is_empty() { label } else { head }, 40)
+}
+
+/// Words of `jarvis_safety::ActionError::NotTextInput`.
+const NOT_TEXT_INPUT: &str = "not a text input";
+
+/// Whether a step typed a text that waits to be sent or submitted: without Return, and with
+/// the text a button came up (Send). `change`: what the step changed (`crate::changes`). A
+/// note keeps what is typed, and a search shows its results while one types: nothing waits
+/// there.
+fn left_unsent(action: &Action, change: &str) -> bool {
+    matches!(action, Action::Type { text, submit: false, .. } if !text.trim().is_empty())
+        && change.starts_with("field now \"")
+        && change.contains("; new Button ")
 }
 
 /// The refusal for a home-screen tap on a denied app's icon, result or widget, naming the

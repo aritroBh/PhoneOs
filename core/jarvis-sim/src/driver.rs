@@ -271,7 +271,11 @@ pub fn run_with(
             effect,
             Effect::Finished(_) | Effect::AwaitUnlock { .. } | Effect::AwaitOwner { .. }
         );
-        if interrupts && phone.lock_at_effect(i) {
+        let risk = match &effect {
+            Effect::Confirm(request) if !request.flow_only => Some(request.category),
+            _ => None,
+        };
+        if interrupts && phone.lock_at_effect(i, risk) {
             // The lock notification arrives while this effect is pending: the shell
             // abandons it and tells the session.
             report.steps.push(TranscriptStep {
