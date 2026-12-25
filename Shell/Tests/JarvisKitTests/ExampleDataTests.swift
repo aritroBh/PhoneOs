@@ -93,7 +93,8 @@ struct ExampleDataTests {
             return
         }
         #expect(result.outcome.status == .success, "\(result.outcome.summary)")
-        #expect(owner.questions == ["Which network should be off tonight?"])
+        // Before SEC-2 without the line that says where Jarvis is.
+        #expect(owner.questions == ["Jarvis is in Demo Settings; what you answer may be entered there.\nWhich network should be off tonight?"])
         #expect(result.outcome.summary == "Wi-Fi is off")
     }
 
