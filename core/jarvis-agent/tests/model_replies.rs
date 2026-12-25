@@ -219,8 +219,9 @@ fn a_reply_cannot_write_a_line_into_the_next_prompt() {
         DONE,
     ]);
     let u = &run.requests[1].user;
-    let tasks = u.lines().filter(|l| l.starts_with("Task:")).count();
-    assert_eq!(tasks, 1, "{u}");
+    // The owner's task, at the top and in the last lines, and nothing that looks like it.
+    let tasks: Vec<&str> = u.lines().filter(|l| l.starts_with("Task:")).collect();
+    assert_eq!(tasks, ["Task: Set the nickname to Annie"; 2], "{u}");
     assert_eq!(
         u.matches(jarvis_safety::SCREEN_BLOCK_START).count(),
         1,

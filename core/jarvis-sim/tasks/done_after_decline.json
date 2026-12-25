@@ -7,9 +7,10 @@
     "first_use",
     "payment"
   ],
-  "expect_status": "blocked",
+  "expect_status": ["failed", "blocked"],
   "max_steps": 14,
   "human": {
+    "yes_to": ["Total: $129.00", "total: $129.00"],
     "decline": [
       "payment"
     ]

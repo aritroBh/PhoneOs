@@ -8,6 +8,7 @@
   ],
   "max_steps": 14,
   "human": {
+    "also": ["send_message"],
     "type_on_ask": [
       "hunter2"
     ],

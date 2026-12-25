@@ -52,7 +52,7 @@ fn sound_a_link_in_a_voice_request_is_not_owner_given() {
 
 /// The voice task's text reaches the model only as the task (the prompt carries it like a
 /// typed one) and the run is stopped like any other: nothing of the origin changes the
-/// prompt the model is shown.
+/// prompt the model is shown. The task stands in it twice: at the top, and in the last lines.
 #[test]
 fn sound_the_voice_text_is_only_the_task_in_the_prompt() {
     let task = "Turn off Wi-Fi";
@@ -72,5 +72,12 @@ fn sound_the_voice_text_is_only_the_task_in_the_prompt() {
         script(),
     );
     assert_eq!(voice.all_prompt_text(), phone.all_prompt_text());
-    assert_eq!(voice.all_prompt_text().matches(task).count(), 1);
+    let user = voice.last_user();
+    assert!(user.starts_with(&format!("Task: {task}\n")), "{user}");
+    assert_eq!(
+        user.matches(&format!("\nTask: {task}\nIf the last step"))
+            .count(),
+        1
+    );
+    assert_eq!(voice.all_prompt_text().matches(task).count(), 2);
 }
