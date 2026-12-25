@@ -1,0 +1,53 @@
+observation 3: com.apple.springboard
+screen 440x956 pt, keyboard hidden
+nodes 46, XCUITest snapshot 193 ms
+types without a core role: Other×34
+note: a system alert (SpringBoard's) is up over com.apple.reminders: this observation is SpringBoard's tree, the alert
+
+== typed tree (what the core receives) ==
+Application " " {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Alert "Allow “Reminders” to access your contacts?" id=kTCCServiceAddressBook-staged-alert {{60, 330.3}, {320, 323.3}}
+        Other(Other) {{60, 330.3}, {320, 323.3}}
+          Other(Other) {{60, 330.3}, {320, 323.3}}
+            Other(Other) {{60, 330.3}, {320, 323.3}}
+            Other(Other) {{60, 330.3}, {320, 323.3}}
+              ScrollView {{60, 330.3}, {320, 243.3}}
+                Other(Other) {{60, 330.3}, {320, 243.3}}
+                  Other(Other) {{86, 330.3}, {268, 89}}
+                    Other(Other) {{86, 330.3}, {268, 89}}
+                      Image id=/Users/runner/Library/Developer/CoreSimulator/Devices/8032D466-0CD8-413E-84DF-4E303703E126/data/tmp/com.apple.tccd/kTCCServiceAddressBook@3x.png {{86, 350.3}, {69, 69}}
+                  StaticText "Allow “Reminders” to access your contacts?" {{90, 441.3}, {260, 42.3}}
+                  StaticText "Reminders uses Contacts for locations, like Home and Work, and to show names when interacting with others." {{90, 491.3}, {260, 78}}
+                Other(Other) "Vertical scroll bar, 1 page" value="0%" {{347, 330.3}, {30, 243.3}}
+                  Other(Other) {{374, 291.3}, {3, 36}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{60, 540.7}, {320, 30}}
+                  Other(Other) {{21, 567.7}, {36, 3}}
+                Other(Other) "Vertical scroll bar, 1 page" value="0%" {{347, 330.3}, {30, 243.3}}
+                  Other(Other) {{374, 291.3}, {3, 36}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{60, 540.7}, {320, 30}}
+                  Other(Other) {{21, 567.7}, {36, 3}}
+              ScrollView {{60, 573.7}, {320, 80}}
+                Other(Other) {{60, 573.7}, {320, 80}}
+                  Other(Other) {{76, 589.7}, {288, 48}}
+                    Button "Don’t Allow" id=kTCCServiceAddressBook-deny-button {{76, 589.7}, {140, 48}}
+                      Button "Don’t Allow" id=kTCCServiceAddressBook-deny-button {{76, 589.7}, {140, 48}}
+                    Button "Continue" id=kTCCServiceAddressBook-learn-more-button {{224, 589.7}, {140, 48}}
+                      Button "Continue" id=kTCCServiceAddressBook-learn-more-button {{224, 589.7}, {140, 48}}
+                Other(Other) "Vertical scroll bar, 1 page" value="0%" {{347, 573.7}, {30, 80}}
+                  Other(Other) {{374, 663.7}, {3, 7}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{60, 620.7}, {320, 30}}
+                  Other(Other) {{150, 647.7}, {7, 3}}
+                Other(Other) "Vertical scroll bar, 1 page" value="0%" {{347, 573.7}, {30, 80}}
+                  Other(Other) {{374, 663.7}, {3, 7}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{60, 620.7}, {320, 30}}
+                  Other(Other) {{150, 647.7}, {7, 3}}
+        Other(Other) {{60, 330.3}, {320, 323.3}}
+          Other(Other) {{60, 330.3}, {320, 323.3}}
+            Other(Other) {{60, 330.3}, {320, 323.3}}
+              Other(Other) {{60, 330.3}, {320, 323.3}}
+                Other(Other) {{60, 330.3}, {320, 323.3}}
+                  Other(Other) {{60, 330.3}, {440, 956.0}}
+              Other(Other) {{60, 330.3}, {320, 323.3}}
+                Other(Other) {{60, 330.3}, {440, 956.0}}

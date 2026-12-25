@@ -31,9 +31,12 @@ extension BackupPreview {
             let skill = line.skill
             let phrases = skill.triggers.map { "\u{201C}\($0)\u{201D}" }.joined(separator: ", ")
             let apps = skill.apps.map(appName).joined(separator: ", ")
+            // "Only in" one app does not stand alone when the skill may do more than that.
+            let reach = [apps.isEmpty ? "" : (skill.confineToApps ? "Only in \(apps)" : "In \(apps)"),
+                         skill.tools.isEmpty ? "" : "may use: \(skill.toolsLine)"].filter { !$0.isEmpty }.joined(separator: ", and ")
             return BackupItem(id: index, name: skill.name, lines: [
                 phrases.isEmpty ? "Starts with Run now only" : "When you say \(phrases)",
-                apps.isEmpty ? "" : (skill.confineToApps ? "Only in \(apps)" : "In \(apps)"),
+                reach.prefix(1).uppercased() + reach.dropFirst(),
                 skill.summary, skill.instructions,
             ], fate: line.fate)
         }
@@ -57,5 +60,13 @@ extension BackupPreview {
     /// The name a step's skill has after a restore: the phone's, else the file's.
     public func skillName(_ id: String, onPhone: (String) -> String?) -> String? {
         onPhone(id) ?? skills.first { $0.skill.id == id }?.skill.name
+    }
+}
+
+extension Skill {
+    /// The app actions a skill may use, as its own page and the preview of a backup say it.
+    public var toolsLine: String {
+        if !tools.isEmpty { return tools.joined(separator: ", ") }
+        return confineToApps ? "Only those of these apps" : "All that your rules allow"
     }
 }

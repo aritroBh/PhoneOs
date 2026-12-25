@@ -65,6 +65,10 @@ public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
     /// end was saved: written by the next launch (`TaskLedger`), with the status
     /// `interrupted`; absent otherwise.
     public var closedWhileRunning: Bool?
+    /// `true` for scheduled times of a workflow that passed without a run (`MissedRun`), also with
+    /// the status `interrupted`: a Jarvis from before it exists would not read a file with a
+    /// status it does not know. Absent otherwise.
+    public var didNotRun: Bool?
     /// `true` for an entry that came with a restored backup: this installation of Jarvis did
     /// not do it, and a file can say anything (`BackupHistory`); absent otherwise.
     public var fromBackup: Bool?
@@ -73,7 +77,7 @@ public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
                 durationMs: Int, apps: [String] = [], finishedAt: Date, skillId: String? = nil, skillName: String? = nil,
                 isWorkflow: Bool? = nil, workflowRunId: String? = nil, workflowName: String? = nil,
                 sessionIds: [String]? = nil, requestedBy: String? = nil, heardByVoice: Bool? = nil,
-                closedWhileRunning: Bool? = nil, fromBackup: Bool? = nil) {
+                closedWhileRunning: Bool? = nil, didNotRun: Bool? = nil, fromBackup: Bool? = nil) {
         self.id = id
         self.task = task
         self.status = status
@@ -92,6 +96,7 @@ public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
         self.requestedBy = requestedBy
         self.heardByVoice = heardByVoice
         self.closedWhileRunning = closedWhileRunning
+        self.didNotRun = didNotRun
         self.fromBackup = fromBackup
     }
 
@@ -127,8 +132,14 @@ public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
     }
 
     /// The words Activity shows in place of the status for a run that Jarvis did not live to
-    /// finish; nil for every other run.
-    public var closedText: String? { closedWhileRunning == true ? "Interrupted, Jarvis was closed" : nil }
+    /// finish, and for one that never was; nil for every other run.
+    public var closedText: String? {
+        if didNotRun == true { return "Did not run" }
+        return closedWhileRunning == true ? "Interrupted, Jarvis was closed" : nil
+    }
+
+    /// How long it took; nil for what never ran.
+    public var tookText: String? { didNotRun == true ? nil : OwnerText.duration(ms: durationMs) }
 
     /// Whether the summary says more than the status above it: the answer to a question, what was
     /// done, or why it did not work out.
@@ -145,8 +156,8 @@ public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
 
     /// What a past task's page says besides the words and the answer.
     public func facts(appName: (String) -> String = { $0 }) -> [Fact] {
-        var facts = [Fact(name: "When", value: finishedAt.formatted(date: .long, time: .shortened)),
-                     Fact(name: "Took", value: OwnerText.duration(ms: durationMs))]
+        var facts = [Fact(name: "When", value: finishedAt.formatted(date: .long, time: .shortened))]
+        if let tookText { facts.append(Fact(name: "Took", value: tookText)) }
         if let stepsText { facts.append(Fact(name: "Steps", value: stepsText)) }
         if !apps.isEmpty { facts.append(Fact(name: apps.count == 1 ? "App" : "Apps", value: apps.map(appName).joined(separator: ", "))) }
         if let skillName { facts.append(Fact(name: "Skill", value: skillName)) }
@@ -264,6 +275,8 @@ public struct MemorySnapshot: Sendable, Equatable {
         public var steps: Int
         public var successes: Int
         public var failures: Int
+        /// It stopped fitting and is not used.
+        public var retired = false
     }
 
     public var log: [LogEntry]
@@ -313,7 +326,8 @@ public struct MemorySnapshot: Sendable, Equatable {
                 app: text(f["app_bundle_id"]),
                 steps: list(f["steps"]).count,
                 successes: int(f["successes"]),
-                failures: int(f["failures"])
+                failures: int(f["failures"]),
+                retired: f["retired"] as? Bool ?? false
             )
         }
         approvedApps = list(root["approved_apps"]).compactMap { $0 as? String }

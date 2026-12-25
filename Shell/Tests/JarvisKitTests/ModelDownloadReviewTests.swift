@@ -39,6 +39,8 @@ struct ModelPauseCostTests {
 
         let before = h.transfer.started.count
         #expect(await h.library.download(h.entry.id) == .started)
+        // (Until the pause has reached the transfer, its pieces still run, and could arrive.)
+        try await eventually("the pause and the start") { h.library.isIdle }
         try await h.waitFor("the model") { state in
             for index in h.transfer.runningIndexes { if let piece = h.transfer.request(index) { h.transfer.arrive(piece.id, h.content) } }
             return state == .installed

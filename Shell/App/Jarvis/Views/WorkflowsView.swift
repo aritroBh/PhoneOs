@@ -114,6 +114,9 @@ private struct WorkflowCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gapSmall) {
             row
+            if let missed = model.missedRuns[workflow.id] {
+                MissedRunRow(workflow: workflow, missed: missed) { error = model.startWorkflow(workflow.id) }
+            }
             if let error { InlineError(text: error, identifier: "workflows.error.\(workflow.id)") }
         }
         .padding(14)
@@ -151,6 +154,45 @@ private struct WorkflowCard: View {
             .tint(Theme.connected)
             .accessibilityLabel(workflow.name)
             .accessibilityIdentifier("workflows.toggle.\(workflow.id)")
+        }
+    }
+}
+
+/// "Did not run. Jarvis was not open at 7:30 AM.", and the button that runs it after all. Nothing
+/// else makes up for a missed time.
+private struct MissedRunRow: View {
+    @EnvironmentObject private var model: AppModel
+    var workflow: Workflow
+    var missed: MissedRun
+    var run: () -> Void
+
+    var body: some View {
+        TextAndTrailing {
+            Label {
+                Text("Did not run. \(missed.sentence(today: LocalTime(date: Date()).localMinute))")
+                    .foregroundStyle(Theme.textSoft)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image.decorative(.clock, size: Theme.iconCompact).foregroundStyle(Theme.warning)
+            }
+            .font(Theme.meta)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("workflows.missed.\(workflow.id)")
+        } trailing: {
+            Button(action: run) {
+                Text("Run now")
+                    .font(Theme.meta.weight(.semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: Theme.minTarget)
+                    .modifier(Bezeled(fill: Theme.raisedHigh, radius: Theme.radiusElement))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(model.isRunning)
+            .accessibilityLabel("Run \(workflow.name) now")
+            .accessibilityIdentifier("workflows.missed.run.\(workflow.id)")
         }
     }
 }

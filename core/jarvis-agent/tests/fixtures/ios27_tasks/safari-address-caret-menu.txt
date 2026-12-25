@@ -1,0 +1,248 @@
+observation 14: com.apple.mobilesafari
+screen 440x956 pt, keyboard visible
+nodes 242, XCUITest snapshot 365 ms
+types without a core role: MenuItem×3, Other×141, SegmentedControl×1
+
+== typed tree (what the core receives) ==
+Application "Safari" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) id=SafariWindow?View=Narrow&BarsKeptMinimized=false&UUID=080ED3EF-9268-4BEE-8196-9441C0544CD6&UsingLoweredBar=true&IsSecure=false&IsTabBarAvailable=true {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 49}}
+                Other(Other) {{0, 0}, {440, 49}}
+                Other(Other) {{0, 0}, {440, 49}}
+              Other(Other) {{0, 0}, {440, 62}}
+              ScrollView {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 102}}
+                Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) id=TabDocument?IsLoadedUsingDesktopUserAgent=false&InReaderMode=false&UUID=29EBD56F-1ACE-4EE7-B181-CFD34ECBC7F7&IsPrivate=false&IsPageLoaded=true&WebViewProcessID=28559 {{0, 0}, {440, 956}}
+                  WebView id=WebView {{0, 0}, {440, 956}}
+                    WebView {{0, 0}, {440, 956}}
+                      Other(Other) {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 89}}
+                      WebView {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                          Other(Other) {{0, 0}, {440, 956}}
+                            Other(Other) {{0, 62}, {440, 956}}
+                              Other(Other) "Can’t Open Page" {{0, 62}, {440, 796}}
+                                Other(Other) {{0, 185}, {440, 44}}
+                                  StaticText "Safari can’t open the page because it couldn’t connect to the server." value="Safari can’t open the page because it couldn’t connect to the server." {{78, 185}, {284, 44}}
+                      Other(Other) {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 89}}
+                      Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 62}, {30, 506}}
+                        Other(Other) {{434, 65}, {3, 500}}
+                      Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 535}, {316, 30}}
+                        Other(Other) {{65, 562}, {310, 3}}
+                      Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 62}, {30, 506}}
+                        Other(Other) {{434, 65}, {3, 500}}
+                      Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 535}, {316, 30}}
+                        Other(Other) {{65, 562}, {310, 3}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 923}, {316, 30}}
+                  Other(Other) {{372.3, 950}, {7, 3}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 923}, {316, 30}}
+                  Other(Other) {{372.3, 950}, {7, 3}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(SegmentedControl) {{16, 62}, {408, 44}}
+                    Button "Start Page" id=start-page {{16, 62}, {102, 44}} [selected]
+                      Image "Square grid 3x3, filled" id=square.grid.3x3.fill {{56.3, 74.3}, {21.7, 19.7}}
+                    Button "Bookmarks" id=bookmarks {{118, 62}, {102, 44}}
+                      Image "bookmark" id=book {{157.7, 74.7}, {23, 18.7}}
+                    Button "Reading List" id=reading-list {{220, 62}, {102, 44}}
+                      Image "reading list" id=eyeglasses {{255.7, 77.3}, {30.7, 13.7}}
+                    Button "History" id=history {{322, 62}, {102, 44}}
+                      Image "clock" id=clock {{363, 74}, {20, 20}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                    Other(Other) {{0, 0}, {440, 956}}
+                      Other(Other) {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                          Other(Other) {{0, 0}, {440, 956}}
+                            Other(Other) {{0, 0}, {440, 956}}
+                              Other(Other) {{0, 0}, {440, 956}}
+                                Other(Other) {{0, 0}, {440, 956}}
+                                CollectionView id=StartPageCollectionView {{0, 0}, {440, 956}}
+                                  Other(Other) {{0, 0}, {440, 956}}
+                                    Other(Other) {{0, 0}, {440, 146}}
+                                    Other(Other) {{0, 540}, {440, 68}}
+                                  Other(Other) {{0, 0}, {440, 956}}
+                                    Other(Other) {{0, 0}, {440, 146}}
+                                    Other(Other) {{0, 540}, {440, 68}}
+                                  Other(Other) id=favoritesItemIdentifierHeader {{20, 126}, {400, 34}}
+                                    Other(Other) {{20, 126}, {83.7, 24}}
+                                      StaticText "Favorites" {{20, 126}, {83.7, 24}}
+                                  Cell "Apple" id=favoritesItemIdentifierContent {{20, 160}, {72, 94.3}}
+                                    Other(Other) {{20, 160}, {72, 94.3}}
+                                      StaticText "Apple" {{14.7, 240}, {82.7, 14.3}}
+                                  Cell "Bing" id=favoritesItemIdentifierContent {{129.3, 160}, {72, 94.3}}
+                                    Other(Other) {{129.3, 160}, {72, 94.3}}
+                                      StaticText "Bing" {{124, 240}, {82.7, 14.3}}
+                                  Cell "Google" id=favoritesItemIdentifierContent {{238.7, 160}, {72, 94.3}}
+                                    Other(Other) {{238.7, 160}, {72, 94.3}}
+                                      StaticText "Google" {{233.3, 240}, {82.7, 14.3}}
+                                  Cell "Yahoo" id=favoritesItemIdentifierContent {{348, 160}, {72, 94.3}}
+                                    Other(Other) {{348, 160}, {72, 94.3}}
+                                      StaticText "Yahoo" {{342.7, 240}, {82.7, 14.3}}
+                                  Other(Other) id=resumeBrowsingItemIdentifierHeader {{20, 284.3}, {400, 34}}
+                                    Other(Other) {{20, 284.3}, {152.7, 24}}
+                                      StaticText "Recently Viewed" {{20, 284.3}, {152.7, 24}}
+                                  Cell id=resumeBrowsingItemIdentifierContent {{20, 318.3}, {400, 180.3}}
+                                    Other(Other) {{20, 318.3}, {400, 180.3}}
+                                      Other(Other) {{20, 318.3}, {400, 180.3}}
+                                    Other(Other) {{20, 318.3}, {400, 180.3}}
+                                      Other(Other) {{30, 328.3}, {380, 160.3}}
+                                        StaticText "Include topics from other devices" {{67.7, 328.3}, {305, 24}}
+                                        TextView value="Safari can include topics on your other devices signed into this iCloud account. About Safari & Privacy…" {{35.7, 362.3}, {369, 82}}
+                                          TextView "Safari can include topics on your other devices signed into this iCloud account. About Safari & Privacy…" {{42.9, 370.3}, {358.8, 66}}
+                                            Link "About Safari & Privacy…" {{186.4, 392.3}, {214.6, 44}}
+                                          Other(Other) "Vertical scroll bar, 1 page" value="0%" {{371.7, 362.3}, {30, 82}}
+                                            Other(Other) {{398.7, 323.3}, {3, 36}}
+                                          Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{35.7, 411.3}, {369, 30}}
+                                            Other(Other) {{-3.3, 438.3}, {36, 3}}
+                                        Other(Other) {{124.7, 454.3}, {190.7, 34.3}}
+                                          Button "Not Now" {{124.7, 454.3}, {90.3, 34.3}}
+                                            StaticText "Not Now" {{136.7, 461.3}, {66.3, 20.3}}
+                                          Button "Turn On" {{225, 454.3}, {90.3, 34.3}}
+                                            StaticText "Turn On" {{239.3, 461.3}, {61, 20.3}}
+                                  Other(Other) id=privacyReportIdentifierHeader {{20, 528.7}, {400, 34}}
+                                    Other(Other) {{20, 528.7}, {134.3, 24}}
+                                      StaticText "Privacy Report" {{20, 528.7}, {134.3, 24}}
+                                  Cell id=privacyReportIdentifierContent {{20, 562.7}, {400, 78}}
+                                    Other(Other) {{20, 562.7}, {400, 78}}
+                                      Other(Other) {{20, 562.7}, {400, 78}}
+                                    Other(Other) {{20, 562.7}, {400, 78}}
+                                      StaticText "0 blocked trackers" {{40, 582.7}, {21, 38}}
+                                      StaticText "In the last seven days, Safari has prevented 0 trackers from profiling you." id=TrackersPreventedCount?TrackingPreventionDataExists=false {{81, 582.7}, {319, 38}}
+                                  Other(Other) "Vertical scroll bar, 2 pages" value="0%" {{407, 126}, {30, 510}}
+                                    Other(Other) {{434, 256.3}, {3, 376.7}}
+                                  Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 825}, {316, 30}}
+                                    Other(Other) {{65, 852}, {310, 3}}
+                                  Other(Other) "Vertical scroll bar, 2 pages" value="0%" {{407, 126}, {30, 510}}
+                                    Other(Other) {{434, 256.3}, {3, 376.7}}
+                                  Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 825}, {316, 30}}
+                                    Other(Other) {{65, 852}, {310, 3}}
+                          Toolbar "Toolbar" id=Toolbar {{0, 0}, {440, 956}}
+                            Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) id=CapsuleViewController {{0, 0}, {440, 956}}
+            Other(Other) {{0, 580}, {440, 376}}
+              Other(Other) {{0, 580}, {440, 376}}
+                Other(Other) {{0, 580}, {440, 376}}
+                  Other(Other) {{0, 580}, {440, 376}}
+                    Other(Other) {{0, 580}, {440, 376}}
+                      Other(Other) {{0, 580}, {440, 376}}
+                        Other(Other) {{0, 580}, {440, 98}}
+                    Other(Other) {{0, 580}, {440, 376}}
+                      Other(Other) {{0, 580}, {440, 98}}
+                Other(Other) {{0, 580}, {440, 376}}
+                  Other(Other) {{0, 580}, {440, 376}}
+                    Other(Other) {{0, 580}, {440, 376}}
+                      Other(Other) {{0, 580}, {440, 376}}
+                        Other(Other) {{0, 580}, {440, 376}}
+                    Other(Other) {{0, 580}, {440, 376}}
+                      Other(Other) {{0, 580}, {440, 376}}
+              Other(Other) {{8, 580}, {424, 48}}
+                Other(Other) {{8, 580}, {368, 48}}
+                  Other(Other) {{8, 580}, {368, 48}}
+                    Other(Other) id=CapsuleNavigationBar?isSelected=true {{8, 580}, {368, 48}}
+                      TextField "Address" value="127.0.0.1:60182/kettles" placeholder="Search or enter website name" id=URL {{20, 580}, {312, 48}} [focused]
+                      Button "Clear text" id=ClearTextButton {{332, 580}, {44, 48}}
+                      Button "Voice Search" id=VoiceSearchButton {{332, 580}, {44, 48}} [disabled]
+                Button "Close" id=CancelBarItemButton {{384, 580}, {48, 48}}
+    Other(Other) {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 568}, {440, 388}}
+        Other(Other) {{0, 568}, {440, 68}}
+        Other(Other) id=inputView {{0, 636}, {440, 320}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{64.7, 534}, {254.7, 44}}
+        Other(Other) {{64.7, 534}, {262.7, 44}}
+          Other(Other) {{64.7, 534}, {254.7, 44}}
+            Other(Other) {{68.7, 534}, {254.7, 44}}
+              CollectionView {{64.7, 534}, {262.7, 44}}
+                Other(MenuItem) "Select" {{68.7, 534}, {75.3, 44}}
+                  Other(Other) {{84.7, 547}, {43.3, 18}}
+                    StaticText "Select" {{84.7, 547}, {43.3, 18}}
+                Other(Other) {{144, 534}, {1, 44}}
+                  Other(Other) {{144, 547}, {1, 18}}
+                Other(MenuItem) "Select All" {{144, 534}, {96.3, 44}}
+                  Other(Other) {{160, 547}, {64.3, 18}}
+                    StaticText "Select All" {{160, 547}, {64.3, 18}}
+                Other(Other) {{240.3, 534}, {1, 44}}
+                  Other(Other) {{240.3, 547}, {1, 18}}
+                Other(MenuItem) "AutoFill" {{240.3, 534}, {83, 44}}
+                  Other(Other) {{256.3, 547}, {51, 18}}
+                    StaticText "AutoFill" {{256.3, 547}, {51, 18}}
+            Button "Previous Page" {{33.7, 538}, {36, 36}}
+            Button "Next Page" {{323.3, 538}, {36, 36}}
+            Other(Other) {{64.7, 534}, {0, 0}} [hidden]
+              Other(Other) {{64.7, 534}, {0, 0}} [hidden]
+          Other(Other) {{64.7, 534}, {262.7, 44}}
+            Other(Other) {{64.7, 534}, {262.7, 44}}
+              Other(Other) {{64.7, 534}, {262.7, 44}}
+                Other(Other) {{64.7, 534}, {262.7, 44}}
+                  Other(Other) {{64.7, 534}, {262.7, 44}}
+                    Other(Other) {{64.7, 534}, {262.7, 44}}
+                Other(Other) {{64.7, 534}, {262.7, 44}}
+                  Other(Other) {{64.7, 534}, {262.7, 44}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 568}, {440, 388}}
+        Other(Other) {{0, 568}, {440, 68}}
+        Other(Other) {{0, 636}, {440, 321}}
+          Other(Other) {{0, 636}, {440, 321}}
+            Other(Other) {{0, 636}, {440, 321}}
+        Other(Other) {{0, 653}, {440, 245}}
+          Keyboard {{0, 653}, {440, 245}}
+            Other(Other) {{0, 653}, {440, 245}}
+              Other(Other) id=UIKeyboardLayoutStar Preview {{0, 653}, {440, 245}}
+                Key "Padding-Left" {{0, 653}, {0, 0}} [hidden]
+                Key "Padding-Right" {{0, 653}, {0, 0}} [hidden]
+                Key "Padding-Left" {{0, 653}, {0, 0}} [hidden]
+                Key "Padding-Right" {{0, 653}, {0, 0}} [hidden]
+                Key "Padding-Left" {{0, 653}, {0, 0}} [hidden]
+                Key "Padding-Right" {{0, 653}, {0, 0}} [hidden]
+                Key "q" {{4.7, 660}, {43, 56}}
+                Key "w" {{47.7, 660}, {43.3, 56}}
+                Key "e" {{91.0, 660}, {43.3, 56}}
+                Key "r" {{134.3, 660}, {43.3, 56}}
+                Key "t" {{177.7, 660}, {43.3, 56}}
+                Key "y" {{221, 660}, {43.3, 56}}
+                Key "u" {{264.3, 660}, {43.3, 56}}
+                Key "i" {{307.7, 660}, {43.3, 56}}
+                Key "o" {{351, 660}, {43.3, 56}}
+                Key "p" {{394.3, 660}, {43.3, 56}}
+                Key "a" {{26.0, 716}, {43.3, 56}}
+                Key "s" {{69.3, 716}, {43.3, 56}}
+                Key "d" {{112.7, 716}, {43.3, 56}}
+                Key "f" {{156, 716}, {43.3, 56}}
+                Key "g" {{199.3, 716}, {43.3, 56}}
+                Key "h" {{242.7, 716}, {43.3, 56}}
+                Key "j" {{286, 716}, {43.3, 56}}
+                Key "k" {{329.3, 716}, {43.3, 56}}
+                Key "l" {{372.7, 716}, {43.3, 56}}
+                Button "shift" id=shift {{4.7, 772}, {56, 56}}
+                Key "z" {{69.3, 772}, {43.3, 56}}
+                Key "x" {{112.7, 772}, {43.3, 56}}
+                Key "c" {{156, 772}, {43.3, 56}}
+                Key "v" {{199.3, 772}, {43.3, 56}}
+                Key "b" {{242.7, 772}, {43.3, 56}}
+                Key "n" {{286, 772}, {43.3, 56}}
+                Key "m" {{329.3, 772}, {43.3, 56}}
+                Key "delete" id=delete {{381.3, 772}, {56.3, 56}}
+                Key "numbers" id=more {{4.7, 828}, {108, 56}}
+                Key "space" id=space {{112.7, 828}, {205.7, 56}}
+                Key "." {{318.3, 828}, {43.3, 56}}
+                Button "go" id=Go {{361.7, 828}, {76, 56}}
+        Other(Other) {{0, 653}, {440, 303}}
+          Button "Emoji" {{2.5, 887.7}, {80.1, 68.7}}
+            StaticText {{2.5, 887.7}, {0, 0}} [hidden]
+          Button "Dictate" id=dictation {{357.4, 887.4}, {80.1, 68.7}}
+            StaticText {{357.4, 887.4}, {0, 0}} [hidden]
+          Button "Dictate" id=dictation {{357.4, 887.4}, {80.1, 68.7}}
+            StaticText {{357.4, 887.4}, {0, 0}} [hidden]

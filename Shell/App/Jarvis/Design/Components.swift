@@ -423,14 +423,21 @@ struct ScreenTitle: View {
 /// The 32 pt status tile of an Activity row: icon + colour (the row's text carries the
 /// status in words too).
 struct StatusTile: View {
-    var status: TaskRecord.Status
+    var record: TaskRecord
+
+    private var status: TaskRecord.Status { record.status }
 
     var body: some View {
-        Image.decorative(status == .success ? .check : status.icon, size: Theme.iconStandard)
+        Image.decorative(status == .success ? .check : record.icon, size: Theme.iconStandard)
             .foregroundStyle(status == .cancelled ? Theme.textSecondary : status == .interrupted ? Theme.textSoft : status.color)
             .frame(width: Theme.statusTile, height: Theme.statusTile)
             .modifier(Bezeled(fill: status.isError ? Theme.errorFill : Theme.raisedHigh, radius: Theme.radiusElement))
     }
+}
+
+extension TaskRecord {
+    /// A clock for a scheduled time that passed without a run.
+    var icon: JarvisIcon { didNotRun == true ? .clock : status.icon }
 }
 
 extension TaskRecord.Status {

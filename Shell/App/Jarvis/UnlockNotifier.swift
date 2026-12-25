@@ -22,10 +22,11 @@ struct UnlockNotifier: OwnerAttention {
     }
 
     /// The words are fixed: whoever looks at the locked phone reads them, so they name neither
-    /// the app nor what is needed.
+    /// the app nor what is needed. They lead into Jarvis, not to the page in front: only Jarvis
+    /// says where the owner would type something, and what speaks against it.
     func awaitOwner(need: OwnerNeed, waitedMs: UInt64) async {
         await Self.post(Self.ownStepIdentifier, title: "Jarvis needs you",
-                        body: "The next step is one only you can do. It is on the screen.")
+                        body: "The next step is one only you can do. Open Jarvis to see what it is and where.")
     }
 
     func ownerWaitEnded() async {

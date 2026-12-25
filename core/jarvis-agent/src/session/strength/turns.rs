@@ -78,7 +78,7 @@ fn only_a_step_like_the_lost_one_carries_the_warning() {
     let mut s = at(page(SHOP, shown));
     let warning = |s: &Session, gate: &Action, stage: Stage, risk: RiskCategory| {
         let rows = s.risk_question(gate, stage, risk, None);
-        let notes = [true, false].map(prompt::tried_note);
+        let notes = [true, false].map(|text| prompt::tried_note(text, Silence::Runner));
         let is = |note: &QuestionRow| rows.iter().any(|r| r.text == note.text);
         (is(&notes[0]), is(&notes[1]))
     };
@@ -89,8 +89,9 @@ fn only_a_step_like_the_lost_one_carries_the_warning() {
     );
     let (whole, other) = (Stage::Whole, Action::Tap { element: 2 });
     assert_eq!(warning(&s, &TAP, whole, buy), (false, false));
+    let on = Before::of(s.current.screen.clone());
     let lost = tried(&TAP, whole, buy, &s.current.screen);
-    s.evidence.tried_unseen(lost);
+    s.evidence.unknown("tap", Silence::Runner, on.clone(), lost);
     assert_eq!(warning(&s, &TAP, whole, buy), (false, true));
     assert_eq!(warning(&s, &other, whole, delete), (false, false));
 
@@ -100,7 +101,7 @@ fn only_a_step_like_the_lost_one_carries_the_warning() {
         submit: true,
     };
     let lost = tried(&text, Stage::Typing, send, &s.current.screen);
-    s.evidence.tried_unseen(lost);
+    s.evidence.unknown("type", Silence::Runner, on, lost);
     assert_eq!(warning(&s, &text, Stage::Typing, send), (true, false));
     assert_eq!(warning(&s, &text, Stage::Return, send), (false, true));
 }

@@ -1,0 +1,196 @@
+observation 4: com.apple.Preferences
+screen 440x956 pt, keyboard hidden
+nodes 188, XCUITest snapshot 9972 ms
+types without a core role: Other×111
+note: front app: private path (XCUIDevice.accessibilityInterface.activeApplications -> processIdentifier -> applicationProcessTracker -> monitoredApplicationWithProcessIdentifier: -> bundleID): active applications: com.apple.Preferences -> com.apple.Preferences
+note: lock signals: notify(com.apple.springboard.lockstate)=false, lock screen=not checked, front=com.apple.Preferences -> unlocked
+
+== typed tree (what the core receives) ==
+Application "Settings" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                    Other(Other) {{0, 0}, {440, 956}}
+                      NavigationBar id=Settings {{0, 62}, {440, 106}}
+                        StaticText "Settings" {{20, 119.7}, {133, 40.7}}
+                      Other(Other) {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                          Other(Other) {{0, 0}, {440, 956}}
+                            Other(Other) {{0, 0}, {440, 956}}
+                              CollectionView id=com.apple.settings.sidebar.collectionView {{0, 0}, {440, 956}}
+                                Other(Other) {{-20, -1744}, {480, 2020}}
+                                Other(Other) {{0, 0}, {440, 956}}
+                                  Other(Other) {{0, 0}, {440, 102}}
+                                  Other(Other) {{0, 830}, {440, 126}}
+                                Other(Other) {{0, 0}, {440, 956}}
+                                  Other(Other) {{0, 830}, {440, 126}}
+                                Cell {{20, 168}, {400, 90.3}}
+                                  Other(Other) {{20, 168}, {400, 90.3}}
+                                    Other(Other) {{20, 168}, {400, 90.3}}
+                                  Other(Other) {{20, 168}, {400, 90.3}}
+                                    Other(Other) {{20, 168}, {400, 90.3}}
+                                      Other(Other) {{20, 168}, {400, 90.3}}
+                                        Button "Apple Account, Sign in to access your iCloud data, the App Store, Apple services, and more." id=com.apple.settings.primaryAppleAccount {{20, 168}, {400, 90.3}}
+                                          Image "apple.id" id=apple.id {{40, 183}, {60, 60.3}}
+                                          StaticText "Apple Account" {{108, 183}, {138.3, 24}}
+                                          StaticText "Sign in to access your iCloud data, the App Store, Apple services, and more." {{108, 209.7}, {264, 33.7}}
+                                          Image id=chevron.forward {{390.7, 207}, {7, 12}}
+                                Other(Other) {{-20, 276}, {480, 503}}
+                                Cell {{20, 293.3}, {400, 52}}
+                                  Other(Other) {{20, 293.3}, {400, 52}}
+                                    Other(Other) {{20, 293.3}, {400, 52}}
+                                  Other(Other) {{20, 293.3}, {400, 52}}
+                                    Other(Other) {{20, 293.3}, {400, 52}}
+                                      Other(Other) {{20, 293.3}, {400, 52}}
+                                        Button "General" id=com.apple.settings.general {{20, 293.3}, {400, 52}}
+                                          Image {{38, 305.3}, {28, 28}}
+                                          StaticText "General" {{38, 305.3}, {101.3, 28}}
+                                          Image id=chevron.forward {{390.7, 313.3}, {7, 12}}
+                                Cell {{20, 345.3}, {400, 52}}
+                                  Other(Other) {{20, 345.3}, {400, 52}}
+                                    Other(Other) {{20, 345.3}, {400, 52}}
+                                  Other(Other) {{20, 345.3}, {400, 52}}
+                                    Other(Other) {{20, 345.3}, {400, 52}}
+                                      Other(Other) {{20, 345.3}, {400, 52}}
+                                        Button "Accessibility" id=com.apple.settings.accessibility {{20, 345.3}, {400, 52}}
+                                          Image {{38, 357.3}, {28, 28}}
+                                          StaticText "Accessibility" {{38, 357.3}, {136.7, 28}}
+                                          Image id=chevron.forward {{390.7, 365.3}, {7, 12}}
+                                Other(Other) {{80, 344.3}, {320, 1}}
+                                Cell {{20, 397.3}, {400, 52}}
+                                  Other(Other) {{20, 397.3}, {400, 52}}
+                                    Other(Other) {{20, 397.3}, {400, 52}}
+                                  Other(Other) {{20, 397.3}, {400, 52}}
+                                    Other(Other) {{20, 397.3}, {400, 52}}
+                                      Other(Other) {{20, 397.3}, {400, 52}}
+                                        Button "Action Button" id=com.apple.settings.actionButton {{20, 397.3}, {400, 52}}
+                                          Image {{38, 409.3}, {28, 28}}
+                                          StaticText "Action Button" {{38, 409.3}, {145.7, 28}}
+                                          Image id=chevron.forward {{390.7, 417.3}, {7, 12}}
+                                Other(Other) {{80, 396.3}, {320, 1}}
+                                Cell {{20, 449.3}, {400, 52}}
+                                  Other(Other) {{20, 449.3}, {400, 52}}
+                                    Other(Other) {{20, 449.3}, {400, 52}}
+                                  Other(Other) {{20, 449.3}, {400, 52}}
+                                    Other(Other) {{20, 449.3}, {400, 52}}
+                                      Other(Other) {{20, 449.3}, {400, 52}}
+                                        Button "Appearance" id=com.apple.settings.appearance {{20, 449.3}, {400, 52}}
+                                          Image {{38, 461.3}, {28, 28}}
+                                          StaticText "Appearance" {{38, 461.3}, {134, 28}}
+                                          Image id=chevron.forward {{390.7, 469.3}, {7, 12}}
+                                Other(Other) {{80, 448.3}, {320, 1}}
+                                Cell {{20, 501.3}, {400, 52.0}}
+                                  Other(Other) {{20, 501.3}, {400, 52.0}}
+                                    Other(Other) {{20, 501.3}, {400, 52.0}}
+                                  Other(Other) {{20, 501.3}, {400, 52.0}}
+                                    Other(Other) {{20, 501.3}, {400, 52.0}}
+                                      Other(Other) {{20, 501.3}, {400, 52.0}}
+                                        Button "Camera" id=com.apple.settings.camera {{20, 501.3}, {400, 52.0}}
+                                          Image {{38, 513.3}, {28, 28}}
+                                          StaticText "Camera" {{38, 513.3}, {101.3, 28}}
+                                          Image id=chevron.forward {{390.7, 521.3}, {7, 12}}
+                                Other(Other) {{80, 500.3}, {320, 1}}
+                                Cell {{20, 553.3}, {400, 52}}
+                                  Other(Other) {{20, 553.3}, {400, 52}}
+                                    Other(Other) {{20, 553.3}, {400, 52}}
+                                  Other(Other) {{20, 553.3}, {400, 52}}
+                                    Other(Other) {{20, 553.3}, {400, 52}}
+                                      Other(Other) {{20, 553.3}, {400, 52}}
+                                        Button "Home Screen & App Library" id=com.apple.settings.homeScreen {{20, 553.3}, {400, 52}}
+                                          Image {{38, 565.3}, {28, 28}}
+                                          StaticText "Home Screen & App Library" {{38, 565.3}, {253.7, 28}}
+                                          Image id=chevron.forward {{390.7, 573.3}, {7, 12}}
+                                Other(Other) {{80, 552.3}, {320, 1}}
+                                Cell {{20, 605.3}, {400, 52}}
+                                  Other(Other) {{20, 605.3}, {400, 52}}
+                                    Other(Other) {{20, 605.3}, {400, 52}}
+                                  Other(Other) {{20, 605.3}, {400, 52}}
+                                    Other(Other) {{20, 605.3}, {400, 52}}
+                                      Other(Other) {{20, 605.3}, {400, 52}}
+                                        Button "Search" id=com.apple.settings.search {{20, 605.3}, {400, 52}}
+                                          Image {{38, 617.3}, {28, 28}}
+                                          StaticText "Search" {{38, 617.3}, {95.3, 28}}
+                                          Image id=chevron.forward {{390.7, 625.3}, {7, 12}}
+                                Other(Other) {{80, 604.3}, {320, 1}}
+                                Cell {{20, 657.3}, {400, 52}}
+                                  Other(Other) {{20, 657.3}, {400, 52}}
+                                    Other(Other) {{20, 657.3}, {400, 52}}
+                                  Other(Other) {{20, 657.3}, {400, 52}}
+                                    Other(Other) {{20, 657.3}, {400, 52}}
+                                      Other(Other) {{20, 657.3}, {400, 52}}
+                                        Button "Siri" id=com.apple.settings.siri {{20, 657.3}, {400, 52}}
+                                          Image {{38, 669.3}, {28, 28}}
+                                          StaticText "Siri" {{38, 669.3}, {66, 28}}
+                                          Image id=chevron.forward {{390.7, 677.3}, {7, 12}}
+                                Other(Other) {{80, 656.3}, {320, 1}}
+                                Cell {{20, 709.3}, {400, 52}}
+                                  Other(Other) {{20, 709.3}, {400, 52}}
+                                    Other(Other) {{20, 709.3}, {400, 52}}
+                                  Other(Other) {{20, 709.3}, {400, 52}}
+                                    Other(Other) {{20, 709.3}, {400, 52}}
+                                      Other(Other) {{20, 709.3}, {400, 52}}
+                                        Button "StandBy" id=com.apple.settings.standBy {{20, 709.3}, {400, 52}}
+                                          Image {{38, 721.3}, {28, 28}}
+                                          StaticText "StandBy" {{38, 721.3}, {106.3, 28}}
+                                          Image id=chevron.forward {{390.7, 729.3}, {7, 12}}
+                                Other(Other) {{80, 708.3}, {320, 1}}
+                                Other(Other) {{-20, 779}, {480, 87}}
+                                Cell {{20, 796.3}, {400, 52}}
+                                  Other(Other) {{20, 796.3}, {400, 52}}
+                                    Other(Other) {{20, 796.3}, {400, 52}}
+                                  Other(Other) {{20, 796.3}, {400, 52}}
+                                    Other(Other) {{20, 796.3}, {400, 52}}
+                                      Other(Other) {{20, 796.3}, {400, 52}}
+                                        Button "Screen Time" id=com.apple.settings.screenTime {{20, 796.3}, {400, 52}}
+                                          Image {{38, 808.3}, {28, 28}}
+                                          StaticText "Screen Time" {{38, 808.3}, {137.3, 28}}
+                                          Image id=chevron.forward {{390.7, 816.3}, {7, 12}}
+                                Other(Other) {{-20, 866}, {480, 139}}
+                                Cell {{20, 883.3}, {400, 52}}
+                                  Other(Other) {{20, 883.3}, {400, 52}}
+                                    Other(Other) {{20, 883.3}, {400, 52}}
+                                  Other(Other) {{20, 883.3}, {400, 52}}
+                                    Other(Other) {{20, 883.3}, {400, 52}}
+                                      Other(Other) {{20, 883.3}, {400, 52}}
+                                        Button "Passcode" id=com.apple.settings.passcodeAndBiometrics {{20, 883.3}, {400, 52}}
+                                          Image {{38, 895.3}, {28, 28}}
+                                          StaticText "Passcode" {{38, 895.3}, {116, 28}}
+                                          Image id=chevron.forward {{390.7, 903.3}, {7, 12}}
+                                Cell {{20, 935.3}, {400, 52}}
+                                  Other(Other) {{20, 935.3}, {400, 52}}
+                                    Other(Other) {{20, 935.3}, {400, 52}}
+                                  Other(Other) {{20, 935.3}, {400, 52}}
+                                    Other(Other) {{20, 935.3}, {400, 52}}
+                                      Other(Other) {{20, 935.3}, {400, 52}}
+                                        Button "Privacy & Security" id=com.apple.settings.privacyAndSecurity {{20, 935.3}, {400, 52}}
+                                          Image {{38, 947.3}, {28, 28}}
+                                          StaticText "Privacy & Security" {{38, 947.3}, {180.7, 28}}
+                                          Image id=chevron.forward {{390.7, 955.3}, {7, 12}}
+                                Other(Other) {{80, 934.3}, {320, 1}}
+                                Other(Other) "Vertical scroll bar, 2 pages" value="0%" {{407, 116}, {30, 778}}
+                                  Other(Other) {{434, 119}, {3, 524.7}}
+                                Other(Other) "Vertical scroll bar, 2 pages" value="0%" {{407, 116}, {30, 778}}
+                                  Other(Other) {{434, 119}, {3, 524.7}}
+                              Other(Other) {{220, 519}, {0, 0}} [hidden]
+                      Toolbar "Toolbar" id=Toolbar {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                          Other(Other) {{0, 62}, {440, 894}}
+                            Other(Other) {{0, 62}, {440, 894}}
+                              Other(Other) {{0, 62}, {0, 0}} [hidden]
+                                Other(Other) {{28, 880}, {384, 48}}
+                                  Other(Other) {{28, 880}, {384, 48}}
+                                    Other(Other) {{28, 890}, {384, 28}}
+                                      SearchField "Search" placeholder="Search" {{28, 890}, {384, 28}}
+                                        Button "Dictate" id=Dictate {{379.7, 893}, {17.3, 22}}
+                                        Image "Search" id=magnifyingglass {{40, 894}, {20.7, 19.3}}
+                                        Button "Dictate" id=Dictate {{379.7, 893}, {17.3, 22}}
+                  Toolbar "Toolbar" id=Toolbar {{0, 0}, {440, 956}}
+                    Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
