@@ -37,6 +37,114 @@ private final class PhoneHarness {
     func cleanUp() { library.cleanUp() }
 }
 
+@Suite("Models on the phone: Apple's model and the heat", .timeLimit(.minutes(1)))
+@MainActor
+struct PhoneModelsGateTests {
+    private static let step = ModelRequest(system: "SYSTEM", user: "STEP", image: nil, marks: [], maxTokens: 256, grammar: nil, jsonSchema: "{}",
+                                           kind: .text)
+
+    @Test("before a task Apple's model is asked one tiny question; without an answer the task ends before the phone is touched")
+    func firstQuestion() async throws {
+        let h = PhoneHarness("apple-first-question")
+        defer { h.cleanUp() }
+        h.settings.modelBackend = .apple
+        _ = try await h.models.prepare(h.settings)
+        #expect(h.apple.requests.withLock { $0 } == ["Say yes."])
+
+        h.apple.beforeReply.withLock { $0 = { throw ModelError.onDevice(AppleModelProblem.missing.words) } }
+        #expect(h.refusal == nil, "iOS calls it available")
+        await #expect(throws: ModelUnavailable("Apple's model is not on this phone right now. Try again later.")) {
+            _ = try await h.models.prepare(h.settings)
+        }
+
+        // No answer at all: a limit of its own, below that of a step.
+        let never = Latch(), limit = ManualSleep()
+        defer { never.release() }
+        h.apple.beforeReply.withLock { $0 = { await never.hang() } }
+        let patient = PhoneModels(library: h.library.library, runtime: h.runtime, apple: h.apple, clock: h.clock,
+                                  appleSleep: { try await limit.sleep($0) })
+        let preparing = Task { [settings = h.settings] in try await patient.prepare(settings) }
+        try await eventually("the question and its limit") { never.entered == 1 && limit.asked == [.seconds(15)] && limit.waiting == 1 }
+        limit.wake()
+        await #expect(throws: ModelUnavailable("Apple's model took too long.")) { _ = try await preparing.value }
+
+        let stopped = Task { [settings = h.settings] in try await patient.prepare(settings) }
+        try await eventually("the next question") { never.entered == 2 }
+        stopped.cancel()
+        await #expect(throws: CancellationError.self) { _ = try await stopped.value }
+    }
+
+    @Test("after \"too often\" Apple's model is left alone until Jarvis is in front again")
+    func leftAlone() async throws {
+        let h = PhoneHarness("apple-left-alone")
+        defer { h.cleanUp() }
+        h.settings.modelBackend = .apple
+        let provider = try await h.models.prepare(h.settings).provider
+        #expect(try await provider.generate(Self.step) == #"{"action":"look"}"#)
+        let words = AppleModelProblem.tooOften.words
+        h.apple.beforeReply.withLock { $0 = { throw ModelError.onDevice(words) } }
+        for _ in 0..<3 { await #expect(throws: ModelError.onDevice(words)) { _ = try await provider.generate(Self.step) } }
+        #expect(h.apple.requests.withLock { $0.count } == 3, "iOS was asked again right after its refusal")
+        #expect(h.refusal == words)
+        await #expect(throws: ModelUnavailable(words)) { _ = try await h.models.prepare(h.settings) }
+
+        h.apple.beforeReply.withLock { $0 = nil }
+        h.models.cameToFront()
+        #expect(h.refusal == nil)
+        #expect(try await provider.generate(Self.step) == #"{"action":"look"}"#)
+    }
+
+    @Test("too hot: no task begins on this phone's models, and one on a server does")
+    func tooHot() async throws {
+        let h = PhoneHarness("phone-too-hot")
+        defer { h.cleanUp() }
+        try await h.install()
+        #expect(h.refusal == nil)
+        h.runtime.setHeat(.critical)
+        let words = "This iPhone is too hot to run a model now. Let it cool down, then start the task again."
+        #expect(h.refusal == words)
+        h.settings.modelBackend = .apple
+        #expect(h.refusal == words)
+        h.settings.modelBackend = .openAICompatible
+        #expect(h.refusal == nil)
+        h.settings.modelBackend = .onDevice
+        h.runtime.setHeat(.serious)
+        #expect(h.refusal == nil)
+    }
+
+    /// As the core ends a task whose model failed: "Model error: " and at most 200 characters.
+    private static func ending(_ words: String) -> String { "Model error: " + words.prefix(200) }
+
+    @Test("when Apple's model gave no reply another one is offered by name: the one that is here, or one to get")
+    func offers() async throws {
+        let h = PhoneHarness("apple-offer")
+        defer { h.cleanUp() }
+        await h.library.library.start()
+        h.settings.modelBackend = .apple
+        for problem in AppleModelProblem.allCases {
+            #expect(h.models.offer(after: Self.ending(problem.words), with: h.settings)
+                == ModelOffer(text: "Small can run on this iPhone as well: 0 MB to download.", button: "Get Small"), "\(problem)")
+        }
+        let filtered = Self.ending(AppleModelProblem.filtered.words)
+        #expect(await h.library.library.download("small") == .started)
+        #expect(h.models.offer(after: filtered, with: h.settings)?.button == "See the download")
+        try await h.library.waitFor("the model") { $0 == .installed }
+        #expect(h.models.offer(after: filtered, with: h.settings)
+            == ModelOffer(text: "Small is on this iPhone too. Choose it, and start the task again.", button: "Choose Small"))
+
+        // Any other end, and a model that is not Apple's.
+        #expect(h.models.offer(after: "Wi-Fi is off.", with: h.settings) == nil)
+        h.settings.modelBackend = .onDevice
+        #expect(h.models.offer(after: filtered, with: h.settings) == nil)
+
+        let small = PhoneHarness("apple-offer-no-room", memoryLimit: 187_500_000)
+        defer { small.cleanUp() }
+        await small.library.library.start()
+        small.settings.modelBackend = .apple
+        #expect(small.models.offer(after: filtered, with: small.settings) == nil, "a model that cannot run here is offered")
+    }
+}
+
 @Suite("Models on the phone: may a task start", .timeLimit(.minutes(1)))
 @MainActor
 struct PhoneModelsRefusalTests {

@@ -71,6 +71,7 @@ fn options_that_make_no_sense_are_refused_before_a_model_is_opened() {
         ),
         (&["--template", "gemma"], "belongs to --model-file"),
         (&["--threads", "2"], "belongs to --model-file"),
+        (&["--repack"], "belongs to --model-file"),
     ] {
         let (code, _, err) = cli(&[&["eval", "builtin"][..], args].concat());
         assert_eq!(code, 2, "{args:?}");

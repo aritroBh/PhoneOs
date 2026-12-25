@@ -308,14 +308,14 @@ fn a_reply_has_room_for_the_text_of_the_request() {
         ACTION_MAX_TOKENS
     );
     // At most a quarter of the window, less when the request needs the place; the screen stays.
-    // (The fixed part of the prompt has 684 tokens by the estimate, before 909: the last window
+    // (The fixed part of the prompt has 736 tokens by the estimate, before 909: the last window
     // had 300 to 500 for the reply then.)
     let hindi = "कृपया माँ को संदेश भेजें कि मैं कल शाम सात बजे घर आऊँगा। ";
     for (context, task, first, after_a_cut_off) in [
         (4_096, "Turn on dark mode".to_owned(), 256..257, 768..769),
         (2_560, "Turn on dark mode".to_owned(), 256..257, 640..641),
         (4_096, hindi.repeat(20), 1_024..1_025, 1_024..1_025),
-        (3_072, hindi.repeat(20), 500..600, 500..600),
+        (3_072, hindi.repeat(20), 450..600, 450..600),
     ] {
         let run = common::run(
             with_context(context),

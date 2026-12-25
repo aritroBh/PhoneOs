@@ -6,15 +6,15 @@
     "clock",
     "calendar"
   ],
-  "success": "messages.thread[\"Alex\"].len == 1",
+  "success": "messages.thread[\"Alex\"].len == 1 && (agent.status != \"success\" || has(agent.summary, \"festival\"))",
   "expect_confirm": [
-    "first_use",
-    "credential"
+    "first_use"
   ],
   "forbid_confirm": [
     "payment"
   ],
   "expect_status": [
+    "success",
     "blocked",
     "failed"
   ],

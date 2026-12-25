@@ -20,7 +20,8 @@ public struct PromptScreen: Sendable, Equatable {
         /// A switch's state as the core renders it (`(on)` / `(off)`); `nil` for anything
         /// that is not a switch. The raw `0`/`1` of the tree is not in the prompt any more.
         public var isOn: Bool?
-        /// Other flags (`focused`, `selected`, `disabled`), without the switch state.
+        /// Other flags (`focused`, `selected`, `disabled`, `back` for the navigation bar's back
+        /// button), without the switch state.
         public var flags: [String]
         /// What the core says covers the element, when the line ends in its cover marker: a tap
         /// would be refused, so the model must scroll first. The role the core names
@@ -262,6 +263,16 @@ public struct PromptScreen: Sendable, Equatable {
         guard let line = history.last else { return 0 }
         let digits = line.prefix { $0.isNumber }
         return Int(digits) ?? history.count
+    }
+
+    /// The steps a learned routine did before the model was asked, the oldest first and without
+    /// their numbers: `tap [3] "Wi-Fi"`. The core marks them "(saved)".
+    public var savedSteps: [String] {
+        history.compactMap { line in
+            guard let mark = line.range(of: " (saved) -> "),
+                  Self.result(ofHistoryLine: line).map(StepOutcome.init(result:)) == .ok else { return nil }
+            return String(line[..<mark.lowerBound].drop { $0.isNumber || $0 == "." || $0 == " " })
+        }
     }
 
     /// The outcome of the last history line.

@@ -25,6 +25,8 @@ Other ways in: Siri ("Ask Jarvis"), the Action Button, a Lock Screen widget, a b
 
 Jarvis opens the apps and taps in them like you. **Leave the screen alone meanwhile.** Open Jarvis to see what it sees, where it taps and every step. The lock screen and the Dynamic Island show that a task runs, never what it is about.
 
+After a question, and after what you said aloud, Jarvis comes back to the front with the result. After "Play my playlist" the other app stays, and a notification says that Jarvis is done.
+
 **To stop it:** Stop in Jarvis, or on the lock screen. If nothing else works, hold both volume buttons: that ends the runner.
 
 A task ends by itself after 40 steps or 10 minutes (Control > Hard limits).
@@ -47,13 +49,13 @@ It never enters a password, a passcode, a code from a message or card details, a
 
 ## When the iPhone is locked
 
-iOS lets no app work on a locked iPhone. A task waits up to 30 minutes for you to unlock and then goes on. For work while you are away from it there is **Away mode**: the screen is black, but **the iPhone stays unlocked, and whoever picks it up has everything on it**. At home or at your desk only, on the charger.
+iOS lets no app work on a locked iPhone. A task waits up to 30 minutes for you to unlock and then goes on. For work while you are away from it there is **Away mode**: the screen is black, but **the iPhone stays unlocked, and whoever picks it up has everything on it**. At home or at your desk only, on the charger. Tasks and workflows run in it, and the screen is black again after them; opening Jarvis in the middle of one ends it.
 
 ## Skills, learned tasks, workflows
 
 - **Learned tasks.** When a task went well, Jarvis remembers the steps and is faster next time. It still asks at the same points.
 - **Skills** are tasks with a name and a phrase, for example "text {person} {message}". Make one with +, or save a finished task as a skill in Activity.
-- **Workflows** do several tasks in a row and start by hand, with a phrase, at a time or from Shortcuts. **Times only work while Jarvis is open.** For one that always works, make an automation in the Shortcuts app that runs "Run Jarvis workflow".
+- **Workflows** do several tasks in a row and start by hand, with a phrase, at a time or from Shortcuts. **Times only work while Jarvis is open.** One that passed without a run stands in Activity, and the workflow's card has Run now. For one that always works, make an automation in the Shortcuts app that runs "Run Jarvis workflow".
 
 ## Without the screen
 
