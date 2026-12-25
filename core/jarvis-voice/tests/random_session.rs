@@ -280,8 +280,10 @@ impl Day {
                     self.rng
                         .pick(&['b', 'd', 'k', 'l', 'm', 'n', 'p', 'r', 's', 't']),
                 );
-                // (Words with a number in them are written in digits in the end.)
-                if !word.contains("five") && self.used.insert(word.clone()) {
+                // (Words with a number in them are written in digits in the end. A word like
+                // one before but for a letter would be taken for its correction.)
+                let new = !self.used.iter().any(|w| differ_in_a_letter(w, &word));
+                if new && !word.contains("five") && self.used.insert(word.clone()) {
                     break word;
                 }
             };
@@ -616,4 +618,8 @@ fn random_days_keep_every_rule() {
             && r.answers_read as u64 * 5 >= days,
         "too little happened: {reached:?}"
     );
+}
+
+fn differ_in_a_letter(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).filter(|(a, b)| a != b).count() == 1
 }
