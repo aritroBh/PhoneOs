@@ -11,17 +11,20 @@
 #   (neither) both, one after the other
 #
 #   --part NAME         `prepare` in parts, in this order: get (llama-server and the model), build
-#                       (the tests, and what they may read), measure (what a step costs here)
+#                       (the tests, and what they may read), open (every app of the tasks once, so
+#                       that none asks its first questions during one), measure (what a step costs
+#                       here; may be left out)
 #   --only-testing ID   run only this test (repeatable), e.g. testReadAPage, or with its class:
 #                       RealModelProductTests/testAChangeFromAskToHistory, the whole product with
 #                       the task typed into Jarvis; default: all of RealModelAgentTests
 #   --rounds N          run the tests N times (default 1)
-#   --minutes N         start no further task after N minutes; what is left is skipped, and says so
+#   --minutes N         start no further task after N minutes; what is left is named in the results
+#   --until SECONDS     the same with a time: seconds since 1970 (for two runs that share one limit)
 #   --name NAME         name of this run in the results (default: tasks)
 #   --video             record a film of every test (costs processor time the model then lacks)
 #   --model NAME        qwen3.5-4b (default) or qwen3.5-2b, see `model_facts`
-#   --backend B         where the model runs: cpu-N (N threads), metal, or auto (default):
-#                       `prepare` times what this machine offers and `run` takes the fastest
+#   --backend B         where the model runs: cpu-N (N threads), metal, or auto (default): the
+#                       fastest that `prepare` measured, else on every processor but one
 #   --measure-only      `prepare` without the build: only what the machine does with the model
 #   --skip-bootstrap    reuse the Rust core built before
 #   --device NAME       simulator device to use instead of sim-qa.sh's pick
@@ -49,6 +52,7 @@ do_prepare=1
 do_run=1
 rounds=1
 minutes=0
+until=0
 name=tasks
 video=0
 measure_only=0
@@ -78,6 +82,7 @@ while [ "$#" -gt 0 ]; do
                     shift 2 ;;
     --rounds) [ "$#" -ge 2 ] || die "--rounds needs a number"; whole --rounds "$2"; rounds="$2"; shift 2 ;;
     --minutes) [ "$#" -ge 2 ] || die "--minutes needs a number"; whole --minutes "$2"; minutes="$2"; shift 2 ;;
+    --until) [ "$#" -ge 2 ] || die "--until needs a number of seconds"; whole --until "$2"; until="$2"; shift 2 ;;
     --name) [ "$#" -ge 2 ] || die "--name needs a name"; name="$2"; shift 2 ;;
     --video) video=1; shift ;;
     --skip-bootstrap) pass+=(--skip-bootstrap); shift ;;
@@ -86,12 +91,12 @@ while [ "$#" -gt 0 ]; do
     --model) [ "$#" -ge 2 ] || die "--model needs a name"; model="$2"; shift 2 ;;
     --backend) [ "$#" -ge 2 ] || die "--backend needs cpu-N, metal or auto"; backend="$2"; shift 2 ;;
     --measure-only) measure_only=1; do_run=0; shift ;;
-    --part) [ "$#" -ge 2 ] || die "--part needs get, build or measure"; part="$2"; do_run=0; shift 2 ;;
+    --part) [ "$#" -ge 2 ] || die "--part needs get, build, open or measure"; part="$2"; do_run=0; shift 2 ;;
     -h|--help) awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) die "unknown argument: $1 (see --help)" ;;
   esac
 done
-case "$part" in all|get|build|measure) ;; *) die "--part takes get, build or measure, not '$part'" ;; esac
+case "$part" in all|get|build|open|measure) ;; *) die "--part takes get, build, open or measure, not '$part'" ;; esac
 case "$backend" in cpu-[1-9]|cpu-[1-9][0-9]|metal|auto) ;; *) die "--backend takes cpu-N, metal or auto, not '$backend'" ;; esac
 case "$name" in ''|*[!a-z0-9-]*) die "--name takes small letters, digits and hyphens, not '$name'" ;; esac
 [ "${#only[@]}" -gt 0 ] || only=(--only-testing JarvisUITests/RealModelAgentTests)
@@ -119,6 +124,11 @@ release=b13705
 release_sha=c22fa36c7808c080f6a859d7e4d532b1fa032f364b22249d04e04ff60c015d71
 # Intel: 1.2.0, the commit Homebrew's formula pins. A commit id proves its content.
 commit=7b923e60af99239b876f33c192b736623ab573cf
+
+# The model never gets every processor: the simulator needs one, and all threads of the model wait
+# for the slowest. With all four of the Intel Mac a prompt was read at 2 tokens per second, and the
+# first reply was not there after 10 minutes (run 51680391342).
+cores="$(sysctl -n hw.ncpu)"
 
 # The path of the pinned server; nothing while it is not there.
 pinned_server() {
@@ -274,6 +284,31 @@ if [ "$do_prepare" -eq 1 ] && [ "$measure_only" -eq 0 ] && { [ "$part" = all ] |
   endgroup
 fi
 
+if [ "$do_prepare" -eq 1 ] && [ "$measure_only" -eq 0 ] && { [ "$part" = all ] || [ "$part" = open ]; }; then
+  [ -f "$out/build/device.txt" ] || die "nothing is built yet: --part build comes first"
+  udid="$(cut -d'|' -f3 "$out/build/device.txt")"
+
+  # On a new simulator Calendar and Reminders ask for permissions and show welcome pages, some of
+  # them over the Home Screen before the next task begins; no owner's phone does that any more
+  # (run 51685546007: 5 of 12 failures). simctl grants what it can; the test presses the rest
+  # away. The apps of the tasks, and those the model opened by mistake.
+  group "the apps' first questions"
+  installed="$(xcrun simctl listapps "$udid")"
+  apps=""
+  for app in com.apple.Preferences com.apple.mobilesafari com.apple.MobileAddressBook com.apple.mobilecal \
+             com.apple.reminders com.apple.MobileSMS com.apple.mobilenotes; do
+    case "$installed" in *"\"$app\" ="*) ;; *) log "not on this simulator: $app"; continue ;; esac
+    apps="$apps $app"
+    for service in contacts calendar reminders location photos; do
+      xcrun simctl privacy "$udid" grant "$service" "$app" || log "WARNING: could not grant $service to $app"
+    done
+  done
+  endgroup
+  TEST_RUNNER_JARVIS_FIRST_APPS="${apps# }" "$here/sim-qa.sh" --skip-build --no-diagnostics --time-limits 900 1800 \
+    --out "$out/open" --only-testing JarvisUITests/RealModelFirstOpening ${pass[@]+"${pass[@]}"} \
+    || log "WARNING: an app still asks, see $out/open/summary.md; a task that an alert keeps from beginning says so itself"
+fi
+
 if [ "$do_prepare" -eq 1 ] && { [ "$part" = all ] || [ "$part" = measure ]; }; then
   if [ "$measure_only" -eq 0 ]; then
     [ -f "$out/build/device.txt" ] || die "nothing is built yet: --part build comes first"
@@ -292,10 +327,6 @@ if [ "$do_prepare" -eq 1 ] && { [ "$part" = all ] || [ "$part" = measure ]; }; t
   python3 -I "$here/real-model-host.py" machine | tee "$out/machine.txt"
   kinds="$backend"
   if [ "$backend" = auto ]; then
-    # Never every processor: the simulator needs one, and all threads of the model wait for the
-    # slowest. With all four of the Intel Mac a prompt was read at 2 tokens per second, and the
-    # first reply was not there after 10 minutes (run 51680391342).
-    cores="$(sysctl -n hw.ncpu)"
     kinds="cpu-$((cores - 1))"
     if [ "$cores" -gt 3 ]; then kinds="cpu-$((cores / 2)) $kinds"; fi
     if [ "$(uname -m)" = arm64 ]; then kinds="$kinds metal"; fi
@@ -320,11 +351,13 @@ fi
 # ---------------------------------------------------------------- run
 [ -f "$out/build/device.txt" ] || die "nothing is built yet: start with prepare"
 udid="$(cut -d'|' -f3 "$out/build/device.txt")"
-if [ "$backend" = auto ]; then backend="$(cat "$out/backend.txt")"; fi
+if [ "$backend" = auto ]; then
+  if [ -f "$out/backend.txt" ]; then backend="$(cat "$out/backend.txt")"; else backend="cpu-$((cores - 1))"; fi
+fi
+log "the model runs on: $backend"
 start_server "$backend" "$out/llama-server-$name.log" || die "llama-server did not start, see $out/llama-server-$name.log"
 python3 -I "$here/real-model-host.py" sample "$server_pid" "$out/memory-$name.csv" &
 sampler_pid=$!
-until=0
 if [ "$minutes" -gt 0 ]; then until=$(( $(date +%s) + minutes * 60 )); fi
 
 result=0

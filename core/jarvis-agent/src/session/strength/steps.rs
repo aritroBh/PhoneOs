@@ -153,6 +153,7 @@ fn an_app_that_is_off_limits_is_not_brought_back() {
         let look = ApprovalLook {
             pending: Box::new(step),
             approved: Some(request),
+            asks_next: None,
             activated: false,
             settled: false,
         };
@@ -524,7 +525,7 @@ fn a_yes_for_one_step_counts_for_its_two_places_only() {
         s.confine.read(notes.clone());
         let pairs = allowed.iter().map(|(a, b)| ((*a).clone(), (*b).clone()));
         s.action_allowed = pairs.collect();
-        let asks = s.flow_for(&TAP, None, true, None, Source::Model);
+        let asks = s.flow_for(&TAP, None, true, None, Source::Model, FlowRoom::WIDEST);
         (s.restricted(), !matches!(asks, Ok(None)))
     };
     assert_eq!(closed(&[]), (true, true));

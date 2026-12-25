@@ -357,11 +357,26 @@ final class AppModel: ObservableObject {
     // Away mode
     private(set) var awayPhase: AwayModeController.Phase = .off {
         didSet {
-            guard awayPhase != oldValue else { return }
-            if awayPhase == .off { covers.leave(.away) } else { covers.show(.away) }
-            if awayPhase == .on { workflowMoment(.away) }
+            switch (oldValue, awayPhase) {
+            case (.on, .off), (.working, .off):
+                covers.leave(.away)
+                remindsOfAutoLock = true
+            case (_, .off):
+                covers.leave(.away)
+            case (.off, _):
+                covers.show(.away)
+            // A run has ended while nobody looks: the black screen, not its result.
+            case (.working, .on):
+                covers.darken()
+            // The explanation was accepted; or a run began, and its page is in front already.
+            default:
+                break
+            }
+            if awayPhase == .on, oldValue != .on { workflowMoment(.away) }
         }
     }
+    /// Away mode was left and the owner has not closed the line about Auto-Lock.
+    var remindsOfAutoLock = false
 
     // Notifications ("Unlock to continue", Notify steps)
     private(set) var notificationAccess: NotificationAccess = .unknown
@@ -493,9 +508,13 @@ final class AppModel: ObservableObject {
     /// Something other than the owner's settings changed `voiceSettings`.
     func voiceSettingsChanged() { voice.setSettings(voiceSettings) }
 
-    @ObservationIgnored private lazy var away = AwayModeController(
-        display: UIKitAwayDisplay(), acknowledged: settings.awayAcknowledged, proximity: settings.awayProximity
-    )
+    @ObservationIgnored private(set) lazy var away: AwayModeController = {
+        let away = AwayModeController(display: UIKitAwayDisplay(), acknowledged: settings.awayAcknowledged,
+                                      proximity: settings.awayProximity)
+        // A run and Jarvis coming back to the front change it too (`BackgroundRunning`).
+        away.onChange = { [weak self, weak away] in if let self, let away { self.update(\.awayPhase, to: away.phase) } }
+        return away
+    }()
     @ObservationIgnored private var terminateObserver: NSObjectProtocol?
     @ObservationIgnored private var protectedDataObserver: NSObjectProtocol?
     /// The phone is locking: the approval sheet's screenshot goes.
@@ -1075,9 +1094,6 @@ final class AppModel: ObservableObject {
         if next != covers { covers = next }
         switch event {
         case .sessionStarted(let session):
-            // A run (from Siri, a schedule or a paired device) brings up the run view, which
-            // Away mode would cover: leave Away mode so the screen is put back.
-            if awayPhase != .off { exitAway() }
             lastTask = session.text
             lastSkill = session.skill
             resetRun(to: LiveRun(task: session.text, maxSteps: Int(settings.clampedMaxSteps), skillName: session.skill?.name,
@@ -1099,7 +1115,6 @@ final class AppModel: ObservableObject {
             }
             workflowMoment(.taskEnded)
         case .workflowStarted:
-            if awayPhase != .off { exitAway() }
             resetRun()
         case .workflowFinished:
             refreshWorkflows()
@@ -2029,26 +2044,17 @@ final class AppModel: ObservableObject {
         update(\.runnerStatus, to: status)
     }
 
-    func setTrust(_ level: TrustLevelOption, for bundleIdPrefix: String, name: String? = nil) {
-        if let i = settings.appTrust.firstIndex(where: { $0.bundleIdPrefix == bundleIdPrefix }) {
-            settings.appTrust[i].level = level
-        } else {
-            settings.appTrust.append(AppTrust(bundleIdPrefix: bundleIdPrefix, name: name ?? bundleIdPrefix, level: level))
-        }
+    func setTrust(_ level: TrustLevelOption, for bundleId: String, name: String? = nil) {
+        settings.setTrust(level, for: bundleId, name: name)
     }
 
     /// Adds a catalog app at its suggested level.
     func addApp(_ app: KnownApp) {
-        guard !settings.appTrust.contains(where: { $0.bundleIdPrefix == app.bundleId }) else { return }
-        settings.appTrust.append(AppTrust(bundleIdPrefix: app.bundleId, name: app.name,
-                                          level: app.suggestedTrust ?? .guarded))
+        settings.addApp(app.bundleId, name: app.name, level: app.suggestedTrust ?? .guarded)
     }
 
     func addApp(bundleId: String, name: String) {
-        let id = bundleId.trimmingCharacters(in: .whitespaces)
-        guard !id.isEmpty, !settings.appTrust.contains(where: { $0.bundleIdPrefix == id }) else { return }
-        let display = name.trimmingCharacters(in: .whitespaces)
-        settings.appTrust.append(AppTrust(bundleIdPrefix: id, name: display.isEmpty ? id : display, level: .guarded))
+        settings.addApp(bundleId, name: name, level: .guarded)
     }
 }
 

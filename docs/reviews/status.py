@@ -3,16 +3,17 @@
 
     python3 docs/reviews/status.py [2026-12-24] [--open] [--qa]
 
-Prints one line per area; with --open also every finding that is neither fixed nor refuted, the
+Reads the folders of all days, or the one that is named. Prints one line per area; with --open also every finding that is neither fixed nor refuted, the
 serious ones first. With --qa it writes both into docs/QA.md, between the lines "findings:
 begin" and "findings: end": the line per area, and the serious findings that are open.
 """
 import glob, os, re, sys
 
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
-folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), args[0] if args else "2026-12-24")
+day = args[0] if args else "20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]"
+folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), day)
 ORDER = {"high": 0, "medium": 1, "low": 2}
-ROW = re.compile(r"^\| ([A-Z]+-\d+) \| ([^|]+) \| (.*) \| ([^|]*) \|$")
+ROW = re.compile(r"^\| ([A-Z][A-Z0-9]*-\d+) \| ([^|]+) \| (.*) \| ([^|]*) \|$")
 areas, left = {}, []
 for path in sorted(glob.glob(os.path.join(folder, "*.md"))):
     name = os.path.basename(path)[:-3].replace("-second-reader", "")

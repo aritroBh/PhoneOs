@@ -337,13 +337,26 @@ fn prefix_matches(prefix: &str, bundle_id: &str) -> bool {
             .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
 }
 
-/// The app rule with the longest prefix matching `bundle_id` (the first one on ties).
+/// How far a level holds Jarvis back, the freest first.
+fn strictness(level: TrustLevel) -> u8 {
+    match level {
+        TrustLevel::Trusted => 0,
+        TrustLevel::Guarded => 1,
+        TrustLevel::StepByStep => 2,
+        TrustLevel::Denied => 3,
+    }
+}
+
+/// The app rule with the longest prefix matching `bundle_id`. Of two equally long ones (one
+/// app under its id in two spellings, `com.apple.maps` and `com.apple.Maps`) the stricter
+/// counts, wherever it stands: what the owner denied stays denied.
 pub fn matching_rule<'p>(policy: &'p Policy, bundle_id: &str) -> Option<&'p AppRule> {
-    let mut best: Option<(&AppRule, usize)> = None;
+    let mut best: Option<(&AppRule, (usize, u8))> = None;
     for rule in &policy.app_rules {
         let prefix = rule_prefix(rule);
-        if prefix_matches(prefix, bundle_id) && best.is_none_or(|(_, len)| prefix.len() > len) {
-            best = Some((rule, prefix.len()));
+        let rank = (prefix.len(), strictness(rule.level));
+        if prefix_matches(prefix, bundle_id) && best.is_none_or(|(_, highest)| rank > highest) {
+            best = Some((rule, rank));
         }
     }
     best.map(|(r, _)| r)

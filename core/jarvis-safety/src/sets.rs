@@ -722,6 +722,7 @@ pub(crate) fn match_units(units: &[Unit], tables: &[&[Phrase]], beyond_plain: bo
         while let Some(h) = found.get(j).filter(|h| h.start == start && h.end == end) {
             if !swallowed && !(beyond_plain && !h.folded) {
                 out.category = max_risk(out.category, h.category);
+                out.all.insert(h.category);
                 out.generic |= h.generic;
             }
             swallows |= h.literal || h.category != RiskCategory::None;
@@ -766,6 +767,7 @@ pub(crate) fn whole_units(units: &[Unit], tables: &[&[Phrase]]) -> LabelRisk {
     hits(units, tables, true, &mut found);
     found.iter().fold(LabelRisk::default(), |mut a, h| {
         a.category = max_risk(a.category, h.category);
+        a.all.insert(h.category);
         a.generic |= h.generic;
         a
     })

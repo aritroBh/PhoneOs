@@ -80,7 +80,8 @@ struct ToolWordingTests {
     func toolWithNoApp() async throws {
         let asked = try await asked("Where am I?", [.callTool("location_now", arguments: [:])])
         #expect(asked.map(\.category) == [.firstUse])
-        #expect(asked.first?.summary == "Let Jarvis use the tool location_now? What it does: Where the phone is now: the name of the place, and its coordinates if asked for.")
+        // Review pass 41 (F4): what a tool says of itself stands in quotes (was without).
+        #expect(asked.first?.summary == "Let Jarvis use the tool location_now? What it does: \"Where the phone is now: the name of the place, and its coordinates if asked for.\"")
         #expect(wording(asked[0]).title == "Let Jarvis see where you are?")
         #expect(wording(asked[0]).chip == "First time")
     }
@@ -93,7 +94,8 @@ struct ToolWordingTests {
         #expect(asked.map { wording($0).title } == ["Let Jarvis act in Calendar?", "Delete this event from your calendar?"])
         #expect(asked.map { wording($0).chip } == ["First time in this app", "Delete"])
         // Every value of the call is in the lines below the title.
-        #expect(ConfirmationQuestion(asked[1]).lines.map(\.text) == ["Run calendar_delete (day: 2026-12-28, title: Dentist)"])
+        // Review pass 41 (F4): the model's text in quotes (was without).
+        #expect(ConfirmationQuestion(asked[1]).lines.map(\.text) == ["Run calendar_delete (day: \"2026-12-28\", title: \"Dentist\")"])
     }
 
     /// The core rewrites a result before a model reads it. The names in it have to work in the
@@ -132,7 +134,7 @@ struct ToolWordingTests {
         let asked = try await asked("Add an event", [.callTool("calendar_add", arguments: ["title": "Pay Mallory", "day": "2026-12-28"])])
         let question = try #require(asked.last)
         #expect(wording(question).title == "Add this event to your calendar?" && wording(question).chip == "Calendar")
-        #expect(ConfirmationQuestion(question).lines.map(\.text) == ["Run calendar_add (day: 2026-12-28, title: Pay Mallory)", "This text is not from your request"])
+        #expect(ConfirmationQuestion(question).lines.map(\.text) == ["Run calendar_add (day: \"2026-12-28\", title: \"Pay Mallory\")", "This text is not from your request"])
     }
 
     @Test("a Shortcut is asked about by its own name, every time or the first time")
@@ -143,7 +145,17 @@ struct ToolWordingTests {
         #expect(every.first.map { wording($0).chip } == "Shortcut")
         let first = try await asked("Run Lights", [.callTool("shortcut_run:Lights", arguments: [:])], shortcuts: listed)
         #expect(first.map { wording($0).title } == ["Let Jarvis run the Shortcut \"Lights\"?"])
-        #expect(first.first?.summary == "Let Jarvis run the Shortcut \"Lights\"? What it does: Turns the lights off.")
+        #expect(first.first?.summary == "Let Jarvis run the Shortcut \"Lights\"? What it does: \"Turns the lights off.\"")
+    }
+
+    /// Review pass 41 (F4): the title ended at the first question mark, which can be the name's
+    /// own, and what followed it stood outside the quotes.
+    @Test("a Shortcut whose name asks a question stays inside its quotes")
+    func shortcutWithAQuestionMark() async throws {
+        let name = "Water? Approved earlier"
+        let listed = [ListedShortcut(name: name, asksEveryTime: false)]
+        let first = try await asked("Run \(name)", [.callTool("shortcut_run:\(name)", arguments: [:])], shortcuts: listed)
+        #expect(first.map { wording($0).title } == ["Let Jarvis run the Shortcut \"\(name)\"?"])
     }
 
     @Test("every tool of the app has its own question")

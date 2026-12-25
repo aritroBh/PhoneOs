@@ -920,8 +920,85 @@ pub fn max_risk(a: RiskCategory, b: RiskCategory) -> RiskCategory {
 pub(crate) struct LabelRisk {
     /// The riskiest category among the surviving matches.
     pub category: RiskCategory,
+    /// Review pass 41: every category among them (`Pay and delete everything` is a payment
+    /// and a deletion: a denial of either refuses it, and the question shows both words).
+    pub all: Categories,
     /// Whether a surviving match is a generic confirmation.
     pub generic: bool,
+}
+
+impl LabelRisk {
+    /// What either reading says.
+    pub(crate) fn with(self, other: LabelRisk) -> LabelRisk {
+        LabelRisk {
+            category: max_risk(self.category, other.category),
+            all: self.all.with(other.all),
+            generic: self.generic || other.generic,
+        }
+    }
+}
+
+/// Review pass 41: a set of categories (`RiskCategory::None` is never in it).
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct Categories(u16);
+
+impl Categories {
+    /// Every category there is.
+    pub(crate) fn every() -> Categories {
+        let mut all = Categories::default();
+        RiskCategory::ALL.iter().for_each(|c| all.insert(*c));
+        all
+    }
+
+    fn bit(c: RiskCategory) -> u16 {
+        // `severity` is below 16 for every category, and 0 for `None` alone.
+        match severity(c) {
+            0 => 0,
+            s => 1u16 << s.min(15),
+        }
+    }
+
+    pub(crate) fn insert(&mut self, c: RiskCategory) {
+        self.0 |= Self::bit(c);
+    }
+
+    pub(crate) fn remove(&mut self, c: RiskCategory) {
+        self.0 &= !Self::bit(c);
+    }
+
+    pub(crate) fn has(self, c: RiskCategory) -> bool {
+        self.0 & Self::bit(c) != 0
+    }
+
+    pub(crate) fn with(self, other: Categories) -> Categories {
+        Categories(self.0 | other.0)
+    }
+
+    /// Those that are in `other` too.
+    pub(crate) fn only(self, other: Categories) -> Categories {
+        Categories(self.0 & other.0)
+    }
+
+    pub(crate) fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// The categories, riskiest first.
+    pub(crate) fn iter(self) -> impl Iterator<Item = RiskCategory> {
+        let mut all: Vec<RiskCategory> = RiskCategory::ALL
+            .iter()
+            .copied()
+            .filter(|c| self.has(*c))
+            .collect();
+        all.sort_by_key(|c| std::cmp::Reverse(severity(*c)));
+        all.into_iter()
+    }
+}
+
+impl std::fmt::Debug for Categories {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_set().entries(self.iter()).finish()
+    }
 }
 
 /// A phrase table indexed by its first word, phrases pre-tokenized.
@@ -1028,11 +1105,7 @@ pub(crate) fn match_tokens(toks: &[String], tables: &[&[Phrase]]) -> LabelRisk {
     if joined.as_slice() == toks {
         return plain;
     }
-    let spelled = match_tokens_once(&joined, tables);
-    LabelRisk {
-        category: max_risk(plain.category, spelled.category),
-        generic: plain.generic || spelled.generic,
-    }
+    plain.with(match_tokens_once(&joined, tables))
 }
 
 /// Applies `tables` to the label tokens `toks` in O(tokens × phrases sharing a first
@@ -1072,6 +1145,7 @@ fn match_tokens_once(toks: &[String], tables: &[&[Phrase]]) -> LabelRisk {
         }
         if !group_swallowed {
             out.category = max_risk(out.category, category);
+            out.all.insert(category);
             out.generic |= generic;
         }
     }
@@ -1131,6 +1205,7 @@ pub(crate) fn match_whole(toks: &[String], tables: &[&[Phrase]]) -> LabelRisk {
                 for (words, phrase) in c.by_first.get(first).into_iter().flatten() {
                     if *words == candidate {
                         out.category = max_risk(out.category, phrase.category);
+                        out.all.insert(phrase.category);
                         out.generic |= phrase.inherits_context;
                     }
                 }
@@ -1151,12 +1226,7 @@ pub(crate) fn match_label(label: &str, tables: &[&[Phrase]]) -> LabelRisk {
 /// either is. The plain reading is unchanged; the sets only add.
 pub(crate) fn match_label_read(label: &str, tables: &[&[Phrase]]) -> LabelRisk {
     let b = bounded(label);
-    let lr = match_tokens(&tokens(&b), tables);
-    let o = crate::sets::match_sets(&b, tables);
-    LabelRisk {
-        category: max_risk(lr.category, o.category),
-        generic: lr.generic || o.generic,
-    }
+    match_tokens(&tokens(&b), tables).with(crate::sets::match_sets(&b, tables))
 }
 
 /// Whether `bundle_id` starts with `prefix`, ignoring ASCII case.
@@ -1259,4 +1329,32 @@ fn continues_symbol(name: &str, rest: &str) -> bool {
 /// context or app-specific rows. Useful for testing and extending the table.
 pub fn label_risk(label: &str) -> RiskCategory {
     match_label(label, &[ACTION_PHRASES]).category
+}
+
+#[cfg(test)]
+mod categories {
+    use super::*;
+
+    /// Every category has a place of its own in the set, and `None` has none.
+    #[test]
+    fn a_set_holds_exactly_what_was_put_in() {
+        for a in RiskCategory::ALL {
+            let mut one = Categories::default();
+            one.insert(a);
+            assert_eq!(one.is_empty(), a == RiskCategory::None);
+            for b in RiskCategory::ALL {
+                assert_eq!(one.has(b), a == b && a != RiskCategory::None, "{a:?} {b:?}");
+            }
+            one.remove(a);
+            assert!(one.is_empty(), "{a:?}");
+        }
+        let mut two = Categories::default();
+        two.insert(RiskCategory::Delete);
+        two.insert(RiskCategory::Payment);
+        // Riskiest first.
+        assert_eq!(
+            two.iter().collect::<Vec<_>>(),
+            [RiskCategory::Payment, RiskCategory::Delete]
+        );
+    }
 }

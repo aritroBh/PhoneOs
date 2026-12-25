@@ -965,7 +965,10 @@ fn a_declined_purchase_ends_the_task_before_any_other_question() {
     let mut t = Talk::new(first_use_config(), "Buy headphones", MemoryStore::new());
     let first = question(t.begin(&shop, &buy));
     assert_eq!(first.category, RiskCategory::FirstUse);
-    let second = question(t.step(Event::phone_decision(true)));
+    // Review pass 41 (e): the second question is asked on a look taken after the first answer
+    // (was asked at once, on the look from before it).
+    assert!(looks(&t.step(Event::phone_decision(true))));
+    let second = question(t.sees(&shop));
     assert_eq!(second.category, RiskCategory::Purchase);
     told(t.step(Event::phone_decision(false)));
     let o = finished(t.says(&buy));

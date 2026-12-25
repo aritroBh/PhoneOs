@@ -61,12 +61,16 @@ public struct Entrance: Sendable {
     /// Tells the owner and returns when they had the time to stop the run. Stop cancels the task
     /// that waits for it. `nil`: nobody is told, and nothing waits.
     public var tellFirst: (@Sendable (UnaskedRun) async -> Told)?
+    /// Called right before the run opens Jarvis's own app: who comes to the front next is not
+    /// the owner.
+    public var opensItself: (@Sendable () async -> Void)?
 
     public init(unasked: UnaskedRun? = nil, startsOnOwnPage: Bool = false, ownBundleId: String? = nil,
-                tellFirst: (@Sendable (UnaskedRun) async -> Told)? = nil) {
+                tellFirst: (@Sendable (UnaskedRun) async -> Told)? = nil, opensItself: (@Sendable () async -> Void)? = nil) {
         self.unasked = unasked
         self.startsOnOwnPage = startsOnOwnPage
         self.ownBundleId = ownBundleId
         self.tellFirst = tellFirst
+        self.opensItself = opensItself
     }
 }
