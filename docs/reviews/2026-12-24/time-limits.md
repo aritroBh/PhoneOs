@@ -15,7 +15,7 @@ One reviewer attacked what landed on 24 December in this area, across the border
 | TIME-9 | medium | A button that reacts late and stays the same is pressed a second time, although Jarvis's own look right before the second press already shows that the first one worked | reported |
 | TIME-10 | medium | A task in an app whose pages each need more than three seconds ends after the fourth step with "Gave up after 4 failed actions in a row.", although every step worked | reported |
 | TIME-11 | low | An "Ask you" question of a workflow counts the time Jarvis was suspended, so after a long call it is gone before the owner can answer | in work (recovery) |
-| TIME-12 | low | A runner that is busy for more than six seconds counts as missing, so a scheduled workflow is lost for that day and a start right after Stop is refused with "The runner does not answer." | in work (recovery) |
+| TIME-12 | low | A runner that is busy for more than six seconds counts as missing, so a scheduled workflow is lost for that day and a start right after Stop is refused with "The runner does not answer." | fixed in `548c476a` |
 
 ## TIME-1. When an app needs more than about three seconds to react, Jarvis reports the finished task as failed, and asks a second time about a purchase that already went through
 
