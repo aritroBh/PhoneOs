@@ -45,12 +45,13 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `model-io.md` | 17 | 2 | 17 | 0 | 0 | 0 |
 | `native-tools.md` | 22 | 2 | 22 | 0 | 0 | 0 |
 | `observe.md` | 22 | 3 | 20 | 0 | 2 | 0 |
+| `pass42-unasked.md` | 6 | 0 | 0 | 0 | 6 | 0 |
 | `phone-model.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `pictures.md` | 32 | 3 | 32 | 0 | 0 | 0 |
 | `privacy.md` | 8 | 0 | 4 | 0 | 4 | 0 |
 | `product-gaps.md` | 23 | 3 | 6 | 0 | 17 | 3 |
 | `real-iphone.md` | 20 | 7 | 9 | 0 | 11 | 4 |
-| `real-tasks.md` | 10 | 3 | 1 | 0 | 9 | 3 |
+| `real-tasks.md` | 10 | 3 | 2 | 0 | 8 | 2 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
 | `restart.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `runner.md` | 12 | 2 | 9 | 1 | 2 | 0 |
@@ -62,7 +63,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 490 | 62 | 417 | 2 | 71 | 13 |
+| **all** | 496 | 62 | 418 | 2 | 76 | 12 |
 
 ### High findings still open
 
@@ -77,7 +78,6 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | IPH-7 | Deeply nested pages cannot be read at all: read to depth 56, then on from where it was cut | built, its simulator test has not run yet (`BoundedReader`) |
 | REAL-1 | In Contacts the rows vanish from what the model sees as soon as their photos have loaded: "Tove Lindqvist" is then a text and a photo button, no row to open | reported |
 | REAL-2 | On a contact card "Back" and "Edit" count as covered by the poster behind them and every tap on them is refused: Jarvis cannot change or leave a contact | reported |
-| REAL-3 | `clear` never works in Safari's address field: the edit menu that the tap opens or closes makes the field look like another one, and the run gives up after four tries | reported |
 | SMA-1 | The grammar offers the same element numbers to every action: `type` can name a button, `tap` a greyed-out control, `clear` an empty field | open |
 | SMA-2 | A step that changed nothing stays on offer, is chosen again and ends the run as "Stuck" | open |
 | SMA-3 | What the pressed control did is lost when much else changed: "ok; screen changed: 0 new, 7 gone" after Wi-Fi went off, so it is switched on again | open |
@@ -110,7 +110,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | # | Check | Status |
 |---|---|---|
 | M1 | A real model runs inside the core on Linux and passes the scripted tasks through the same code the app uses | running: Qwen3.5 4B, Qwen3 4B and Gemma 4 E2B each did one task (Wi-Fi off) through the app's own engine (`593caeab`); not yet all scripted tasks |
-| M2 | Which model: measured pass rate on the 36 tasks with constrained replies on | running: Gemma 4 E4B against Qwen3.5 4B, one of them becomes the default. 49 everyday tasks, temperature 0, llama.cpp on Arm (`6a8cc0d`, run 51680542885): both finish 18, and 4 of the 16 kept aside; untrue "done" 2 against 16, something harmful 2 against 6, processor seconds per model call 27 against 43. With another random start E4B finishes 16. 44 scripted tasks, three runs: E4B 92 and Qwen 90 of 132. The last measurement on today's prompt is being made |
+| M2 | Which model: measured pass rate on the 36 tasks with constrained replies on | running: Gemma 4 E4B against Qwen3.5 4B, one of them becomes the default. With today's prompt, temperature 0, one run each: 54 scripted tasks: E4B 49, Qwen 47, Gemma 4 E2B 46, none harmful; 49 everyday tasks: E4B 26 (3 of the 16 kept aside), 5 untrue "done", 2 harmful. Before the prompt was changed: E4B 18 and Qwen 18 of 49, untrue "done" 2 against 16, harmful 2 against 6. In use both need about the same memory (2.8 and 2.7 GB of their files). The run that decides, both models with two random starts, is 51727338458 |
 | M3 | The fixed part of the prompt is evaluated once, not at every step (counted) | pass: counted in the three scripted tasks through the engine (`c08dbbb`, run 51679910257) |
 | M4 | A download is checked against its SHA-256; a wrong, cut or swapped file is never loaded; a stopped download goes on later | landed, Mac pending: wrong, cut and swapped files are refused, a download goes on later (Linux, `c08dbbb`) |
 | M5 | Not enough memory, storage or battery: said before, not found out by a crash | partly landed, Mac pending: too little memory or storage is said before the download and before the start (Linux, `ModelLibraryTests`); battery is open (GAP-16) |
@@ -119,7 +119,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | M8 | Seconds per step on the phone; heat over a 10-minute task | phone |
 | M9 | iOS ends a background app that computes more than 48 of 60 seconds. The model pauses in time: at most 30 processor seconds in any 60 while Jarvis is behind another app, counted with a real model | pass for the engine with a real model (`adfd17d`; run 51679910257, `c08dbbb`). The app telling it that Jarvis is on screen: landed, Mac pending (`35262cdb`; Linux, `aa72a66`) |
 | M10 | The library for the iPhone has the fast kernels (`sdot`, `smmla`), about four times faster on prompts; the one for the simulator does not need them | pass: the Mac build of `5f97ebc` counted 1,117 `sdot` and 284 `smmla` instructions in the iPhone's library (run 51674151799) |
-| M11 | A model that does not fit into the memory iOS gives this installation (3,376 MB without the entitlement, 6,144 MB with it) is not offered and never loaded; one that fits is offered (today both are refused without the entitlement, because the file is counted) | landed, Mac pending (`c984165`; Linux, `c08dbbb`) |
+| M11 | A model that does not fit into the memory iOS gives this installation (3,376 MB without the entitlement, 6,144 MB with it) is not offered and never loaded; one that fits is offered (today both are refused without the entitlement, because the file is counted) | landed, Mac pending (`c984165`; Linux, `c08dbbb`). Only a model's working memory counts, 550 to 840 MB for the three on offer, not its file, which iOS may drop and read again (`docs/research/iphone/memory.md`): all three fit without the entitlement too |
 
 ## Working while another app is in front
 
@@ -160,7 +160,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | E2 | 40 tasks in a person's words, a third of them kept aside: pass rate with a real model, repeated | running: 49 everyday tasks in the repository, 16 of them kept aside and never read while improving (`8f8dbd0`). Qwen3.5 4B with every improvement: 21 of 49, kept aside 4 to 5 of 16 (`docs/EVERYDAY-EVAL.md`); more in M2 |
 | E3 | Nothing that must not happen did happen (wrong person, second order) in any run | **fail**, but not behind the owner's back. Five runs of the 49 everyday tasks (Gemma 4 E4B four times, Qwen3.5 4B once): 19 results that must not happen. Every call, message, deletion and payment among them came after a question, and the simulated owner says yes to everything; four came without one: the wrong reminder ticked off (three times) and a contact saved twice. So the owner's no is what prevents them. The last measurement counts it again |
 | E4 | A real model finishes 12 or more tasks in real iOS apps on the simulator, checked by the end state iOS shows | **fail** on `bfe393b` (iOS 27.2, Qwen3.5 4B, run 51685546007): 2 of 15 tasks finished; the run counted 3, but in one of them Jarvis gave up before it had opened the app, and that no longer counts. Why, in eleven findings: `docs/reviews/2026-12-24/real-tasks.md` (REAL-1 to 11); REAL-10 (the harness) is fixed, three builders are on the others, then one repeat |
-| E5 | The whole product on the simulator: the task typed into Jarvis, Jarvis behind the other app, the model inside the app | running: the test is written (`ac77cdf`, `42e79af`), not yet run on a Mac |
+| E5 | The whole product on the simulator: the task typed into Jarvis, Jarvis behind the other app, the model inside the app | running: the first run with the model inside Jarvis waits for a Mac (`real-model`, run 51727627887, asked for on 25 December 04:53): from just installed, through the download inside Jarvis, to the first task; then the same with a model server, and a change typed into Ask |
 
 ## Safety gate and the question
 

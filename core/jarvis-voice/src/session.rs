@@ -27,8 +27,9 @@
 //! recogniser (`Mic::Recognizer`, one utterance at a time, restarted for barge-in while the
 //! voice-started task runs, and in Idle for a moment after a report of the wake-word engine,
 //! to find the phrase or the stop words in the same sound), or nothing. The audio session is
-//! active exactly while something listens or speaks (behind another app also while Jarvis is
-//! about to listen again by itself).
+//! active exactly while something listens or speaks; with the owner's setting for other apps
+//! also in between, because iOS lets a microphone go on behind another app and never lets it be
+//! opened there ([`VoiceSession::may_go_on`]).
 //!
 //! Every `StartTask` carries a fresh request id; only a `Started` reported with that id
 //! ([`VoiceEvent::RequestTask`]) is the voice task. Any other start is a task started
@@ -191,6 +192,14 @@ enum Phase {
     },
 }
 
+/// A transcript that waits for the owner's touch on Start while something else goes on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Row {
+    text: String,
+    /// It is on the phone now, not what is said meanwhile.
+    shown: bool,
+}
+
 /// A line being said.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct InFlight {
@@ -275,6 +284,15 @@ pub struct VoiceSession {
     /// It was last asked for by itself: `interrupted` and `resume_blocked` as they were before,
     /// for the case that it is refused.
     asked_again: Option<(bool, bool)>,
+    /// What listens now may go on behind another app: it was opened in front, for the owner's
+    /// setting, and has not been given up since. What has taken it there (a call) does not end
+    /// that before it is clear that it stays away: iOS may let it go on afterwards.
+    may_go_on: bool,
+    /// The same, before the audio session was last asked for: what is refused was never opened.
+    went_on: bool,
+    /// The transcript that waits for Start beside the phases, while the wake word goes on
+    /// listening (with the owner's setting for other apps; without it, [`Phase::Confirming`]).
+    row: Option<Row>,
     /// A partial stop outside Listening, waiting for the endpoint.
     pending_stop: Option<PendingStop>,
     /// The wake-word engine reported the wake phrase, and the recogniser is looking for it (or
@@ -336,6 +354,9 @@ impl VoiceSession {
             session_retry: None,
             asks_again: false,
             asked_again: None,
+            may_go_on: false,
+            went_on: false,
+            row: None,
             pending_stop: None,
             check: None,
             stream: Stream::default(),
@@ -351,7 +372,12 @@ impl VoiceSession {
     pub fn status(&self) -> VoiceStatus {
         VoiceStatus {
             phase: match &self.phase {
-                Phase::Idle => VoicePhase::Idle,
+                Phase::Idle => match &self.row {
+                    Some(row) => VoicePhase::Confirming {
+                        text: row.text.clone(),
+                    },
+                    None => VoicePhase::Idle,
+                },
                 Phase::Listening(_) => VoicePhase::Listening,
                 Phase::Confirming { text } => VoicePhase::Confirming { text: text.clone() },
                 Phase::Starting { .. } => VoicePhase::Starting,
@@ -364,6 +390,8 @@ impl VoiceSession {
             speaking: !self.speaking.is_empty(),
             other_task_running: self.other_task,
             interrupted: self.interrupted,
+            keeps_microphone: self.keeps_the_microphone(),
+            needs_owner: self.waits_for_the_owner(),
         }
     }
 
@@ -405,16 +433,13 @@ impl VoiceSession {
                 should_resume,
             } => self.on_interruption(&mut out, began, should_resume),
             VoiceEvent::AudioRefused => self.on_audio_refused(&mut out),
+            VoiceEvent::MicrophoneLost => self.on_microphone_lost(&mut out),
             VoiceEvent::RouteChanged => self.stop_speaking(&mut out),
             VoiceEvent::SettingsChanged(settings) => self.on_settings(&mut out, settings),
             VoiceEvent::TranscriptConfirmed { text } => self.on_confirmed(&mut out, &text),
-            VoiceEvent::TranscriptDiscarded => {
-                if matches!(self.phase, Phase::Confirming { .. }) {
-                    out.push(VoiceEffect::ClearTranscript);
-                    self.phase = Phase::Idle;
-                }
-            }
+            VoiceEvent::TranscriptDiscarded => self.clear_row(&mut out),
         }
+        self.settle_row(&mut out);
         if !was_stop_context && self.stop_context() {
             // What the current stream heard before the stop context began is not read as a
             // stop for it.
@@ -573,9 +598,7 @@ impl VoiceSession {
         }
         match self.phase {
             Phase::Idle | Phase::Confirming { .. } => {
-                if matches!(self.phase, Phase::Confirming { .. }) {
-                    out.push(VoiceEffect::ClearTranscript);
-                }
+                self.clear_row(out);
                 self.owner_acts();
                 self.stop_speaking(out);
                 self.listen_for_request(out, true);
@@ -1068,6 +1091,65 @@ impl VoiceSession {
         };
     }
 
+    /// A transcript is on the phone and waits for Start.
+    fn row_waits(&self) -> bool {
+        matches!(self.phase, Phase::Confirming { .. })
+            || (self.phase == Phase::Idle && self.row.is_some())
+    }
+
+    /// The transcript that waits for Start goes.
+    fn clear_row(&mut self, out: &mut Out) {
+        if self.row_waits() {
+            out.push(VoiceEffect::ClearTranscript);
+            self.row = None;
+            self.phase = Phase::Idle;
+        }
+    }
+
+    /// Nothing is listened for while a transcript waits for Start. With the owner's setting for
+    /// other apps that would switch the microphone off, and behind another app it could not be
+    /// switched on again. So the row then waits beside the phases, and "Hey Jarvis" is heard:
+    /// what is said takes its place on the phone, and it is there again afterwards.
+    fn settle_row(&mut self, out: &mut Out) {
+        let beside = self.listens_in_background();
+        match &mut self.phase {
+            Phase::Confirming { text } if beside => {
+                let text = std::mem::take(text);
+                self.row = Some(Row { text, shown: true });
+                self.phase = Phase::Idle;
+                return;
+            }
+            Phase::Idle => {}
+            Phase::Confirming { .. }
+            | Phase::Listening(_)
+            | Phase::Starting { .. }
+            | Phase::TaskRunning { .. } => {
+                if let Some(row) = &mut self.row {
+                    row.shown = false;
+                }
+                return;
+            }
+        }
+        let Some(row) = &mut self.row else {
+            return;
+        };
+        // (What was said may have come and gone in this one step.)
+        let replaced = out.0.iter().any(|e| {
+            matches!(
+                e,
+                VoiceEffect::ShowTranscript { .. } | VoiceEffect::ClearTranscript
+            )
+        });
+        if !std::mem::replace(&mut row.shown, true) || replaced {
+            out.push(show(&row.text, true, true, false));
+        }
+        if !beside {
+            if let Some(Row { text, .. }) = self.row.take() {
+                self.phase = Phase::Confirming { text };
+            }
+        }
+    }
+
     fn start_task(&mut self, out: &mut Out, text: &str, origin: TaskOrigin) {
         let request = self.next_request;
         self.next_request = self.next_request.saturating_add(1);
@@ -1104,7 +1186,7 @@ impl VoiceSession {
     fn on_confirmed(&mut self, out: &mut Out, text: &str) {
         // A touch on Start lands only while Jarvis is active; a confirmation reported while
         // it is covered or in the background leaves the row waiting.
-        if !matches!(self.phase, Phase::Confirming { .. }) || !self.active() {
+        if !self.row_waits() || !self.active() {
             return;
         }
         if text.chars().nth(MAX_TRANSCRIPT_CHARS).is_some() {
@@ -1114,14 +1196,14 @@ impl VoiceSession {
         }
         let request = clean_request(text);
         if request.is_empty() {
-            out.push(VoiceEffect::ClearTranscript);
-            self.phase = Phase::Idle;
+            self.clear_row(out);
         } else if request.chars().count() > MAX_REQUEST_CHARS {
             self.say(out, TOO_LONG, UtteranceKind::Status);
         } else if self.other_task {
             self.say(out, BUSY, UtteranceKind::Status);
         } else {
             // The row's Start is used: it shows what runs, with no Start any more.
+            self.row = None;
             out.push(show(&request, true, false, false));
             // Confirmed by touch: the owner's own words.
             self.start_task(out, &request, TaskOrigin::Phone);
@@ -1150,9 +1232,7 @@ impl VoiceSession {
                 if matches!(self.phase, Phase::Listening(_)) {
                     self.end_exchange(out, Some(NOT_CAUGHT));
                 }
-                // (Behind another app the audio session is kept meanwhile, and is given to no
-                // app that begins there: it is tried again without end.)
-                if self.fails_for_good(failed_start) && self.scene != AppScene::Background {
+                if self.fails_for_good(failed_start) {
                     self.failed_starts = 0;
                     self.resume_blocked = true;
                     self.show_failure(out, reason);
@@ -1790,6 +1870,7 @@ impl VoiceSession {
     /// The audio session could not be activated. It is asked for again as after an
     /// interruption; until then only the owner brings the microphone back.
     fn on_audio_refused(&mut self, out: &mut Out) {
+        self.may_go_on &= self.went_on;
         let before = self.asked_again.take();
         self.session_is_gone(out);
         if let Some((interrupted, resume_blocked)) = before {
@@ -1802,6 +1883,19 @@ impl VoiceSession {
         }
     }
 
+    /// The microphone is gone, and no interruption was reported that could end: only the owner
+    /// brings it back. (The audio session is still Jarvis's; `reconcile` gives it up.)
+    fn on_microphone_lost(&mut self, out: &mut Out) {
+        if self.interrupted {
+            return;
+        }
+        if matches!(self.phase, Phase::Listening(_)) {
+            self.end_exchange(out, None);
+        }
+        self.resume_blocked = true;
+        self.session_retry = None;
+    }
+
     /// Asks for the audio session again when it is time: `reconcile` then starts what listens.
     fn ask_for_the_session_again(&mut self) {
         let Some((at, times)) = self.session_retry else {
@@ -1810,7 +1904,7 @@ impl VoiceSession {
         if !(self.interrupted || self.resume_blocked) {
             // It is there.
             self.session_retry = None;
-        } else if self.now >= at && self.active() && !self.locked && self.would_listen() {
+        } else if self.now >= at && self.may_ask_again() && !self.locked && self.would_listen() {
             let next = times.saturating_add(1);
             self.session_retry = SESSION_RETRY_MS
                 .get(next)
@@ -1820,6 +1914,27 @@ impl VoiceSession {
             self.interrupted = false;
             self.resume_blocked = false;
         }
+    }
+
+    /// The audio session may be asked for by itself: Jarvis is in front, or something took it
+    /// behind another app from what listened there.
+    fn may_ask_again(&self) -> bool {
+        self.active() || (self.scene == AppScene::Background && self.may_go_on)
+    }
+
+    /// Behind another app iOS lets a microphone go on but not start. So with the owner's setting
+    /// for other apps it is not given up between two listens (a try is due), in front neither: the
+    /// owner may leave Jarvis in that moment.
+    fn keeps_the_microphone(&self) -> bool {
+        self.audio_active && self.listens_in_background() && self.can_listen()
+    }
+
+    /// Nothing listens for the wake phrase that the owner has switched on, and no try is due.
+    fn waits_for_the_owner(&self) -> bool {
+        let blocked = self.resume_blocked && self.session_retry.is_none();
+        let closed =
+            self.scene == AppScene::Background && self.listens_in_background() && !self.may_go_on;
+        self.settings.wake_word && self.mic == Mic::Off && (blocked || closed)
     }
 
     /// The system has taken the audio session, or does not give it.
@@ -1858,7 +1973,7 @@ impl VoiceSession {
 
     /// The microphone may run at all.
     fn can_listen(&self) -> bool {
-        (self.scene != AppScene::Background || self.listens_in_background())
+        (self.scene != AppScene::Background || (self.listens_in_background() && self.may_go_on))
             && !self.locked
             && !self.interrupted
             && !self.resume_blocked
@@ -1944,10 +2059,8 @@ impl VoiceSession {
                 self.mic = Mic::Recognizer;
             }
         }
-        // In the background iOS lets a microphone go on but not start, so what listens there is
-        // not given up while it will listen again by itself (a retry is due).
-        let goes_on = self.audio_active && self.scene == AppScene::Background && self.hands_free();
-        let audio_wanted = self.mic != Mic::Off || !self.speaking.is_empty() || goes_on;
+        let audio_wanted =
+            self.mic != Mic::Off || !self.speaking.is_empty() || self.keeps_the_microphone();
         if audio_wanted && !self.audio_active && !self.interrupted {
             let effect = if self.asks_again {
                 VoiceEffect::RetryAudioSession
@@ -1957,10 +2070,17 @@ impl VoiceSession {
             };
             out.0.insert(0, effect);
             self.audio_active = true;
+            self.went_on = self.may_go_on;
         } else if !audio_wanted && self.audio_active {
             out.push(VoiceEffect::DeactivateAudioSession);
             self.audio_active = false;
         }
+        let taken = self.interrupted || self.session_retry.is_some();
+        let open = (self.audio_active && !self.resume_blocked) || (self.may_go_on && taken);
+        self.may_go_on = self.listens_in_background()
+            && !self.locked
+            && open
+            && (self.scene != AppScene::Background || self.may_go_on);
     }
 }
 

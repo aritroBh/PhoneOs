@@ -24,7 +24,11 @@ mod ios;
 use common::*;
 use jarvis_memory::MemoryStore;
 use jarvis_observe::{compact_view, CompactView};
-use jarvis_proto::{Action, Direction, Rect, RequestKind, Role, Screen, UiNode};
+use jarvis_proto::fixtures::{rect, text};
+use jarvis_proto::{
+    Action, Direction, Effect, Event, Observation, Rect, RequestKind, Role, Screen, SessionConfig,
+    TaskSpec, TimedEvent, UiNode,
+};
 use jarvis_safety::gestures::{
     drag_gesture, GestureError, GestureKind, INSET_ROW_MAX_SHARE, MIN_TRAVEL, ROW_SWIPE_SHARE,
 };
@@ -559,4 +563,53 @@ fn a_look_without_a_screenshot_is_decided_on_the_element_list() {
     assert!(!r
         .all_prompt_text()
         .contains(jarvis_agent::NO_SCREENSHOT_NOTE));
+}
+
+/// A look is a step like any other: a model that does nothing but look, at a page that counts
+/// by itself (so it is never the same step on the same screen), ends at the limit of steps,
+/// and at the limit of time.
+#[test]
+fn a_model_that_only_looks_ends_at_its_limits() {
+    let looks = |config: SessionConfig| {
+        let task = TaskSpec::new("t", "Open Wi-Fi");
+        let mut s = jarvis_agent::Session::new(config, task, MemoryStore::new());
+        let mut event = Event::Start;
+        let mut asked = 0u32;
+        for n in 0..600u64 {
+            event = match s.step(TimedEvent::new(n * 100, event)) {
+                Effect::Observe { .. } => {
+                    let mut screen = jarvis_proto::fixtures::settings_screen();
+                    let count = text(&format!("{n} new"), rect(16.0, 700.0, 200.0, 30.0));
+                    screen.root.children.push(count);
+                    let mut o = Observation::new(screen);
+                    o.screenshot = Some(jarvis_proto::ImageRef {
+                        id: "shot".into(),
+                        width: 393,
+                        height: 852,
+                    });
+                    Event::Observed(o)
+                }
+                Effect::Infer(_) => {
+                    asked += 1;
+                    Event::ModelOutput(jarvis_proto::ModelOutput {
+                        text: r#"{"action":"look"}"#.into(),
+                    })
+                }
+                Effect::Confirm(_) => Event::phone_decision(true),
+                Effect::Finished(o) => return (asked, o),
+                other => panic!("{other:?}"),
+            };
+        }
+        panic!("{asked} looks and no end");
+    };
+    let mut config = vision_config();
+    config.policy.max_steps = 5;
+    let (asked, outcome) = looks(config);
+    assert_eq!((asked, outcome.steps), (5, 5), "{outcome:?}");
+    assert!(outcome.summary.contains("Step budget"), "{outcome:?}");
+    let mut config = vision_config();
+    config.policy.max_steps = 1_000;
+    config.policy.max_duration_ms = 2_000;
+    let (_, outcome) = looks(config);
+    assert!(outcome.summary.contains("Time budget"), "{outcome:?}");
 }

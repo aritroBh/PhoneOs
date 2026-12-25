@@ -34,7 +34,7 @@ const PHONE_ONLY: [RiskCategory; 6] = [
     RiskCategory::Unverified,
 ];
 
-fn entropy(n: u8) -> [u8; 32] {
+pub(super) fn entropy(n: u8) -> [u8; 32] {
     std::array::from_fn(|i| n.wrapping_mul(37).wrapping_add(i as u8).wrapping_mul(101) | 1)
 }
 
@@ -51,7 +51,7 @@ fn sends(fx: &[HubEffect], conn: u64) -> Vec<u8> {
 
 /// A stored hub with two confirmed devices, and their credentials (made once: pairing is
 /// elliptic-curve work).
-fn paired() -> &'static (String, Vec<ClientCredentials>) {
+pub(super) fn paired() -> &'static (String, Vec<ClientCredentials>) {
     static HUB: OnceLock<(String, Vec<ClientCredentials>)> = OnceLock::new();
     HUB.get_or_init(|| {
         let mut hub = RemoteHub::new("Phone");
