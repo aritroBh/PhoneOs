@@ -628,7 +628,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
             // its sheet is read or pictured.
             reportedBanners = []
             return emptyObservation(bundleId: bundleId, screen: board?.frame, notes: notes,
-                                    locked: false, includeScreenshot: false)
+                                    lock: verdict.state, includeScreenshot: false)
         }
 
         // 4. The top layer's tree: SpringBoard's own snapshot reused when it is the top layer.
