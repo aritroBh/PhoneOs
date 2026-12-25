@@ -11,7 +11,7 @@ use jarvis_memory::MemoryStore;
 use jarvis_proto::fixtures::{node, rect, screen};
 use jarvis_proto::{
     Effect, Event, ModelOutput, Observation, Role, RunnerCommand, RunnerResult, Screen,
-    SessionConfig, TaskSpec, TimedEvent, ToolResult, ToolSpec,
+    SessionConfig, SkillContext, TaskSpec, TimedEvent, ToolResult, ToolSpec,
 };
 
 const OWN: &str = "dev.jarvis.app";
@@ -176,6 +176,52 @@ fn after_an_approved_tool_the_app_comes_back() {
         }));
         assert!(matches!(look, Effect::Observe { .. }));
         assert!(launches(&d.sees(&jarvis()), SHOP));
+    }
+}
+
+/// The owner says yes and goes to Mail, so nothing is done. When they are on the Home Screen
+/// later, they left the shop themselves: it does not come back.
+#[test]
+fn a_yes_that_came_to_nothing_brings_nothing_back_later() {
+    let buy = page(SHOP, "Shop", "Buy now");
+    let mail = page("com.apple.mobilemail", "Mail", "Inbox");
+    let mut d = Drive::on(&buy, setup());
+    let tap = format!(
+        r#"{{"action":"tap","element":{}}}"#,
+        index_of(&buy, "Buy now")
+    );
+    let asked = d.says(&tap);
+    assert!(matches!(asked, Effect::Confirm(_)), "{asked:?}");
+    let look = d.at(Event::phone_decision(true));
+    assert!(matches!(look, Effect::Observe { .. }), "{look:?}");
+    let next = d.sees(&mail);
+    assert!(matches!(next, Effect::Infer(_)), "{next:?}");
+    // The owner locks the phone and unlocks it while the model computes.
+    let wait = d.at(Event::DeviceLocked);
+    assert!(matches!(wait, Effect::AwaitUnlock { .. }), "{wait:?}");
+    let look = d.at(Event::DeviceUnlocked);
+    assert!(matches!(look, Effect::Observe { .. }), "{look:?}");
+    let next = d.sees(&home_screen());
+    assert!(matches!(next, Effect::Infer(_)), "{next:?}");
+}
+
+/// A skill that works only in its own apps is not taken to another one.
+#[test]
+fn a_confined_skill_comes_back_only_to_its_own_apps() {
+    for (apps, back) in [(vec![SHOP], true), (vec!["com.apple.mobilenotes"], false)] {
+        let mut c = setup();
+        c.skill = Some(SkillContext {
+            id: "colours".into(),
+            name: "Colours".into(),
+            instructions: String::new(),
+            apps: apps.into_iter().map(str::to_owned).collect(),
+            confine_to_apps: true,
+            ..SkillContext::default()
+        });
+        let mut d = Drive::on(&shop(), c);
+        d.answered();
+        let next = d.sees(&jarvis());
+        assert_eq!(launches(&next, SHOP), back, "{next:?}");
     }
 }
 

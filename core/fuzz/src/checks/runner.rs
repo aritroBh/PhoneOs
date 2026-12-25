@@ -32,7 +32,7 @@ fn messages(data: &[u8]) {
 pub(super) fn command(s: &mut Src<'_>) -> RunnerCommand {
     let expect = s.chance(60).then(|| Expect { bundle_id: text(s) });
     let n = |s: &mut Src<'_>| f64::from(s.u16()) / 8.0;
-    match s.below(8) {
+    match s.below(9) {
         0 => RunnerCommand::Tap {
             x: n(s),
             y: n(s),
@@ -67,6 +67,12 @@ pub(super) fn command(s: &mut Src<'_>) -> RunnerCommand {
         },
         5 => RunnerCommand::LaunchApp { bundle_id: text(s) },
         6 => RunnerCommand::OpenUrl { url: text(s) },
+        7 => RunnerCommand::TouchKey {
+            key: text(s),
+            x: n(s),
+            y: n(s),
+            expect,
+        },
         _ => RunnerCommand::Wait { ms: s.u64() },
     }
 }

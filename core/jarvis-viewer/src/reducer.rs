@@ -700,6 +700,12 @@ impl Reducer {
                     format!("Press {name}")
                 };
             }
+            // Neither which key nor where: the keys one after the other are the text.
+            p::RunnerCommand::TouchKey { .. } => {
+                let (_, _, label) = self.typing_evidence(screen_id, source.as_ref());
+                caption = type_caption(None, label.as_deref());
+                gesture = Gesture::Type(None);
+            }
             p::RunnerCommand::LaunchApp { bundle_id } => {
                 let name = self.app_name(&bundle_id);
                 caption = format!("Open {name}");

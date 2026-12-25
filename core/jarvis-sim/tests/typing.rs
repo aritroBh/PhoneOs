@@ -361,6 +361,71 @@ fn a_full_field_is_not_hammered_with_keys() {
     assert_ne!(r.outcome.status, OutcomeStatus::Success);
 }
 
+/// The app puts the keyboard away in the middle of a word and shows a button where the keys
+/// were. The keys that are left are not touched: each would press that button, and nobody was
+/// asked about it.
+#[test]
+fn a_keyboard_that_goes_away_leaves_no_touch_on_what_is_behind_it() {
+    // The fourth and fifth character go out together; the fifth makes the app act.
+    let mut app = forms(
+        json!({"input": {"max": 5, "on_full": [
+            {"do": "focus", "id": ""}, {"do": "set", "var": "full", "value": true}
+        ]}}),
+        "",
+    );
+    let pay = json!([
+        {"role": "static_text", "label": "Total", "h": 260, "when": "full"},
+        {"id": "pay", "role": "button", "label": "Pay now", "h": 330, "when": "full",
+         "on_tap": [{"do": "set", "var": "paid", "value": true}]}
+    ]);
+    app.state["full"] = json!(false);
+    app.state["paid"] = json!(false);
+    let main = app.screens.get_mut("main").unwrap();
+    for (i, e) in pay.as_array().unwrap().iter().enumerate() {
+        let e = serde_json::from_value(e.clone()).unwrap();
+        main.elements.insert(1 + i, e);
+    }
+    let r = run(
+        app,
+        cut(1, usize::MAX),
+        "Enter abcdefgh",
+        &[entry("abcdefgh"), fail("it does not fit")],
+    );
+    let state = state(&r, "forms");
+    assert_eq!(state["full"], json!(true), "{}", r.transcript());
+    assert_eq!(state["paid"], json!(false), "{}", r.transcript());
+    assert!(
+        told(&r).contains("the end is missing"),
+        "{}\n{}",
+        told(&r),
+        r.transcript()
+    );
+}
+
+/// iOS turns Shift on by itself where a word of a name or a sentence begins. A capital comes
+/// out as one all the same, and a small letter as a small one.
+#[test]
+fn a_keyboard_that_turns_shift_on_by_itself_types_what_was_asked_for() {
+    for (capitals, wanted) in [
+        ("words", "Ada Lovelace"),
+        ("words", "ada de la Cruz"),
+        ("sentences", "Hi. Bob and ANN. 7 of 9 came."),
+        ("sentences", "iPhone. eBay"),
+    ] {
+        for mode in MODES {
+            let r = run_in(
+                mode,
+                forms(json!({"input": {"capitals": capitals}}), ""),
+                cut(1, usize::MAX),
+                &format!("Enter {wanted}"),
+                &[entry(wanted), done("Entered")],
+            );
+            assert_eq!(text(&r), wanted, "{mode:?}\n{}", r.transcript());
+            succeeded(&r);
+        }
+    }
+}
+
 /// When nothing at all arrived the model decides, and the text is there once in the end.
 #[test]
 fn typing_that_never_started_is_reported() {

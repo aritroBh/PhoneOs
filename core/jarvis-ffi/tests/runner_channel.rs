@@ -95,7 +95,18 @@ fn requests_and_typed_replies_cross_intact() {
     });
     for (command, expect) in [
         (RunnerCommand::Tap { x: 1.0, y: 2.0 }, expect.clone()),
-        (RunnerCommand::TypeText { text: "hi".into() }, expect),
+        (
+            RunnerCommand::TypeText { text: "hi".into() },
+            expect.clone(),
+        ),
+        (
+            RunnerCommand::TouchKey {
+                key: "q".into(),
+                x: 24.0,
+                y: 690.0,
+            },
+            expect,
+        ),
         (RunnerCommand::Wait { ms: 5 }, None),
     ] {
         let reply = RunnerWireReply::Performed {
@@ -216,9 +227,8 @@ fn requests_and_typed_replies_cross_intact() {
     ] {
         assert_eq!(round_trip(&client, &server, request, busy.clone()), busy);
     }
-    // Version 4 has the busy reply, and names the keys in the client's hello;
-    // a node says that a secure field is filled.
-    assert_eq!(runner_protocol_version(), 4);
+    // Version 5 has the command that touches a key of the keyboard.
+    assert_eq!(runner_protocol_version(), 5);
 }
 
 /// The key of a launch comes in on both sides, and one new lasting key comes out on both; it is

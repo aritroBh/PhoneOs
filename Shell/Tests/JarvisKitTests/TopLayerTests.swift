@@ -195,6 +195,8 @@ struct TopLayerTests {
         #expect(press.x == 3 && press.y == 4)
         let swipe = try #require(BannerCover.touchPoint(.swipe(from: Point(x: 5, y: 6), to: Point(x: 7, y: 8), durationMs: 300)))
         #expect(swipe.x == 5 && swipe.y == 6)
+        let key = try #require(BannerCover.touchPoint(.touchKey(key: "q", x: 9, y: 10)))
+        #expect(key.x == 9 && key.y == 10)
         #expect(BannerCover.touchPoint(.typeText(text: "x")) == nil)
         #expect(BannerCover.touchPoint(.pressKey(key: .home)) == nil)
     }

@@ -223,12 +223,13 @@ public enum BannerCover {
     }
 
     /// The point a command touches first, if it touches the screen: a tap's or long press's
-    /// point, a swipe's start. Typing and keys touch nothing.
+    /// point, a swipe's start, a key's place on the keyboard. Typing touches nothing.
     public static func touchPoint(_ command: RunnerCommand) -> (x: Double, y: Double)? {
         switch command {
         case .tap(let x, let y): return (x, y)
         case .longPress(let x, let y, _): return (x, y)
         case .swipe(let from, _, _): return (from.x, from.y)
+        case .touchKey(_, let x, let y): return (x, y)
         default: return nil
         }
     }
@@ -298,7 +299,7 @@ public enum BannerGate {
     /// a wait sends nothing: none of these is an element event.
     public static func synthesizesEvent(_ command: RunnerCommand) -> Bool {
         switch command {
-        case .tap, .longPress, .swipe, .typeText:
+        case .tap, .longPress, .swipe, .typeText, .touchKey:
             return true
         case .pressKey(let key):
             if case .home = key { return false }

@@ -156,6 +156,7 @@ fn command_variant(c: &p::RunnerCommand) -> usize {
         p::RunnerCommand::LaunchApp { .. } => 5,
         p::RunnerCommand::OpenUrl { .. } => 6,
         p::RunnerCommand::Wait { .. } => 7,
+        p::RunnerCommand::TouchKey { .. } => 8,
     }
 }
 
@@ -454,6 +455,12 @@ fn all_commands() -> Vec<p::RunnerCommand> {
             url: "https://example.com".to_owned(),
         },
         p::RunnerCommand::Wait { ms: 500 },
+        p::RunnerCommand::TouchKey {
+            key: "q".to_owned(),
+            x: 24.0,
+            y: 690.0,
+            expect: None,
+        },
     ];
     for key in [
         p::Key::Return,
@@ -746,7 +753,7 @@ fn every_action_round_trips() {
 #[test]
 fn every_runner_command_and_key_round_trips() {
     let commands = all_commands();
-    assert_covers(commands.iter().map(command_variant), 8, "RunnerCommand");
+    assert_covers(commands.iter().map(command_variant), 9, "RunnerCommand");
     let keys: Vec<p::Key> = commands
         .iter()
         .filter_map(|c| match c {

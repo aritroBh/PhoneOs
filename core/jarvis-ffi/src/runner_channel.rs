@@ -418,6 +418,9 @@ fn with_expect(command: RunnerCommand, expect: Option<CommandExpect>) -> p::Runn
         },
         p::RunnerCommand::TypeText { text, .. } => p::RunnerCommand::TypeText { text, expect },
         p::RunnerCommand::PressKey { key, .. } => p::RunnerCommand::PressKey { key, expect },
+        p::RunnerCommand::TouchKey { key, x, y, .. } => {
+            p::RunnerCommand::TouchKey { key, x, y, expect }
+        }
         other @ (p::RunnerCommand::LaunchApp { .. }
         | p::RunnerCommand::OpenUrl { .. }
         | p::RunnerCommand::Wait { .. }) => other,

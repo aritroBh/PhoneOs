@@ -129,6 +129,12 @@ fn all_runner_commands() -> Vec<RunnerCommand> {
             key: Key::Home,
             expect: None,
         },
+        RunnerCommand::TouchKey {
+            key: "q".into(),
+            x: 24.0,
+            y: 690.0,
+            expect: None,
+        },
         RunnerCommand::LaunchApp {
             bundle_id: "com.apple.Preferences".into(),
         },
@@ -462,6 +468,33 @@ fn act_effect_nests_runner_command() {
             expect: None
         })
     );
+}
+
+/// What is typed may be a value from the owner's profile, so neither a text nor a key shows in
+/// a log line.
+#[test]
+fn a_command_in_a_log_line_does_not_say_what_is_typed() {
+    let expect = Some(Expect {
+        bundle_id: "com.example.notes".into(),
+    });
+    for c in [
+        RunnerCommand::TypeText {
+            text: "Z".into(),
+            expect: expect.clone(),
+        },
+        RunnerCommand::TouchKey {
+            key: "Z".into(),
+            x: 87.5,
+            y: 701.25,
+            expect: expect.clone(),
+        },
+    ] {
+        let line = format!("{c:?}");
+        assert!(line.contains("com.example.notes"), "{line}");
+        assert!(!line.contains('Z') && !line.contains("87"), "{line}");
+        assert_eq!(c.expect(), expect.as_ref());
+        assert_eq!(c.without_expect().expect(), None);
+    }
 }
 
 #[test]
