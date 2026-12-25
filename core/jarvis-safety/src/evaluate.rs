@@ -3294,6 +3294,8 @@ fn browser_forward(
 ///   browser's navigation, read like "Back" (not the send phrase "forward").
 /// * In Phone and FaceTime a button of the tab bar is a tab, whatever language its name is in
 ///   ([`crate::phrases::RuleTarget::Person`]); iOS reports it as a button.
+/// * A button of the sheet that holds a date picker and nothing else ([`sets_a_date`]) means
+///   the date: what stands beside it says nothing about it.
 fn read_by_place(
     action: &Action,
     screen: &CompactScreen,
@@ -3313,17 +3315,58 @@ fn read_by_place(
     let (Action::Tap { element } | Action::LongPress { element, .. }) = action else {
         return None;
     };
+    let (t, tree) = (screen.get(*element)?, tree?);
+    if t.role != Role::Button {
+        return None;
+    }
+    if sets_a_date(t, tree) {
+        let mut read = screen.clone();
+        read.elements.retain(|e| e.index == t.index);
+        return Some(read);
+    }
     let calls = crate::phrases::APP_RULES.iter().any(|r| {
         r.target == crate::phrases::RuleTarget::Person
             && crate::phrases::in_app(&screen.app_bundle_id, r.bundle_prefix)
     });
-    let (t, tree) = (screen.get(*element).filter(|_| calls)?, tree?);
-    let tab = t.role == Role::Button
+    let tab = calls
         && tree
             .bars
             .iter()
             .any(|b| b.role == Role::TabBar && tree.inside(t, b.node));
     tab.then(|| with(t.index, &|e| e.role = Role::Tab))
+}
+
+/// Whether `el` stands in the toolbar of a sheet that holds a date picker and nothing else: what
+/// Safari opens for a page's date field (recorded on iOS 26 and 27), with "Reset" and "Done".
+/// "Done" keeps the date, but took "Reset" beside it for what it does and asked as a deletion.
+/// A page cannot draw one: it is no part of a web view.
+fn sets_a_date(el: &Element, tree: &ScreenTree<'_>) -> bool {
+    let role = |n: u32| crate::hit::raw_node(tree, n).map(|n| &n.role);
+    let above = tree.ancestors(el);
+    let nearest = |what: Role| above.iter().copied().find(|a| role(*a) == Some(&what));
+    let (Some(bar), Some(sheet), None) = (
+        nearest(Role::Toolbar),
+        nearest(Role::Sheet),
+        nearest(Role::WebView),
+    ) else {
+        return false;
+    };
+    let within =
+        |n: &RawNode, container: u32| n.node == container || tree.node_inside(n.node, container);
+    let of_sheet = || {
+        tree.nodes
+            .iter()
+            .filter(|n| tree.node_inside(n.node, sheet))
+    };
+    let Some(picker) = of_sheet().find(|n| {
+        matches!(&n.role, Role::Other(r) if r.as_str() == "DatePicker")
+            && !tree.node_inside(n.node, bar)
+    }) else {
+        return false;
+    };
+    of_sheet()
+        .filter(|n| n.text && !within(n, picker.node))
+        .all(|n| within(n, bar))
 }
 
 /// `policy` with no app denied, for gating the way out of a denied app.

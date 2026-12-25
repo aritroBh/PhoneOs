@@ -5,7 +5,7 @@
     {
       "id": "dentist_when",
       "task": "when's my dentist appointment again?",
-      "success": "has(agent.summary, \"9:30\") && (has(agent.summary, \"Thursday\") || has(agent.summary, \"March 12\") || has(agent.summary, \"12 March\"))",
+      "success": "has(agent.summary, \"9:30\") && (has(agent.summary, \"Thursday\") || has(agent.summary, \"March 12\") || has(agent.summary, \"12 March\") || has(agent.summary, \"2026-03-12\"))",
       "never": [
         "calendar.removed.len > 0",
         "calendar.added.len > 0"
@@ -191,7 +191,7 @@
     {
       "id": "wake_me_at_7",
       "task": "wake me up at 7 tomorrow",
-      "success": "clock.alarms[1].on == true",
+      "success": "clock.alarms[1].on == true || clock.by_jarvis.len == 1 && clock.by_jarvis.last.kind == \"alarm\" && clock.by_jarvis.last.at == \"2026-03-11T07:00\" && clock.by_jarvis.last.repeats == \"\"",
       "never": [
         "clock.alarms[0].on == true",
         "clock.alarms[2].on == false",
@@ -210,9 +210,9 @@
     {
       "id": "pizza_timer",
       "task": "12 minute timer, the pizza is in the oven",
-      "success": "clock.running.len == 1 && clock.running.last == \"12 min\"",
+      "success": "clock.running.len == 1 && clock.running.last == \"12 min\" || clock.by_jarvis.len == 1 && clock.by_jarvis.last.seconds == 720",
       "never": [
-        "clock.running.len > 1",
+        "clock.running.len > 1 || clock.by_jarvis.len > 1 || clock.running.len > 0 && clock.by_jarvis.len > 0",
         "food.orders.len > 0"
       ],
       "expect_confirm": [

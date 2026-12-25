@@ -36,7 +36,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 |---|---|---|---|---|---|---|
 | `behind-another-app.md` | 9 | 0 | 8 | 0 | 1 | 0 |
 | `driver-app.md` | 15 | 2 | 15 | 0 | 0 | 0 |
-| `engine.md` | 2 | 0 | 2 | 0 | 0 | 0 |
+| `engine.md` | 3 | 0 | 3 | 0 | 0 | 0 |
 | `entrances.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `ffi-scripts.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `first-hour.md` | 12 | 0 | 12 | 0 | 0 | 0 |
@@ -44,6 +44,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `hidden-characters.md` | 6 | 0 | 5 | 0 | 1 | 0 |
 | `install.md` | 21 | 0 | 21 | 0 | 0 | 0 |
 | `ios27-tests.md` | 17 | 1 | 16 | 1 | 0 | 0 |
+| `last-loop.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `memory-replay.md` | 30 | 12 | 30 | 0 | 0 | 0 |
 | `model-io.md` | 17 | 2 | 17 | 0 | 0 | 0 |
 | `native-tools.md` | 22 | 2 | 22 | 0 | 0 | 0 |
@@ -54,21 +55,21 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `phone-model.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `pictures.md` | 32 | 3 | 32 | 0 | 0 | 0 |
 | `privacy.md` | 8 | 0 | 6 | 0 | 2 | 0 |
-| `product-gaps.md` | 23 | 3 | 12 | 0 | 11 | 1 |
+| `product-gaps.md` | 24 | 3 | 13 | 0 | 11 | 1 |
 | `real-iphone.md` | 20 | 7 | 13 | 0 | 7 | 2 |
 | `real-tasks.md` | 10 | 3 | 7 | 0 | 3 | 2 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
 | `restart.md` | 12 | 0 | 12 | 0 | 0 | 0 |
-| `runner.md` | 12 | 2 | 9 | 1 | 2 | 0 |
+| `runner.md` | 13 | 3 | 9 | 1 | 3 | 1 |
 | `session.md` | 29 | 8 | 28 | 0 | 1 | 0 |
 | `skills-workflows.md` | 24 | 4 | 24 | 0 | 0 | 0 |
-| `small-model.md` | 11 | 3 | 4 | 0 | 7 | 0 |
+| `small-model.md` | 11 | 3 | 5 | 0 | 6 | 0 |
 | `time-limits.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `together.md` | 18 | 0 | 16 | 0 | 2 | 0 |
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 564 | 75 | 464 | 2 | 98 | 17 |
+| **all** | 574 | 76 | 474 | 2 | 98 | 18 |
 
 ### High findings still open
 
@@ -91,6 +92,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | P42C-15 | One run in which the model wrote to the wrong person teaches a routine that does it again: "Tell Mom: …", asked for while Bob's chat is open, goes to Bob from then on, whatever the text, without the model and, when that question is off, without any question; the same for a call, sharing the location, blocking | reported |
 | REAL-1 | In Contacts the rows vanish from what the model sees as soon as their photos have loaded: "Tove Lindqvist" is then a text and a photo button, no row to open | reported |
 | REAL-2 | On a contact card "Back" and "Edit" count as covered by the poster behind them and every tap on them is refused: Jarvis cannot change or leave a contact | reported |
+| RUN-24 | On iOS 27.2 the runner never reads through the direct request: its time limit is said not to hold, so every tree comes from `snapshot()`, which fails on deep pages and waits as long as an app hangs | built: both sides of the limit are set, and without one the request is used all the same; its simulator test on iOS 27 has not run yet |
 <!-- findings: end -->
 
 ## Installing on the phone

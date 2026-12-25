@@ -29,6 +29,7 @@
     )
 )]
 
+mod built_in;
 mod error;
 pub mod matcher;
 pub mod run;
@@ -40,6 +41,7 @@ pub mod utterance;
 pub mod workflow;
 pub mod workflow_store;
 
+pub use built_in::{built_in_skills, workflow_templates};
 pub use error::SkillError;
 pub use jarvis_proto::SkillContext;
 pub use matcher::{match_skills, Ambiguity, SkillMatch, AMBIGUITY_MARGIN, MAX_TASK_CHARS};
