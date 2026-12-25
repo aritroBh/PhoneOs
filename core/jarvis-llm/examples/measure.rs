@@ -1,4 +1,5 @@
-//! Measures one model on this machine: speed of prompt and reply, tokens reused, memory.
+//! Measures one model on this machine: speed of prompt and reply, processor time, tokens
+//! reused, memory.
 //!
 //! ```text
 //! RUSTFLAGS="-C target-cpu=native" cargo run --release --features llama --example measure -- \
@@ -17,6 +18,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use jarvis_llm::{LocalModel, ModelOptions, Request, Template};
+use rustix::time::{clock_gettime, ClockId};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -76,12 +78,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     memory("open");
 
-    let started = Instant::now();
+    let (started, before) = (Instant::now(), processor());
     let tokens = model.warm_up(&system)?;
     speed("system prompt", tokens, started.elapsed().as_secs_f64());
+    println!("  {:.2} processor seconds", processor() - before);
     memory("system prompt evaluated");
 
     for step in 1..=number("--steps", 3)? {
+        let before = processor();
         let reply = model.generate(&Request {
             turns: Vec::new(),
             system: system.clone(),
@@ -102,6 +106,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             seconds(reply.prompt_ms),
         );
         speed("  reply", reply.reply_tokens, seconds(reply.reply_ms));
+        println!("  {:.2} processor seconds", processor() - before);
         if reply.waited_ms > 0 {
             println!("  waited {:.1} s", seconds(reply.waited_ms));
         }
@@ -156,6 +161,12 @@ fn speed(what: &str, tokens: u32, seconds: f64) {
         "{what}: {tokens} tokens in {seconds:.2} s, {:.1} tokens/s",
         f64::from(tokens) / seconds.max(1e-9)
     );
+}
+
+/// The processor time all threads of this process have used, in seconds.
+fn processor() -> f64 {
+    let t = clock_gettime(ClockId::ProcessCPUTime);
+    t.tv_sec as f64 + t.tv_nsec as f64 / 1e9
 }
 
 /// Linux only: what the process holds of its own (what an iPhone counts against an app) and
