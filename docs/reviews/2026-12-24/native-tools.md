@@ -25,6 +25,7 @@ One reviewer attacked what landed on 24 December in this area, across the border
 | TOOL-19 | medium | A Shortcut whose name has only short words, such as "TV on" or "Get up", is not offered when the owner asks for it by exactly that name | fixed in `eac17890` |
 | TOOL-20 | medium | Deleting a meeting that others are invited to cancels it for all of them, and neither the question nor the result says so | fixed in `b134270f` |
 | TOOL-21 | low | A song or album with a name longer than 60 characters cannot be chosen among several: the name the tool itself shows is answered with "Nothing in the music library is called ..." | fixed in `b134270f` |
+| TOOL-22 | low | A Shortcut's answer that is already there when the time is up can be thrown away by the timer of the wait, and its test fails now and then on a busy computer | reported (found by the random runs of the whole test suite) |
 
 ## TOOL-1. A Shortcut that ran is reported as "did not run", so it can be run a second time (paid or sent twice)
 
@@ -490,6 +491,20 @@ Scenario: the library has two recordings of "Symphony No. 9 in D Minor, Op. 125 
 What happens (run): "Nothing in the music library is called “Symphony No. 9 in D Minor, Op. 125 'Choral': IV. Finale. Pr…”. Only the owner's library can be played, not the whole Apple Music catalogue." The owner is told that he does not have a piece he has. ARCHITECTURE promises for music too that a title cut with "…" works. The search wants every word inside the name, and "pr…" is in none; isExactly does not know the cut form. The search in the newest state has the same rule.
 
 Fix: drop a last word that ends in "…" before the search, compare with PlainText.names in isExactly, and when several full names begin alike, list enough of their ends (or the album) to tell them apart. Test: the two recordings above; the name as shown must not be answered with "Nothing ... is called".
+
+# Found while the whole test suite ran
+
+## TOOL-22. A Shortcut's answer that is already there when the time is up can be thrown away by the timer of the wait, and its test fails now and then on a busy computer
+
+low
+
+`Shell/Sources/JarvisKit/Tools/Native/ShortcutTools.swift`, `ShortcutReturns.answer(for:within:)`.
+
+The timer is started before anybody looks whether an answer is there. When the opening has used up the whole time, `limit` is zero or less, the timer's sleep ends at once, and `finish(token, nil)` takes the entry with its early answer away before `withCheckedContinuation` looks at it. The result is "no answer, it may have run" for a Shortcut that answered.
+
+Seen: "the time the opening takes is taken from the wait for the answer" (`ShortcutToolTests.oneLimit`, the last expectation) failed once in a run of all 1,540 tests, and not in 12 runs of its own suite.
+
+Fix: look for the early answer before the timer is started, and let the timer leave an entry alone that has one (whoever waits finds it).
 
 # Suspicions that turned out to be handled
 

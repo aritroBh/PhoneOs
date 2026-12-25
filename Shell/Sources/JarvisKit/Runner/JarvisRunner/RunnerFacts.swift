@@ -2,7 +2,8 @@ import Foundation
 import Synchronization
 
 /// What a runner says about itself: when it was started, when it could work, when it brought
-/// Jarvis to the front, how much it has computed and may. It goes with every snapshot as one of its
+/// Jarvis to the front, how much it has computed and may, and the memory it could still have. It
+/// goes with every snapshot as one of its
 /// notes (`RunnerObservation.notes`), and the phone test reads it there. Only numbers.
 ///
 /// All times are milliseconds on the clock both processes read (`RunnerUptimeClock`).
@@ -20,6 +21,8 @@ public struct RunnerFacts: Sendable, Equatable {
     public var processorMs: UInt64 = 0
     /// What iOS says it allows the runner now (`ProcessorTime.limit`); `nil` when it says nothing.
     public var limit: Limit?
+    /// The memory iOS would still give it (`ProcessorTime.freeMemory`); `nil` when it says nothing.
+    public var freeMB: UInt64?
 
     public struct Limit: Sendable, Equatable {
         public var percent: Int
@@ -27,13 +30,14 @@ public struct RunnerFacts: Sendable, Equatable {
     }
 
     public init(startedMs: UInt64?, begunMs: UInt64, openedMs: UInt64? = nil, openedAfresh: Bool = false, processorMs: UInt64 = 0,
-                limit: Limit? = nil) {
+                limit: Limit? = nil, freeMB: UInt64? = nil) {
         self.startedMs = startedMs
         self.begunMs = begunMs
         self.openedMs = openedMs
         self.openedAfresh = openedAfresh
         self.processorMs = processorMs
         self.limit = limit
+        self.freeMB = freeMB
     }
 
     private static let start = "runner:"
@@ -45,6 +49,7 @@ public struct RunnerFacts: Sendable, Equatable {
         if let openedMs { parts += ["opened=\(openedMs)", "afresh=\(openedAfresh)"] }
         parts.append("processor=\(processorMs)")
         if let limit { parts.append("limit=\(limit.percent)/\(limit.seconds)") }
+        if let freeMB { parts.append("free=\(freeMB)") }
         return parts.joined(separator: " ")
     }
 
@@ -74,6 +79,10 @@ public struct RunnerFacts: Sendable, Equatable {
             guard numbers.count == 2, said.count <= 12 else { return nil }
             limit = Limit(percent: numbers[0], seconds: numbers[1])
         }
+        if let said = number("free") {
+            guard let said else { return nil }
+            freeMB = said
+        }
     }
 }
 
@@ -82,12 +91,14 @@ final class RunnerFactsBook: Sendable {
     private let facts: Mutex<RunnerFacts>
     private let processorSeconds: @Sendable () -> Double
     private let processorLimit: @Sendable () -> (percent: Int, seconds: Int)?
+    private let freeMemory: @Sendable () -> UInt64?
 
     init(_ facts: RunnerFacts, processorSeconds: @escaping @Sendable () -> Double,
-         processorLimit: @escaping @Sendable () -> (percent: Int, seconds: Int)?) {
+         processorLimit: @escaping @Sendable () -> (percent: Int, seconds: Int)?, freeMemory: @escaping @Sendable () -> UInt64?) {
         self.facts = Mutex(facts)
         self.processorSeconds = processorSeconds
         self.processorLimit = processorLimit
+        self.freeMemory = freeMemory
     }
 
     func opened(atMs: UInt64, afresh: Bool) {
@@ -100,9 +111,11 @@ final class RunnerFactsBook: Sendable {
     var now: RunnerFacts {
         let spent = UInt64(max(0, processorSeconds()) * 1_000)
         let limit = processorLimit().map { RunnerFacts.Limit(percent: $0.percent, seconds: $0.seconds) }
+        let free = freeMemory().map { $0 / 1_048_576 }
         return facts.withLock {
             $0.processorMs = spent
             $0.limit = limit
+            $0.freeMB = free
             return $0
         }
     }
