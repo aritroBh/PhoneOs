@@ -1,13 +1,14 @@
 import CoreLocation
 import XCTest
 
-/// The native tools on the simulator's own calendar, reminders, alarms, contacts and location,
-/// through the adapters a phone uses (`-jarvis-real-connections`). What this measures is iOS:
-/// that its question comes up when a switch is turned and at no other time, and that what a task
-/// saves is really there afterwards. (`ConnectionsUITests` checks Jarvis itself, with a phone in
-/// memory.)
+/// The native tools on the simulator's own calendar, reminders, alarms, contacts, location and
+/// Shortcuts, through the adapters a phone uses (`-jarvis-real-connections`). What this measures
+/// is iOS: that its question comes up when a switch is turned and at no other time, and that what
+/// a task saves is really there afterwards. (`ConnectionsUITests` checks Jarvis itself, with a
+/// phone in memory.)
 final class RealToolsProbeTests: ConnectionsTestCase {
     private static let springboardId = "com.apple.springboard"
+    private static let shortcutsId = "com.apple.shortcuts"
 
     /// `resource`: its permission is forgotten first, so that iOS has to ask.
     @MainActor
@@ -165,5 +166,104 @@ final class RealToolsProbeTests: ConnectionsTestCase {
         allow("device", in: app)
         let device = run("Call device_status", in: app)
         XCTAssertTrue(device.said.contains("Low Power Mode off") && device.said.contains("GB free"), device.said)
+    }
+
+    // MARK: - The Shortcuts app
+
+    /// That the answer of a real Shortcut finds the way back to Jarvis, by a touch on "Run once to
+    /// test" and in a task; what comes back for a name Shortcuts does not know; and whether iOS
+    /// asks on the way when XCUITest opens the link, as Jarvis's runner does behind another app.
+    @MainActor
+    func testShortcuts() throws {
+        let name = try makeShortcut()
+        let app = launchReal()
+        allow("shortcuts", in: app)
+        let ran = runOnce(name, in: app)
+        XCTAssertTrue(ran.contains("It ran"), ran)
+        app.navigationBars.buttons["Save"].firstMatch.tap()
+        let task = run("Run my \(name) shortcut", in: app)
+        XCTAssertTrue(task.said.contains("“\(name)” ran"), task.said)
+        XCTAssertEqual(task.asked, ["Run the Shortcut “\(name)”?"])
+
+        // The token is none of Jarvis's: that Jarvis comes to the front is all that may happen.
+        let token = String(repeating: "0123456789abcdef", count: 4)
+        let link = "shortcuts://x-callback-url/run-shortcut?name=\(name.replacingOccurrences(of: " ", with: "%20"))"
+            + "&x-success=jarvis-return%3A%2F%2Fshortcut%2F\(token)%2Fran"
+        XCUIDevice.shared.press(.home)
+        XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: link)))
+        let left = Date().addingTimeInterval(10)
+        while app.state == .runningForeground, Date() < left { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
+        follow("from-behind") { app.state == .runningForeground }
+        XCTAssertEqual(app.state, .runningForeground, "the way back did not lead to Jarvis")
+        XCTAssertFalse(element("run.status", in: app).waitForExistence(timeout: 3), "the link started something")
+
+        openConnections(in: app)
+        let unknown = runOnce("Not in Shortcuts", in: app)
+        XCTAssertFalse(unknown.contains("It ran"), unknown)
+    }
+
+    /// Makes an empty Shortcut in the Shortcuts app and returns the name Shortcuts gave it.
+    @MainActor
+    private func makeShortcut() throws -> String {
+        let shortcuts = XCUIApplication(bundleIdentifier: Self.shortcutsId)
+        shortcuts.launch()
+        // The first launch shows what is new.
+        let welcome = shortcuts.buttons.matching(NSPredicate(format: "label IN {'Continue', 'Get Started', 'Not Now'}")).firstMatch
+        if welcome.waitForExistence(timeout: 10) { welcome.tap() }
+        // The button that makes one may be called the same.
+        let named = shortcuts.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'New Shortcut'"))
+        let before = named.count
+        // Apple's own link for it (Shortcuts User Guide, "Create a new shortcut using a URL scheme").
+        XCUIDevice.shared.system.open(URL(string: "shortcuts://create-shortcut")!)
+        let done = shortcuts.buttons["Done"].firstMatch
+        follow("shortcuts-create") { done.exists }
+        record("shortcuts-editor", shortcuts.debugDescription)
+        guard done.exists else { throw XCTSkip("no new Shortcut opened, so nothing was measured (see the recorded screen)") }
+        done.tap()
+        let kept = Date().addingTimeInterval(10)
+        while done.exists || named.count <= before, Date() < kept { RunLoop.current.run(until: Date().addingTimeInterval(0.5)) }
+        record("shortcuts-library", shortcuts.debugDescription)
+        guard named.count > before else { throw XCTSkip("the new Shortcut was not kept, so nothing was measured (see the recorded screen)") }
+        // Beside its name the library says how many actions it has.
+        return named.firstMatch.label.split(whereSeparator: { ",\n".contains($0) }).first.map(String.init) ?? "New Shortcut"
+    }
+
+    /// Fills in the form for `name`, touches "Run once to test" and returns how Jarvis says that it
+    /// went ("no answer" when it says nothing within a minute).
+    @MainActor
+    private func runOnce(_ name: String, in app: XCUIApplication, line: UInt = #line) -> String {
+        tap("connections.addShortcut", in: app, line: line)
+        let field = app.textFields["shortcut.edit.name"]
+        require(field, "the field for the name", in: app, line: line)
+        field.tap()
+        field.typeText(name + "\n")
+        tap("shortcut.test", in: app, line: line)
+        let result = element("shortcut.test.result", in: app)
+        follow(name) { app.state == .runningForeground && result.exists }
+        if app.state != .runningForeground { app.activate() }
+        let said = result.waitForExistence(timeout: 5) ? result.label : "no answer"
+        record("\(name)-result", said)
+        return said
+    }
+
+    /// Goes on with whatever iOS or Shortcuts asks on the way, until `isDone` or a minute has
+    /// passed, and keeps what was asked.
+    @MainActor
+    private func follow(_ what: String, until isDone: () -> Bool) {
+        let shortcuts = XCUIApplication(bundleIdentifier: Self.shortcutsId)
+        let alerts = [XCUIApplication(bundleIdentifier: Self.springboardId), shortcuts].map { $0.alerts.firstMatch }
+        var asked: [String] = []
+        let end = Date().addingTimeInterval(60)
+        while !isDone(), Date() < end {
+            for alert in alerts where alert.exists {
+                asked.append(alert.debugDescription)
+                // The one that goes on stands last: "Cancel", "Open".
+                let buttons = alert.buttons
+                if buttons.count > 0 { buttons.element(boundBy: buttons.count - 1).tap() }
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        if !isDone() { asked.append("not there after a minute; Shortcuts shows:\n" + shortcuts.debugDescription) }
+        record("\(what)-asked", asked.isEmpty ? "nothing was asked" : asked.joined(separator: "\n\n"))
     }
 }
