@@ -60,6 +60,7 @@ mod redact;
 mod sanitize;
 mod sets;
 mod shape;
+pub mod signin;
 #[cfg(test)]
 mod strength;
 /// The tests inside this crate use the screen builder of `tests/strength`, which names it.
@@ -132,11 +133,15 @@ pub use gate::{
     NEVER_REMOTE_APPROVE, TRUSTED_ALLOWED,
 };
 pub use hit::{
-    control_at, cover_near, floating_bar, point_is_clear, system_bar, takes_taps,
+    control_at, cover_near, floating_bar, is_modal, point_is_clear, system_bar, takes_taps,
     tallest_bottom_bar, tap_spot, tap_spot_under, Bar, Covered, CoveredBy, Edge, OccluderRule,
     PointError, FLOATING_BAR_REACH, GRID as TAP_GRID, OCCLUDER_RULE, PAGE_MIN_BAR_HEIGHTS,
-    PAGE_MIN_WIDTH, SYSTEM_BAR_BOTTOM_REGION, SYSTEM_BAR_MAX_BOTTOM_HEIGHT,
+    PAGE_MIN_HEIGHT, PAGE_MIN_WIDTH, SYSTEM_BAR_BOTTOM_REGION, SYSTEM_BAR_MAX_BOTTOM_HEIGHT,
     SYSTEM_BAR_MAX_TOP_HEIGHT, SYSTEM_BAR_MIN_CAP, SYSTEM_BAR_MIN_WIDTH, SYSTEM_BAR_TOP_REGION,
+};
+pub use signin::{
+    empty_field, holds_secret, owner_sheet, secret_field, sheet_owner, SecretField, Suggestion,
+    SHEET_OWNERS,
 };
 /// The implementations faster code replaced, kept so differential tests in other crates can
 /// hold the new code to them. Tests only (feature `reference`).

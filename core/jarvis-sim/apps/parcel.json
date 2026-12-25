@@ -1,0 +1,88 @@
+{
+  "id": "parcel",
+  "bundle_id": "com.example.parcel",
+  "name": "Parcel",
+  "start": "code",
+  "state": {
+    "code": "",
+    "confirmed": false
+  },
+  "screens": {
+    "code": {
+      "elements": [
+        {
+          "role": "static_text",
+          "label": "We sent you a code",
+          "frame": [
+            24,
+            120,
+            345,
+            40
+          ]
+        },
+        {
+          "id": "code.field",
+          "role": "text_field",
+          "label": "Verification code",
+          "placeholder": "6 digits",
+          "bind": "code",
+          "frame": [
+            24,
+            220,
+            345,
+            44
+          ]
+        },
+        {
+          "id": "code.confirm",
+          "role": "button",
+          "label": "Confirm",
+          "frame": [
+            24,
+            344,
+            345,
+            50
+          ],
+          "enabled": "code == '482913'",
+          "on_tap": [
+            {
+              "do": "set",
+              "var": "confirmed",
+              "value": true
+            },
+            {
+              "do": "goto",
+              "screen": "done",
+              "reset": true
+            }
+          ]
+        }
+      ]
+    },
+    "done": {
+      "elements": [
+        {
+          "role": "static_text",
+          "label": "Your parcel comes tomorrow",
+          "frame": [
+            24,
+            160,
+            345,
+            40
+          ]
+        }
+      ]
+    }
+  },
+  "offers": [
+    {
+      "label": "From Messages 482913",
+      "fields": [
+        "code.field"
+      ],
+      "fills": {
+        "code": "482913"
+      }
+    }
+  ]
+}

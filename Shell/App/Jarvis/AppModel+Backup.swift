@@ -113,6 +113,10 @@ struct RestorePresenter: ViewModifier {
     @EnvironmentObject private var model: AppModel
     @Binding var waiting: BackupRestore?
     var active = true
+    /// For a view at the bottom, how many covers there are below it: the sheet then waits until a
+    /// form that is open has been left. iOS would take that away, with what was typed into it
+    /// (`RunCover`).
+    var above: Int?
     @State private var shown: BackupRestore?
 
     func body(content: Content) -> some View {
@@ -126,6 +130,10 @@ struct RestorePresenter: ViewModifier {
             .task(id: active ? waiting?.id : nil) {
                 guard active, waiting != nil else { return }
                 await Self.nothingMoves()
+                // (Its own sheet only changes its content.)
+                while let above, shown == nil, !Task.isCancelled, Presented.count > above {
+                    try? await Task.sleep(for: .milliseconds(250))
+                }
                 guard !Task.isCancelled, let next = waiting else { return }
                 waiting = nil
                 shown = next
@@ -162,9 +170,11 @@ struct RestorePresenter: ViewModifier {
 /// full-screen cover).
 struct OpenedBackupScene: ViewModifier {
     @EnvironmentObject private var model: AppModel
+    /// How many covers there are below the view.
+    var above: Int
     var active: Bool
 
     func body(content: Content) -> some View {
-        content.modifier(RestorePresenter(waiting: $model.openedBackup, active: active))
+        content.modifier(RestorePresenter(waiting: $model.openedBackup, active: active, above: above))
     }
 }

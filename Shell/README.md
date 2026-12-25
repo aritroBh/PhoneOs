@@ -297,9 +297,12 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
 ## TaskCenter, workflows, remote control (JarvisKit side, Linux-tested)
 
 - **`TaskCenter`** (`App/TaskCenter.swift`, main actor): the one entry every task takes —
-  Ask, Siri, Run now, a workflow step, a paired device — `start(text, skill:, origin:)` →
-  `JarvisCoordinator.run` with the owner's settings, the one `HumanPromptBroker` and the same
-  `OwnerAttention`, so nothing skips first use, a confirmation or the lock handling. One
+  Ask, Siri, Run now, a workflow step, a paired device — `start(text, skill:, origin:,
+  unasked:)` → `JarvisCoordinator.run` with the owner's settings, the one `HumanPromptBroker`
+  and the same `OwnerAttention`, so nothing skips first use, a confirmation or the lock
+  handling. `unasked` says what began the run when no touch did (`UnaskedRun`; no default).
+  Before such a run looks at the screen, the driver brings Jarvis's own page to the front,
+  unless the run means what is on the screen (`Entrance`, `SessionDriver.enter`). One
   session at a time; while a workflow holds the slot only its own steps start. Observers get
   `sessionStarted / session(RunEvent) / sessionFinished / workflowStarted / workflowFinished`
   in order on the main actor (the run view and remote control both listen). `TaskOrigin`
@@ -317,7 +320,8 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   message (`name`, `trigger…`, `steps[i]…`) to its place on the form. A draft may hold values
   of a skill chosen earlier; saving (and `warnings`) leaves out those the chosen skill does not take.
 - **`WorkflowRunner`** (main actor): drives one `JarvisWorkflowRun` — `startSession` →
-  `TaskCenter.run` (origin `.workflow`), `askOwner` → the broker's yes/no prompt
+  `TaskCenter.run` (origin `.workflow`; each begins on Jarvis's own page unless its step has
+  `onScreen`), `askOwner` → the broker's yes/no prompt
   (`HumanPrompt.yesNo`; at most `askLimit`, as a question inside a task, then `notAnswered` and
   the run stops), `notify` → `WorkflowNotifier`, `wait` → a cancellable sleep on the
   monotonic clock, `finished` → `recordRun` plus an Activity entry (`TaskRecord.isWorkflow`,
@@ -561,8 +565,9 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   approval preview above the question), Away mode (explanation, then a black
   full-screen cover; leave by a 2 s touch and hold; `UIKitAwayDisplay` is the thin adapter).
   The two run views and the Away screen are one cover (`RunCovers`, `runCover`): iOS brings up no
-  second one while the first leaves. It drops one that is asked for while a sheet, a question or
-  a picker is up; `runCover` asks for it again once nothing is. Also the
+  second one while the first leaves. For one that is asked for while a sheet or a question is up iOS
+  closes that, with what was typed there, or drops the cover; `LastingCover`, which the first run
+  uses too, asks for it once nothing else is up. Also the
   App Intent `AskJarvisIntent` + `JarvisShortcuts`. Tokens in
   `App/Jarvis/Design/Theme.swift`, icons in `JarvisIcon`. Launch arguments:
   `-jarvis-playground` (Playground fixture tab + demo backend: `DemoPhone` and a scripted

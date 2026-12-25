@@ -222,7 +222,7 @@ struct RunnerLinkOpener: LinkOpener {
             let why = "the runner did not open it: \(result.error ?? "no reason given")"
             switch result.failure {
             case .deviceLocked, .unanswered: return .unclear(why)
-            case .stale, .bannerStays, .other, nil: return .refused(why)
+            case .stale, .bannerStays, .notInstalled, .other, nil: return .refused(why)
             }
         } catch let error where error is CommandNotSent || error is CommandOutdated {
             return .refused("the runner did not open it: \(error)")

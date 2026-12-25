@@ -5,7 +5,7 @@ One reader compared the plan, the checklist and the owner's requests with the co
 | Id | Severity | What | State |
 |---|---|---|---|
 | GAP-1 | high | The result never reaches the owner: no notification, no spoken answer, nothing brings Jarvis back | open: (b) Jarvis back in front, (c) the result in a Notify step; (a) the notification is in `9c8016f` |
-| GAP-2 | high | A run that begins in another app stops with a needless question, or ends at once when that app is on "Never" | open, workflows (small half), core (medium half) |
+| GAP-2 | high | A run that begins in another app stops with a needless question, or ends at once when that app is on "Never" | small half fixed in 21c99dea (`UnaskedRunTests`): schedules, automations, paired devices and all steps of a workflow begin on Jarvis's own page; open, core (medium half): spoken tasks |
 | GAP-3 | medium | An answer cannot be read again, and a run leaves no record of its steps | the answer: fixed in `66df0218`; open: the steps of a run, which would keep names from the screen on the disk (for the owner to decide) |
 | GAP-4 | high | A workflow or a paired device takes the phone out of the owner's hand without a word | open, workflows: Jarvis's own page first and some seconds before it begins; a notification at the start is in `f355dc0a` |
 | GAP-5 | medium | An app whose screen has no readable elements cannot be used (same work as IPH-18) | open, open |
@@ -25,7 +25,7 @@ One reader compared the plan, the checklist and the owner's requests with the co
 | GAP-19 | medium | After an answer Jarvis stays in front and the model spends a step on going back (after an approval it returns by itself) | open, typing and run |
 | GAP-20 | low | After a failed task the owner types everything again: "Change the words" is missing | fixed in `66df0218` |
 | GAP-21 | low | "No, the other Anna": the next request knows nothing of the run before | open, open |
-| GAP-22 | low | A workflow that waits for the unlock says "Doing" instead of "Unlock to continue" | open, workflows |
+| GAP-22 | low | A workflow that waits for the unlock says "Doing" instead of "Unlock to continue" | fixed in b181b32d (`workflowNow`, `lockedWorkflow` in `ScreenDecisionTests`; picture `workflow-locked`) |
 | GAP-23 | medium | After a call the owner has to open Jarvis by hand, although the runner could bring it back | open, background, runner |
 
 # The report

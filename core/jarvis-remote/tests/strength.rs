@@ -458,6 +458,118 @@ fn a_device_that_may_approve_is_shown_its_questions_and_their_end() {
     assert_eq!(rig.resolve_to(&mut mac, true), vec![]);
 }
 
+/// A device loses what it may no longer see, and nothing else: another device's view stays
+/// as it is, and a device that may not follow tasks any more hears nothing of the one that
+/// runs, not even that it does.
+#[test]
+fn a_lost_permission_takes_only_what_it_showed() {
+    let mut rig = Rig::new();
+    let (mut mac, creds) = rig.pair("Mac");
+    let (mut ipad, ipad_creds) = rig.pair("iPad");
+    for (link, creds) in [(&mut mac, &creds), (&mut ipad, &ipad_creds)] {
+        rig.set_permissions(link, creds, EVERYTHING);
+        rig.request(link, ClientMessage::Subscribe);
+    }
+    let fx = rig.local(started(None));
+    deliver(&mut ipad, &fx);
+    deliver(&mut mac, &fx);
+    let fx = rig.local(progress_event(1, Action::Look, Some("Inbox, 3 unread")));
+    deliver(&mut ipad, &fx);
+    assert_eq!(deliver(&mut mac, &fx).len(), 1);
+
+    let mut change = |permissions: RemotePermissions| {
+        let fx = rig.local(LocalEvent::PermissionsChanged {
+            device_id: creds.device_id,
+            permissions,
+        });
+        assert_eq!(deliver(&mut ipad, &fx), vec![], "nothing changed for it");
+        let mut told = deliver(&mut mac, &fx);
+        assert_eq!(
+            told.remove(0),
+            ServerMessage::PermissionsChanged { permissions }
+        );
+        told
+    };
+    let no_approval = RemotePermissions {
+        approve: false,
+        ..EVERYTHING
+    };
+    assert_eq!(change(no_approval), vec![], "its picture stays");
+    let no_text = RemotePermissions {
+        see_screen_text: false,
+        ..no_approval
+    };
+    let told = change(no_text);
+    assert!(
+        matches!(
+            told[..],
+            [ServerMessage::Progress {
+                screen_text: None,
+                app: None,
+                ..
+            }]
+        ),
+        "in place of the text it saw: {told:?}"
+    );
+    change(no_approval);
+    let neither = RemotePermissions {
+        see_progress: false,
+        ..no_text
+    };
+    assert_eq!(change(neither), vec![]);
+}
+
+/// The iPad's own task ends and the connection breaks. A message that was on its way when
+/// the end was sent does not prove that the iPad heard it: it is told again.
+#[test]
+fn a_message_sent_before_the_end_does_not_prove_it_was_heard() {
+    let mut rig = Rig::new();
+    let (mut link, creds) = rig.pair("iPad");
+    let text = "Open Notes".into();
+    let (fx, _) = rig.request(&mut link, ClientMessage::StartTask { text });
+    let id = task_id(&fx);
+    rig.local_to(&mut link, started(id));
+    let on_its_way = link.client.send(&ClientMessage::Ping).unwrap();
+    rig.local(finished(id, OutcomeStatus::Success, "done"));
+    rig.now += 1;
+    rig.hub.receive(link.conn, &on_its_way, rig.now);
+    rig.hub.connection_closed(link.conn);
+    let mut again = rig.connect(&creds);
+    let (_, msgs) = rig.request(&mut again, ClientMessage::Hello);
+    assert!(
+        matches!(msgs.first(), Some(ServerMessage::Finished { .. })),
+        "{msgs:?}"
+    );
+}
+
+/// A device that may not follow tasks learns that one is wanted only when it asked for it
+/// itself, also before the task has started.
+#[test]
+fn only_the_device_that_asked_knows_of_a_task_that_has_not_started() {
+    let mut rig = Rig::new();
+    let start_only = RemotePermissions {
+        start_tasks: true,
+        see_progress: false,
+        see_screen_text: false,
+        approve: false,
+    };
+    let (mut mac, creds) = rig.pair("Mac");
+    let (mut ipad, ipad_creds) = rig.pair("iPad");
+    rig.set_permissions(&mut mac, &creds, start_only);
+    rig.set_permissions(&mut ipad, &ipad_creds, start_only);
+    let text = "Open Notes".into();
+    rig.request(&mut mac, ClientMessage::StartTask { text });
+    let mut busy = |link: &mut Link| {
+        let (_, msgs) = rig.request(link, ClientMessage::Hello);
+        match msgs[..] {
+            [ServerMessage::Welcome { busy, .. }] => busy,
+            _ => panic!("{msgs:?}"),
+        }
+    };
+    assert_eq!(busy(&mut mac), Some(true));
+    assert_eq!(busy(&mut ipad), None);
+}
+
 /// Turning the Live view off for one device leaves another device's running.
 #[test]
 fn turning_the_live_view_off_for_one_device_leaves_the_other_watching() {

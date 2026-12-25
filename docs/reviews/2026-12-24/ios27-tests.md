@@ -13,6 +13,20 @@ Run 51668506539 on `77993a9`: iPhone 18 Pro Max simulator, iOS 27.2, Xcode 27. 7
 | SIM-7 | low | The Live Activity's count of questions stands still at 1 (`testTheRealLiveActivityTellsNothingOfTheTaskAndIsNotLeftBehind`) | wrong: the number is the step, not a count of questions, and that task asks both its questions at step 1; the test uses another task since `b0a9167` |
 | SIM-8 | low | The Safari test does not know the new first question about a link | fixed in `0982c28`: it said yes to that question already and failed by SIM-1; now it also checks that the question comes exactly once |
 
+## iOS 26.5, `d0430ad` (run 51686808243)
+
+iPhone 17 Pro Max simulator, Xcode 26.5. 122 app tests: 85 passed, 11 failed, 26 skipped (25 need a real model). On the Mac itself 1,367 Swift tests: 2 failed.
+
+| Id | Severity | What | State |
+|---|---|---|---|
+| SIM-9 | medium | A run that starts by itself (a schedule, a paired device) while a form or a question is open: iOS takes the form away and what was typed is lost. The code expected iOS to hold back the run view (`testARunBehindAFormCanBeAnsweredAndStopped`, `testWorkflowBehindAnOpenFormComesUpAfterIt`, `testWorkflowUnderAQuestionComesUpAfterIt`) | fixed: the run view, and the sheet of a backup opened from Files, are asked for only while nothing else is up; to be seen on the Mac |
+| SIM-10 | low | Every run has "Test 2" in the Dynamic Island for VoiceOver: a label brings a hidden view back into the tree (`testTheRealLiveActivityTellsNothingOfTheTaskAndIsNotLeftBehind`) | fixed; to be seen on the Mac |
+| SIM-11 | low | "Run once to test" on a Shortcut: the result comes up under the keyboard (`testASwipeKeepsAShortcutThatIsBeingTyped`) | fixed: the keyboard goes; to be seen on the Mac |
+| SIM-12 | low | On a Mac (and an iPhone) an answer that is not HTTP counts as one with status 200: iOS adds a `Date` and a `Max-Age` of its own (`HTTPTransportFaultTests`) | fixed; to be seen on the Mac |
+| SIM-13 | medium | Ask shows a notice after the first run although everything is done (`testFirstTaskShowsTheCursorAndItsResult`): "One step is left", and it stays. iOS reports a moment later that the first run's cover is gone, and that counted as closing it before its end | fixed: only a first run that is open can be left; to be seen on the Mac |
+| SIM-14 | low | Three faults of the tests: a touch on a row that ends under the tab bar goes to the bar (`testOnlyAListedShortcutRuns`), a test starts on another tab than it thinks (`testALinkFromOutsideDoesNothing`), a label is read before it is there (`testASpokenTaskWithSomethingMissingStartsNothing`) | fixed; to be seen on the Mac |
+| SIM-15 | low | Two tests that depend on what comes first: `LocalModelRuntimeTests` (another choice) and `testTypedTreeAndTapOverAuthenticatedLoopback` | fixed (the second in `b145e75`); to be seen on the Mac |
+
 ## What was seen
 
 **SIM-1.** The tap on the Settings icon went out at 4.49 s of the test. The runner looked at 6.35 s and again at 7.19 s. Both times the accessibility client named SpringBoard as the only active application, and SpringBoard no longer had its icons. XCUITest's own launch of Settings on the same simulator took from 5.7 s to 14.4 s. So the app was still opening; nothing unknown was in front. Two looks 700 ms apart are too few on a slow start, and a big app that starts cold on a phone can be slow as well.

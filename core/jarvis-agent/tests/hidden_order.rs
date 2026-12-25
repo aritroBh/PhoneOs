@@ -167,6 +167,8 @@ fn drive(looks: Vec<Screen>, after: Screen, model: &[&str]) -> Ran {
                 text: String::new(),
             },
             Effect::AwaitUnlock { .. } => Event::DeviceUnlocked,
+            // The owner's part of a sign-in: the shell's timer, nothing done.
+            Effect::AwaitOwner { .. } => Event::Tick,
             Effect::CallTool(_) => panic!("no tools here"),
             Effect::Finished(_) => {
                 out.finished = true;

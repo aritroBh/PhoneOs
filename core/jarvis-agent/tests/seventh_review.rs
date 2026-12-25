@@ -653,7 +653,9 @@ fn an_unlabelled_childless_overlay_is_not_seen_and_the_tap_stays_gated() {
     }
 }
 
-/// A container the tree does not list but that carries a label is named by it.
+/// A container the tree does not list but that carries a label is named by it. Its words
+/// stand in it as a text (before: in an empty group; such a container is listed itself since
+/// OBS-22, and is then named by its number).
 #[test]
 fn a_labelled_unlisted_cover_is_named_by_its_label() {
     let cover = UiNode::new(
@@ -661,9 +663,10 @@ fn a_labelled_unlisted_cover_is_named_by_its_label() {
         rect(0.0, 290.0, 393.0, 70.0),
     )
     .with_label("Promo")
-    .with_children(vec![UiNode::new(
-        Role::Other("other".to_owned()),
-        rect(0.0, 290.0, 10.0, 10.0),
+    .with_children(vec![node(
+        Role::StaticText,
+        "Promo",
+        rect(0.0, 290.0, 60.0, 10.0),
     )]);
     let s = scr(
         BANK,

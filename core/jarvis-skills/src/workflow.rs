@@ -107,7 +107,7 @@ pub enum Trigger {
     /// Only when the owner starts it.
     #[default]
     Manual,
-    /// When the owner says this phrase (normalised like `intent_key`).
+    /// When the owner says this phrase (normalised like `intent_key`, with its signs).
     Phrase {
         /// The phrase.
         text: String,
@@ -159,11 +159,19 @@ pub enum Step {
         /// Parameter values.
         #[serde(default)]
         args: BTreeMap<String, String>,
+        /// See `RunTask`.
+        #[serde(default, skip_serializing_if = "is_false")]
+        on_screen: bool,
     },
     /// Run a free-text task as a session.
     RunTask {
         /// The task, as the owner would say it.
         text: String,
+        /// The step means what is on the screen when it starts ("save this page"). Off (also when
+        /// absent from JSON): the app that is open then has nothing to do with it, and the
+        /// session begins on Jarvis's own page, so that app is neither read nor asked about.
+        #[serde(default, skip_serializing_if = "is_false")]
+        on_screen: bool,
     },
     /// Ask the owner a yes/no question.
     AskOwner {
@@ -185,6 +193,10 @@ pub enum Step {
         /// The condition.
         condition: Condition,
     },
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// What to do when a step fails in an ordinary way (a session that ended `Failed`, a
@@ -378,7 +390,7 @@ impl Workflow {
         for (i, step) in self.steps.iter().enumerate() {
             let at = |f: &str| format!("steps[{i}].{f}");
             match step {
-                Step::RunSkill { skill_id, args } => {
+                Step::RunSkill { skill_id, args, .. } => {
                     if !is_valid_id(skill_id) {
                         return Err(SkillError::InvalidId(skill_id.clone()));
                     }
@@ -395,7 +407,7 @@ impl Workflow {
                         check_text(&at(&format!("args.{k}")), v, MAX_ARG_CHARS)?;
                     }
                 }
-                Step::RunTask { text } => check_text(&at("text"), text, MAX_STEP_TEXT_CHARS)?,
+                Step::RunTask { text, .. } => check_text(&at("text"), text, MAX_STEP_TEXT_CHARS)?,
                 Step::AskOwner { question } => {
                     check_text(&at("question"), question, MAX_STEP_TEXT_CHARS)?;
                 }

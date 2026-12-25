@@ -64,18 +64,6 @@ const MAX_ARG_CHARS: usize = 500;
 /// Most skill apps listed in a prompt.
 const MAX_GUIDANCE_APPS: usize = 16;
 
-/// What anyone who has an iPhone knows, and a small model does not think of: which of Apple's
-/// apps holds what, that a second app of a kind may have what the first has not, and how a row
-/// is deleted. Nothing in it is about a single task.
-const PHONE_KNOWLEDGE: &str = "How an iPhone works:\n\
-    - Messages has texts with people and companies, Mail letters, bills, newsletters and bookings, \
-    Calendar appointments, Reminders to-dos and shopping lists, Clock alarms and timers, Contacts \
-    numbers and addresses, Photos pictures (search finds what is on them), Settings everything \
-    about the phone itself, Safari websites.\n\
-    - Not in one app? Look in another of its kind (a second chat app).\n\
-    - To delete or change a row of a list, swipe it left; if nothing shows, long_press it. An \
-    open note is a text field: type into it.\n";
-
 /// The fixed system prompt of the app's sessions (`Session::conversing`), the same at every
 /// step of a task: a model evaluates it once.
 ///
@@ -130,16 +118,11 @@ fn system_text(vision: bool, numbers: &str, steps: &str) -> String {
          - \"… more below\" means the list continues: scroll before deciding something is missing.\n\
          - A line ending \"(under the tab bar: scroll)\" or \"(covered)\" is hidden: scroll to bring it clear before tapping it.\n\
          - For saved personal data type {{{{profile.KEY}}}} with a key from Profile keys; never invent it.\n\
-         - Never guess passwords or codes. For Face ID, passcode, CAPTCHA or a missing detail use ask_user.\n\
+         - Password or code: type \"\" in its field, iOS or the owner fills it in. CAPTCHA or missing detail: ask_user.\n\
          {}\
-         - A question is answered with done: as soon as the screen shows the answer, put it in \
-         summary. A line needs no tap to be read.\n\
-         - Do the whole task and nothing beyond it: send what you typed; delete one, not all.\n\
-         - When the task is finished, or the screen shows it is already so, use done; if it \
-         cannot be done use fail.\n",
+         - When the task is finished use done; if it cannot be done use fail.\n",
         if vision { VISION_RULES } else { "" }
     ));
-    s.push_str(PHONE_KNOWLEDGE);
     s
 }
 
@@ -691,6 +674,46 @@ pub(crate) const RESULT_FOCUS_MOVED: &str =
 /// text was typed.
 pub(crate) const RESULT_RETURN_STALE: &str =
     "not done: the text was typed, but another app came to the front before Return, so Return was not pressed; check the screen";
+/// Signing in: a press on iOS's suggestion that is not a tap.
+pub(crate) const RESULT_OFFER_TAP_ONLY: &str =
+    "not done: a line marked \"(offered by iOS)\" is only tapped";
+/// Signing in: the suggestion names another account than the request.
+pub(crate) const RESULT_OTHER_ACCOUNT: &str =
+    "not done: the request names another account; tap the offered line for that one";
+/// Signing in: a question that would have the owner say a password or a code.
+pub(crate) const RESULT_ASKS_SECRET: &str =
+    "not done: never ask for a password or a code. Use type on its field: iOS or the owner fills it in there, and Jarvis waits by itself";
+/// Signing in: the field is filled in already.
+pub(crate) const RESULT_ALREADY_FILLED: &str =
+    "not done: this field is filled in already (its content is never shown); go on, for example with the form's sign-in button";
+/// Signing in: the cursor is in a field Jarvis does not type into.
+pub(crate) const RESULT_CURSOR_PLACED: &str = "ok; the cursor is in the field";
+/// Signing in: the owner did their part and the session went on.
+pub(crate) const RESULT_OWNER_DID_IT: &str =
+    "ok; the owner did it (what they entered is never shown); go on";
+/// A sheet that was the owner's is gone.
+pub(crate) const RESULT_SHEET_GONE: &str =
+    "it is gone; look at the screen for what came of it, and do not open it again";
+/// Signing in: iOS filled the form in with `what`.
+pub(crate) fn filled_in(what: &str) -> String {
+    format!("ok; iOS filled in {what} (its content is never shown); now tap the form's sign-in button if it is still there")
+}
+/// Signing in: nothing was filled in after the tap (`sheet`: the phone asked for Face ID or the
+/// passcode, and the owner did not confirm).
+pub(crate) fn fill_refused(sheet: bool) -> String {
+    let why = if sheet {
+        "the owner did not confirm it with Face ID or the passcode"
+    } else {
+        "iOS filled nothing in"
+    };
+    format!("not done: {why}. Do not try this sign-in again; go on without it or use fail")
+}
+/// A sheet that was the owner's is gone and the screen is as it was before.
+pub(crate) fn sheet_closed(what: &str) -> String {
+    format!(
+        "not done: the owner closed {what}. Do not try this again; go on without it or use fail"
+    )
+}
 /// History result: a held confirmation whose screen changed during the lock.
 pub(crate) const RESULT_LOCK_SCREEN_CHANGED: &str =
     "not done: the phone locked while waiting for the owner's approval, and the screen changed";
@@ -1362,7 +1385,7 @@ mod tests {
         // Evaluated once per task and kept. (Until the estimate followed real tokenizers it
         // was held below 700, in units of four bytes.)
         assert!(
-            estimate_tokens(s) < 1_060,
+            estimate_tokens(s) < 800,
             "system prompt is {} tokens",
             estimate_tokens(s)
         );

@@ -745,3 +745,5 @@ mod tests {
         }
     }
 }
+#[cfg(test)]
+mod strength;

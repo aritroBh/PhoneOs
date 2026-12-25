@@ -5,7 +5,7 @@ import JarvisCore
 /// `SpeedUITests` through `-jarvis-seed-heavy`, playground mode only): many past tasks with
 /// long texts, every learned routine the core keeps, skills with long instructions, workflows
 /// and a full audit log. The same bytes every time, apart from the dates, which count back
-/// from `now`.
+/// from `now`, and the hours of the schedules, which keep away from it.
 ///
 /// The files are written in one piece each, not entry by entry through the stores: a store
 /// saves its whole file for every entry, which for these sizes takes minutes.
@@ -73,7 +73,7 @@ public enum HeavyUse {
         try memory.write(to: paths.memory, options: [.atomic])
         try memory.write(to: paths.demoMemory, options: [.atomic])
         try Data(skillsJSON(size.skills).utf8).write(to: paths.skills, options: [.atomic])
-        try Data(workflowsJSON(size.workflows).utf8).write(to: paths.workflows, options: [.atomic])
+        try Data(workflowsJSON(size.workflows, now: now).utf8).write(to: paths.workflows, options: [.atomic])
     }
 
     /// Past tasks, newest first, one every 40 minutes. Every tenth is a workflow run followed by
@@ -140,12 +140,15 @@ public enum HeavyUse {
         return #"{"schema_version":1,"skills":[\#(skills)]}"#
     }
 
-    /// Workflows of six steps: a third by hand, a third on a schedule, a third with a phrase.
-    public static func workflowsJSON(_ count: Int) -> String {
+    /// Workflows of six steps: a third by hand, a third on a schedule, a third with a phrase. No
+    /// schedule is due near `now`: a run that starts by itself would be measured as well.
+    public static func workflowsJSON(_ count: Int, now: Date = Date()) -> String {
+        // From two hours ahead round to three hours ago.
+        let firstHour = Calendar.current.component(.hour, from: now) + 2
         let workflows = (0..<count).map { n -> String in
             let trigger = switch n % 3 {
             case 0: #"{"type":"manual"}"#
-            case 1: #"{"type":"schedule","days":["mon","wed","fri"],"hour":\#(n % 24),"minute":\#(n % 60)}"#
+            case 1: #"{"type":"schedule","days":["mon","wed","fri"],"hour":\#((firstHour + n % 20) % 24),"minute":\#(n % 60)}"#
             default: #"{"type":"phrase","text":"evening round \#(n)"}"#
             }
             let steps = [

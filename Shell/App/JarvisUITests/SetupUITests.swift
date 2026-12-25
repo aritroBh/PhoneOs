@@ -41,7 +41,11 @@ final class SetupUITests: QATestCase {
     private func expect(_ identifier: String, says text: String, in app: XCUIApplication, line: UInt = #line) {
         let wanted = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", identifier, text)).firstMatch
-        require(wanted, "\(identifier) saying \"\(text)\" (it says \"\(element(identifier, in: app).label)\")", in: app, line: line)
+        // Its label is only asked for when it is there: XCUITest fails the test otherwise.
+        let isThere = wanted.waitForExistence(timeout: 10)
+        let other = element(identifier, in: app)
+        let said = isThere ? text : other.exists ? other.label : "nothing: it is not there"
+        require(wanted, "\(identifier) saying \"\(text)\" (it says \"\(said)\")", timeout: 1, in: app, line: line)
     }
 
     // MARK: - The first run (F1)
@@ -113,8 +117,10 @@ final class SetupUITests: QATestCase {
         expect("firstRun.result", says: "It works", in: app)
         expect("firstRun.result", says: DemoPhone.version, in: app)
         app.buttons["firstRun.finish"].tap()
+        XCTAssertTrue(app.staticTexts["firstRun.title"].waitForNonExistence(timeout: 10), "the first run stayed")
         require(app.staticTexts["ask.prompt"], "Ask after the first run", in: app)
-        XCTAssertFalse(element("ask.setup", in: app).exists, "a notice although everything is done")
+        // iOS says a moment later that the first run's cover is gone: that is not "left".
+        XCTAssertFalse(element("ask.setup", in: app).waitForExistence(timeout: 3), "a notice although everything is done")
     }
 
     /// The model's page of the first run with a real download behind it (two small files, the
@@ -148,43 +154,43 @@ final class SetupUITests: QATestCase {
     // MARK: - Every state (F1)
 
     /// The Setup page in every state each check can have: what VoiceOver reads for each line, and
-    /// a button exactly where the owner can do something. In two halves, because every column is
-    /// a launch of its own (about 10 s, on a slow machine twice that).
+    /// a button exactly where the owner can do something. The page stays open while the states
+    /// change, as it does when the owner fixes something.
     @MainActor
-    func testEveryStateOfEveryCheckFirstHalf() async throws {
-        try await checkColumns(0..<SetupFixture.columns / 2)
-    }
-
-    @MainActor
-    func testEveryStateOfEveryCheckSecondHalf() async throws {
-        try await checkColumns(SetupFixture.columns / 2..<SetupFixture.columns)
-    }
-
-    @MainActor
-    private func checkColumns(_ columns: Range<Int>) async throws {
+    func testEveryStateOfEveryCheck() async throws {
         executionTimeAllowance = 480
-        for column in columns {
+        let app = launch(SetupFixture.allColumns)
+        openTab("Control", in: app)
+        require(app.buttons["control.setup"], "the Setup row in Control", in: app)
+        app.buttons["control.setup"].tap()
+        require(app.staticTexts["setup.title"], "the Setup page", in: app)
+        for column in 0..<SetupFixture.columns {
             let name = "\(SetupFixture.columnPrefix)\(column)"
-            let app = launch(name)
-            openTab("Control", in: app)
-            require(app.buttons["control.setup"], "the Setup row in Control", in: app)
-            app.buttons["control.setup"].tap()
-            require(app.staticTexts["setup.title"], "the Setup page", in: app)
+            if column > 0 { app.buttons["qa.nextStates"].tap() }
+            expect("qa.nextStates", says: name, in: app)
             let report = await ReadinessList(checks: SetupFixture.checks(name)).look()
-            expect("setup.title", says: "Setup", in: app)
-            expect("setup.row.\(report.rows[0].id)", says: report.rows[0].state.sentence.text, in: app)
             // One reading of the whole page: it is not lazy, so what is below the screen is in it.
-            var found: [String: String] = [:]
-            func visit(_ node: any XCUIElementSnapshot) {
-                if !node.identifier.isEmpty { found[node.identifier] = node.label }
-                node.children.forEach(visit)
-            }
-            visit(try app.snapshot())
+            // The lines follow their checks one by one.
+            var found = try labels(in: app)
+            let deadline = Date().addingTimeInterval(10)
+            while !report.rows.allSatisfy({ found["setup.row.\($0.id)"] == $0.spoken.text }), Date() < deadline { found = try labels(in: app) }
             for row in report.rows {
                 XCTAssertEqual(found["setup.row.\(row.id)"], row.spoken.text, "\(name): the line \(row.id)")
                 XCTAssertEqual(found["setup.fix.\(row.id)"], row.state.action?.label.text, "\(name): the button of \(row.id)")
             }
         }
+    }
+
+    /// What VoiceOver reads for everything that has an identifier.
+    @MainActor
+    private func labels(in app: XCUIApplication) throws -> [String: String] {
+        var found: [String: String] = [:]
+        func visit(_ node: any XCUIElementSnapshot) {
+            if !node.identifier.isEmpty { found[node.identifier] = node.label }
+            node.children.forEach(visit)
+        }
+        visit(try app.snapshot())
+        return found
     }
 
     /// Every button on the Setup page leads somewhere, and the pages say what to do.
@@ -238,6 +244,21 @@ final class SetupUITests: QATestCase {
         require(app.staticTexts["setup.title"], "the Setup page", in: app)
         reach("setup.fix.runner", in: app)
         expect("setup.guide.title", says: SetupGuide.runner.title.text, in: app)
+    }
+
+    /// The Setup page over Ask is a sheet, and the first run covers the screen: iOS brings that up
+    /// only when the sheet is gone.
+    @MainActor
+    func testTheFirstStepsComeUpAgainFromASheet() {
+        let app = launch(SetupFixture.fresh)
+        expect("ask.setup.text", says: "Jarvis is not ready yet", in: app)
+        app.buttons["ask.setup.fix"].tap()
+        require(app.staticTexts["setup.title"], "the Setup page", in: app)
+        reach("setup.startOver", in: app)
+        expect("firstRun.step", says: "Step 1 of 4", in: app)
+        app.buttons["firstRun.later"].tap()
+        expect("ask.setup.text", says: "Jarvis is not ready yet", in: app)
+        XCTAssertTrue(app.staticTexts["firstRun.title"].waitForNonExistence(timeout: 10), "the first run stayed")
     }
 
     /// The same for a skill started on its own page: the reason and its button are on Ask.
