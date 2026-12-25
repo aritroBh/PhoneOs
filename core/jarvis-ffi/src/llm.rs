@@ -298,6 +298,13 @@ pub fn local_model_strict_limit() -> LocalCpuLimit {
     l::CpuLimit::STRICT.into()
 }
 
+/// Hears that a model works (`LocalModel.setBeat`).
+#[uniffi::export(with_foreign)]
+pub trait LocalModelBeat: Send + Sync {
+    /// A call goes on. On the thread it runs on: return at once, and call nothing of the model.
+    fn beat(&self);
+}
+
 /// One open model (see the module documentation for threads and `cancel`). The model file
 /// must stay where it is and unchanged while the object lives: it is mapped, not read.
 #[derive(Debug, uniffi::Object)]
@@ -340,6 +347,15 @@ impl LocalModel {
     /// begins in the background, so an app on the screen says so right after `open`.
     pub fn set_in_front(&self, in_front: bool) {
         self.model.set_in_front(in_front);
+    }
+
+    /// Who is told, about once a second, that a call goes on, while it computes and while it
+    /// rests; nil for nobody. An app that iOS suspends cannot say so, and its timers may come
+    /// late while it runs: this is how the shell tells the two apart. It holds for the calls that
+    /// begin from now on.
+    pub fn set_beat(&self, beat: Option<Arc<dyn LocalModelBeat>>) {
+        self.model
+            .set_beat(beat.map(|beat| -> l::Beat { Arc::new(move || beat.beat()) }));
     }
 
     /// Replaces the limits on processor time in the background (`localModelStrictLimit`), from

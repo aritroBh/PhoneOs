@@ -161,11 +161,12 @@ final class AppModel: ObservableObject {
             do {
                 try settingsGate.save(settings)
             } catch {
-                setupError = SettingsGate.unsavedMessage(error)
+                standingProblem = StandingProblem(SettingsGate.unsavedMessage(error), .unsaved)
                 // Rules that were never read are not the owner's: theirs, if they can be read now.
                 if case .unreadable? = settingsGate.problem { Task { [weak self] in self?.reloadSettings() } }
             }
             update(\.rulesUnsaved, to: settingsGate.unsavedMessage)
+            followProblem()
             refreshAppDirectory()
             if settings.liveActivity != oldValue.liveActivity || settings.liveActivityAppName != oldValue.liveActivityAppName {
                 background.settingsChanged()
@@ -210,8 +211,10 @@ final class AppModel: ObservableObject {
     private(set) var runnerReadiness: RunnerReadiness = .unknown
     /// Set here and in `AppModel+OnDeviceModel.swift`.
     var modelStatus: ConnectionStatus = .unknown
-    /// Why the last request did not start, if it did not.
-    private(set) var setupError: String?
+    /// Why the last request did not start, or a change was not saved, for as long as it is so
+    /// (`followProblem`).
+    private(set) var standingProblem: StandingProblem?
+    var setupError: String? { standingProblem?.text }
     private(set) var lastTask: String?
     /// The skill context of the last run ("Run again" reuses it).
     private(set) var lastSkill: SkillContext?
@@ -640,7 +643,7 @@ final class AppModel: ObservableObject {
             // (A device seeded for a UI test pairs at once.)
             if launch.seedRemoteDevice { remote.setEnabled(true) } else { startRemoteControl() }
         }
-        if let runnerKeyProblem { setupError = runnerKeyProblem }
+        if let runnerKeyProblem { standingProblem = StandingProblem(runnerKeyProblem) }
         if launch.playground && launch.seedRemoteDevice { seedRemoteDevice() }
         refreshNotificationAccess()
         // "Unlock to continue" of a run Jarvis did not live to finish: nothing continues.
@@ -680,14 +683,14 @@ final class AppModel: ObservableObject {
     @discardableResult
     func ask(_ text: String) -> AskDesk.Answer {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        setupError = nil
+        standingProblem = nil
         let answer = askDesk.ask(trimmed)
         switch answer {
         case .startedTask(let note):
             // It runs once Jarvis has looked whether anything is missing (AppModel+Setup.swift).
             askedText = trimmed
             update(\.isRunning, to: center.isBusy)
-            setupError = note
+            standingProblem = note.map { StandingProblem($0) }
         case .startedWorkflow:
             askedText = trimmed
             update(\.isRunning, to: center.isBusy)
@@ -698,7 +701,7 @@ final class AppModel: ObservableObject {
             askedText = trimmed
             skillChoice = .choose(task: trimmed, candidates: candidates, workflows: workflows)
         case .refused(let why):
-            setupError = why
+            standingProblem = why
         case .missing:
             setup.startWasBlocked(for: .task)
         }
@@ -712,7 +715,7 @@ final class AppModel: ObservableObject {
                 finishChoice(.task(task, try skills.context(for: candidate)))
             } catch {
                 skillChoice = nil
-                setupError = String(describing: error)
+                standingProblem = StandingProblem(String(describing: error))
             }
         } else {
             skillChoice = .arguments(task: task, candidate: candidate, skill: candidate.skill, params: candidate.missingParams)
@@ -827,7 +830,7 @@ final class AppModel: ObservableObject {
 
     /// The composer waits from now on, not only once the run shows itself.
     private func startedFromOutside() {
-        setupError = nil
+        standingProblem = nil
         update(\.isRunning, to: center.isBusy)
     }
 
@@ -836,8 +839,8 @@ final class AppModel: ObservableObject {
     private static let intentLimit = Duration.seconds(25)
 
     /// "Ask Jarvis": runs `text` and returns what became of it.
-    func runAndWait(_ text: String) async -> String {
-        answer(await externalDesk.ask(text, limit: Self.intentLimit))
+    func runAndWait(_ text: String) async -> ExternalAnswer.Reply {
+        reply(await externalDesk.ask(text, limit: Self.intentLimit))
     }
 
     /// Whether Jarvis has to come to the front before `runExternal(key)`.
@@ -851,28 +854,30 @@ final class AppModel: ObservableObject {
 
     /// "Run Jarvis workflow": runs the workflow that `key` names and returns its outcome in one
     /// line.
-    func runExternal(_ key: String) async -> String {
+    func runExternal(_ key: String) async -> ExternalAnswer.Reply {
         reloadSettings()
-        return answer(await externalDesk.runWorkflow(key, limit: Self.intentLimit))
+        return reply(await externalDesk.runWorkflow(key, limit: Self.intentLimit))
     }
 
-    /// `answer` for the phone as it is now: on the lock screen it names nothing, and says that
-    /// Jarvis shows why something did not start.
-    private func answer(_ answer: ExternalAnswer) -> String {
-        if isPhoneLocked, case .refused(let why) = answer { setupError = why }
-        return answer.text(phoneLocked: isPhoneLocked)
+    /// `answer` for the phone as it is now. On the lock screen it names nothing and says that
+    /// Jarvis shows why something did not start; otherwise Siri has said it, and it does not stand
+    /// on Ask as well.
+    private func reply(_ answer: ExternalAnswer) -> ExternalAnswer.Reply {
+        if isPhoneLocked, case .refused(let why) = answer { standingProblem = why }
+        return answer.reply(phoneLocked: isPhoneLocked,
+                            mayReadAnswers: settings.voiceSpeakAnswers == .whenUnlocked && background.keepAlive.scene == .front)
     }
 
     /// Starts a task through `TaskCenter`; the run view follows its events.
     @discardableResult
     private func startRun(_ text: String, skill: SkillContext?) -> Task<TaskRunOutcome, Never>? {
-        setupError = nil
+        standingProblem = nil
         switch center.start(text, skill: skill, origin: .owner) {
         case .success(let task):
             update(\.isRunning, to: center.isBusy)
             return task
         case .failure(let refusal):
-            if refusal != .emptyTask { setupError = refusal.description }
+            if refusal != .emptyTask { standingProblem = StandingProblem(refusal) }
             return nil
         }
     }
@@ -882,12 +887,12 @@ final class AppModel: ObservableObject {
     /// voice's id for the request: the session carries it, so voice takes only this session's
     /// start for its own.
     private func startVoiceRun(_ text: String, origin: TaskOrigin, request: UInt64) -> TaskCenter.Refusal? {
-        setupError = nil
+        standingProblem = nil
         guard let refusal = askDesk.startSpoken(text, origin: origin, request: request) else {
             update(\.isRunning, to: center.isBusy)
             return nil
         }
-        if refusal != .emptyTask { setupError = refusal.description }
+        if refusal != .emptyTask { standingProblem = StandingProblem(refusal) }
         return refusal
     }
 
@@ -1043,17 +1048,8 @@ final class AppModel: ObservableObject {
             // prompt by its id when the driver gave up the wait (never a newer one).
             showRun(runEvent)
         case .sessionFinished(let session, let outcome):
-            switch outcome {
-            case .notStarted(let why):
-                setupError = why
-                let notStarted = RunEvent.update(.finished(RunResult(
-                    outcome: Outcome(status: .failed, summary: why, steps: 0, durationMs: 0),
-                    endReason: .sessionFinished, memory: .unavailable(why), effectCount: 0, modelCalls: 0
-                )))
-                showRun(notStarted)
-            case .finished:
-                break
-            }
+            if case .notStarted(let why) = outcome { standingProblem = StandingProblem(why) }
+            if let end = outcome.endOfNoRun { showRun(end) }
             let ran: String? = if case .finished = outcome { session.skill?.id } else { nil }
             Task {
                 if let ran { await recordRun(ofSkill: ran) }
@@ -1071,6 +1067,15 @@ final class AppModel: ObservableObject {
             break
         }
         update(\.isRunning, to: center.isBusy)
+        followProblem()
+    }
+
+    /// The red line goes when its reason has gone.
+    func followProblem() {
+        guard let standingProblem,
+              standingProblem.isOver(isBusy: center.isBusy, model: modelProblem, rules: phoneTest.refusal ?? settingsGate.refusal,
+                                     unsaved: settingsGate.unsavedMessage) else { return }
+        self.standingProblem = nil
     }
 
     /// Counts a run of a skill. It writes the whole skills file: not on the main thread.
@@ -1244,13 +1249,13 @@ final class AppModel: ObservableObject {
     /// not start.
     @discardableResult
     func startWorkflow(_ id: String) -> String? {
-        setupError = nil
+        standingProblem = nil
         switch workflowRunner.start(id: id) {
         case .success:
             update(\.isRunning, to: center.isBusy)
             return nil
         case .failure(let refusal):
-            setupError = refusal.description
+            standingProblem = StandingProblem(refusal)
             return refusal.description
         }
     }
@@ -1682,6 +1687,7 @@ final class AppModel: ObservableObject {
             reloadSettings()
             settingsGate.saveAgain()
             update(\.rulesUnsaved, to: settingsGate.unsavedMessage)
+            followProblem()
             away.appReturnedToForeground()
             checkSchedules()
             // An NWListener often fails while the app is suspended: listen again.
@@ -1744,6 +1750,7 @@ final class AppModel: ObservableObject {
             setupSettingsLoaded()
         }
         if [skills.reloadIfBlocked(), workflows.reloadIfBlocked()].contains(true) { refreshSkills(); refreshWorkflows() }
+        readModelsIfBlocked()
         mirrorSettingsProblem()
     }
 
@@ -1775,6 +1782,7 @@ final class AppModel: ObservableObject {
         update(\.settingsProblem, to: settingsGate.refusal)
         let needsReview = if case .damaged? = settingsGate.problem { true } else { false }
         update(\.settingsNeedReview, to: needsReview)
+        followProblem()
     }
 
     // MARK: - Data

@@ -10,7 +10,8 @@ import SwiftUI
 /// apps, and iOS keeps Jarvis running behind them only when it was in front before
 /// (`ExternalDesk.needsFront`). A step that needs you (a confirmation, a question) waits on the
 /// phone with a notification. Returns the outcome in one line, or that it is still running when it
-/// takes longer than the time iOS gives an intent.
+/// takes longer than the time iOS gives an intent; a start that was refused and a run that failed
+/// are errors (`ExternalAnswer.isProblem`).
 struct RunJarvisWorkflowIntent: AppIntent {
     static let title: LocalizedStringResource = "Run Jarvis workflow"
     static let description: IntentDescription? = IntentDescription("Runs one of your Jarvis workflows, for example from a Shortcuts automation.")
@@ -28,7 +29,8 @@ struct RunJarvisWorkflowIntent: AppIntent {
         if model.workflowNeedsFront(workflow), systemContext.currentMode.canContinueInForeground {
             try await continueInForeground("Jarvis has to be open to work on your phone. Open it now?", alwaysConfirm: false)
         }
-        let summary = await model.runExternal(workflow)
-        return .result(value: summary, dialog: "\(summary)")
+        let reply = await model.runExternal(workflow)
+        if reply.isProblem { throw NoResult(words: reply.dialog) }
+        return .result(value: reply.value, dialog: "\(reply.dialog)")
     }
 }

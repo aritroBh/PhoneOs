@@ -152,6 +152,9 @@ public final class ModelLibrary {
 
     private var index = Index()
     private var started = false
+    /// The list has been read (none counts as read), and what is on the disk was compared with it.
+    private var isRead = false
+    private var isTakenUp = false
     private var consumers: [Task<Void, Never>] = []
     /// What the transfer is told, one order after the other: a Continue right after a Pause
     /// must not reach it first.
@@ -226,19 +229,37 @@ public final class ModelLibrary {
 
     // MARK: - Starting up
 
+    /// Reads the list of what is installed, unless that has worked before: at launch, before
+    /// anything can ask for a model, and again when it could not be read then (before the first
+    /// unlock after a restart of the phone). At once, like the other small files: a task may be
+    /// started in the same moment, by a shortcut that has just started Jarvis. Returns whether the
+    /// list can be used.
+    @discardableResult
+    public func readList() -> Bool {
+        if !isRead {
+            isRead = load()
+            publish()
+        }
+        return isRead
+    }
+
     /// Reads what is installed and goes on with a download the owner had started. Call once,
     /// at launch.
     public func start() async {
         guard !started else { return }
         started = true
-        guard load() else { return }
-        await takeUp()
+        await goOn()
     }
 
-    /// Reads the list again when it could not be read before (the first unlock after a
-    /// restart of the phone).
+    /// The same once more when the list could not be read then.
     public func reloadIfBlocked() async {
-        guard started, problem != nil, load() else { return }
+        guard started else { return }
+        await goOn()
+    }
+
+    private func goOn() async {
+        guard readList(), !isTakenUp else { return }
+        isTakenUp = true
         await takeUp()
     }
 
@@ -250,12 +271,10 @@ public final class ModelLibrary {
             index = Index()
         case .unreadable:
             problem = Self.unreadable
-            publish()
             return false
         case .damaged(_, let setAside):
             guard setAside != nil else {
                 problem = "Jarvis cannot read its list of models, and could not set the damaged list aside."
-                publish()
                 return false
             }
             index = Index()

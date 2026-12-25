@@ -76,8 +76,18 @@ extension AppModel {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in tell(runtime) }
         }
         // What the screens show of the models comes with the library's first report and, for
-        // Apple's model, when Jarvis is in front: Ask is drawn without either.
+        // Apple's model, when Jarvis is in front: Ask is drawn without either. The list itself is
+        // read here: a shortcut that has started Jarvis asks for a model right after this.
+        library.readList()
         Task { await library.start() }
+    }
+
+    /// The list of models could not be read, and perhaps can be now (the phone was unlocked, or a
+    /// shortcut asks): at once, what belongs to it afterwards.
+    func readModelsIfBlocked() {
+        let library = phoneModels.library
+        guard library.problem != nil, library.readList() else { return }
+        Task { await library.reloadIfBlocked() }
     }
 
     /// Jarvis is in front again: the owner may have unlocked the phone, or switched Apple
@@ -119,6 +129,7 @@ extension AppModel {
         if screen != modelScreen { modelScreen = screen }
         if screen.chosenName != chosenModelName { chosenModelName = screen.chosenName }
         setupModelsChanged()
+        followProblem()
         if !launch.playground, let status = phoneModels.status(for: settings), status != modelStatus { modelStatus = status }
     }
 

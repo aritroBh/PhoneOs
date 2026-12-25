@@ -167,6 +167,9 @@ class WholeWay(Mac):
         self.says("My iPhone, iOS 27.1", "Team " + TEAM + ", installed as dev.jarvis.a1b2c3d4e5", "The runner is running and has opened Jarvis.",
                   "Jarvis leads you through the rest", "both volume buttons",
                   "Signed until ", ME + " --refresh", ME + " --start")
+        # Each of the long parts by its name, so that nobody waits ten minutes in front of a silent window.
+        told = [self.said.index(part) for part in ("can take half an hour", "Building the core ...", "Building Jarvis ...", "Building JarvisRunner ...")]
+        self.assertEqual(told, sorted(told))
         self.assertTrue(self.config().endswith("JARVIS_BUNDLE_ID = dev.jarvis.a1b2c3d4e5\nDEVELOPMENT_TEAM = " + TEAM + "\n"), self.config())
         self.assertNotIn("Somebody", self.config())
         derived = os.path.join(self.shell, "build", "iphone", "DerivedData")
