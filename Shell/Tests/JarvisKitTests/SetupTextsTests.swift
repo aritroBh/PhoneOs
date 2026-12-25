@@ -94,7 +94,7 @@ struct SetupTextsTests {
         for step in [firstStep(.neverStarted, part: 1), firstStep(.notRunning)] {
             #expect(step.hasPrefix("Open the app \(RunnerReadiness.appName)"))
         }
-        for runner in [RunnerReadiness.silent, .wrongKey, .notAllowed, .failing("")] {
+        for runner in [RunnerReadiness.silent, .stuck, .wrongKey, .notAllowed, .failing(""), .busy] {
             #expect(firstStep(runner) == "Open the app switcher.", "\(runner)")
         }
     }

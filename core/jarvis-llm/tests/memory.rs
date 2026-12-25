@@ -33,6 +33,7 @@ fn a_model_takes_about_what_it_said_it_needs() {
             threads: 2,
             template: Template::FromFile,
             repack_weights,
+            accelerate_spreads: false,
         };
         let need = LocalModel::memory_need(&path, &options).unwrap();
         let file = std::fs::metadata(&path).unwrap().len();

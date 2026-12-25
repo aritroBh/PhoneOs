@@ -1,4 +1,5 @@
-//! The clocks of this machine, for the pacer.
+//! What the system measures of this process: its clocks, for the pacer, and its waits for
+//! storage.
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -44,6 +45,22 @@ fn processor_time(clock: ClockId) -> Duration {
         u64::try_from(t.tv_sec).unwrap_or(0),
         u32::try_from(t.tv_nsec).unwrap_or(0),
     )
+}
+
+/// How often this process has waited for storage because a page was not in memory.
+///
+/// The weights are only mapped, so the system may take them away when memory is short, and
+/// reads them again when they are needed.
+#[allow(unsafe_code)]
+pub(crate) fn page_reads() -> u64 {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+    // SAFETY: `usage` has room for what the call writes; when it fails, which it cannot for
+    // the calling process, the zeroes stay, and they are a valid value of these numbers.
+    let usage = unsafe {
+        libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr());
+        usage.assume_init()
+    };
+    u64::try_from(usage.ru_majflt).unwrap_or(0)
 }
 
 /// What this process has used.

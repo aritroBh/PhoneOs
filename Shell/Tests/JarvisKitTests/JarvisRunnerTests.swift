@@ -285,7 +285,9 @@ private final class HangingConnector: RunnerConnector {
 }
 
 private struct NoKey: RunnerKeySource {
-    func runnerKey() throws -> Redacted<Data>? { nil }
+    func runnerKeys() -> RunnerKeys? { nil }
+    func keep(_ key: Redacted<Data>) {}
+    func runnerAnswered() {}
 }
 
 /// Waits (bounded) until `condition` holds.
@@ -317,7 +319,7 @@ private final class DroppingRunner: Sendable {
                     switch event {
                     case .send(let out):
                         try? await far.write(out)
-                    case .authenticated:
+                    case .keepKey, .authenticated:
                         break
                     case .request(let id, _, let request):
                         if case .hello = request {
@@ -698,16 +700,17 @@ struct JarvisRunnerTests {
         #expect(ContinuousClock.now - start < .seconds(30))
     }
 
-    @Test("the key: adopted from the launch environment once, read from the store after, malformed values refused without echo")
+    /// The rule changed: a key from a launch environment may stand in a record of that launch, so
+    /// it is never stored and good for one handshake (before: it was stored and stayed the key).
+    @Test("the keys: a launch key is held in memory until the runner answered, the lasting key is stored, malformed values are refused without echo")
     func keyProvisioning() throws {
         let store = InMemorySecretStore()
         let source = ProvisionedRunnerKeySource(store: store)
-        #expect(try source.runnerKey() == nil)
+        #expect(source.runnerKeys() == nil)
         #expect(try source.adopt(environment: [:]) == false)
-        let fresh = try RunnerKey.generate(GeneratorRandomSource())
-        let environment = ProvisionedRunnerKeySource.environment(for: fresh)
-        #expect(try source.adopt(environment: environment))
-        #expect(try source.runnerKey() == fresh)
+        let launch = try RunnerKey.generate(GeneratorRandomSource())
+        #expect(try source.adopt(environment: ProvisionedRunnerKeySource.environment(for: launch)))
+        #expect(source.runnerKeys() == RunnerKeys(launch: launch))
         let bad = "not-a-key-AAAA"
         do {
             try source.adopt(environment: [ProvisionedRunnerKeySource.environmentVariable: bad])
@@ -715,13 +718,44 @@ struct JarvisRunnerTests {
         } catch {
             #expect(!"\(error)".contains(bad))
         }
-        #expect(try source.runnerKey() == fresh, "a refused value leaves the stored key")
-        #expect("\(fresh)" == "<redacted>")
+        #expect(source.runnerKeys() == RunnerKeys(launch: launch), "a refused value leaves the key in use")
+        #expect("\(launch) \(String(describing: source.runnerKeys()))".contains(launch.reveal().base64EncodedString()) == false)
+        #expect(ProvisionedRunnerKeySource(store: store).runnerKeys() == nil, "the key of a launch was stored")
+
+        // The handshake: the lasting key is stored, the launch key stays until the runner answered.
+        let lasting = try RunnerKey.generate(GeneratorRandomSource())
+        source.keep(lasting)
+        #expect(source.runnerKeys() == RunnerKeys(lasting: lasting, launch: launch))
+        source.runnerAnswered()
+        #expect(source.runnerKeys() == RunnerKeys(lasting: lasting))
         // The next launch, without the environment, finds it in the store.
-        #expect(try ProvisionedRunnerKeySource(store: store).runnerKey() == fresh)
+        #expect(ProvisionedRunnerKeySource(store: store).runnerKeys() == RunnerKeys(lasting: lasting))
     }
 
-    @Test("a store that cannot keep the key: the key counts for this launch, and the older one never comes back in it")
+    @Test("a launch key that no runner answered to is worth nothing after ten minutes")
+    func launchKeyRunsOut() throws {
+        let clock = RunnerTestClock()
+        let source = ProvisionedRunnerKeySource(store: InMemorySecretStore(), clock: clock.function)
+        let launch = Redacted(key)
+        try source.adopt(environment: ProvisionedRunnerKeySource.environment(for: launch))
+        clock.advance(599_999)
+        #expect(source.runnerKeys() == RunnerKeys(launch: launch))
+        clock.advance(1)
+        #expect(source.runnerKeys() == nil)
+    }
+
+    @Test("a store that holds something else has no key; the key of this launch counts all the same, and the next one is stored")
+    func damagedStore() throws {
+        let source = ProvisionedRunnerKeySource(store: InMemorySecretStore([ProvisionedRunnerKeySource.secretKey: "no key"]))
+        #expect(source.runnerKeys() == nil)
+        try source.adopt(environment: ProvisionedRunnerKeySource.environment(for: Redacted(key)))
+        #expect(source.runnerKeys() == RunnerKeys(launch: Redacted(key)))
+        source.keep(Redacted(otherKey))
+        source.runnerAnswered()
+        #expect(source.runnerKeys() == RunnerKeys(lasting: Redacted(otherKey)))
+    }
+
+    @Test("a store that cannot keep the key: it counts until Jarvis is closed, and the older one never comes back in that time")
     func keyWithoutStore() throws {
         final class ReadOnlyStore: SecretStore {
             struct Refused: Error {}
@@ -732,11 +766,11 @@ struct JarvisRunnerTests {
             func delete(_ key: String) throws { throw Refused() }
         }
         let source = ProvisionedRunnerKeySource(store: ReadOnlyStore(old: otherKey))
-        #expect(try source.runnerKey()?.reveal() == otherKey)
+        #expect(source.runnerKeys() == RunnerKeys(lasting: Redacted(otherKey)))
         let copy = source // the app keeps two: one for the client, one to ask whether there is a key
-        #expect(try source.adopt(environment: ProvisionedRunnerKeySource.environment(for: Redacted(key))))
-        #expect(try source.runnerKey()?.reveal() == key)
-        #expect(try copy.runnerKey()?.reveal() == key)
+        source.keep(Redacted(key))
+        #expect(source.runnerKeys() == RunnerKeys(lasting: Redacted(key)))
+        #expect(copy.runnerKeys() == RunnerKeys(lasting: Redacted(key)))
     }
 
     /// The rule changed: Jarvis's own runner is installed with the app now, so a fresh install

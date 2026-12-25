@@ -1,0 +1,47 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+Q: What does Jarvis's runner (XCUITestPhoneRunner, the code the agent runs) report: after tapping Probe select? Compare with the raw captures next to it.
+capture 03: the runner's own observation 1, of com.apple.mobilesafari (the process it chose as the top layer), 35 nodes
+
+observation 1: com.apple.mobilesafari
+screen 440x956 pt, keyboard hidden
+nodes 35, XCUITest snapshot 60 ms
+types without a core role: Other×24
+note: front app: the last launched app (com.apple.mobilesafari) is in front (its application state)
+note: lock signals: notify(com.apple.springboard.lockstate)=false, lock screen=not checked, front=com.apple.mobilesafari -> unlocked
+
+== typed tree (what the core receives) ==
+Application "Safari" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{8, 435}, {250, 146}}
+          Other(Other) {{8, 435}, {250, 146}}
+            Other(Other) {{8, 435}, {250, 146}}
+              Other(Other) {{8, 435}, {250, 146}}
+              CollectionView {{8, 435}, {250, 956}}
+                Cell {{8, 445}, {250, 42}}
+                  Button "Alpha" {{8, 445}, {250, 42}}
+                Cell {{8, 487}, {250, 42}}
+                  Button "Beta" {{8, 487}, {250, 42}} [selected]
+                    Image "selected" id=checkmark {{29, 502}, {13.3, 12.3}}
+                Cell {{8, 529}, {250, 42}}
+                  Button "Gamma" {{8, 529}, {250, 42}}
+                Other(Other) "Vertical scroll bar, 1 page" value="0%" {{225, 465}, {30, 86}}
+                  Other(Other) {{252, 468}, {3, 80}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 518}, {196, 30}}
+                  Other(Other) {{65, 545}, {190, 3}}
+                Other(Other) "Vertical scroll bar, 1 page" value="0%" {{225, 465}, {30, 86}}
+                  Other(Other) {{252, 468}, {3, 80}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 518}, {196, 30}}
+                  Other(Other) {{65, 545}, {190, 3}}
+            Other(Other) {{8, 435}, {250, 146}}
+              Other(Other) {{8, 435}, {250, 146}}
+                Other(Other) {{8, 435}, {250, 146}}
+                  Other(Other) {{8, 435}, {250, 146}}
+                    Other(Other) {{8, 435}, {250, 146}}
+                      Other(Other) {{8, 435}, {250, 44}}
+                  Other(Other) {{8, 435}, {250, 146}}
+                    Other(Other) {{8, 435}, {250, 44}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}

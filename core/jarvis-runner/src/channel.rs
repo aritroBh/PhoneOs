@@ -5,10 +5,10 @@
 //!
 //! ```text
 //! client                                   server
-//!   start()        -- ClientHello(Nc) -->
+//!   start()        -- ClientHello(Nc, names) -->
 //!                  <-- ServerHello(Ns, mac_s) --   receive(): Send
-//!   receive(): verify mac_s, Send ClientFinish, Authenticated
-//!                  -- ClientFinish(mac_c) -->      receive(): verify mac_c, Authenticated
+//!   receive(): verify mac_s, [KeepKey], Send ClientFinish, Authenticated
+//!                  -- ClientFinish(mac_c) -->      receive(): verify mac_c, [KeepKey], Authenticated
 //!   request()      -- Data(c2s, 0) -->             receive(): Request
 //!                  <-- Data(s2c, 0) --             reply()
 //!   receive(): Reply
@@ -20,6 +20,10 @@
 //! request is outstanding at a time; a reply must carry the outstanding request's id and
 //! answer its kind (or be an error).
 //!
+//! `KeepKey` comes when the two met with a launch key ([`KeyKind::Launch`](crate::crypto::KeyKind)):
+//! both sides get the same new lasting key. The client gets it before its finish leaves, so
+//! once the server has the new key the client has it too, wherever either of them is stopped.
+//!
 //! Every request carries `not_after_ms`, set by the client from its own deadline for that
 //! call. The server channel is given the shell's `now_ms` with every `receive` and refuses
 //! a request whose `not_after_ms` has passed ([`RunnerError::Expired`], the channel
@@ -28,8 +32,8 @@
 //! goes backwards cannot make an expired request current again.
 
 use crate::crypto::{
-    nonce_from_entropy, Psk, SessionKeys, DIR_C2S, DIR_S2C, KIND_DATA, MAC_LEN, MAGIC, NONCE_LEN,
-    TAG_LEN,
+    from_entropy, ClientHello, HeldKeys, Psk, SessionKeys, DIR_C2S, DIR_S2C, KIND_DATA, MAC_LEN,
+    MAGIC, NONCE_LEN, TAG_LEN,
 };
 use crate::error::RunnerError;
 use crate::frame::{frame, Deframer};
@@ -43,16 +47,13 @@ const T_SERVER_HELLO: u8 = 0x02;
 const T_CLIENT_FINISH: u8 = 0x03;
 
 /// Body length of a ClientHello.
-pub const CLIENT_HELLO_LEN: usize = 1 + MAGIC.len() + 1 + NONCE_LEN;
+pub const CLIENT_HELLO_LEN: usize = 1 + MAGIC.len() + 1 + ClientHello::LEN;
 /// Body length of a ServerHello.
 pub const SERVER_HELLO_LEN: usize = 1 + MAGIC.len() + 1 + NONCE_LEN + MAC_LEN;
 /// Body length of a ClientFinish.
 pub const CLIENT_FINISH_LEN: usize = 1 + MAC_LEN;
 /// Bytes a data frame body adds to its plaintext: kind, counter, tag.
 pub const DATA_OVERHEAD: usize = 1 + 8 + TAG_LEN;
-
-const CLIENT_LABEL: &[u8] = b"client-nonce";
-const SERVER_LABEL: &[u8] = b"server-nonce";
 
 /// Seals outgoing and opens incoming data frames, with strict counters.
 struct Sealer {
@@ -131,6 +132,9 @@ fn array32(bytes: &[u8]) -> Result<[u8; 32], RunnerError> {
 /// What the client must do or know after [`RunnerClientChannel::receive`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum ClientEvent {
+    /// The server proved the launch key, and this is the lasting key both sides have from now
+    /// on. Keep it before anything else is done: the next event tells the server.
+    KeepKey(Psk),
     /// Write these bytes to the connection (the ClientFinish).
     Send(Vec<u8>),
     /// The server proved the key; requests may be sent now.
@@ -145,8 +149,8 @@ pub enum ClientEvent {
 }
 
 enum ClientState {
-    New { psk: Psk, nc: [u8; NONCE_LEN] },
-    AwaitServerHello { psk: Psk, nc: [u8; NONCE_LEN] },
+    New { keys: HeldKeys, hello: ClientHello },
+    AwaitServerHello { keys: HeldKeys, hello: ClientHello },
     Open(Sealer),
     Closed,
 }
@@ -169,13 +173,22 @@ impl std::fmt::Debug for RunnerClientChannel {
 }
 
 impl RunnerClientChannel {
-    /// A channel for one new connection. `key` is the 32-byte pre-shared key; `entropy`
+    /// A channel for one new connection. `key` is the 32-byte lasting key; `entropy`
     /// at least 32 fresh CSPRNG bytes (never reused across connections).
     pub fn new(key: &[u8], entropy: &[u8]) -> Result<Self, RunnerError> {
-        let psk = Psk::new(key)?;
-        let nc = nonce_from_entropy(entropy, CLIENT_LABEL)?;
+        Self::with_keys(Some(key), None, entropy)
+    }
+
+    /// The same for a client that may have a lasting key, a launch key or both.
+    pub fn with_keys(
+        lasting: Option<&[u8]>,
+        launch: Option<&[u8]>,
+        entropy: &[u8],
+    ) -> Result<Self, RunnerError> {
+        let keys = HeldKeys::new(lasting, launch)?;
+        let hello = ClientHello::new(&keys, entropy)?;
         Ok(Self {
-            state: ClientState::New { psk, nc },
+            state: ClientState::New { keys, hello },
             // A server says nothing larger than its hello before it is authenticated.
             deframer: Deframer::new(SERVER_HELLO_LEN),
             next_id: 1,
@@ -186,13 +199,13 @@ impl RunnerClientChannel {
     /// The ClientHello to write first. Valid once.
     pub fn start(&mut self) -> Result<Vec<u8>, RunnerError> {
         match std::mem::replace(&mut self.state, ClientState::Closed) {
-            ClientState::New { psk, nc } => {
+            ClientState::New { keys, hello } => {
                 let mut body = Vec::with_capacity(CLIENT_HELLO_LEN);
                 body.push(T_CLIENT_HELLO);
                 body.extend_from_slice(MAGIC);
                 body.push(PROTOCOL_VERSION);
-                body.extend_from_slice(&nc);
-                self.state = ClientState::AwaitServerHello { psk, nc };
+                hello.write(&mut body);
+                self.state = ClientState::AwaitServerHello { keys, hello };
                 frame(&body)
             }
             ClientState::Closed => Err(RunnerError::Closed),
@@ -242,7 +255,7 @@ impl RunnerClientChannel {
 
     fn handle(&mut self, body: &[u8], events: &mut Vec<ClientEvent>) -> Result<(), RunnerError> {
         match std::mem::replace(&mut self.state, ClientState::Closed) {
-            ClientState::AwaitServerHello { psk, nc } => {
+            ClientState::AwaitServerHello { keys, hello } => {
                 if body.len() != SERVER_HELLO_LEN || body.first() != Some(&T_SERVER_HELLO) {
                     return Err(RunnerError::Frame("expected a server hello"));
                 }
@@ -251,11 +264,13 @@ impl RunnerClientChannel {
                     .split_at_checked(NONCE_LEN)
                     .ok_or(RunnerError::Frame("short hello"))?;
                 let ns = array32(ns)?;
-                let keys = SessionKeys::derive(&psk, &nc, &ns)?;
-                keys.verify_server(mac)?;
+                let keys = proved_by(mac, &keys, &hello, &ns)?;
                 let mut finish = Vec::with_capacity(CLIENT_FINISH_LEN);
                 finish.push(T_CLIENT_FINISH);
                 finish.extend_from_slice(&keys.client_mac()?);
+                if let Some(key) = keys.next_key() {
+                    events.push(ClientEvent::KeepKey(key.clone()));
+                }
                 events.push(ClientEvent::Send(frame(&finish)?));
                 events.push(ClientEvent::Authenticated);
                 self.deframer.set_limit(MAX_SERVER_FRAME);
@@ -321,6 +336,23 @@ impl RunnerClientChannel {
     }
 }
 
+/// The keys of the connection, made from the one key of the client's that the server proved
+/// with `mac`.
+fn proved_by(
+    mac: &[u8],
+    keys: &HeldKeys,
+    hello: &ClientHello,
+    ns: &[u8; NONCE_LEN],
+) -> Result<SessionKeys, RunnerError> {
+    for (kind, key) in keys.iter() {
+        let session = SessionKeys::derive(kind, key, hello, ns)?;
+        if session.verify_server(mac).is_ok() {
+            return Ok(session);
+        }
+    }
+    Err(RunnerError::Auth)
+}
+
 // ---------------------------------------------------------------------------------------
 // Server.
 // ---------------------------------------------------------------------------------------
@@ -330,6 +362,9 @@ impl RunnerClientChannel {
 pub enum ServerEvent {
     /// Write these bytes to the connection (the ServerHello).
     Send(Vec<u8>),
+    /// The client proved the launch key, which is used up with that, and this is the lasting
+    /// key both sides have from now on. Keep it before a request is answered.
+    KeepKey(Psk),
     /// The client proved the key; requests follow.
     Authenticated,
     /// A request to carry out and answer with [`RunnerServerChannel::reply`].
@@ -344,7 +379,7 @@ pub enum ServerEvent {
 }
 
 enum ServerState {
-    AwaitClientHello { psk: Psk, ns: [u8; NONCE_LEN] },
+    AwaitClientHello { keys: HeldKeys, ns: [u8; NONCE_LEN] },
     AwaitClientFinish(SessionKeys),
     Open(Sealer),
     Closed,
@@ -370,13 +405,23 @@ impl std::fmt::Debug for RunnerServerChannel {
 }
 
 impl RunnerServerChannel {
-    /// A channel for one accepted connection. `key` is the 32-byte pre-shared key;
+    /// A channel for one accepted connection. `key` is the 32-byte lasting key;
     /// `entropy` at least 32 fresh CSPRNG bytes (never reused across connections).
     pub fn new(key: &[u8], entropy: &[u8]) -> Result<Self, RunnerError> {
-        let psk = Psk::new(key)?;
-        let ns = nonce_from_entropy(entropy, SERVER_LABEL)?;
+        Self::with_keys(Some(key), None, entropy)
+    }
+
+    /// The same for a server that may have a lasting key, a launch key or both. The shell gives
+    /// a launch key to no further channel once one was opened with it.
+    pub fn with_keys(
+        lasting: Option<&[u8]>,
+        launch: Option<&[u8]>,
+        entropy: &[u8],
+    ) -> Result<Self, RunnerError> {
+        let keys = HeldKeys::new(lasting, launch)?;
+        let ns = from_entropy(entropy, b"server-nonce")?;
         Ok(Self {
-            state: ServerState::AwaitClientHello { psk, ns },
+            state: ServerState::AwaitClientHello { keys, ns },
             // Before authentication only the two handshake frames are accepted.
             deframer: Deframer::new(CLIENT_HELLO_LEN.max(CLIENT_FINISH_LEN)),
             last_id: 0,
@@ -424,20 +469,21 @@ impl RunnerServerChannel {
 
     fn handle(&mut self, body: &[u8], events: &mut Vec<ServerEvent>) -> Result<(), RunnerError> {
         match std::mem::replace(&mut self.state, ServerState::Closed) {
-            ServerState::AwaitClientHello { psk, ns } => {
+            ServerState::AwaitClientHello { keys, ns } => {
                 if body.len() != CLIENT_HELLO_LEN || body.first() != Some(&T_CLIENT_HELLO) {
                     return Err(RunnerError::Frame("expected a client hello"));
                 }
                 let rest = check_magic_version(body.get(1..).unwrap_or_default())?;
-                let nc = array32(rest)?;
-                let keys = SessionKeys::derive(&psk, &nc, &ns)?;
-                let mut hello = Vec::with_capacity(SERVER_HELLO_LEN);
-                hello.push(T_SERVER_HELLO);
-                hello.extend_from_slice(MAGIC);
-                hello.push(PROTOCOL_VERSION);
-                hello.extend_from_slice(&ns);
-                hello.extend_from_slice(&keys.server_mac()?);
-                events.push(ServerEvent::Send(frame(&hello)?));
+                let hello = ClientHello::read(rest).ok_or(RunnerError::Frame("short hello"))?;
+                let (kind, key) = keys.named_by(&hello)?;
+                let keys = SessionKeys::derive(kind, key, &hello, &ns)?;
+                let mut answer = Vec::with_capacity(SERVER_HELLO_LEN);
+                answer.push(T_SERVER_HELLO);
+                answer.extend_from_slice(MAGIC);
+                answer.push(PROTOCOL_VERSION);
+                answer.extend_from_slice(&ns);
+                answer.extend_from_slice(&keys.server_mac()?);
+                events.push(ServerEvent::Send(frame(&answer)?));
                 self.state = ServerState::AwaitClientFinish(keys);
                 Ok(())
             }
@@ -446,6 +492,9 @@ impl RunnerServerChannel {
                     return Err(RunnerError::Frame("expected a client finish"));
                 }
                 keys.verify_client(body.get(1..).unwrap_or_default())?;
+                if let Some(key) = keys.next_key() {
+                    events.push(ServerEvent::KeepKey(key.clone()));
+                }
                 events.push(ServerEvent::Authenticated);
                 self.deframer.set_limit(MAX_CLIENT_FRAME);
                 self.state = ServerState::Open(Sealer {

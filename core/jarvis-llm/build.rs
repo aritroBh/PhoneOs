@@ -1,9 +1,10 @@
-//! Compiles `src/llama/shim.cpp`, the few lines of C++ between Rust and llama.cpp, when the
-//! feature `llama` is on.
+//! Compiles the few lines of C++ between Rust and llama.cpp (`src/llama/shim.cpp`) and between
+//! Rust and Accelerate (`src/llama/accelerate.cpp`), when the feature `llama` is on.
 
 fn main() -> Result<(), String> {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/llama/shim.cpp");
+    println!("cargo:rerun-if-changed=src/llama/accelerate.cpp");
     #[cfg(feature = "llama")]
     shim()?;
     Ok(())
@@ -39,6 +40,7 @@ fn shim() -> Result<(), String> {
         .cpp(true)
         .std("c++17")
         .file("src/llama/shim.cpp")
+        .file("src/llama/accelerate.cpp")
         .include(include)
         // As a system folder: its own warnings are not ours.
         .flag("-isystem")

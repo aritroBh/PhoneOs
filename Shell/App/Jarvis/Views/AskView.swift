@@ -168,7 +168,7 @@ struct AskView: View {
 private struct RunStatusPill: View {
     @EnvironmentObject private var model: AppModel
 
-    var body: some View { StatusPill(status: model.live.status) }
+    var body: some View { StatusPill(status: model.live.status, isStarting: model.isStarting) }
 }
 
 /// Where the task is typed. A view of its own: a key typed draws this line again and nothing of
