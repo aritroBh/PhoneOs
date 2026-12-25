@@ -24,11 +24,14 @@ final class SpeedUITests: QATestCase {
         executionTimeAllowance = 360
     }
 
+    /// The largest text size there is, as the system itself reads it at a start.
+    private static let largestText = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+
     /// Starts Jarvis with the heavy files, written anew.
     @MainActor
-    private func launchFilled(_ look: GalleryLook = .normal) -> XCUIApplication {
+    private func launchFilled(_ more: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = Self.playground + ["-jarvis-reset", "-jarvis-seed-heavy"] + look.arguments
+        app.launchArguments = Self.playground + ["-jarvis-reset", "-jarvis-seed-heavy"] + more
         app.launch()
         require(app.textFields["ask.composer"], "the composer", timeout: 30, in: app)
         return app
@@ -76,7 +79,7 @@ final class SpeedUITests: QATestCase {
     /// Opening Activity, a throw through the past tasks, and back.
     @MainActor
     func testActivityWithTheLargestText() {
-        let app = launchFilled(.largestText)
+        let app = launchFilled(Self.largestText)
         measure(metrics: Self.work(of: app), options: Self.options) {
             app.buttons["ask.history"].tap()
             require(app.staticTexts["activity.title"], "Activity", timeout: 30, in: app)
