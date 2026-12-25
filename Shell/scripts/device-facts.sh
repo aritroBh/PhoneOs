@@ -34,6 +34,14 @@ group "tools"
 sw_vers
 xcodebuild -version
 xcrun devicectl --version
+# install-on-iphone.sh needs both; a new Mac has them from Xcode or not at all.
+for tool in python3 git; do echo "$tool: $(xcrun -f "$tool" 2>&1 | head -n 1)"; done
+endgroup
+
+group "room a build takes"
+for folder in "$shell/build" "$shell/../core/target" "$HOME/.rustup" "$HOME/.cargo"; do
+  [ -d "$folder" ] && echo "$(du -sh "$folder" 2>/dev/null | cut -f1) $(basename "$folder")"
+done
 endgroup
 
 for command in "list devices" "device install app" "device process launch" "device process terminate" \

@@ -232,6 +232,23 @@ public enum BannerCover {
     }
 }
 
+/// How long the runner waits for a banner that is up. One that has outlived a whole wait is not
+/// waited for again at the next touch: it stays until the owner swipes it away.
+public struct BannerPatience: Sendable, Equatable {
+    private var outlived = false
+
+    public init() {}
+
+    /// The wait for the banner that is up now.
+    public func wait(_ most: Duration) -> Duration { outlived ? .zero : most }
+
+    /// `left`: whether the banner went during the wait.
+    public mutating func waited(left: Bool) { outlived = !left }
+
+    /// No banner is up: the next one is a new one.
+    public mutating func noBanner() { outlived = false }
+}
+
 /// No event while a notification banner is up (Mac run 138, banner test C): XCUITest holds
 /// every event it synthesizes while a banner is up — its interruption handling finds the
 /// banner (`NotificationShortLookView`, "BannerNotification"), waits up to 15 s for it to go
@@ -239,8 +256,10 @@ public enum BannerCover {
 /// whatever is on the screen by then (a tap sent at 47.32 s was synthesized at 52.96 s). The
 /// runner's check next to the touch would then be seconds older than the touch. So a command
 /// that synthesizes an event is never sent while a banner is up: the runner waits for the
-/// banner to go (at most `maxWait`, inside the server's command deadline) and answers stale
-/// either way (`refusal`), and the caller looks again. What cannot be closed from XCUITest: a
+/// banner to go (at most `maxWait`, inside the server's command deadline) and answers that
+/// nothing was done (`refusal`): stale when it went, so the caller looks again, and that the
+/// notification stays when it did not (an app can have its banners stay until they are swiped
+/// away; `BannerPatience`). What cannot be closed from XCUITest: a
 /// banner (or an alert) that comes up between the runner's last check and XCUITest's own
 /// event; a call that took longer than a held event explains (`heldNote`) is reported in the
 /// next observation's notes.
@@ -274,14 +293,14 @@ public enum BannerGate {
         !(bannersUp && synthesizesEvent(command))
     }
 
-    /// The answer when a banner was up: stale, nothing carried out (whether or not the banner
-    /// left during the wait).
+    /// The answer when a banner was up: nothing carried out. `bannerLeft`: it went during the
+    /// wait, and only the screen has to be read again.
     public static func refusal(waited: Duration, bannerLeft: Bool) -> RunnerResult {
         RunnerResult(
             ok: false,
             error: "not carried out: a notification banner was up; the gesture was not carried out (waited "
                 + "\(LockVerdict.seconds(waited)) for it to go, \(bannerLeft ? "it went" : "it was still up"))",
-            failure: .stale
+            failure: bannerLeft ? .stale : .bannerStays
         )
     }
 

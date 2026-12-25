@@ -7,7 +7,9 @@ Exports the trained network with LiveKit WakeWord's streaming exporter, runs it 
 onnxruntime in steps of 80 ms after 2 s of silence (as that project's runtimes do), and writes
 one score per line and step to DIR/<name>.txt. `Spotter::feed_scored` with the gate off gives the
 same steps: with `--engine ../../target/release/examples/measure` the crate runs over the same
-sound, and the largest and the mean difference are printed.
+sound, and the largest and the mean difference are printed. `--features` writes to
+DIR/<name>-mel.txt what the network's front end makes of the sound: every 25th column of 40
+log-mel values (a quarter of a second apart), with its number.
 """
 
 import argparse
@@ -27,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "train"))
 STEP = 1280
 
 
-def session(base, weights, bias, scale):
+def network(base, weights, bias, scale):
     from export import calibrated
     from finetune import load_onnx
 
@@ -35,6 +37,10 @@ def session(base, weights, bias, scale):
     if weights:
         det.load_state_dict(torch.load(weights))
     det.load_state_dict(calibrated(det.state_dict(), bias, scale))
+    return det
+
+
+def session(det):
     options = ort.SessionOptions()
     options.intra_op_num_threads = 1
     with tempfile.TemporaryDirectory() as d:
@@ -70,11 +76,13 @@ def main():
     p.add_argument("--seconds", type=float, help="only this much of every file")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--engine", type=Path)
+    p.add_argument("--features", action="store_true")
     p.add_argument("--model", type=Path, default=Path(__file__).resolve().parent.parent / "model/hey-jarvis.wake")
     p.add_argument("files", type=Path, nargs="+")
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
-    s = session(a.base, a.weights, a.bias, a.scale)
+    det = network(a.base, a.weights, a.bias, a.scale)
+    s = session(det)
     all_apart = []
     for f in a.files:
         x, rate = sf.read(f, dtype="int16", frames=int(a.seconds * 16_000) if a.seconds else -1)
@@ -82,6 +90,11 @@ def main():
         y = scores(s, x.astype(np.float32) / 32768.0)
         (a.out / f"{f.stem}.txt").write_text("".join(f"{v:.6f}\n" for v in y))
         print(f.stem, len(y), "steps, highest", round(float(y.max()), 4), flush=True)
+        if a.features:
+            with torch.inference_mode():
+                columns = det.encoder.frontend(torch.from_numpy(x.astype(np.float32) / 32768.0)[None])[0].numpy()
+            (a.out / f"{f.stem}-mel.txt").write_text(
+                "".join(f"{k} " + " ".join(f"{v:.4f}" for v in columns[k]) + "\n" for k in range(0, len(columns), 25)))
         if a.engine:
             apart = np.abs(engine(a.engine, a.model, x)[: len(y)] - y)
             all_apart.append(apart)

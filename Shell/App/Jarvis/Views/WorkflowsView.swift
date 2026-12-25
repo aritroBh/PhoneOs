@@ -1032,5 +1032,6 @@ struct WorkflowRunView: View {
         .card()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("workflow.run.outcome")
+        .onAppear { announce("\(outcome.status.title). \(model.outcomeText(outcome.summary))") }
     }
 }

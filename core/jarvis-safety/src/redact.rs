@@ -212,6 +212,20 @@ fn luhn(digits: &[u32]) -> bool {
     sum.is_multiple_of(10)
 }
 
+/// Longest international phone number, without its `+` (ITU-T E.164).
+const MAX_PHONE_DIGITS: usize = 15;
+
+/// Whether the run of digits that starts at `start` is a phone number with its country code:
+/// after a `+`, or written with `00` in its place (no card number starts with 00). One mobile
+/// number in ten from Germany, China or Brazil passes the check of a card number.
+fn is_international_phone(chars: &[char], start: usize, digits: &[u32]) -> bool {
+    let before = start.checked_sub(1).and_then(|i| at(chars, i));
+    if before.is_some_and(|c| fold_fullwidth(c) == '+') {
+        return digits.len() <= MAX_PHONE_DIGITS;
+    }
+    digits.starts_with(&[0, 0]) && digits.len() <= MAX_PHONE_DIGITS + 2
+}
+
 /// Card numbers: grouped digit runs with 13–19 digits passing Luhn.
 fn card_spans(chars: &[char], spans: &mut Vec<(usize, usize, &'static str)>) {
     let mut i = 0usize;
@@ -252,6 +266,11 @@ fn card_spans(chars: &[char], spans: &mut Vec<(usize, usize, &'static str)>) {
             } else {
                 break;
             }
+        }
+        let whole: Vec<u32> = groups.iter().flat_map(|(_, _, ds)| ds).copied().collect();
+        if is_international_phone(chars, i, &whole) {
+            i = j.max(i + 1);
+            continue;
         }
         for a in 0..groups.len() {
             let mut all: Vec<u32> = Vec::new();
@@ -387,7 +406,9 @@ fn labelled_secret_spans(chars: &[char], spans: &mut Vec<(usize, usize, &'static
             k -= 1;
         }
         let value: String = chars.get(vs..k).unwrap_or_default().iter().collect();
-        if k > vs && !value.starts_with("[redacted") {
+        // Only signs are no value: the closing quote of a title that ends in "PIN", say.
+        let says_something = value.chars().any(char::is_alphanumeric);
+        if says_something && !value.starts_with("[redacted") {
             spans.push((vs, k, SECRET_MASK));
         }
         i = k.max(j);
@@ -725,13 +746,152 @@ fn standalone_number(chars: &[char], start: usize, end: usize) -> bool {
     !matches!(after, Some('%'))
 }
 
+/// Month names, whole and shortened, of the languages that say "code" or "PIN" as well.
+const MONTHS: &[&str] = &[
+    // English
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+    "jan",
+    "feb",
+    "mar",
+    "apr",
+    "jun",
+    "jul",
+    "aug",
+    "sep",
+    "sept",
+    "oct",
+    "nov",
+    "dec",
+    // German, Dutch
+    "januar",
+    "jänner",
+    "februar",
+    "märz",
+    "mai",
+    "juni",
+    "juli",
+    "oktober",
+    "dezember",
+    "januari",
+    "februari",
+    "maart",
+    "mei",
+    "augustus",
+    // French
+    "janvier",
+    "février",
+    "mars",
+    "avril",
+    "juin",
+    "juillet",
+    "août",
+    "septembre",
+    "octobre",
+    "novembre",
+    "décembre",
+    // Spanish, Portuguese
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
+    "diciembre",
+    "janeiro",
+    "fevereiro",
+    "março",
+    "maio",
+    "junho",
+    "julho",
+    "setembro",
+    "outubro",
+    "novembro",
+    "dezembro",
+    // Italian
+    "gennaio",
+    "febbraio",
+    "aprile",
+    "maggio",
+    "giugno",
+    "luglio",
+    "settembre",
+    "ottobre",
+    "dicembre",
+];
+
+/// Whether `w` is a year of a calendar date (1900 to 2099).
+fn is_year(w: &str) -> bool {
+    w.len() == 4
+        && w.bytes().all(|b| b.is_ascii_digit())
+        && (w.starts_with("19") || w.starts_with("20"))
+}
+
+/// Whether `w` is a day of a month.
+fn is_day(w: &str) -> bool {
+    w.parse::<u8>().is_ok_and(|d| (1..=31).contains(&d))
+}
+
+/// Whether the words `first..=last` are the numbers of a date in words: the year in "January
+/// 2027", "January 5, 2027" and "5 de enero de 2027", or both numbers of "January 5 2027".
+fn is_date_in_words(ws: &[Word], first: usize, last: usize) -> bool {
+    let word = |k: usize| ws.get(k).map(|(_, _, w)| w.as_str()).unwrap_or("");
+    // The word `back` places before the numbers.
+    let before = |back: usize| first.checked_sub(back).map(word).unwrap_or("");
+    let month = |w: &str| MONTHS.contains(&w);
+    if !is_year(word(last)) {
+        return false;
+    }
+    match last - first {
+        0 => {
+            month(before(1))
+                || (month(before(2)) && (is_day(before(1)) || matches!(before(1), "de" | "del")))
+        }
+        1 => is_day(word(first)) && month(before(1)),
+        _ => false,
+    }
+}
+
+/// Whether `start..end` is the year and month of `2027-01-05T14:00`. (Without the time a day is
+/// three groups of digits, which are no code anyway; `05T14` is no group of digits.)
+fn is_iso_month(chars: &[char], start: usize, end: usize) -> bool {
+    let text: String = chars.get(start..end).unwrap_or_default().iter().collect();
+    let Some((year, month)) = text.split_once('-') else {
+        return false;
+    };
+    let digit_at = |i: usize| at(chars, i).and_then(digit).is_some();
+    is_year(year)
+        && month.len() == 2
+        && month.parse::<u8>().is_ok_and(|m| (1..=12).contains(&m))
+        && at(chars, end) == Some('-')
+        && digit_at(end + 1)
+        && digit_at(end + 2)
+        && at(chars, end + 3) == Some('T')
+        && digit_at(end + 4)
+}
+
 /// One-time codes near a keyword in the same sentence.
 ///
 /// Digit groups joined by single spaces or dashes form one cluster (`48 29 13`,
 /// `123-456`); a cluster is a code candidate with 4–8 digits in total. Longer clusters,
 /// clusters starting with `+` (phone numbers), dash-joined clusters of three or more groups
-/// (dates, phone numbers) and numbers right after an identifier word (`Order 12345678`)
-/// are not.
+/// (dates, phone numbers), dates with a time or in words and numbers right after an
+/// identifier word (`Order 12345678`) are not.
 fn code_spans(chars: &[char], ws: &[Word], spans: &mut Vec<(usize, usize, &'static str)>) {
     let sent = sentences(chars, ws);
     let is_num = |w: &str| !w.is_empty() && w.chars().all(|c| digit(c).is_some());
@@ -782,6 +942,8 @@ fn code_spans(chars: &[char], ws: &[Word], spans: &mut Vec<(usize, usize, &'stat
         let candidate = (4..=8).contains(&digits)
             && before != Some('+')
             && !(dashed && groups > 2)
+            && !is_iso_month(chars, s, e)
+            && !is_date_in_words(ws, k, last)
             && standalone_number(chars, s, e)
             && !k
                 .checked_sub(1)

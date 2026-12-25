@@ -261,6 +261,7 @@ extension PhoneTest {
         if let limit = look.facts?.limit {
             keep(PhoneTestReading("runner_limit_percent", limit.percent), PhoneTestReading("runner_limit_over_s", limit.seconds))
         }
+        if let free = look.facts?.freeMB { keep(PhoneTestReading("runner_free_mb", Double(free))) }
         keep(
             PhoneTestReading("question_up", look.place == .question),
             PhoneTestReading("lock", word(try await runner.lockState())),
@@ -381,7 +382,9 @@ extension PhoneTest {
                 PhoneTestReading("deep_requests", look.requests ?? 1)
             )
             if let levels = look.levels { keep(PhoneTestReading("deep_request_levels", levels)) }
-        } catch let problem as PhoneTestProblem where [.refused, .failed, .tookTooLong].contains(problem) {
+        } catch {
+            // As a `where` of the catch this crashes the compiler of Xcode 26.6 (Swift 6.3.3).
+            guard [.refused, .failed, .tookTooLong].contains(error) else { throw error }
             keep(PhoneTestReading("deep_seen", 0), PhoneTestReading("deep_ms", seconds(since: began) * 1_000))
         }
         pad.show(.hidden)
@@ -463,14 +466,21 @@ extension PhoneTest {
 
     /// Changes the number in the Live Activity from behind the Home Screen and looks for it there.
     private func watchActivity() async throws {
-        var seen: [Double] = []
+        var seen: [Double] = [], shown: PhoneTestRunner.Look?
         let updates = times.counts.updates
         for number in 1...updates {
             let sent = now()
             await ports.activity.update(number: number)
-            if try await wait(.seconds(4), every: .milliseconds(300), until: { try await self.runner.look().activityNumber == number }) {
-                seen.append(seconds(since: sent) * 1_000)
+            let arrived = try await wait(.seconds(4), every: .milliseconds(300)) {
+                let look = try await self.runner.look()
+                if look.activityNumber != nil { shown = look }
+                return look.activityNumber == number
             }
+            if arrived { seen.append(seconds(since: sent) * 1_000) }
+        }
+        // What stands for the Dynamic Island in the Home Screen's tree, and where.
+        if let role = shown?.activityRole, let frame = shown?.activityFrame {
+            keep(PhoneTestReading("activity_role", role), PhoneTestReading("activity_frame", [frame.x, frame.y, frame.width, frame.height]))
         }
         keep(
             PhoneTestReading("activity", seen.isEmpty ? "not_seen" : "seen"), PhoneTestReading("updates", updates),

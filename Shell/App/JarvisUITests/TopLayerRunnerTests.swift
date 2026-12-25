@@ -495,7 +495,7 @@ final class TopLayerRunnerTests: QATestCase {
         }
 
         // (ii) A tap at the cover's centre planned with the look before the banner: refused
-        // as stale, nothing synthesized (the banner stays up, Jarvis does not open).
+        // because the banner is still up, nothing synthesized (it stays up, Jarvis does not open).
         let centre = Self.centre(cover.frame)
         if bannerQuery.exists {
             let result = try await planner.perform(.tap(x: centre.x, y: centre.y), expect: CommandExpect(bundleId: Self.settingsId))
@@ -503,7 +503,7 @@ final class TopLayerRunnerTests: QATestCase {
             let jarvisFront = app.state == .runningForeground
             note("(ii) tap at the banner's centre (\(centre.x.compactText), \(centre.y.compactText)) planned before it: ok \(result.ok), failure \(String(describing: result.failure)), \(result.error ?? ""); banner up after \(upAfter), Jarvis in front \(jarvisFront)")
             XCTAssertFalse(result.ok, "a tap in a banner the look did not hold was carried out")
-            XCTAssertEqual(result.failure, RunnerFailure.stale)
+            XCTAssertEqual(result.failure, RunnerFailure.bannerStays, "the banner is still up after the wait (none here)")
             XCTAssertTrue(result.error?.contains("notification banner") ?? false, "not the banner refusal: \(result.error ?? "")")
             XCTAssertTrue(upAfter, "the banner went away after the refused tap: a touch may have reached it")
             XCTAssertFalse(jarvisFront, "Jarvis came to the front: the banner was tapped")
@@ -534,7 +534,7 @@ final class TopLayerRunnerTests: QATestCase {
             let jarvisFront = app.state == .runningForeground
             note("(iii) tap under the banner at (\(underPoint.x.compactText), \(underPoint.y.compactText)): ok \(result.ok), failure \(String(describing: result.failure)), \(result.error ?? ""); banner up after \(upAfter), Jarvis in front \(jarvisFront)")
             XCTAssertFalse(result.ok, "a tap on a Settings control under the banner was carried out")
-            XCTAssertEqual(result.failure, RunnerFailure.stale)
+            XCTAssertEqual(result.failure, RunnerFailure.bannerStays, "the banner is still up after the wait (none here)")
             XCTAssertTrue(result.error?.contains("notification banner") ?? false, "not the banner refusal: \(result.error ?? "")")
             XCTAssertTrue(upAfter, "the banner went away after the refused tap: a touch may have reached it")
             XCTAssertFalse(jarvisFront, "Jarvis came to the front: the banner was tapped")
@@ -554,7 +554,7 @@ final class TopLayerRunnerTests: QATestCase {
         let below = general ?? belowCandidates.min(by: { $0.frame.y < $1.frame.y })
         if let below {
             // Run 138: XCUITest held this tap until the banner had gone (5.6 s) and then sent it.
-            // Now no event is sent while a banner is up, wherever the point: stale, with the
+            // Now no event is sent while a banner is up, wherever the point: refused with the
             // banner-up reason, and the control is not activated.
             let point = Self.centre(below.frame)
             let navigationBefore = settings.navigationBars.firstMatch.identifier
@@ -566,7 +566,7 @@ final class TopLayerRunnerTests: QATestCase {
                 let general = settings.navigationBars["General"].exists
                 note("(iii) tap well below the banner on \(Self.describe(below)): ok \(result.ok), failure \(String(describing: result.failure)), \(result.error ?? ""); banner up before it \(upBefore); navigation bar before \"\(navigationBefore)\", after \"\(navigationAfter)\", General shown \(general)")
                 XCTAssertFalse(result.ok, "a tap well below the banner was carried out while the banner was up")
-                XCTAssertEqual(result.failure, RunnerFailure.stale)
+                XCTAssertEqual(result.failure, RunnerFailure.bannerStays, "the banner is still up after the wait (none here)")
                 XCTAssertTrue(result.error?.contains("a notification banner was up") ?? false, "not the banner-up refusal: \(result.error ?? "")")
                 XCTAssertFalse(general, "Settings navigated to General: the tap reached the control")
                 XCTAssertEqual(navigationBefore, navigationAfter, "Settings' screen changed after the refused tap")
@@ -580,7 +580,7 @@ final class TopLayerRunnerTests: QATestCase {
         }
 
         // Record only: the default runner waits (bounded, `BannerGate.maxWait`) for the banner
-        // to go, then answers stale either way; no event is sent.
+        // to go, then answers that nothing was done, either way; no event is sent.
         if bannerQuery.exists {
             let waiter = XCUITestPhoneRunner()
             waiter.noteActivated(Self.settingsId)

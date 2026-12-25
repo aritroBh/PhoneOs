@@ -10,7 +10,7 @@
 //! |---|---|---|
 //! | **sent** | it left ([`crate::act::TypedState::emit`]), no answer yet | one of the other three; a lock, `Cancel` or the end of the time budget; nothing else is sent meanwhile |
 //! | **carried out** | the runner answered `ok` | the look after it decides: a visible change is a success, none (after one settle wait) a failed step; typed or deleted text is read back from the field |
-//! | **refused** | the runner says it did nothing: the phone is locked, another app is in front, there is no keyboard, it could not be reached | the step is given back (locked, other app) or failed with the reason; it may be chosen again |
+//! | **refused** | the runner says it did nothing: the phone is locked, another app is in front, a notification stays over it, there is no keyboard, it could not be reached | the step is given back (locked, other app) or failed with the reason; it may be chosen again |
 //! | **unknown** | `RunnerFailure::Unanswered`: no answer in time, a connection lost after sending (a tool: `ToolResult::unanswered`); or the phone locked while it ran | nothing more of the step is sent; the look after it decides (below) |
 //!
 //! After an **unknown** result the session looks first, exactly as after a command that was
@@ -174,6 +174,8 @@ impl Evidence {
         before: Arc<CompactScreen>,
         step: Tried,
     ) {
+        // From here on this is the last step: whether one before it failed is history.
+        self.failed = None;
         self.unknown = Some((why.doubt(what), before));
         self.tried_unseen(step);
     }
@@ -184,6 +186,17 @@ impl Evidence {
         if !self.tried.contains(&step) {
             self.tried.push(step);
         }
+    }
+
+    /// `what` was typed, and nobody can see whether it is there: the field does not show it,
+    /// and nothing else is different `on` the screen. That is no evidence until another screen
+    /// comes.
+    pub(crate) fn unchecked(&mut self, what: &str, on: Arc<CompactScreen>) {
+        let doubt = format!(
+            "the text of the last step ({what}) could not be checked, because the field does not show it"
+        );
+        self.failed = None;
+        self.unknown = Some((doubt, on));
     }
 
     /// A step went well and shows this much.
@@ -313,6 +326,23 @@ mod tests {
         e.failed("tap -> failed".into());
         e.worked(Weight::Moved);
         assert_eq!(e.doubt(), None);
+    }
+
+    /// A step failed, a later one got no answer, and then the phone shows what came of it.
+    #[test]
+    fn an_older_failure_does_not_outlive_a_step_that_worked_after_all() {
+        let mut e = Evidence::default();
+        let before = Arc::new(page("a.b", "Send"));
+        e.failed("type -> failed".into());
+        e.unknown("tap Send", Silence::Runner, before.clone(), send("a.b"));
+        assert!(matches!(e.doubt(), Some(Doubt::Unknown(_))));
+        e.seen(&page("a.b", "Sent"));
+        assert_eq!(e.doubt(), None);
+        // One that fails after it still counts.
+        e.unknown("tap Send", Silence::Runner, before, send("a.b"));
+        e.failed("tap -> failed".into());
+        e.seen(&page("a.b", "Sent"));
+        assert_eq!(e.doubt(), Some(Doubt::Failed("tap -> failed".into())));
     }
 
     #[test]

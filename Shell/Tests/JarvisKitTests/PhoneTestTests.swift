@@ -57,6 +57,8 @@ struct PhoneTestTests {
         #expect(readings(record, .settings).flag("emptied") == true)
         #expect(readings(record, .settings).numbers("read_ms")?.count == 5)
         #expect(readings(record, .home).number("updates_seen") == 6)
+        #expect(readings(record, .home).word("activity_role") == "static_text" && readings(record, .home).numbers("activity_frame") == [300, 14, 40, 37])
+        #expect(readings(record, .runnerLink).number("runner_free_mb") == 3_300)
         #expect(readings(record, .home).number("home_came") == 4)
         #expect(readings(record, .thereAndBack).numbers("to_jarvis_ms")?.count == 3)
         #expect(readings(record, .thereAndBack).number("first_taps_landed") == 3)
