@@ -1,0 +1,125 @@
+import Foundation
+import XCTest
+import JarvisCore
+import JarvisKit
+
+/// An app's tree by one request to XCTest's accessibility client, the way `XCUIElement.snapshot()`
+/// goes inside. Asked directly it takes a depth, a number of children and a time limit that
+/// holds: with 5 s set, an app that hung for 15 s cost 5.007 s, and the Home Screen could be read
+/// 8 ms later; `snapshot()` waited 14.8 s
+/// (https://github.com/leeguooooo/iphone-use/blob/main/docs/qa/2026-11-30-ax-timeout.md).
+/// `BoundedReader` decides what is asked.
+///
+/// `nil` when this version of XCTest has no such request (`PrivateCalls`); the runner then takes
+/// `snapshot()` as before.
+@MainActor
+struct DirectTree {
+    struct Node {
+        let snapshot: any XCUIElementSnapshot
+    }
+
+    private typealias Request = @convention(c) (
+        AnyObject, Selector, AnyObject, AnyObject, AnyObject, AutoreleasingUnsafeMutablePointer<NSError?>?
+    ) -> AnyObject?
+    private typealias Attributes = @convention(c) (
+        AnyObject, Selector, AnyObject, AnyObject, AutoreleasingUnsafeMutablePointer<NSError?>?
+    ) -> AnyObject?
+    private typealias SetLimit = @convention(c) (AnyObject, Selector, Double, AutoreleasingUnsafeMutablePointer<NSError?>?) -> Bool
+    private typealias Limit = @convention(c) (AnyObject, Selector) -> Double
+
+    /// What is asked about each element. Few, because each costs time in the other app: whether
+    /// an element can be touched, for one, makes a read take minutes. `Traits` holds "enabled"
+    /// and "selected". XCTest ignores a name it does not know.
+    private static let facts = [
+        "ElementType", "Identifier", "Label", "Value", "PlaceholderValue", "Frame", "Traits", "HasNativeFocus",
+    ].map { "XC_kAXXCAttribute" + $0 } as NSArray
+    private static let visibleCells = ["XC_kAXXCAttributeVisibleCells"] as NSArray
+
+    private let client: NSObject
+    private let request: (code: Request, name: Selector)
+    private let attributes: (code: Attributes, name: Selector)?
+    private let setLimit: (code: SetLimit, name: Selector)
+    private let limit: (code: Limit, name: Selector)
+    private let permission: AutomationPermission
+
+    init?(permission: AutomationPermission) {
+        let (ask, tell) = ("requestSnapshotForElement:attributes:parameters:error:", "attributesForElement:attributes:error:")
+        let (set, get) = ("_setAXTimeout:error:", "AXTimeout")
+        guard let client = PrivateCalls.client()?.client,
+              let request = PrivateCalls.code(client, ask, types: "@@:@@@^@"),
+              let setLimit = PrivateCalls.code(client, set, types: "B@:d^@"),
+              let limit = PrivateCalls.code(client, get, types: "d@:") else { return nil }
+        self.client = client
+        self.permission = permission
+        self.request = (unsafeBitCast(request, to: Request.self), NSSelectorFromString(ask))
+        self.setLimit = (unsafeBitCast(setLimit, to: SetLimit.self), NSSelectorFromString(set))
+        self.limit = (unsafeBitCast(limit, to: Limit.self), NSSelectorFromString(get))
+        attributes = PrivateCalls.code(client, tell, types: "@@:@@^@").map {
+            (unsafeBitCast($0, to: Attributes.self), NSSelectorFromString(tell))
+        }
+    }
+
+    /// Every request ends after `seconds` from now on. `false`: it does not.
+    func endRequests(after seconds: Double) -> Bool {
+        var error: NSError?
+        let isSet = try? PrivateCalls.catching { setLimit.code(client, setLimit.name, seconds, &error) }
+        return isSet == true && limit.code(client, limit.name) == seconds
+    }
+
+    /// Names `app` in a request; `nil` when it does not run.
+    func place(of app: XCUIApplication) -> NSObject? {
+        // XCTest looks for the app's process when it is asked for its state.
+        guard app.state.rawValue >= XCUIApplication.State.runningBackgroundSuspended.rawValue else { return nil }
+        return PrivateCalls.object(app, "accessibilityElement") as? NSObject
+    }
+
+    var source: TreeSource<NSObject, Node> {
+        TreeSource(
+            tree: { try tree(under: $0, levels: $1, children: $2) },
+            place: { ($0.snapshot as? NSObject).flatMap { PrivateCalls.object($0, "accessibilityElement") as? NSObject } },
+            children: { $0.snapshot.children.map { Node(snapshot: $0) } },
+            fields: { SnapshotCopy.one($0.snapshot) },
+            cellsOnScreen: { cells(of: $0) }
+        )
+    }
+
+    private func tree(under place: NSObject, levels: Int, children: Int) throws -> Node {
+        var bounds = PrivateCalls.object(client, "defaultParameters") as? [String: Any] ?? [:]
+        bounds["maxDepth"] = levels
+        bounds["maxChildren"] = children
+        var error: NSError?
+        let answer: AnyObject?
+        do {
+            answer = try PrivateCalls.catching { request.code(client, request.name, place, Self.facts, bounds as NSDictionary, &error) }
+        } catch let raised as PrivateCalls.Raised {
+            throw TreeRequestFailure.other(raised.name)
+        }
+        guard let answer = answer as? NSObject else {
+            guard let error else { throw TreeRequestFailure.empty }
+            permission.heard(String(describing: error))
+            throw TreeRequestFailure(error)
+        }
+        // The tree itself, or an object that holds it.
+        guard let snapshot = Self.snapshot(answer) ?? (PrivateCalls.object(answer, "rootElementSnapshot") as? NSObject).flatMap(Self.snapshot)
+        else { throw TreeRequestFailure.empty }
+        return Node(snapshot: snapshot)
+    }
+
+    private static let getters = [
+        "children", "elementType", "identifier", "label", "value", "placeholderValue", "title", "frame", "isEnabled", "isSelected",
+    ].map(NSSelectorFromString)
+
+    /// `object` as what `snapshot()` returns. Asked for each getter instead of for the protocol,
+    /// which this class of XCTest's need not name.
+    private static func snapshot(_ object: NSObject) -> (any XCUIElementSnapshot)? {
+        guard getters.allSatisfy({ object.responds(to: $0) }) else { return nil }
+        return unsafeBitCast(object, to: (any XCUIElementSnapshot).self)
+    }
+
+    private func cells(of list: NSObject) -> [NSObject]? {
+        guard let attributes else { return nil }
+        var error: NSError?
+        let answer = try? PrivateCalls.catching { attributes.code(client, attributes.name, list, Self.visibleCells, &error) }
+        return (answer as? NSDictionary)?.allValues.lazy.compactMap { $0 as? [NSObject] }.first
+    }
+}

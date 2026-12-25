@@ -2267,6 +2267,11 @@ fn menu_item(el: &Element, tree: Option<&ScreenTree<'_>>) -> bool {
 /// "Back", as a browser's "Forward" beside "Back"), and not one that means what the menu's
 /// other items mean ("next" beside "Replace…"). The same words anywhere else are unchanged.
 pub(crate) fn menu_pager(el: &Element, tree: Option<&ScreenTree<'_>>) -> bool {
+    // iOS writes these labels in plain letters. One that only reads like them asks, and no
+    // control of another script is normalised once more for this.
+    if !el.label.is_ascii() {
+        return false;
+    }
     let words = label_words(&el.label);
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let pages = matches!(
