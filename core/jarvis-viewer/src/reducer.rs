@@ -847,6 +847,8 @@ impl Reducer {
             StepState::Failed("The phone was locked".to_owned())
         } else if result.is_unanswered() {
             StepState::Failed("No answer; it may have happened".to_owned())
+        } else if result.is_banner_in_the_way() {
+            StepState::Failed("A notification was in the way".to_owned())
         } else {
             // The runner's own words are not kept: they may quote typed text.
             StepState::Failed("The phone did not do it".to_owned())

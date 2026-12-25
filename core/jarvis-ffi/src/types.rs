@@ -299,6 +299,10 @@ pub enum RunnerFailure {
     Unanswered,
     /// Any other typed reason.
     Other,
+    /// A notification lies over the app and did not go away while the runner waited for it; it
+    /// was refused and nothing happened. A failed step: only the owner can swipe it away.
+    // Last: UniFFI encodes variants by position.
+    BannerStays,
 }
 
 /// The runner's answer to one command.

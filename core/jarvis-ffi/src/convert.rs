@@ -626,6 +626,7 @@ impl From<p::RunnerFailure> for RunnerFailure {
             p::RunnerFailure::Stale => RunnerFailure::Stale,
             p::RunnerFailure::Unanswered => RunnerFailure::Unanswered,
             p::RunnerFailure::Other => RunnerFailure::Other,
+            p::RunnerFailure::BannerStays => RunnerFailure::BannerStays,
         }
     }
 }
@@ -637,6 +638,7 @@ impl From<RunnerFailure> for p::RunnerFailure {
             RunnerFailure::Stale => p::RunnerFailure::Stale,
             RunnerFailure::Unanswered => p::RunnerFailure::Unanswered,
             RunnerFailure::Other => p::RunnerFailure::Other,
+            RunnerFailure::BannerStays => p::RunnerFailure::BannerStays,
         }
     }
 }

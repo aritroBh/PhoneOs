@@ -178,6 +178,9 @@ use crate::typing::{
     arrived_inside, begins_like, check_typed, may_go_on, repair, MismatchKind, Repair, TypedVerdict,
 };
 
+/// How a task ends that met nothing but a notification nobody swiped away.
+pub const BANNER_IN_THE_WAY: &str =
+    "Gave up: a notification stayed on the screen and was in the way.";
 /// Stale-screen guard: fresh looks in a row, for one step, that may send the model back to
 /// decide again because the screen changed before its action; the next change is a failed
 /// step (so the failure budget and the stuck guard apply).
@@ -377,6 +380,19 @@ fn is_echo(task: &str, summary: &str) -> bool {
     task.trim_end().ends_with('?') && words(task) == words(summary)
 }
 
+/// Whether `event` is the model saying that the task is over, done or given up. That asks for
+/// nothing more on the phone, so it counts after the task's time is up too: with a model on the
+/// phone up to a minute lies between the look at the finished task and these words, and a task
+/// reported as out of time is done a second time by hand. Any other reply, and one that cannot be
+/// read, comes too late.
+fn is_last_word(state: &State, event: &Event) -> bool {
+    let (State::AwaitingModel { .. }, Event::ModelOutput(reply)) = (state, event) else {
+        return false;
+    };
+    parse_model_output(&reply.text)
+        .is_ok_and(|reply| matches!(reply.action, Action::Done { .. } | Action::Fail { .. }))
+}
+
 /// The number of the field a `type` or `clear` names.
 fn typed_into(action: &Action) -> Option<u32> {
     match action {
@@ -495,6 +511,8 @@ pub struct Session {
     last_request_vision: bool,
     parse_retries: u32,
     total_parse_retries: u32,
+    /// How many failures in a row there were when a notification last was in the way.
+    banner_failures: u32,
     model_calls: u32,
     model_failures: u32,
     last_request: Option<ModelRequest>,
@@ -799,6 +817,7 @@ impl Session {
             last_request_vision: false,
             parse_retries: 0,
             total_parse_retries: 0,
+            banner_failures: 0,
             model_calls: 0,
             model_failures: 0,
             last_request: None,
@@ -1071,7 +1090,9 @@ impl Session {
         }
         if self.started && !locked {
             self.budget.observe(now);
-            if self.budget.elapsed_ms(now) >= self.config.policy.max_duration_ms {
+            if self.budget.elapsed_ms(now) >= self.config.policy.max_duration_ms
+                && !is_last_word(&state, &event)
+            {
                 return self.finish(now, OutcomeStatus::Failed, "Time budget used up.");
             }
         }
@@ -1399,6 +1420,9 @@ impl Session {
         }
         if result.is_stale() {
             return self.runner_stale(&pending, fresh);
+        }
+        if result.is_banner_in_the_way() {
+            return self.banner_stays(&pending, fresh);
         }
         // What became of the command is not known. After a focusing tap the look at where
         // the focus went tells it, as after one that was answered; anything else ends the
@@ -2739,6 +2763,26 @@ impl Session {
         self.observe(Owed::AfterCommand, ObservePurpose::Decide)
     }
 
+    /// The runner refused the command of `pending` because a notification lies over the app and
+    /// has outlived the runner's wait. Unlike another app in front, no look and no other plan
+    /// gets past it: a failed step at once, with the reason, so that a task whose owner is away
+    /// ends soon and says why ([`Self::budget_stop`]).
+    fn banner_stays(&mut self, pending: &Pending, fresh: bool) -> Out {
+        let result = if fresh {
+            prompt::RESULT_BANNER_STAYS
+        } else {
+            prompt::RESULT_BANNER_PART
+        };
+        // Chosen again it is no circle: the screen is the same because of the notification, and
+        // the task must not end with "Stuck", which says nothing of it.
+        if let Some(tries) = self.last_try.take().and_then(|k| self.tries.get_mut(&k)) {
+            tries.times = tries.times.saturating_sub(1);
+        }
+        self.record_failure(pending, result);
+        self.banner_failures = self.budget.consecutive_failures();
+        self.observe(Owed::AfterCommand, ObservePurpose::Decide)
+    }
+
     /// Fifteenth review (F5): the look after a typing's (or a clear's) focusing tap, before
     /// its `TypeText` (or Deletes). They are sent only while the field the plan names (on
     /// an approved action, the field the approval's record names: `before_target_source`
@@ -2952,6 +2996,9 @@ impl Session {
         }
         if result.is_stale() {
             return self.runner_stale(&check.pending, false);
+        }
+        if result.is_banner_in_the_way() {
+            return self.banner_stays(&check.pending, false);
         }
         if check.retapped {
             // An unanswered tap is judged by the look, like an answered one.
@@ -3433,6 +3480,12 @@ impl Session {
                 format!("Step budget used up ({} steps).", self.budget.steps())
             }
             BudgetVerdict::TimeExceeded => "Time budget used up.".to_owned(),
+            // The last of them met the notification: that is what the owner has to know.
+            BudgetVerdict::TooManyFailures
+                if self.banner_failures == self.budget.consecutive_failures() =>
+            {
+                BANNER_IN_THE_WAY.to_owned()
+            }
             BudgetVerdict::TooManyFailures => format!(
                 "Gave up after {} failed actions in a row.",
                 self.budget.consecutive_failures()
