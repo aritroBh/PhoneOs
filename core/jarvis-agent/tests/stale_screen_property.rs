@@ -157,6 +157,11 @@ fn session(seed: u64) {
     // The tap must go out exactly once for this reply (nothing changed, nothing covers it,
     // and it is not a repetition the stuck guard may replace).
     let mut once = false;
+    let mut tapped = String::new();
+    // What each tap was last done on. Nothing here ever reacts to a tap, so one that is chosen
+    // again on a page that has changed since may have been slow to show: it is not sent, and the
+    // model decides on the page as it is.
+    let mut done_on: std::collections::BTreeMap<String, Page> = std::collections::BTreeMap::new();
     let mut chosen: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
     let limit = DEFAULT_MAX_PLAN_AGE_MS;
     let trace = std::env::var_os("STALE_TRACE").is_some();
@@ -233,7 +238,9 @@ fn session(seed: u64) {
                     let text = format!(r#"{{"action":"tap","element":{index}}}"#);
                     let repeats = chosen.entry(text.clone()).or_insert(0);
                     *repeats += 1;
-                    once = !affects && !seen.alert && *repeats < 3;
+                    let changed_since = done_on.get(&text).is_some_and(|p| *p != page);
+                    once = !affects && !seen.alert && *repeats < 3 && !changed_since;
+                    tapped.clone_from(&text);
                     text
                 };
                 if trace {
@@ -247,6 +254,7 @@ fn session(seed: u64) {
                 let stale = reply_at.saturating_sub(planned_at) > limit;
                 if matches!(cmd, RunnerCommand::Tap { .. }) {
                     taps_for_reply += 1;
+                    done_on.insert(tapped.clone(), page.clone());
                     if stale && affects {
                         panic!(
                             "seed {seed}: a tap planned {} ms before the reply was sent although \

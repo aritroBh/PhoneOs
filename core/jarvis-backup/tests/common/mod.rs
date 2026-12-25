@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use jarvis_backup::format::seal_at_cost;
 use jarvis_backup::{Backup, Collected, Cost, Made, Merged, Part, Phone, Protection, Take};
-use jarvis_memory::{Flow, FlowAction, FlowStep, FlowText, MemoryStore};
+use jarvis_memory::{fnv1a64, Flow, FlowAction, FlowStep, FlowText, MemoryStore};
 use jarvis_proto::{Direction, OutcomeStatus, Role};
 use jarvis_skills::{
     Condition, OnFailure, Schedule, Skill, SkillKind, SkillParam, SkillStore, Step, Trigger,
@@ -230,13 +230,15 @@ pub fn workflow(rng: &mut Rng) -> Workflow {
     }
 }
 
+/// A step as a memory of this version keeps it: of its place only a hash.
 fn step(app: &str, called: &str, action: FlowAction) -> FlowStep {
+    let place = fnv1a64(format!("app:{app}").as_bytes());
     FlowStep {
         fingerprint: Some(42),
         role: Some(Role::Button),
         called: called.to_owned(),
         screen_hash_before: 99,
-        place: Some(format!("app:{app}")),
+        place: Some(format!("{place:016x}")),
         ..FlowStep::new(app, action)
     }
 }

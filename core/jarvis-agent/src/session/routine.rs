@@ -10,10 +10,11 @@
 use std::sync::Arc;
 
 use jarvis_memory::{
-    placeholder_key, Around, Divergence, Flow, Look, Next, Recorder, Replayer, Request,
+    placeholder_key, Around, Divergence, Flow, Look, Next, Recorder, Replayer, Request, Site,
 };
 use jarvis_observe::CompactView;
-use jarvis_proto::{Action, Event, OutcomeStatus, Role, RunnerCommand};
+use jarvis_proto::{Action, BarNode, Event, OutcomeStatus, Role, RunnerCommand};
+use jarvis_safety::{FlowContext, ScreenPlaces};
 
 use super::{Current, LockSignal, Out, Session, VERIFY_SETTLE_MS};
 use crate::prompt;
@@ -34,31 +35,63 @@ pub(super) enum Fit {
     Unknown,
 }
 
-/// What only the raw tree tells about the listed elements, for the routines.
-pub(super) fn around(view: &mut CompactView) -> Around {
-    let within = |only_navigation: bool| -> Vec<u32> {
-        view.screen
-            .elements
-            .iter()
-            .zip(&view.sources)
-            .filter(|(_, source)| {
-                view.bars.iter().any(|bar| {
-                    let end = usize::try_from(bar.node)
-                        .ok()
-                        .and_then(|n| view.ends.get(n))
-                        .copied()
-                        .unwrap_or(0);
-                    (!only_navigation || bar.role == Role::NavigationBar)
-                        && **source > bar.node
-                        && **source < end
-                })
-            })
+/// A raw node and the end of its subtree.
+type Span = (u32, u32);
+
+/// Those of `spans` that lie in no other of them, and those that lie in one of these, but in no
+/// third.
+fn outer_and_inner(mut spans: Vec<Span>) -> (Vec<Span>, Vec<Span>) {
+    spans.sort_unstable();
+    let (mut outer, mut inner): (Vec<Span>, Vec<Span>) = (Vec::new(), Vec::new());
+    for span in spans {
+        let is_past = |last: Option<&Span>| last.is_none_or(|(_, end)| span.0 >= *end);
+        if is_past(outer.last()) {
+            outer.push(span);
+        } else if is_past(inner.last()) {
+            inner.push(span);
+        }
+    }
+    (outer, inner)
+}
+
+/// What only the raw tree tells about the listed elements, for the routines. `places` are those
+/// of the same observation.
+pub(super) fn around(view: &mut CompactView, places: &ScreenPlaces) -> Around {
+    let span = |node: u32| {
+        let end = usize::try_from(node).ok().and_then(|n| view.ends.get(n));
+        (node, end.copied().unwrap_or(0))
+    };
+    // The elements whose raw node lies in one of `spans`, of which none holds another; the
+    // node a span starts with counts when `itself`.
+    let within = |spans: &[Span], itself: bool| -> Vec<u32> {
+        let is_in = |node: u32| {
+            let next = spans.partition_point(|(from, _)| *from <= node);
+            let span = next.checked_sub(1).and_then(|i| spans.get(i));
+            span.is_some_and(|(from, end)| node < *end && (itself || node != *from))
+        };
+        let listed = view.screen.elements.iter().zip(&view.sources);
+        listed
+            .filter(|(_, source)| is_in(**source))
             .map(|(e, _)| e.index)
             .collect()
     };
+    let bars = |only_navigation: bool| -> Vec<u32> {
+        let wanted = |b: &&BarNode| !only_navigation || b.role == Role::NavigationBar;
+        let spans = view.bars.iter().filter(wanted).map(|b| span(b.node));
+        within(&outer_and_inner(spans.collect()).0, false)
+    };
+    let (pages, frames) = outer_and_inner(view.webviews.iter().map(|n| span(*n)).collect());
+    let site = match places.embedded().unwrap_or(places.base()) {
+        site @ FlowContext::Site { .. } => Site::Of(site.key().into()),
+        FlowContext::SiteUnreadable(_) => Site::Unread,
+        _ => Site::None,
+    };
     Around {
-        title_bar: within(true),
-        bars: within(false),
+        title_bar: bars(true),
+        bars: bars(false),
+        web: within(&pages, true),
+        frames: within(&frames, true),
+        site,
         front: view.front.is_some(),
         twins: std::mem::take(&mut view.twins),
         rows: std::mem::take(&mut view.rows),

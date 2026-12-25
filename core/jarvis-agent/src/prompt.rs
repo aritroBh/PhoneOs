@@ -19,6 +19,7 @@ use jarvis_proto::{
 };
 use jarvis_safety::{SCREEN_BLOCK_END, SCREEN_BLOCK_START};
 
+use crate::evidence::Silence;
 use crate::history::{clean, Entry};
 use crate::owner::show;
 use crate::parser::{OpenText, ParseError};
@@ -39,6 +40,9 @@ const RETRY_MAX_TOKENS: u32 = 768;
 /// What a reply has besides a text to type: the longest complete one without a long text was
 /// 91 tokens (see [`ACTION_MAX_TOKENS`]).
 const AROUND_TEXT_TOKENS: u32 = 100;
+/// Whether the app's sessions ask for a short thought before the action. (`Session::thinking`
+/// chooses for the evaluation.)
+pub(crate) const THINKS: bool = true;
 /// Word cap for the `"thought"` stated in the system prompt.
 pub(crate) const THOUGHT_WORDS: usize = 12;
 /// The screen keeps at least this budget before history and tools are dropped.
@@ -71,8 +75,14 @@ const MAX_GUIDANCE_APPS: usize = 16;
 /// `vision`: whether the model can be shown the screen. One that cannot is not told about
 /// `look` and `tap_point`, which it could only waste steps on.
 pub fn system_prompt(vision: bool) -> String {
+    conversation_system_prompt(vision, THINKS)
+}
+
+/// The same with or without a thought before the action.
+pub(crate) fn conversation_system_prompt(vision: bool, thought: bool) -> String {
     system_text(
         vision,
+        thought,
         "- element is the number [N] of a row on the current screen. After the first screen you \
          are told only what is now, new or gone; every other row is still there with its number. \
          After \"New screen\" only the numbers listed there work.\n",
@@ -82,9 +92,10 @@ pub fn system_prompt(vision: bool) -> String {
 
 /// The same for a session that sends every prompt whole: each lists the screen's rows from 1
 /// up and the steps with what they changed.
-pub(crate) fn whole_system_prompt(vision: bool) -> String {
+pub(crate) fn whole_system_prompt(vision: bool, thought: bool) -> String {
     system_text(
         vision,
+        thought,
         "- element is a number [N] from the current screen. Use only numbers listed there; \
          they change on every new screen.\n",
         "- Each step says what changed on screen. Do not redo a step that worked.\n",
@@ -92,12 +103,13 @@ pub(crate) fn whole_system_prompt(vision: bool) -> String {
 }
 
 /// The system prompt with the rule about element numbers and the one about steps.
-fn system_text(vision: bool, numbers: &str, steps: &str) -> String {
+fn system_text(vision: bool, thought: bool, numbers: &str, steps: &str) -> String {
     let mut s = format!(
         "You are Jarvis. You operate the owner's iPhone one action at a time to finish their task.\n\
          Reply with ONE JSON object and nothing else:\n\
-         {{\"thought\":\"<at most {THOUGHT_WORDS} words>\",\"action\":\"<name>\", ...fields}}\n\
+         {{{}\"action\":\"<name>\", ...fields}}\n\
          Actions:\n",
+        thought_form(thought)
     );
     for a in ACTIONS {
         if vision || !matches!(a.name, "look" | "tap_point") {
@@ -137,12 +149,21 @@ const VISION_RULES: &str = "\
 pub(crate) const VISION_NOTE: &str =
     "A screenshot is attached. Numbered marks on it match the [N] numbers below.";
 
+/// The thought as the format shows it, if the model is asked for one.
+fn thought_form(thought: bool) -> String {
+    if thought {
+        format!("\"thought\":\"<at most {THOUGHT_WORDS} words>\",")
+    } else {
+        String::new()
+    }
+}
+
 /// A right reply with `action`; `rows`: the first and the last number of the elements the
-/// prompt lists, if any.
+/// prompt lists, if any; `thought`: with a thought before it.
 ///
 /// What the model has to choose stands in `<...>`, the numbers too: a small model copies what
 /// it is shown, and a copied form must not tap anything.
-fn right_form(action: &str, rows: Option<(u32, u32)>) -> String {
+fn right_form(action: &str, rows: Option<(u32, u32)>, thought: bool) -> String {
     let example = ACTIONS
         .iter()
         .find(|a| a.name == action && (rows.is_some() || !a.example.contains(ELEMENT_KEY)))
@@ -160,11 +181,7 @@ fn right_form(action: &str, rows: Option<(u32, u32)>) -> String {
         Some((example, None)) => example.to_owned(),
         None => "{\"action\":\"<name>\", ...fields}".to_owned(),
     };
-    fields.replacen(
-        '{',
-        &format!("{{\"thought\":\"<at most {THOUGHT_WORDS} words>\","),
-        1,
-    )
+    fields.replacen('{', &format!("{{{}", thought_form(thought)), 1)
 }
 
 /// The element key as the examples write it.
@@ -184,7 +201,7 @@ pub(crate) fn last_element(user: &str) -> u32 {
 
 /// Correction after a reply that was cut off at [`ACTION_MAX_TOKENS`]: what was too long, and
 /// the way round it.
-pub(crate) fn truncated_note(open: OpenText, rows: Option<(u32, u32)>) -> String {
+pub(crate) fn truncated_note(open: OpenText, rows: Option<(u32, u32)>, thought: bool) -> String {
     match open {
         OpenText::Typed => "Your last reply was cut off: the text to type is too long for one \
              reply. Type its first two or three sentences now and the rest in the next steps; \
@@ -193,17 +210,22 @@ pub(crate) fn truncated_note(open: OpenText, rows: Option<(u32, u32)>) -> String
         OpenText::Said(field) => format!(
             "Your last reply was cut off: \"{field}\" was too long. Say it in two or three sentences."
         ),
-        OpenText::Other => format!(
+        OpenText::Other if thought => format!(
             "Your last reply was cut off before its end. Reply with a thought of at most \
              {THOUGHT_WORDS} words and nothing around the object: {}",
-            right_form("tap", rows)
+            right_form("tap", rows, thought)
+        ),
+        OpenText::Other => format!(
+            "Your last reply was cut off before its end. Reply with the object alone and \
+             nothing around it: {}",
+            right_form("tap", rows, thought)
         ),
     }
 }
 
 /// Correction after a reply that could not be used: what was wrong, and the right form of
 /// what the model tried, with the numbers of the screen it sees.
-pub(crate) fn correction(err: &ParseError, rows: Option<(u32, u32)>) -> String {
+pub(crate) fn correction(err: &ParseError, rows: Option<(u32, u32)>, thought: bool) -> String {
     let action = match err {
         ParseError::MissingField { action, .. }
         | ParseError::InvalidField { action, .. }
@@ -215,7 +237,7 @@ pub(crate) fn correction(err: &ParseError, rows: Option<(u32, u32)>) -> String {
     };
     format!(
         "Your last reply could not be used: {err}. The right form is one JSON object and nothing else: {}",
-        right_form(action, rows)
+        right_form(action, rows, thought)
     )
 }
 
@@ -526,24 +548,42 @@ pub(crate) fn of_return_alone(result: &str) -> String {
     })
 }
 /// The line a question carries when the same step (or one of the same kind in the same app)
-/// was already sent in this task and nobody knows what came of it. `typing`: the field does
-/// not show whether the text is there.
-pub(crate) fn tried_note(typing: bool) -> QuestionRow {
+/// was already sent in this task and nobody knows what came of it (`why`). `typing`: the field
+/// does not show whether the text is there.
+pub(crate) fn tried_note(typing: bool, why: Silence) -> QuestionRow {
     QuestionRow {
         kind: QuestionRowKind::Warning,
-        text: if typing {
-            ". The text may already be there: Jarvis typed it before, and this field does not show it"
-        } else {
-            ". This may already have happened: the phone did not answer the first try"
+        text: match why {
+            _ if typing => {
+                ". The text may already be there: Jarvis typed it before, and this field does not show it"
+            }
+            Silence::Unseen => {
+                ". This may already have happened: Jarvis did it once, and the screen did not change"
+            }
+            Silence::Runner | Silence::Tool | Silence::Lock => {
+                ". This may already have happened: the phone did not answer the first try"
+            }
         }
         .to_owned(),
     }
+}
+/// Why a step is not done a second time (for [`screen_changed_note`]): the first one's effect
+/// shows on the look taken for the second.
+pub(crate) const CAME_LATE: &str = "the same step from before seems to have worked, only late";
+/// The note when a later look shows a change after `step` was told to have changed nothing.
+pub(crate) fn came_late_note(step: &str) -> String {
+    format!(
+        "The screen changed since {step}: it seems to have worked, only late. Do not do it again without need."
+    )
 }
 /// History result for a question the owner answered: the answer stands beside the task.
 pub(crate) const RESULT_ANSWERED: &str = "owner answered, see above";
 /// History result for a declined confirmation.
 pub(crate) const RESULT_DECLINED: &str =
     "not done: the owner declined. Do not try this again; find another way or use fail";
+/// The same for a second try of a step whose first one may have worked.
+pub(crate) const RESULT_DECLINED_AGAIN: &str =
+    "not done: the owner declined to do this a second time. The first time may have worked: wait, or look for a sign of it. Do not do it another way";
 /// History result for a declined first-use approval.
 pub(crate) const RESULT_APP_DECLINED: &str =
     "not done: the owner does not want Jarvis to act in this app. Do not use it again; leave it or use fail";
@@ -1197,8 +1237,9 @@ pub(crate) fn build(
     parts: &PromptParts<'_>,
     model: &ModelProfile,
     reply_tokens: u32,
+    thought: bool,
 ) -> (String, String) {
-    let system = whole_system_prompt(model.supports_vision);
+    let system = whole_system_prompt(model.supports_vision, thought);
     let available = model
         .context_tokens
         .saturating_sub(reply_tokens)
@@ -1276,7 +1317,7 @@ mod reference {
     }
 
     pub(super) fn build(parts: &PromptParts<'_>, model: &ModelProfile) -> (String, String) {
-        let system = whole_system_prompt(model.supports_vision);
+        let system = whole_system_prompt(model.supports_vision, THINKS);
         let available = model
             .context_tokens
             .saturating_sub(ACTION_MAX_TOKENS)
@@ -1367,7 +1408,7 @@ mod differential {
                 ..ModelProfile::default()
             };
             assert_eq!(
-                build(&parts, &model, ACTION_MAX_TOKENS),
+                build(&parts, &model, ACTION_MAX_TOKENS, THINKS),
                 reference::build(&parts, &model),
                 "seed {seed}"
             );
@@ -1381,11 +1422,25 @@ mod tests {
 
     #[test]
     fn system_prompt_lists_every_action_and_the_delimiters() {
-        for s in [system_prompt(true), whole_system_prompt(true)] {
+        for s in [system_prompt(true), whole_system_prompt(true, true)] {
             lists_every_action_and_the_delimiters(&s);
         }
         assert!(system_prompt(true).contains("told only what is now, new or gone"));
-        assert!(whole_system_prompt(true).contains("they change on every new screen"));
+        assert!(whole_system_prompt(true, true).contains("they change on every new screen"));
+        // Without a thought nothing speaks of one, and nothing else is different.
+        let (with, without) = (
+            conversation_system_prompt(true, true),
+            conversation_system_prompt(true, false),
+        );
+        assert!(
+            without.contains("\n{\"action\":\"<name>\", ...fields}\n"),
+            "{without}"
+        );
+        assert_eq!(
+            with.replace("\"thought\":\"<at most 12 words>\",", ""),
+            without
+        );
+        assert!(!without.contains("thought"));
     }
 
     fn lists_every_action_and_the_delimiters(s: &str) {
@@ -1443,25 +1498,25 @@ mod tests {
             field: "text",
         };
         assert_eq!(
-            correction(&missing, Some((1, 14))),
+            correction(&missing, Some((1, 14)), true),
             "Your last reply could not be used: type needs \"text\". The right form is one JSON \
              object and nothing else: {\"thought\":\"<at most 12 words>\",\"action\":\"type\",\
              \"element\":<1 to 14>,\"text\":\"<text>\",\"submit\":false}"
         );
         // No element to name: no form that names one.
-        let without = correction(&missing, None);
+        let without = correction(&missing, None, true);
         assert!(!without.contains("element"), "{without}");
         let direction = ParseError::MissingField {
             action: "scroll",
             field: "direction",
         };
-        assert!(correction(&direction, None).ends_with(
+        assert!(correction(&direction, None, true).ends_with(
             "{\"thought\":\"<at most 12 words>\",\"action\":\"scroll\",\"direction\":\"down\"}"
         ));
         // A copied form is never an action.
         for err in [ParseError::NoAction, ParseError::InSentence, missing] {
             for rows in [None, Some((1, 1)), Some((1, 14)), Some((30, 41))] {
-                let note = correction(&err, rows);
+                let note = correction(&err, rows, true);
                 let form = &note[note.find("{\"thought\"").unwrap()..];
                 let copied = crate::parser::parse_model_output(form);
                 assert!(copied.is_err(), "{form}: {copied:?}");

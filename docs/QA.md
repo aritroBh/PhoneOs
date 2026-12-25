@@ -38,10 +38,10 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `driver-app.md` | 15 | 2 | 15 | 0 | 0 | 0 |
 | `entrances.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `ffi-scripts.md` | 7 | 0 | 7 | 0 | 0 | 0 |
-| `first-hour.md` | 12 | 0 | 11 | 0 | 1 | 0 |
+| `first-hour.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `install.md` | 21 | 0 | 21 | 0 | 0 | 0 |
 | `ios27-tests.md` | 15 | 1 | 14 | 1 | 0 | 0 |
-| `memory-replay.md` | 30 | 12 | 16 | 0 | 14 | 4 |
+| `memory-replay.md` | 30 | 12 | 27 | 0 | 3 | 0 |
 | `model-io.md` | 17 | 2 | 17 | 0 | 0 | 0 |
 | `native-tools.md` | 22 | 2 | 22 | 0 | 0 | 0 |
 | `observe.md` | 22 | 3 | 18 | 0 | 4 | 0 |
@@ -50,26 +50,23 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `privacy.md` | 8 | 0 | 2 | 0 | 6 | 0 |
 | `product-gaps.md` | 23 | 3 | 4 | 0 | 19 | 3 |
 | `real-iphone.md` | 20 | 7 | 8 | 0 | 12 | 4 |
+| `real-tasks.md` | 10 | 3 | 0 | 0 | 10 | 3 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
 | `restart.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `runner.md` | 12 | 2 | 9 | 1 | 2 | 0 |
 | `session.md` | 29 | 8 | 26 | 0 | 3 | 0 |
-| `skills-workflows.md` | 24 | 4 | 21 | 0 | 3 | 1 |
-| `time-limits.md` | 12 | 0 | 8 | 0 | 4 | 0 |
-| `together.md` | 18 | 0 | 0 | 0 | 18 | 0 |
+| `skills-workflows.md` | 24 | 4 | 24 | 0 | 0 | 0 |
+| `time-limits.md` | 12 | 0 | 11 | 0 | 1 | 0 |
+| `together.md` | 18 | 0 | 2 | 0 | 16 | 0 |
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 469 | 56 | 380 | 2 | 87 | 12 |
+| **all** | 479 | 59 | 400 | 2 | 77 | 10 |
 
 ### High findings still open
 
 | Id | What | State |
 |---|---|---|
-| FLOW-18 | A step that the owner's own rules refuse is left out of the learned routine: after the rule is lifted nothing is ordered and the answer is "Done" | reported |
-| FLOW-19 | Text that arrived in another form ("1,500", an expanded shortcut) counts as failed and is missing from the routine: every later run saves an empty entry and reports "Done" | reported |
-| FLOW-20 | Swipes on a wheel or slider are replayed from wherever it stands: the alarm is set for the wrong hour, without a question | reported |
-| FLOW-21 | The website a routine was learned on is never compared: the booking for one site is typed into another | reported |
 | GAP-1 | The result never reaches the owner: no notification, no spoken answer, nothing brings Jarvis back | open: (b) Jarvis back in front, (c) the result in a Notify step; (a) the notification is in `9c8016f` |
 | GAP-2 | A run that begins in another app stops with a needless question, or ends at once when that app is on "Never" | small half fixed in 21c99dea (`UnaskedRunTests`): schedules, automations, paired devices and all steps of a workflow begin on Jarvis's own page; open, core (medium half): spoken tasks |
 | GAP-4 | A workflow or a paired device takes the phone out of the owner's hand without a word | open, workflows: Jarvis's own page first and some seconds before it begins; a notification at the start is in `f355dc0a` |
@@ -77,7 +74,9 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | IPH-4 | XCTest answers alerts by itself: one that appears between the check and the touch is answered without the owner | built, its simulator test has not run yet: the switch is set on every application object of the runner (`XCTestHabits`) |
 | IPH-5 | Waiting for "idle" can cost 26 seconds per tap, and a tap that was given up still lands | built, its simulator test has not run yet: no idle wait in the runner's own calls, an own check for a still screen before the next look (`StillScreen`) |
 | IPH-7 | Deeply nested pages cannot be read at all: read to depth 56, then on from where it was cut | built, its simulator test has not run yet (`BoundedReader`) |
-| WF-18 | A single character is never part of a learned routine's key: "offset to -5" replays "offset to 5", "Search for C++" replays "Search for C" | reported |
+| REAL-1 | In Contacts the rows vanish from what the model sees as soon as their photos have loaded: "Tove Lindqvist" is then a text and a photo button, no row to open | reported |
+| REAL-2 | On a contact card "Back" and "Edit" count as covered by the poster behind them and every tap on them is refused: Jarvis cannot change or leave a contact | reported |
+| REAL-3 | `clear` never works in Safari's address field: the edit menu that the tap opens or closes makes the field look like another one, and the run gives up after four tries | reported |
 <!-- findings: end -->
 
 ## Installing on the phone

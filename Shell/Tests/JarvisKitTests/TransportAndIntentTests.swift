@@ -277,6 +277,20 @@ struct RemoteListenerRecoveryTests {
         #expect(!r.service.ensureListening())
     }
 
+    @Test("a phone that iOS keeps out of the network says so, and listens when the owner is back from Settings")
+    func refusedListener() async throws {
+        let r = RemoteHarness("remote-listener-refused")
+        defer { r.cleanUp() }
+        r.service.setEnabled(true)
+        try await eventually("listening") { if case .listening = r.service.status { true } else { false } }
+        r.transport.refuseNetwork()
+        try await eventually("the refusal") { r.service.status == .networkRefused }
+        #expect(r.service.connectionDetails.isEmpty)
+        #expect(r.service.ensureListening())
+        try await eventually("listening again") { if case .listening = r.service.status { true } else { false } }
+        #expect(LocalNetwork.isRefusal(dnsError: -65_570) && !LocalNetwork.isRefusal(dnsError: -65_563), "the daemon that is not there is no refusal")
+    }
+
     /// An event is handled a turn of the main actor after it came; the phone's listeners count
     /// their connections from 1, each anew.
     @Test("a connection to an earlier listener is not taken for one to the listener that took its place")

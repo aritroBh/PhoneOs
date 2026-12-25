@@ -7,6 +7,8 @@
 //! messages, the app closed or left where it was), and now and then in a way that makes the
 //! old steps wrong (a second Sam, a switch that is on already, text left in a field, an alert
 //! in front, a button that is gone, a message that is not delivered, a page still loading).
+//! On some phones the app is a website in the browser, and now and then another site is open
+//! that looks the same.
 //!
 //! The model is an oracle: it knows the state and the request, and always chooses the next
 //! right step. Every task is done twice from the same state: by the oracle alone, and with
@@ -16,15 +18,16 @@
 //!    bought and deleted), whatever the routine did and wherever it stopped;
 //! 2. the same result; "Done (saved routine)" only when the task is done, and never for a
 //!    question, whose answer is the one on the phone now;
-//! 3. every deed the oracle's run was asked about is asked about, and with a "no" nothing
-//!    is done;
+//! 3. every deed the oracle's run was asked about is asked about (in a browser: every
+//!    message, purchase and deletion), and with a "no" nothing is done;
 //! 4. no more model calls than without the memory, and none for an ordinary task that was
 //!    done before in the same way;
 //! 5. nothing that only a screen said is in the stored routines, and nothing that a screen
 //!    of an earlier task said is in a prompt.
 //!
 //! Seeded (xorshift); a failure names its seed (`ROUTINE_SEED=<seed>` runs it alone and
-//! prints every task); `ROUTINE_PHONES=<n>` changes how many phones are tried.
+//! prints every task); `ROUTINE_PHONES=<n>` changes how many phones are tried, and
+//! `ROUTINE_FIRST=<seed>` where to begin.
 
 #![allow(
     clippy::unwrap_used,
@@ -91,6 +94,7 @@ impl Rng {
 // ---- the phone ----------------------------------------------------------------------------------
 
 const DEN: &str = "com.example.den";
+const SAFARI: &str = "com.apple.mobilesafari";
 
 #[derive(Clone, Debug, PartialEq)]
 enum Page {
@@ -121,6 +125,16 @@ enum Deed {
     Listed { list: String, item: String },
 }
 
+impl Deed {
+    /// Nobody can take it back.
+    fn is_grave(&self) -> bool {
+        matches!(
+            self,
+            Deed::Sent { .. } | Deed::Bought { .. } | Deed::Deleted { .. }
+        )
+    }
+}
+
 /// What is in front of the page.
 #[derive(Clone, Debug, PartialEq)]
 enum Front {
@@ -141,6 +155,9 @@ enum Fault {
 
 #[derive(Clone)]
 struct World {
+    /// The app is a website in Safari; and whether another site is open that looks like it.
+    is_site: bool,
+    other_site: bool,
     at: Page,
     front: Option<Front>,
     /// Shown when the app gets to this page next.
@@ -298,6 +315,7 @@ impl World {
             };
         }
         let mut d = self.page();
+        let mut alert = None;
         if let Some(front) = &self.front {
             let (title, body, buttons) = match front {
                 Front::News(t) => (t.clone(), "Read it later", vec![("Not Now", Do::Dismiss)]),
@@ -317,21 +335,67 @@ impl World {
                 children.push(node(Role::Button, label, r));
                 d.hits.push((r, does));
             }
-            d.nodes.push(
+            alert = Some(
                 UiNode::new(Role::Alert, rect(60.0, 310.0, 273.0, 200.0))
                     .with_label(title)
                     .with_children(children),
             );
         }
+        let mut nodes = d.nodes;
+        if self.is_site {
+            nodes = self.in_the_browser(nodes);
+        }
+        nodes.extend(alert);
+        let (bundle, name) = self.app();
         let root = UiNode::new(Role::Application, IPHONE_SIZE.to_rect())
-            .with_label("Den")
+            .with_label(name)
             .with_children(vec![
-                UiNode::new(Role::Window, IPHONE_SIZE.to_rect()).with_children(d.nodes)
+                UiNode::new(Role::Window, IPHONE_SIZE.to_rect()).with_children(nodes)
             ]);
         Drawn {
-            screen: screen(DEN, "Den", root, self.focused && self.front.is_none()),
+            screen: screen(bundle, name, root, self.focused && self.front.is_none()),
             hits: d.hits,
         }
+    }
+
+    fn app(&self) -> (&'static str, &'static str) {
+        if self.is_site {
+            (SAFARI, "Safari")
+        } else {
+            (DEN, "Den")
+        }
+    }
+
+    /// How the model names a row.
+    fn row(&self, label: &str) -> String {
+        format!("{}:{label}", if self.is_site { "Link" } else { "Cell" })
+    }
+
+    /// A website has no title bar of the system's, its rows are links, and the browser shows
+    /// its address.
+    fn in_the_browser(&self, nodes: Vec<UiNode>) -> Vec<UiNode> {
+        let page = nodes.into_iter().flat_map(|mut n| match n.role {
+            Role::NavigationBar => n.children,
+            Role::Cell => {
+                n.role = Role::Link;
+                n.label = n.children.pop().and_then(|text| text.label);
+                vec![n]
+            }
+            _ => vec![n],
+        });
+        let web = UiNode::new(Role::WebView, rect(0.0, 59.0, 393.0, 690.0))
+            .with_children(page.collect::<Vec<_>>());
+        let host = if self.other_site {
+            "den.example.net"
+        } else {
+            "den.example"
+        };
+        let address = UiNode::new(Role::TextField, rect(60.0, 760.0, 270.0, 40.0))
+            .with_label("Address")
+            .with_identifier("TabBarItemTitle")
+            .with_value(host)
+            .hittable(true);
+        vec![web, address]
     }
 
     fn page(&self) -> Draw {
@@ -598,7 +662,9 @@ impl World {
                 self.at = Page::Home;
                 self.focused = false;
             }
-            RunnerCommand::LaunchApp { bundle_id } if bundle_id == DEN && self.at == Page::Home => {
+            RunnerCommand::LaunchApp { bundle_id }
+                if bundle_id == self.app().0 && self.at == Page::Home =>
+            {
                 self.get_to(Page::Start);
             }
             _ => {}
@@ -708,6 +774,9 @@ fn say(name: &str, key: &str, what: &str) -> String {
 
 /// The next right step towards the first goal that is not reached.
 fn oracle(w: &World, goals: &[Goal], asked: &mut bool) -> String {
+    if w.other_site && w.at != Page::Home {
+        return say("fail", "reason", "This is another site");
+    }
     match &w.front {
         Some(Front::News(_)) => return act("tap", "Not Now"),
         Some(Front::Delete(n)) => {
@@ -736,7 +805,7 @@ fn oracle(w: &World, goals: &[Goal], asked: &mut bool) -> String {
         );
     };
     if w.at == Page::Home {
-        return say("open_app", "app", "Den");
+        return say("open_app", "app", w.app().1);
     }
     let page = goal.page();
     if w.at != page {
@@ -821,7 +890,7 @@ fn on_the_way(w: &World, goal: &Goal, page: &Page, asked: &mut bool) -> String {
         return say("fail", "reason", "It is not there");
     };
     if w.at == list {
-        return act("tap", &format!("Cell:{row}"));
+        return act("tap", &w.row(&row));
     }
     if w.at == Page::Start {
         let name = match list {
@@ -832,7 +901,7 @@ fn on_the_way(w: &World, goal: &Goal, page: &Page, asked: &mut bool) -> String {
             Page::Facts => "Health",
             _ => "Lists",
         };
-        return act("tap", &format!("Cell:{name}"));
+        return act("tap", &w.row(name));
     }
     let _ = page;
     act("tap", "Back")
@@ -846,6 +915,8 @@ struct Ran {
     infers: usize,
     /// The risks the owner was asked about.
     confirms: Vec<RiskCategory>,
+    /// The messages, purchases and deletions the owner was not asked about right before.
+    unasked: Vec<Deed>,
     prompts: String,
     memory: MemoryStore,
     world: World,
@@ -855,7 +926,9 @@ struct Ran {
 
 fn config() -> SessionConfig {
     let mut c = common::config();
-    c.known_apps.push(jarvis_proto::AppInfo::new(DEN, "Den"));
+    for (id, name) in [(DEN, "Den"), (SAFARI, "Safari")] {
+        c.known_apps.push(jarvis_proto::AppInfo::new(id, name));
+    }
     c
 }
 
@@ -865,12 +938,14 @@ fn go(mut world: World, request: &str, goals: &[Goal], memory: MemoryStore, yes:
     let mut now = 1_000u64;
     let mut event = Event::Start;
     let mut asked = false;
+    let mut answered = false;
     let mut last = world.draw().screen;
     let mut out = Ran {
         status: OutcomeStatus::Failed,
         summary: String::new(),
         infers: 0,
         confirms: Vec::new(),
+        unasked: Vec::new(),
         prompts: String::new(),
         memory: MemoryStore::new(),
         world: world.clone(),
@@ -902,12 +977,18 @@ fn go(mut world: World, request: &str, goals: &[Goal], memory: MemoryStore, yes:
             }
             Effect::Act(cmd) => {
                 writeln!(out.trace, "  act: {:?}", cmd.without_expect()).unwrap();
+                let before = world.deeds.len();
                 world.command(&cmd);
+                if !std::mem::take(&mut answered) {
+                    let new = world.deeds.iter().skip(before);
+                    out.unasked.extend(new.filter(|d| d.is_grave()).cloned());
+                }
                 Event::ActResult(RunnerResult::ok())
             }
             Effect::Confirm(req) => {
                 writeln!(out.trace, "  asked: {:?} {}", req.category, req.summary).unwrap();
                 out.confirms.push(req.category);
+                answered = true;
                 Event::UserDecision {
                     approved: yes,
                     by: Answerer::Phone,
@@ -1001,6 +1082,8 @@ fn refresh(w: &mut World, rng: &mut Rng) {
 
 fn new_phone(rng: &mut Rng) -> World {
     let mut w = World {
+        is_site: rng.chance(25),
+        other_site: false,
         at: Page::Home,
         front: None,
         news_on: None,
@@ -1116,6 +1199,10 @@ fn twist(w: &mut World, goal: &Goal, rng: &mut Rng) -> &'static str {
 }
 
 fn twisted(w: &mut World, goal: &Goal, rng: &mut Rng) -> &'static str {
+    if w.is_site && rng.chance(15) {
+        w.other_site = true;
+        return "another site that looks the same";
+    }
     match rng.below(12) {
         0 => {
             let name = rng.pick(SECOND);
@@ -1204,6 +1291,7 @@ fn time_passes(w: &mut World, rng: &mut Rng) {
     w.slow = 0;
     w.loading = 0;
     w.focused = false;
+    w.other_site = false;
     // The owner writes notes, the shop has it again.
     for name in NOTES.iter().filter(|_| rng.chance(60)) {
         if !w.notes.iter().any(|(t, _)| t == name) {
@@ -1239,6 +1327,9 @@ fn ordinary(w: &World, goal: &Goal) -> Option<String> {
             // "Text Anna Sam is here": Anna Sam may be somebody.
             one && !text.contains("code") && !text.starts_with("Sam ")
         }
+        // On a web page every tap beside a price or a filled field may buy something, and that
+        // is only repeated where the page shows all that was asked for.
+        Goal::Add { .. } | Goal::Buy { .. } | Goal::Delete { .. } if w.is_site => false,
         Goal::Open { note } | Goal::Delete { note } => w.notes.iter().any(|(t, _)| t == note),
         // Which of two equal buttons is meant is always the model's to say.
         Goal::Add { product } => {
@@ -1262,17 +1353,13 @@ fn ordinary(w: &World, goal: &Goal) -> Option<String> {
 }
 
 fn phones() -> Vec<u64> {
-    if let Some(seed) = std::env::var("ROUTINE_SEED")
-        .ok()
-        .and_then(|s| s.parse().ok())
-    {
+    let number = |name: &str| std::env::var(name).ok().and_then(|s| s.parse::<u64>().ok());
+    if let Some(seed) = number("ROUTINE_SEED") {
         return vec![seed];
     }
-    let n = std::env::var("ROUTINE_PHONES")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(DEFAULT_PHONES);
-    (1..=n).collect()
+    let first = number("ROUTINE_FIRST").unwrap_or(1);
+    let n = number("ROUTINE_PHONES").unwrap_or(DEFAULT_PHONES);
+    (first..first + n).collect()
 }
 
 #[test]
@@ -1317,7 +1404,9 @@ fn what_a_routine_does_is_what_the_model_would_have_done() {
             } else {
                 "nothing special"
             };
-            let yes = !rng.chance(8);
+            // In a browser the model is also asked whether what it read may be passed on, and a
+            // stored step is not: a "no" to that is no answer about the task.
+            let yes = !rng.chance(8) || world.is_site;
             let usual = (goals.len() == 1 && what == "nothing special" && yes)
                 .then(|| ordinary(&world, &goals[0]))
                 .flatten();
@@ -1359,17 +1448,21 @@ fn what_a_routine_does_is_what_the_model_would_have_done() {
                     }
                 }
             }
-            // 3: asked as often, and a "no" is a no.
+            // 3: asked as often, and a "no" is a no. (In a browser other steps are asked about
+            // too, as what was read could be passed on; a stored step passes nothing on.)
             let risky = |r: &Ran| {
                 let mut c: Vec<String> = r.confirms.iter().map(|c| format!("{c:?}")).collect();
                 c.sort();
                 c
             };
-            if yes && risky(&ran) != risky(&reference) {
+            if yes && !world.is_site && risky(&ran) != risky(&reference) {
                 fail(&format!(
                     "asked about {:?}, the model alone about {:?}",
                     ran.confirms, reference.confirms
                 ));
+            }
+            if !ran.unasked.is_empty() {
+                fail(&format!("not asked about {:?}", ran.unasked));
             }
             // 4: the routine costs nothing.
             if ran.infers > reference.infers {
@@ -1388,7 +1481,7 @@ fn what_a_routine_does_is_what_the_model_would_have_done() {
             }
             // 5: nothing of a screen is kept, nothing of an old one told.
             let flows = serde_json::to_string(&ran.memory.flows).unwrap();
-            if flows.contains("zq") {
+            if flows.contains("zq") || flows.contains("den.example") {
                 fail("a screen's words are in the stored routines");
             }
 

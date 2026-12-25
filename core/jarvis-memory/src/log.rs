@@ -1,7 +1,10 @@
 //! Bounded task log: text only, redacted by the caller before it is stored here.
 
 use jarvis_proto::{OutcomeStatus, TaskOrigin};
+use jarvis_safety::SECRET_MASK;
 use serde::{Deserialize, Serialize};
+
+use crate::private::is_private;
 
 /// Default number of entries kept.
 pub const MAX_ENTRIES: usize = 100;
@@ -20,6 +23,16 @@ fn clip(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
 }
 
+/// A text without what is private in it. The caller has masked what can be told by its shape;
+/// that "swordfish" is a password only the word before it says, so such a text goes as a whole.
+fn kept(s: &str) -> String {
+    if is_private(s) {
+        SECRET_MASK.to_owned()
+    } else {
+        clip(s, MAX_TEXT_CHARS)
+    }
+}
+
 /// One executed step as shown in the task log.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogStep {
@@ -36,7 +49,7 @@ pub struct LogStep {
 /// One finished task.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogEntry {
-    /// The task text (already redacted).
+    /// The task text (already redacted; [`TaskLog::push`] hides a private one as a whole).
     pub task: String,
     /// Steps taken.
     #[serde(default)]
@@ -72,8 +85,8 @@ pub struct LogEntry {
 
 impl LogEntry {
     fn clamp(&mut self) {
-        self.task = clip(&self.task, MAX_TEXT_CHARS);
-        self.summary = clip(&self.summary, MAX_TEXT_CHARS);
+        self.task = kept(&self.task);
+        self.summary = kept(&self.summary);
         if self.steps.len() > MAX_STEPS_PER_ENTRY {
             let excess = self.steps.len() - MAX_STEPS_PER_ENTRY;
             self.steps.drain(..excess);
@@ -121,7 +134,8 @@ impl TaskLog {
         }
     }
 
-    /// Appends an entry, clipping long strings and dropping the oldest entries over the cap.
+    /// Appends an entry, hiding private texts, clipping long ones and dropping the oldest
+    /// entries over the cap.
     pub fn push(&mut self, mut entry: LogEntry) {
         entry.clamp();
         self.entries.push(entry);

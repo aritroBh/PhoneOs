@@ -15,7 +15,7 @@ use std::fmt;
 
 use jarvis_proto::{Action, CompactScreen, Element, Role};
 
-use crate::flow::{Bindings, Flow, FlowAction, FlowStep, FlowText};
+use crate::flow::{place_hash, Bindings, Flow, FlowAction, FlowStep, FlowText};
 use crate::look::{is_called, End, Last, Look, Own, Seen, Unfound};
 use crate::profile::profile_placeholder;
 
@@ -193,10 +193,17 @@ impl Replayer {
         }
     }
 
-    /// The current step, if any (the session compares the place it was recorded in with the
-    /// place it would run in).
+    /// The current step, if any.
     pub fn current_step(&self) -> Option<&FlowStep> {
         self.flow.steps.get(self.pos)
+    }
+
+    /// Whether the current step was recorded in the place with this key (see
+    /// `FlowStep::place`).
+    pub fn was_recorded_in(&self, place: &str) -> bool {
+        self.current_step()
+            .and_then(|s| s.place.as_deref())
+            .is_some_and(|then| then == place_hash(place))
     }
 
     /// Index of the current step.
@@ -416,18 +423,18 @@ impl Replayer {
                     return Ok(Action::Tap { element: e.index });
                 }
             }
-            if !seen.page.is_page(look, &self.own) {
+            let read = seen.page.as_read(look);
+            if !seen.page.is_page(&read, &self.own) {
                 return Err(Divergence::PageChanged);
             }
             target = self.target(step, seen, look)?;
-            if !seen.page.shows_the_same(look, &self.own, &self.typed()) {
+            if !seen.page.shows_the_same(&read, &self.own, &self.typed())
+                || !seen.page.says_the_same(&read, &self.own)
+            {
                 return Err(Divergence::PageChanged);
             }
-            if !seen.page.says_the_same(look, &self.own) {
-                return Err(Divergence::PageChanged);
-            }
-            if !seen.page.is_in_the_same_state(look, &self.own, false)
-                || !seen.page.is_filled_the_same(look, &self.own)
+            if !seen.page.is_in_the_same_state(&read, &self.own, false)
+                || !seen.page.is_filled_the_same(&read, &self.own)
             {
                 return Err(Divergence::StateChanged);
             }
