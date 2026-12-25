@@ -1,14 +1,15 @@
 //! The single entry point the agent calls before executing an action.
 
 use jarvis_proto::{
-    render_rows, Action, BarNode, CompactScreen, ConfirmRequest, ConfirmVerb, Element, ParamKind,
-    Policy, QuestionRow, QuestionRowKind, RawInput, RawNode, RiskCategory, Role, ToolSpec,
-    TrustLevel, SHORTCUT_TOOL_PREFIX,
+    render_rows, Action, BarNode, CompactScreen, ConfirmRequest, ConfirmVerb, Element, Policy,
+    QuestionRow, QuestionRowKind, RawInput, RawNode, RiskCategory, Role, ToolSpec, TrustLevel,
+    SHORTCUT_TOOL_PREFIX,
 };
 
 use crate::actuation::{actuation, Actuation};
 use crate::app::{app_level, check_app, is_springboard, mode_level, Verdict};
 use crate::classify::{classify, type_target, CannotRead, TextPart, Unreadable};
+use crate::foreign::Foreign;
 use crate::gate::{changes_state, gate_owned, Gate, NEVER_REMOTE_APPROVE};
 use crate::phrases::Categories;
 use crate::quote::{
@@ -22,7 +23,7 @@ use crate::shape::{
     has_number_word, link_shaped, money_shaped, names_someone, number_shaped, owner_words,
 };
 use crate::text::{has_money, CURRENCY_WORDS};
-use crate::unseen::as_drawn;
+use crate::unseen::{as_drawn, as_judged};
 use crate::validate::{looks_like_url, validate_action, validate_url};
 use crate::words::Words;
 
@@ -363,58 +364,25 @@ pub fn egress_owned_by(
     tool: Option<&ToolSpec>,
     tainted: bool,
 ) -> bool {
-    match action {
-        Action::Type { text, .. } => owner_words(text, owner),
-        Action::CallTool { name, args } => {
-            let kind_of = |key: &str| {
-                tool.filter(|t| t.name == *name)
-                    .and_then(|t| t.params.iter().find(|p| p.name == key))
-                    .map(|p| &p.kind)
-            };
-            let not_text = |key: &str, v: &serde_json::Value| match (kind_of(key), v.as_str()) {
-                (Some(ParamKind::Choice(words)), Some(s)) => words.iter().any(|w| w == s),
-                (Some(ParamKind::Date | ParamKind::DateTime | ParamKind::Duration), Some(s)) => {
-                    !tainted && time_shaped(s)
-                }
-                _ => false,
-            };
-            // Sixteenth review (F7): numbers are model text too; top-level keys are the
-            // declared parameter names (`check_call` rejects any other), nested keys ask.
-            let mut texts = Vec::new();
-            match args {
-                serde_json::Value::Object(m) => m
-                    .iter()
-                    .filter(|(k, v)| !not_text(k, v))
-                    .for_each(|(_, v)| crate::classify::tool_texts(v, &mut texts)),
-                other => crate::classify::tool_texts(other, &mut texts),
-            }
-            texts.len() < crate::classify::MAX_TOOL_STRINGS
-                && texts.iter().all(|s| owner_words(s, owner))
-        }
-        _ => true,
-    }
-}
-
-/// Whether `s` has the one shape of a length of time (`HH:MM:SS`), of a day (`YYYY-MM-DD`) or
-/// of a local time on a day (`YYYY-MM-DDTHH:MM`): digits and its fixed separators, nothing
-/// else.
-fn time_shaped(s: &str) -> bool {
-    let shape: &[u8] = match s.len() {
-        8 => b"dd:dd:dd",
-        10 => b"dddd-dd-dd",
-        16 => b"dddd-dd-ddTdd:dd",
-        _ => return false,
-    };
-    s.bytes().zip(shape).all(|(b, want)| match want {
-        b'd' => b.is_ascii_digit(),
-        w => b == *w,
-    })
+    !Foreign::sent(action, owner, tool, tainted).sends()
 }
 
 /// The note a question about model text that is not the owner's carries (R1):
 /// `. This text is not from your request.`
 pub fn not_owner_note() -> QuestionRow {
     row(QuestionRowKind::Note, &format!(". {MARK_NOT_OWNER}"))
+}
+
+/// P42A-27: the same of a tool call, naming the `arguments` that are not the owner's as the
+/// action line does: `. Not from your request: calendar`.
+pub(crate) fn not_from_request(arguments: &[String]) -> QuestionRow {
+    let names = listed(arguments, ", ", |name| {
+        display_name(name, MAX_ARGUMENT_NAME)
+    });
+    row(
+        QuestionRowKind::Note,
+        &format!(". {MARK_NOT_FROM}: {names}"),
+    )
 }
 
 /// Probe round 3 (F1): the note of a question about a sideways drag across a list row.
@@ -2009,6 +1977,9 @@ pub fn evaluate_sheeted(
     // What is drawn is what is judged (`crate::unseen`).
     let hidden = crate::unseen::hidden_risk(action, screen);
     as_drawn!(screen, tree);
+    let listed = screen;
+    let gapped = crate::unseen::with_gaps(screen);
+    let screen = &*gapped;
     // Review pass 36 (F8): every classification of this screen during the decision is
     // worked out once (the point's target, each control's category, the context counts).
     let _look = crate::classify::look_scope(screen);
@@ -2267,9 +2238,9 @@ pub fn evaluate_sheeted(
     forced |= inserts.is_some() || hands_on;
     // Fifteenth review (R1): model text that is not the owner's asks before it reaches the
     // phone (Rule A's links are part of it: `owner_words` checks every link in the text).
-    let not_owner = (sensitive && matches!(action, Action::Type { .. }))
-        || !egress_owned_by(action, owner, tool, tainted);
-    if not_owner {
+    let foreign = Foreign::of(action, screen, owner, tool, tainted);
+    let sensitive = sensitive && matches!(action, Action::Type { .. });
+    if sensitive || foreign.sends() {
         category = carry(&mut carried, category, RiskCategory::SendMessage);
         unclear = true;
     }
@@ -2285,6 +2256,14 @@ pub fn evaluate_sheeted(
     if matches!(action, Action::CallTool { .. }) && tool.is_some_and(|t| t.always_ask) {
         unclear = true;
         forced = true;
+    }
+    // REAL-7: the button of a system alert that only refuses. What the rules above say of it
+    // comes from words they cannot read or from what was typed elsewhere before.
+    if source == ScreenSource::Typed && !unreadable && refuses_system_alert(action, screen, tree) {
+        category = RiskCategory::None;
+        carried = vec![category];
+        unclear = false;
+        forced = false;
     }
     let source_rule = source_rule(action, screen, source);
     let incomplete = incomplete(screen, source);
@@ -2363,10 +2342,10 @@ pub fn evaluate_sheeted(
         Gate::Deny => Decision::Deny(format!("{shown:?} actions are not allowed")),
         Gate::Confirm => {
             let category = shown;
-            let mut notes = if not_owner {
+            let mut notes: Vec<QuestionRow> = if sensitive {
                 vec![not_owner_note()]
             } else {
-                Vec::new()
+                foreign.note().into_iter().collect()
             };
             // Review pass 29 (M1): the riskier categories the owner relaxed, named.
             let others: Vec<&str> = carried
@@ -2388,18 +2367,23 @@ pub fn evaluate_sheeted(
                 notes.push(handoff_note(&place_name(screen)));
             }
             notes.extend(round3_question_notes(action, screen, tree));
+            // The same screen, but for the gaps in its texts.
+            let _look = crate::classify::look_scope(listed);
             let mut request = ConfirmRequest::from_rows(
                 category,
-                // Review pass 40 (F2): the flag's reason as the gate read it above.
-                question_noted_unreadable(
+                question_beside(
                     action,
-                    screen,
+                    listed,
                     category,
                     source,
                     tree,
                     typed,
-                    &notes,
-                    readings.unreadable.map(|c| c.why),
+                    &Beside {
+                        notes: &notes,
+                        // Review pass 40 (F2): the flag's reason as the gate read it above.
+                        unreadable: readings.unreadable.map(|c| c.why),
+                        foreign: &foreign,
+                    },
                 ),
                 affected_app,
             );
@@ -2436,16 +2420,21 @@ pub fn flow_request(
     tree: Option<&ScreenTree<'_>>,
     typed: &[TypedText],
     places: &[String],
+    foreign: &Foreign,
     app: String,
 ) -> ConfirmRequest {
-    let rows = question_noted(
+    let rows = question_beside(
         action,
         screen,
         RiskCategory::None,
         source,
         tree,
         typed,
-        &[flow_note(places)],
+        &Beside {
+            notes: &[flow_note(places)],
+            unreadable: crate::classify::unreadable_cause(action, screen),
+            foreign,
+        },
     );
     let mut request = ConfirmRequest::from_rows(RiskCategory::SendMessage, rows, app);
     request.verb = verb_of(action);
@@ -2488,6 +2477,7 @@ pub fn evaluate_confined(
     if places.is_empty() || !crate::flow::flow_checked(action) {
         return decision;
     }
+    let foreign = Foreign::of(action, screen, owner, tool, true);
     match decision {
         Decision::Deny(r) => Decision::Deny(r),
         Decision::Allow => {
@@ -2496,21 +2486,30 @@ pub fn evaluate_confined(
                 _ => screen.app_bundle_id.clone(),
             };
             Decision::Confirm(flow_request(
-                action, screen, source, tree, typed, places, app,
+                action, screen, source, tree, typed, places, &foreign, app,
             ))
         }
         Decision::Confirm(mut r) => {
-            let mut notes = Vec::new();
-            if !egress_owned_by(action, owner, tool, !places.is_empty()) {
-                notes.push(not_owner_note());
-            }
+            let mut notes: Vec<QuestionRow> = foreign.note().into_iter().collect();
             if crate::flow::insert_control(action, screen, tree).is_some() {
                 notes.push(paste_note(&place_name(screen), &[]));
             } else if crate::flow::handoff_control(action, screen, tree) {
                 notes.push(handoff_note(&place_name(screen)));
             }
             notes.push(flow_note(places));
-            r.rows = question_noted(action, screen, r.category, source, tree, typed, &notes);
+            r.rows = question_beside(
+                action,
+                screen,
+                r.category,
+                source,
+                tree,
+                typed,
+                &Beside {
+                    notes: &notes,
+                    unreadable: crate::classify::unreadable_cause(action, screen),
+                    foreign: &foreign,
+                },
+            );
             r.summary = render_rows(&r.rows);
             r.phone_only = true;
             Decision::Confirm(r)
@@ -2750,6 +2749,17 @@ fn sent_amount_unclear(
         .iter()
         .any(|(name, v)| strong_recipient_field_name(name.trim()) && names_someone(v));
     (not_money && matches!(read, RiskCategory::SendMessage | RiskCategory::PublicPost)) || !verified
+}
+
+/// Whether `action` opens a link the owner did not give.
+pub(crate) fn opens_link_not_given(
+    action: &Action,
+    screen: &CompactScreen,
+    owner: &[&str],
+) -> bool {
+    navigated_links(action, screen)
+        .iter()
+        .any(|link| !owner_gave_url(link, owner))
 }
 
 /// Fourteenth review (Rule A): the links `action` navigates to — `open_url`'s; the text
@@ -3024,8 +3034,9 @@ fn alert_role(role: &Role, springboard: bool) -> bool {
 
 /// Audit of real trees (C2): the riskiest category the SF Symbol identifiers
 /// (`RawNode::symbol`, [`crate::identifier_symbol_risk`]) of the control `action` presses or
-/// drags give — its own raw node's and those of the images inside it (an icon-only
-/// button's image child: `Button id=… > Image "Löschen" id=trash`). `None` without the raw
+/// drags give — its own raw node's, those of the images inside it (an icon-only
+/// button's image child: `Button id=… > Image "Löschen" id=trash`) and those of the control in
+/// it that a tap on it reaches (P42B-18). `None` without the raw
 /// tree, for any other action, and when no identifier names a risky symbol. One pass over
 /// the control's subtree's drawn nodes (in node order), only when a decision is made.
 fn symbol_identifier_risk(
@@ -3054,7 +3065,7 @@ fn symbol_identifier_risk(
         .unwrap_or_default()
         .iter()
         .take_while(|n| n.node == own || n.node < end)
-        .filter(|n| n.node == own || n.role == Role::Image)
+        .filter(|n| n.node == own || n.role == Role::Image || crate::hit::refined_inner(n, el))
         .filter_map(|n| n.symbol)
         .fold(RiskCategory::None, crate::phrases::max_risk)
 }
@@ -3181,15 +3192,7 @@ fn alert_of(
     texts.dedup();
     let all = texts.join(" ").to_lowercase().replace('\u{2019}', "'");
     let permission = PERMISSION_SHAPES.iter().any(|p| all.contains(p));
-    let label: String = crate::text::tokens(&target.label.replace('\u{2019}', "'")).join(" ");
-    let whole = target
-        .label
-        .trim()
-        .trim_matches(|c: char| c.is_ascii_punctuation() && c != '\'')
-        .to_lowercase()
-        .replace('\u{2019}', "'");
-    let dismiss = ALERT_DISMISS_LABELS.contains(&whole.as_str())
-        || ALERT_DISMISS_LABELS.contains(&label.as_str());
+    let dismiss = dismisses(&target.label);
     Some(AlertTap {
         title: texts.into_iter().next().unwrap_or_default(),
         permission,
@@ -3198,10 +3201,61 @@ fn alert_of(
     })
 }
 
+/// Whether a button of this name only dismisses its alert ([`ALERT_DISMISS_LABELS`]).
+fn dismisses(label: &str) -> bool {
+    let toks: String = crate::text::tokens(&label.replace('\u{2019}', "'")).join(" ");
+    let whole = label
+        .trim()
+        .trim_matches(|c: char| c.is_ascii_punctuation() && c != '\'')
+        .to_lowercase()
+        .replace('\u{2019}', "'");
+    ALERT_DISMISS_LABELS.contains(&whole.as_str()) || ALERT_DISMISS_LABELS.contains(&toks.as_str())
+}
+
+/// REAL-7 (review of 25 December 2026): whether `action` taps the button of an alert of the
+/// system that only refuses or puts off what it asks: "Don't Allow", "Cancel", "Not Now"
+/// ([`ALERT_DISMISS_LABELS`]), or one of these in a language of [`crate::lang`].
+///
+/// Such a button can always be pressed: the gate asks nothing about it, and Rule T neither
+/// (the session's `flow_for`). It leaves everything as it was: nothing is allowed, sent,
+/// bought or changed by it, and whoever asked learns only that they did not get it, which is
+/// also what they have while nobody answers. While the alert is up nothing else can be done on
+/// the phone, so to refuse this press too would end the task, or leave the owner with "Allow".
+///
+/// Why the words of other languages may take a question away here and nowhere else: these
+/// buttons are the system's own. It is an alert (by the raw tree: not a sheet, not a banner)
+/// that SpringBoard shows. An app or a site has its name and its reason in it, never the
+/// words of a button. In an app's own alert these words stay English, as in R4.
+pub fn refuses_system_alert(
+    action: &Action,
+    screen: &CompactScreen,
+    tree: Option<&ScreenTree<'_>>,
+) -> bool {
+    let Action::Tap { element } = action else {
+        return false;
+    };
+    let (Some(target), Some(tree)) = (screen.get(*element), tree) else {
+        return false;
+    };
+    let in_an_alert = || {
+        tree.ancestors(target)
+            .into_iter()
+            .any(|a| crate::hit::raw_node(tree, a).is_some_and(|n| n.role == Role::Alert))
+    };
+    let refuses = || {
+        let label = &target.label;
+        dismisses(label) || crate::lang::refuses(label, &crate::text::tokens(label))
+    };
+    target.role == Role::Button
+        && crate::app::is_springboard(&screen.app_bundle_id)
+        && in_an_alert()
+        && refuses()
+}
+
 /// Fifteenth review (R4b): whether the control `action` presses is inside an alert, a
 /// SpringBoard sheet or a notification banner (never a home-screen launch).
 pub fn in_alert(action: &Action, screen: &CompactScreen, tree: Option<&ScreenTree<'_>>) -> bool {
-    as_drawn!(screen, tree);
+    as_judged!(screen, tree);
     alert_of(action, screen, tree).is_some()
 }
 
@@ -3486,6 +3540,8 @@ const MARK_SITE: &str = "site \"";
 const MARK_MORE_SAYS: &str = "more lines naming a recipient";
 /// Fifteenth review (R1): model text that is not the owner's.
 const MARK_NOT_OWNER: &str = "This text is not from your request";
+/// P42A-27: the arguments of a tool call that are not the owner's.
+const MARK_NOT_FROM: &str = "Not from your request";
 /// Fifteenth review (R4): a tap inside an alert.
 const MARK_ALERT: &str = "This answers an alert";
 const MARK_PERMISSION: &str = "This answers a system alert and may grant a permission";
@@ -3526,6 +3582,7 @@ pub const QUESTION_MARKERS: &[&str] = &[
     MARK_SITE,
     MARK_MORE_SAYS,
     MARK_NOT_OWNER,
+    MARK_NOT_FROM,
     MARK_ALERT,
     MARK_PERMISSION,
     MARK_FLOW,
@@ -3618,6 +3675,7 @@ const PHRASE_MARKERS: &[&str] = &[
     MARK_NEAREST,
     MARK_MORE_SAYS,
     MARK_NOT_OWNER,
+    MARK_NOT_FROM,
     MARK_ALERT,
     MARK_PERMISSION,
     MARK_FLOW,
@@ -6345,9 +6403,54 @@ pub fn question_noted_unreadable(
     notes: &[QuestionRow],
     unreadable: Option<Unreadable>,
 ) -> Vec<QuestionRow> {
+    question_beside(
+        action,
+        screen,
+        category,
+        source,
+        tree,
+        typed,
+        &Beside {
+            notes,
+            unreadable,
+            foreign: &unowned(action, category),
+        },
+    )
+}
+
+/// What a question says beside the action and the facts of its screen.
+#[derive(Debug, Clone, Copy)]
+pub struct Beside<'a> {
+    /// The notes after the action line, in their order.
+    pub notes: &'a [QuestionRow],
+    /// The gate's own "cannot be read" reason ([`question_noted_unreadable`]).
+    pub unreadable: Option<Unreadable>,
+    /// What of the action is not from the owner's request.
+    pub foreign: &'a Foreign,
+}
+
+/// Where nobody knows the owner's words, the category tells whose a link is: a web or message
+/// link is raised to `SendMessage` only when the owner did not give it.
+fn unowned(action: &Action, category: RiskCategory) -> Foreign {
+    Foreign {
+        link: matches!(action, Action::OpenUrl { .. }) && category == RiskCategory::SendMessage,
+        ..Foreign::default()
+    }
+}
+
+/// [`question_with`] with everything a question says ([`Beside`]).
+pub fn question_beside(
+    action: &Action,
+    screen: &CompactScreen,
+    category: RiskCategory,
+    source: ScreenSource,
+    tree: Option<&ScreenTree<'_>>,
+    typed: &[TypedText],
+    beside: &Beside<'_>,
+) -> Vec<QuestionRow> {
     as_drawn!(screen, tree);
     let mut all: Vec<QuestionRow> = also_touched(action, screen).into_iter().collect();
-    all.extend_from_slice(notes);
+    all.extend_from_slice(beside.notes);
     all.extend(alert_rows(action, screen, tree));
     let read = Read {
         action,
@@ -6357,8 +6460,9 @@ pub fn question_noted_unreadable(
         tree,
         typed,
         return_only: false,
+        foreign: beside.foreign,
     };
-    asked(&read, unreadable, all)
+    asked(&read, beside.unreadable, all)
 }
 
 /// The question of `read` with `notes` after its action line, in [`MAX_SUMMARY_CHARS`]
@@ -6558,6 +6662,34 @@ pub fn return_question_noted_unreadable(
     notes: &[QuestionRow],
     unreadable: Option<Unreadable>,
 ) -> Vec<QuestionRow> {
+    return_question_beside(
+        field,
+        text,
+        screen,
+        category,
+        source,
+        tree,
+        typed,
+        &Beside {
+            notes,
+            unreadable,
+            foreign: &Foreign::default(),
+        },
+    )
+}
+
+/// [`return_question`] with everything a question says ([`Beside`]).
+#[allow(clippy::too_many_arguments)]
+pub fn return_question_beside(
+    field: u32,
+    text: &str,
+    screen: &CompactScreen,
+    category: RiskCategory,
+    source: ScreenSource,
+    tree: Option<&ScreenTree<'_>>,
+    typed: &[TypedText],
+    beside: &Beside<'_>,
+) -> Vec<QuestionRow> {
     as_drawn!(screen, tree);
     let action = Action::Type {
         element: Some(field),
@@ -6572,8 +6704,9 @@ pub fn return_question_noted_unreadable(
         tree,
         typed,
         return_only: true,
+        foreign: beside.foreign,
     };
-    asked(&read, unreadable, notes.to_vec())
+    asked(&read, beside.unreadable, beside.notes.to_vec())
 }
 
 /// How much a question's own words are shortened when its facts leave them no room (review
@@ -7737,7 +7870,7 @@ pub fn presumed_submit_owned(
     if is_springboard(&screen.app_bundle_id) {
         return false;
     }
-    as_drawn!(screen, tree);
+    as_judged!(screen, tree);
     // Return after `type` is presumed on its own terms (the typing sets the state); every
     // other actuation needs the state (the cheap test first: no classification without it).
     if typed.is_empty() && !matches!(action, Action::Type { submit: true, .. }) {
@@ -8516,6 +8649,7 @@ struct Read<'a> {
     typed: &'a [TypedText],
     /// The Return part of a `type … submit` alone (the text is typed already).
     return_only: bool,
+    foreign: &'a Foreign,
 }
 
 /// A question's parts, read once from the screen (review pass 41) and rendered within any
@@ -8607,6 +8741,7 @@ impl Question {
             tree,
             typed,
             return_only,
+            foreign,
         } = *ask;
         // Twelfth review: a bare Return (`type` with no text, `submit`) is worded and sent
         // like Return ("Press Return in …, which sends …"), never `Type "" into …`.
@@ -8855,6 +8990,7 @@ impl Question {
             type_return,
             unread: warned.and_then(Warned::part),
             title,
+            foreign,
         });
         let other = next_to.is_some()
             || under.is_some()
@@ -9263,11 +9399,12 @@ fn finish_question(rows: Vec<QuestionRow>) -> Vec<QuestionRow> {
 /// pass 41: no row is ever cut). (A marker inside a row is not checked: a quoted screen value
 /// may hold marker-like text.)
 fn debug_rows_hold_their_lines(rows: &[QuestionRow]) {
-    const MARKERS: [(&str, QuestionRowKind); 15] = [
+    const MARKERS: [(&str, QuestionRowKind); 16] = [
         (
             ". This text is not from your request",
             QuestionRowKind::Note,
         ),
+        (". Not from your request", QuestionRowKind::Note),
         (". This answers an alert", QuestionRowKind::Note),
         (". This answers a system alert", QuestionRowKind::Note),
         (". Amounts on screen", QuestionRowKind::Amount),
@@ -9510,6 +9647,7 @@ struct LineRead<'a> {
     /// The text of the named control the gate cannot read.
     unread: Option<TextPart>,
     title: Option<Quote>,
+    foreign: &'a Foreign,
 }
 
 impl ActionLine {
@@ -9566,10 +9704,15 @@ impl ActionLine {
                 // Fourteenth review (Rule A): Return that submits a link opens it; the
                 // question shows the link as the `open_url` question does.
                 let opens = submit && ask.category != RiskCategory::Credential;
+                let opens_what = if ask.foreign.link {
+                    ", which opens a link that was not in your request: "
+                } else {
+                    ", which opens the link "
+                };
                 let link = opens
                     .then(|| submitted_link(target, text))
                     .flatten()
-                    .map(|l| vec![own(", which opens the link "), Part::Link(l)])
+                    .map(|l| vec![own(opens_what), Part::Link(l)])
                     .unwrap_or_default();
                 if ask.return_only {
                     // The key's own label (in the owner's language); its type without one.
@@ -9630,9 +9773,7 @@ impl ActionLine {
             }
             Action::PressHome => whole(vec![own("Go to the Home Screen")]),
             Action::OpenApp { app } => whole(vec![Part::Own(format!("Open {}", shown_name(app)))]),
-            Action::OpenUrl { url } if ask.category == RiskCategory::SendMessage => {
-                whole(vec![Part::Url(url.clone())])
-            }
+            Action::OpenUrl { url } if ask.foreign.link => whole(vec![Part::Url(url.clone())]),
             Action::OpenUrl { url } => whole(vec![Part::Own(format!("Open {}", shown_url(url)))]),
             // Twenty-third review (R23): a wait and a look are seen by the app in front, so
             // their question names it.
@@ -9644,6 +9785,9 @@ impl ActionLine {
                     None if bare_tool_name(name) => vec![Part::Own(format!("Run {name}"))],
                     None => vec![own("Run "), tool_name(name)],
                 };
+                if ask.foreign.shortcut {
+                    parts.push(own(", which your request does not name"));
+                }
                 let args = tool_arguments(args);
                 if !args.is_empty() {
                     parts.push(Part::Arguments(args));
@@ -9785,6 +9929,9 @@ fn typed_part(text: &str, ask: &LineRead<'_>, target: Option<&Element>, submit: 
     Part::Typed(quote.keeping(&read, words))
 }
 
+/// Longest name of a tool's argument shown whole.
+const MAX_ARGUMENT_NAME: usize = 30;
+
 /// The arguments of a tool call: their names as fields are named, their values quoted (a
 /// number, `true` or `false` as it is) with the words that give the call a category.
 fn tool_arguments(args: &serde_json::Value) -> Vec<(String, Argument)> {
@@ -9800,7 +9947,7 @@ fn tool_arguments(args: &serde_json::Value) -> Vec<(String, Argument)> {
                 serde_json::Value::String(s) => Argument::Text(argument_quote(s)),
                 other => Argument::Text(argument_quote(&other.to_string())),
             };
-            (display_name(k, 30), value)
+            (display_name(k, MAX_ARGUMENT_NAME), value)
         })
         .collect()
 }
@@ -9867,7 +10014,9 @@ fn shown_url(url: &str) -> String {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || "-._~:/?#[]@!$&*+,;=%".contains(c));
     let cleaned = clean(url, usize::MAX);
-    if plain && cleaned == url && n_chars(url) <= MAX_URL_CHARS {
+    // P42A-24: of a call link only the number is made of nothing that reads as words.
+    let worded = call_link(url).is_some_and(|c| !c.is_number || !c.after.is_empty());
+    if plain && !worded && cleaned == url && n_chars(url) <= MAX_URL_CHARS {
         cleaned
     } else {
         quote_cut(url, MAX_URL_CHARS)
@@ -9877,16 +10026,72 @@ fn shown_url(url: &str) -> String {
 /// Longest link shown whole.
 const MAX_URL_CHARS: usize = 120;
 
+/// A link that calls (`tel:+19005551234;note=hi`), in its parts.
+struct CallLink<'a> {
+    /// What the question calls it: `call link`.
+    kind: &'static str,
+    /// The number, or the address FaceTime calls.
+    to: &'a str,
+    is_number: bool,
+    /// What follows it.
+    after: &'a str,
+}
+
+fn call_link(url: &str) -> Option<CallLink<'_>> {
+    let (scheme, rest) = url.trim().split_once(':')?;
+    let kind = match scheme.to_ascii_lowercase().as_str() {
+        "tel" | "telprompt" => "call link",
+        "facetime" => "FaceTime call link",
+        "facetime-audio" => "FaceTime audio call link",
+        _ => return None,
+    };
+    let rest = rest.trim_start_matches('/');
+    let number = |c: char| crate::text::is_digit(c) || "+-.()*#,".contains(c);
+    let digits = rest.find(|c| !number(c)).unwrap_or(rest.len());
+    let is_number = digits > 0 && rest.get(digits..).is_some_and(|r| !r.contains('@'));
+    let end = if is_number {
+        digits
+    } else {
+        rest.find([';', '?', '&', '/']).unwrap_or(rest.len())
+    };
+    let (to, after) = rest.split_at(end);
+    Some(CallLink {
+        kind,
+        to,
+        is_number,
+        after,
+    })
+}
+
 /// Thirteenth review (M3): the action line of an `open_url` the gate asks about because the
 /// owner did not give its link (`SendMessage`), and what the link sends (`. Sends: Body: "…"`,
 /// a row of its own): it says so and shows where it goes: for a web or app link its scheme,
 /// its full host (an over-long host as its first 12 and last 24 characters, `(look-alike
 /// letters)` when it holds a non-ASCII letter or a punycode label) and its path and query
 /// quoted, at most `cap` characters, the cut stated; for an `sms:`/`mailto:` link its
-/// recipient and what it sends. Any other `open_url` (a call link, a link the owner gave)
-/// reads `Open <link>` ([`shown_url`]).
+/// recipient and what it sends; for a link that calls (FLO-2) the number, and in quotes of its
+/// own what follows it. A link the owner gave reads `Open <link>` ([`shown_url`]).
 fn open_url_line(url: &str, cap: usize) -> (String, String) {
     let url = url.trim();
+    if let Some(call) = call_link(url) {
+        let to = if call.to.is_empty() {
+            "no number".to_owned()
+        } else {
+            quote_cut(call.to, cap.clamp(MIN_TO_CHARS, MAX_HOST_CHARS))
+        };
+        let after = if call.after.is_empty() {
+            String::new()
+        } else {
+            format!(", followed by {}", quote_cut(call.after, cap))
+        };
+        return (
+            format!(
+                "Open a {} that was not in your request, to {to}{after}",
+                call.kind
+            ),
+            String::new(),
+        );
+    }
     let (scheme, rest) = url.split_once(':').unwrap_or(("", url));
     let scheme = scheme.to_ascii_lowercase();
     if matches!(
@@ -9954,6 +10159,9 @@ fn listed<T>(items: &[T], between: &str, show: impl Fn(&T) -> String) -> String 
 
 /// Most recipients, and most parts sent, listed of a message link.
 const MAX_LINK_PARTS: usize = 4;
+
+/// Room for a whole telephone number: the longest has fifteen digits and a sign.
+const MIN_TO_CHARS: usize = 16;
 
 /// A link's scheme and `://`: letters, digits, `+`, `-` and `.`, at most 24 of them, else
 /// quoted; nothing for a link without one.

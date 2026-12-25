@@ -135,8 +135,8 @@ use std::sync::Arc;
 
 use jarvis_memory::{Around, LogEntry, LogStep, MemoryStore, RecordedStep, Recorder, Replayer};
 use jarvis_observe::{
-    compact_view, diff, estimate_tokens, marks, screen_digest, screen_hash, InputText,
-    ScreenDigest, TypingKey,
+    compact_view, diff, estimate_tokens, marks, screen_digest, screen_digest_any_case, screen_hash,
+    InputText, ScreenDigest, TypingKey,
 };
 use std::collections::VecDeque;
 
@@ -144,24 +144,24 @@ use jarvis_proto::{
     render_rows, Action, Answerer, AppInfo, BarNode, CatalogApp, CompactScreen, ConfirmRequest,
     ConfirmStage, ConfirmTarget, Effect, Element, Event, ImageRef, Key, ModelRequest, Observation,
     Outcome, OutcomeStatus, Point, Progress, QuestionRow, QuestionRowKind, RawInput, RawNode,
-    RequestKind, RiskCategory, Role, RunnerCommand, SessionConfig, Size, TaskSpec, TimedEvent,
-    ToolCall, ToolResult, ToolSpec,
+    RequestKind, RiskCategory, Role, RunnerCommand, Screen, SessionConfig, Size, TaskSpec,
+    TimedEvent, ToolCall, ToolResult, ToolSpec,
 };
 use jarvis_safety::gestures::denormalize;
 use jarvis_safety::{address_in, is_address_input, typed_address, SYSTEM_BROWSER};
 use jarvis_safety::{
     approval_context, check_app, check_app_name, check_confinement, classify_from, control_at,
-    copy_control, egress_owned_by, evaluate_sheeted, first_use, first_use_question,
-    first_use_request, flow_checked, flow_note_in, fold_char, handoff_control, handoff_note,
-    home_view, in_alert, insert_control, is_invisible, is_launcher, is_spotlight, is_springboard,
-    is_unidentified_app, label_names_denied_app, leaves_out, link_app, names_the_flow,
-    not_owner_note, observed_places, paste_note, plain_app_name, point_is_clear,
-    question_noted_unreadable, quoted_text, redact, redact_screen,
-    return_question_noted_unreadable, sanitize_screen_text, sanitize_screen_text_with_limit,
-    search_names_denied_app, sensitive_note, tool_place, touches_screen, url_destination, verb_of,
-    wait_level, widget_names_denied_app, Budget, BudgetVerdict, Confinement, Covered, CoveredBy,
-    Decision, FirstUse, FlowContext, FlowRoom, InputKind, PointError, ScreenPlaces, ScreenSource,
-    ScreenTree, TypedText, Verdict, COVERS_ALL, COVERS_ALL_PREFIX, HOME_SCREEN_READ,
+    copy_control, evaluate_sheeted, first_use, first_use_question, first_use_request, flow_checked,
+    flow_note_in, fold_char, handoff_control, handoff_note, home_view, in_alert, insert_control,
+    is_invisible, is_launcher, is_spotlight, is_springboard, is_unidentified_app,
+    label_names_denied_app, leaves_out, link_app, names_the_flow, observed_places, paste_note,
+    plain_app_name, point_is_clear, question_beside, quoted_text, redact, redact_screen,
+    refuses_system_alert, return_question_beside, sanitize_screen_text,
+    sanitize_screen_text_with_limit, search_names_denied_app, sensitive_note, tool_place,
+    touches_screen, unreadable_cause, url_destination, verb_of, wait_level,
+    widget_names_denied_app, Beside, Budget, BudgetVerdict, Confinement, Covered, CoveredBy,
+    Decision, FirstUse, FlowContext, FlowRoom, Foreign, InputKind, PointError, ScreenPlaces,
+    ScreenSource, ScreenTree, TypedText, Verdict, COVERS_ALL, COVERS_ALL_PREFIX, HOME_SCREEN_READ,
     MAX_LONG_PRESS_MS, MAX_SCREEN_TEXT_CHARS, MAX_WAIT_MS, SCREEN_PICTURE, SPOTLIGHT, SYSTEM_ALERT,
     UNIDENTIFIED_APP, UNREADABLE_SCREEN_PREFIX,
 };
@@ -192,13 +192,15 @@ use crate::schema::{action_gbnf_for, action_json_schema_for, Numbers, Offer, MIN
 use crate::state::{
     ApprovalLook, Came, Chosen, ClearCheck, Exec, FlowAsk, FlowGrant, FocusCheck, FormField,
     InField, Keep, Late, ObservePurpose, Owed, Pending, PlanBasis, Resume, SecretStep, Settle,
-    SignInKey, Source, Stage, State, TypeCheck, Why,
+    SignInKey, Source, Stage, State, Touching, TypeCheck, Why,
 };
 use crate::tools::{check_call, date_note, relevant, signature, MAX_TOOLS, MAX_TOOL_LINE_CHARS};
 use crate::typing::{
     arrived_inside, begins_like, check_typed, may_go_on, repair, MismatchKind, Repair, TypedVerdict,
 };
 
+mod again;
+mod left_out;
 mod offers;
 mod routine;
 mod told_once;
@@ -356,6 +358,10 @@ pub(crate) struct Current {
     /// [`jarvis_observe::screen_digest`]): what an approval is checked against. Kept here,
     /// beside the screen, so no FFI-visible type carries it.
     digest: ScreenDigest,
+    /// That raw tree, for the question whether two looks differ in more than letter case or a
+    /// row that came ([`Session::recheck_approved`], [`Session::found_again`]). Nothing of it is
+    /// shown to anyone: on the Home Screen it holds the widgets.
+    raw: Option<Arc<Screen>>,
     /// The digest of the tree as the runner sent it: the same, but where a password or code
     /// field's content was taken out. It names the screen to the shell (`ConfirmTarget`),
     /// nothing is decided by it.
@@ -438,6 +444,7 @@ impl Default for Current {
             source: ScreenSource::Typed,
             hash: 0,
             digest: ScreenDigest::default(),
+            raw: None,
             shown_digest: ScreenDigest::default(),
             secret_field: false,
             screenshot: None,
@@ -686,7 +693,7 @@ pub struct Session {
     /// again: what is missing is typed key by key (`next_repair_by_keys`).
     loses_text: bool,
     /// The app in front when the owner was asked last, until something is sent to the phone or
-    /// a look after the answer was taken ([`Self::bring_back`]).
+    /// a look shows any app but Jarvis and the Home Screen ([`Self::bring_back`]).
     left_app: Option<String>,
     /// The one "reply was cut off" retry of this decision was used.
     truncation_retried: bool,
@@ -828,6 +835,9 @@ pub struct Session {
     /// The owner said yes to the last step, and nobody knows what came of it (a lock, a runner
     /// that never answered): a sheet that shows next is what they were asked about.
     sheet_expected: bool,
+    /// REAL-7: something a system alert said may have gone on in this task
+    /// ([`Session::passes_an_alert_on`]): from now on it is a source for a launch too.
+    alert_used: bool,
     /// The current wait for the owner so far (forward time only), and the clock reading it was
     /// last advanced to.
     owner_wait_ms: u64,
@@ -1076,6 +1086,7 @@ impl Session {
             told_filled: BTreeSet::new(),
             closed_sheets: BTreeSet::new(),
             sheet_expected: false,
+            alert_used: false,
             owner_wait_ms: 0,
             owner_last_ms: 0,
         }
@@ -1126,12 +1137,9 @@ impl Session {
         }
     }
 
-    /// Whether the model text of `decided` (placeholders kept) is the owner's (R1): no
-    /// sensitive profile value, and the text as typed is the owner's words.
-    fn egress_is_owners(&self, decided: &Action) -> bool {
-        if !self.sensitive_keys(decided).is_empty() {
-            return false;
-        }
+    /// What of `decided` (placeholders kept) is not from the request (R1, P42A-27), as it is
+    /// carried out: its text with the profile's values in it.
+    fn foreign(&self, decided: &Action) -> Foreign {
         let executed = match decided {
             Action::Type {
                 element,
@@ -1143,7 +1151,12 @@ impl Session {
                     text,
                     submit: *submit,
                 },
-                Err(_) => return false,
+                Err(_) => {
+                    return Foreign {
+                        text: true,
+                        ..Foreign::default()
+                    }
+                }
             },
             other => other.clone(),
         };
@@ -1151,12 +1164,19 @@ impl Session {
             Action::CallTool { name, .. } => self.config.tools.iter().find(|t| t.name == *name),
             _ => None,
         };
-        egress_owned_by(
+        Foreign::of(
             &executed,
+            &self.current.screen,
             &self.owner_texts(),
             tool,
             self.read_for(&executed, tool),
         )
+    }
+
+    /// Whether the model text of `decided` (placeholders kept) is the owner's (R1): no
+    /// sensitive profile value, and the text as typed is the owner's words.
+    fn egress_is_owners(&self, decided: &Action) -> bool {
+        self.sensitive_keys(decided).is_empty() && !self.foreign(decided).sends()
     }
 
     /// Whether anything was read in this task that `action` could take somewhere else: for a
@@ -1171,18 +1191,14 @@ impl Session {
     }
 
     /// The notes a question about `decided` carries (R1): which sensitive profile values it
-    /// types (by key), else that its text is not from the request.
-    fn egress_notes(&self, decided: &Action) -> Vec<QuestionRow> {
+    /// types (by key), else which part of it is not from the request (`foreign`).
+    fn egress_notes(&self, decided: &Action, foreign: &Foreign) -> Vec<QuestionRow> {
         let keys = self.sensitive_keys(decided);
         if !keys.is_empty() {
             let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
             return vec![sensitive_note(&keys)];
         }
-        if self.egress_is_owners(decided) {
-            Vec::new()
-        } else {
-            vec![not_owner_note()]
-        }
+        foreign.note().into_iter().collect()
     }
 
     /// The gate's decision on `executed` (profile values substituted) for `decided`
@@ -1532,6 +1548,12 @@ impl Session {
             self.private_end = true;
             return self.finish(now, OutcomeStatus::Blocked, &summary);
         }
+        // The app a question was asked in comes back from Jarvis and the Home Screen alone
+        // (`bring_back`). Any other app here means that the owner went there since, or that it
+        // is back already; from then on it is not brought back for that question.
+        if !is_springboard(&app) && !self.is_agent_app(&app) {
+            self.left_app = None;
+        }
         if let Some(need) = self.sheet {
             return self.on_sheet(now, need, purpose);
         }
@@ -1853,6 +1875,16 @@ impl Session {
         if result.ok && !matches!(pending.action, Action::Wait { .. }) {
             self.lock_refusals = 0;
         }
+        // A key that is not where it was, or could not be touched, types nothing, and none is
+        // touched after it. How far the text came is what the field shows now.
+        let answers = result.ok || result.is_unanswered() || result.is_banner_in_the_way();
+        let mut pending = pending;
+        if let Some(check) = pending.check.as_mut().filter(|_| !answers) {
+            if check.touching != Touching::Nothing {
+                check.touching = Touching::Refused;
+                return self.observe(Owed::AfterCommand, ObservePurpose::Verify(pending));
+            }
+        }
         if result.is_stale() {
             return self.runner_stale(&pending, fresh);
         }
@@ -1876,7 +1908,6 @@ impl Session {
             self.sent_again(&pending);
         }
         if unanswered && !focusing {
-            let mut pending = pending;
             pending.unanswered = true;
             return self.observe(Owed::AfterCommand, ObservePurpose::Verify(pending));
         }
@@ -2230,6 +2261,15 @@ impl Session {
                     prompt::RESULT_DECLINED
                 }
             }
+        };
+        // REAL-7: after a no to a button of a system alert the one that refuses is left.
+        let press = matches!(
+            action,
+            Action::Tap { .. } | Action::LongPress { .. } | Action::TapPoint { .. }
+        ) && !self.refuses_alert(action);
+        let result = match self.refusing_button().filter(|_| press) {
+            Some(refuse) => Cow::Owned(prompt::alert_declined(&refuse)),
+            None => Cow::Borrowed(result),
         };
         self.history
             .push(described, result, source == Source::Replay);
@@ -2711,6 +2751,8 @@ impl Session {
             action: pending.gate.clone(),
             source: pending.source,
             seen: self.current.clone(),
+            // (Its approval goes stale, not this plan.)
+            deed: true,
         };
         let look = ApprovalLook {
             pending: Box::new(pending),
@@ -2783,12 +2825,33 @@ impl Session {
     /// position, the app and the Return key, (A3) the target the same raw node. A wait or a
     /// look targets nothing: what its approval was about is who sees it, which the gate and
     /// Rule T decide again on this look.
+    ///
+    /// REAL-5: in A1 and A2 the letter case of a text that is not the target's is no
+    /// difference, whatever was asked. The same words name the same things, so what the owner
+    /// said yes to is what is there; and every place, number, state and name is still compared,
+    /// the target's own words and what a field holds letter for letter.
     fn as_asked(&self, pending: &Pending) -> bool {
         let gate = &pending.gate;
-        matches!(gate, Action::Wait { .. } | Action::Look)
-            || (self.current.digest == pending.before_digest
-                && approval_context(gate, &pending.bound).holds_on(gate, &self.current.screen)
-                && self.target_source(gate) == pending.before_target_source)
+        if matches!(gate, Action::Wait { .. } | Action::Look) {
+            return true;
+        }
+        let screen = &self.current.screen;
+        let asked_on = approval_context(gate, &pending.bound);
+        let own = self.target_source(gate);
+        let exact = self.current.digest == pending.before_digest && asked_on.holds_on(gate, screen);
+        own == pending.before_target_source
+            && (exact
+                || (asked_on.holds_in_any_case(gate, screen)
+                    && self.same_tree_in_any_case(pending, own)))
+    }
+
+    /// Whether the raw tree in front is the one `pending` was asked on, but for the letter case
+    /// of texts outside its target (the raw node `own`) and outside text fields.
+    fn same_tree_in_any_case(&self, pending: &Pending, own: Option<u32>) -> bool {
+        let (Some(asked), Some(now)) = (&pending.bound_raw, &self.current.raw) else {
+            return false;
+        };
+        screen_digest_any_case(asked, own) == screen_digest_any_case(now, own)
     }
 
     /// A fresh look after an approval: run the approved action when the screen's record
@@ -2802,9 +2865,12 @@ impl Session {
     /// - the asked app (or, before the activation, the agent's own app or the home screen)
     ///   in front: wait [`APPROVAL_SETTLE_MS`] once (the screen may still be settling) and
     ///   look again;
-    /// - else (another app in front, or both retries used): stale.
+    /// - else (another app in front, or both retries used): stale, unless the question was
+    ///   about neither the screen nor the step and its control is still there
+    ///   ([`Self::found_again`]; only on the look after the wait, when what moved has come to
+    ///   rest).
     ///
-    /// So at most: look, [activate, look], wait, look. Nothing is acted on unless a look
+    /// So at most: look, [activate, look], wait, look. Nothing else is acted on unless a look
     /// equals the record.
     ///
     /// Review pass 41 (e): with another question to come ([`Self::look_then_ask`]) nothing is
@@ -2869,6 +2935,13 @@ impl Session {
                 None,
             );
         }
+        if let Some((action, step)) = self.found_again(&look) {
+            if matches!(step, Prepared::Execute(_)) {
+                // (It is sent, as after an answer that comes in time.)
+                self.stale_approvals = 0;
+            }
+            return self.dispatch(now, &action, look.pending.source, Ok(step));
+        }
         self.approval_stale(now, &look.pending)
     }
 
@@ -2888,14 +2961,24 @@ impl Session {
     /// tool they approved) shows Jarvis itself or the Home Screen instead: they answered in
     /// Jarvis. Once, as [`Self::act_approved`] does for an approved touch; it is no step, and
     /// neither the model nor the answer decides about it, so it carries nothing of either. Not
-    /// when the owner is somewhere else, and not after a "no".
+    /// when the owner is or was somewhere else since, not after a "no", and not to an app that
+    /// is outside those the skill is confined to.
     fn bring_back(&mut self) -> Option<Out> {
         let asked = self.left_app.take()?;
         let front = self.current.screen.app_bundle_id.trim();
         let left = (is_springboard(front) && self.here != FlowContext::SystemAlert)
             || self.is_agent_app(front);
-        if !left || check_app(&self.config.policy, &asked).is_denied() || self.app_declined(&asked)
-        {
+        let open = Action::OpenApp { app: asked.clone() };
+        let refused = check_app(&self.config.policy, &asked).is_denied()
+            || check_confinement(
+                self.config.skill.as_ref(),
+                &open,
+                &self.current.screen,
+                None,
+            )
+            .is_denied()
+            || self.app_declined(&asked);
+        if !left || refused {
             return None;
         }
         self.state = State::AwaitingReturn;
@@ -2943,12 +3026,12 @@ impl Session {
         let result = prompt::approval_stale(&change, pending.stage == Stage::Return);
         self.not_tried();
         let step = self.tried_step(pending);
-        if self.evidence.came_late(&step, &self.current.screen) {
+        if self.came_late(&step) {
             // Nothing was sent, and nothing was missed: what changed is most likely what the
             // first time did. No failure, but one of the stale approvals that are allowed.
             self.did_not_work(pending, &result);
         } else {
-            self.record_failure(pending, &result);
+            self.record_left_out(pending, &result);
         }
         self.stale_approvals = self.stale_approvals.saturating_add(1);
         if self.stale_approvals >= MAX_STALE_APPROVALS {
@@ -2962,7 +3045,8 @@ impl Session {
     /// approved: (A1) the exact digest of the fresh raw tree **equals** the one taken when
     /// the question was asked (`pending.before_digest`; see [`jarvis_observe::screen_digest`]:
     /// every node's role, texts, identifier, placeholder, states and shown bit; no
-    /// tolerance, so live-updating text voids the approval); (A2) the compact screen's
+    /// tolerance but for letter case, see [`Self::as_asked`], so live-updating text voids
+    /// the approval); (A2) the compact screen's
     /// content is equal, frames only ignored, with the target at the same position
     /// (`jarvis_safety::ApprovalContext::holds_on`); (A3) that element comes from the same
     /// raw node (`pending.before_target_source`), so a twin cannot take its place, and the
@@ -3004,6 +3088,7 @@ impl Session {
             fresh.bound = screen.clone();
             fresh.bound_safe = self.current.safe.clone();
             fresh.before_digest = self.current.digest;
+            fresh.bound_raw = self.current.raw.clone();
             fresh.position = self.current.position;
             fresh.before_target_source = None;
             return Some(fresh);
@@ -3019,6 +3104,11 @@ impl Session {
         {
             return None;
         }
+        // The question quotes the screen, so it may differ where that may, in letter case.
+        let exact = self.current.digest == pending.before_digest;
+        let same_question = |asked: &str, now: &str| {
+            asked == now || (!exact && asked.to_lowercase() == now.to_lowercase())
+        };
         if is_launcher(&screen.app_bundle_id)
             && matches!(
                 launcher_launch(&gate, screen, Some(&self.tree()), &self.apps),
@@ -3056,8 +3146,8 @@ impl Session {
         match decision {
             Decision::Allow if flow_only => {
                 let same = approved.is_some_and(|a| {
-                    a.category == self.flow_category(&gate)
-                        && a.summary == self.risk_summary(&gate, pending.stage, a.category, flow)
+                    let now = self.risk_summary(&gate, pending.stage, a.category, flow);
+                    a.category == self.flow_category(&gate) && same_question(&a.summary, &now)
                 });
                 if !same {
                     return None;
@@ -3072,9 +3162,8 @@ impl Session {
             Decision::Confirm(_) if flow_only => return None,
             Decision::Confirm(request) => {
                 let same = approved.is_some_and(|a| {
-                    a.category == request.category
-                        && a.summary
-                            == self.risk_summary(&gate, pending.stage, request.category, flow)
+                    let now = self.risk_summary(&gate, pending.stage, request.category, flow);
+                    a.category == request.category && same_question(&a.summary, &now)
                 });
                 if !same {
                     return None;
@@ -3118,6 +3207,7 @@ impl Session {
         fresh.bound = screen.clone();
         fresh.bound_safe = self.current.safe.clone();
         fresh.before_digest = self.current.digest;
+        fresh.bound_raw = self.current.raw.clone();
         fresh.position = self.current.position;
         fresh.before_target_source = self.target_source(&gate);
         fresh.exec = Exec::Runner(queue);
@@ -3137,9 +3227,15 @@ impl Session {
     /// step is spent, but nothing of the text is in the field, so it may be chosen (or
     /// replayed) again like a new one.
     fn put_off(&mut self, pending: &Pending, msg: &str) {
+        self.give_back(pending, msg, true);
+    }
+
+    /// What a step that is given back has in common: it may be chosen again like a new one.
+    /// `counts`: it speaks against a `done` if it was a deed.
+    fn give_back(&mut self, pending: &Pending, msg: &str, counts: bool) {
         self.not_tried();
         // A model said "Wi-Fi is off" after the tap that was to switch it off had been refused.
-        if self.shows(pending, true) == Weight::Did {
+        if counts && self.shows(pending, true) == Weight::Did {
             let what = clean(&pending.described, 120);
             self.evidence.not_done(&what, msg, before_it_ran(pending));
         }
@@ -3214,7 +3310,23 @@ impl Session {
             }
             _ => RiskCategory::None,
         };
+        if pending.refuses {
+            // It leaves everything as it was, so it makes up for no decline.
+            return Weight::Moved;
+        }
         weight(&pending.action, &pending.before, expect_change, tool_risk)
+    }
+
+    /// Whether the Home Screen is in front, and not an alert over an app, which is SpringBoard's
+    /// as well.
+    fn at_home(&self) -> bool {
+        is_springboard(&self.current.screen.app_bundle_id) && self.here != FlowContext::SystemAlert
+    }
+
+    /// Whether the screen in front shows what an earlier step like `step` did.
+    fn came_late(&self, step: &Tried) -> bool {
+        self.evidence
+            .came_late(step, &self.current.screen, self.at_home())
     }
 
     /// How `pending` is recognised when it is tried again (`crate::evidence`).
@@ -3237,8 +3349,11 @@ impl Session {
         // Either way it counts towards the failures in a row: a runner that answers every
         // look and no command must end the task.
         self.budget.record_failure();
-        if !changed {
-            let msg = if pending.stage == Stage::Return {
+        let left = self.at_home() && before(pending).app_was_left();
+        if left || !changed {
+            let msg = if left {
+                prompt::RESULT_UNANSWERED_LEFT
+            } else if pending.stage == Stage::Return {
                 prompt::RESULT_RETURN_UNANSWERED
             } else {
                 prompt::RESULT_UNANSWERED
@@ -3308,20 +3423,21 @@ impl Session {
         let ends = |pending: &Pending, next: &ConfirmRequest| {
             pending.flow.is_none() && self.declined.contains(&next.category)
         };
-        let asks = match self.prepare(&action, source) {
-            Ok(Prepared::Execute(_)) => false,
+        // Whether anything is asked first, and whether that is about the step itself.
+        let (asks, deed) = match self.prepare(&action, source) {
+            Ok(Prepared::Execute(_)) => (false, false),
             Ok(Prepared::Confirm(pending, request))
                 if (self.answered_since_look && !ends(&pending, &request))
                     || (pending.flow.is_none()
                         && self.evidence.may_show_late(&self.tried_step(&pending))) =>
             {
-                true
+                (true, !request.flow_only)
             }
             Ok(Prepared::FirstUse { pending, then, .. })
                 if self.answered_since_look
                     && !then.as_ref().is_some_and(|next| ends(&pending, next)) =>
             {
-                true
+                (true, then.is_some_and(|next| !next.flow_only))
             }
             _ => return self.propose(now, action, source),
         };
@@ -3335,6 +3451,7 @@ impl Session {
             action: action.clone(),
             source,
             seen: self.current.clone(),
+            deed,
         };
         match self.look_chosen(
             Chosen::StaleGuard,
@@ -3357,17 +3474,14 @@ impl Session {
     fn plan_too_old(&mut self, now: u64, action: Action, source: Source) -> Out {
         self.stale_plans = self.stale_plans.saturating_add(1);
         let described = describe(&action, &self.current.safe);
-        self.stale_failed(
-            now,
-            action,
-            source,
-            described,
-            prompt::RESULT_PLAN_TOO_OLD.to_owned(),
-        )
+        let leads = self.current.only_leads(&action);
+        let result = prompt::RESULT_PLAN_TOO_OLD.to_owned();
+        self.stale_failed(now, action, source, described, result, leads)
     }
 
     /// An old plan recorded as a failed step (counted, not sent): the stale failures of
     /// this stretch end the task at the failure budget, whatever answers came between.
+    /// `leads`: it only leads somewhere and speaks against no `done` ([`left_out`]).
     fn stale_failed(
         &mut self,
         now: u64,
@@ -3375,11 +3489,14 @@ impl Session {
         source: Source,
         described: String,
         result: String,
+        leads: bool,
     ) -> Out {
         self.budget.record_step(now);
         self.last_action = Some(action.clone());
         self.recorder.step_refused();
-        self.no_use(&action, format!("{described} -> {}", clean(&result, 120)));
+        if !leads {
+            self.no_use(&action, format!("{described} -> {}", clean(&result, 120)));
+        }
         self.history
             .push(described, result, source == Source::Replay);
         self.budget.record_failure();
@@ -3410,9 +3527,9 @@ impl Session {
         let (was, action) = (&basis.seen, &basis.action);
         let risk = classify_from(action, &was.screen, None, was.source);
         let step = tried(action, Stage::Whole, risk, &was.screen);
-        if self.evidence.came_late(&step, &self.current.screen) {
+        if self.came_late(&step) {
             // Said once: the note about the late effect would say the same again.
-            self.evidence.seen(&self.current.screen);
+            self.evidence.seen(&self.current.screen, false);
             return self.screen_changed(now, basis, prompt::CAME_LATE);
         }
         match self.plan_holds(&basis) {
@@ -3494,10 +3611,12 @@ impl Session {
             action,
             source,
             seen,
+            deed,
         } = basis;
         let described = describe(&action, &seen.safe);
+        let leads = !deed && seen.only_leads(&action);
         let result = prompt::screen_changed_failed(why);
-        self.stale_failed(now, action, source, described, result)
+        self.stale_failed(now, action, source, described, result, leads)
     }
 
     /// Layer 2: the runner refused a command because another app was in front
@@ -3514,9 +3633,13 @@ impl Session {
             self.record_failure(pending, prompt::RESULT_RETURN_STALE);
         } else if self.replans < MAX_REPLANS {
             self.replans = self.replans.saturating_add(1);
-            self.set_aside(pending, prompt::RESULT_STALE_NOT_DONE);
+            // (REAL-6: the screen had moved on, so a step that only leads somewhere is no deed
+            // that is missing. After a lock nothing says so: [`Self::put_off`].)
+            self.budget.refund_step();
+            let deed = !self.only_led(pending);
+            self.give_back(pending, prompt::RESULT_STALE_NOT_DONE, deed);
         } else {
-            self.record_failure(
+            self.record_left_out(
                 pending,
                 &prompt::screen_changed_failed("another app came to the front"),
             );
@@ -4105,6 +4228,7 @@ impl Session {
             keys: view.keys,
             source,
             screen: Arc::new(screen),
+            raw: Some(Arc::new(obs.screen)),
             screenshot: obs.screenshot.filter(|_| !at_home),
             seen: true,
             at_ms: 0,
@@ -4176,7 +4300,8 @@ impl Session {
             }
             other => other,
         };
-        let mut notes = self.egress_notes(gate);
+        let foreign = self.foreign(gate);
+        let mut notes = self.egress_notes(gate, &foreign);
         // Sixteenth review: Rule P's note (what the clipboard may hold), then Rule T's.
         if insert_control(gate, &self.current.screen, Some(&tree)).is_some() {
             let place = self.target_place_name(gate);
@@ -4225,8 +4350,7 @@ impl Session {
                     text: text.clone(),
                     submit: true,
                 };
-                let why = jarvis_safety::unreadable_cause(&returned, &self.current.screen);
-                return_question_noted_unreadable(
+                return_question_beside(
                     *field,
                     text,
                     screen,
@@ -4234,19 +4358,25 @@ impl Session {
                     source,
                     Some(&tree),
                     &self.typed_here(),
-                    &notes,
-                    why,
+                    &Beside {
+                        notes: &notes,
+                        unreadable: unreadable_cause(&returned, &self.current.screen),
+                        foreign: &foreign,
+                    },
                 )
             }
-            _ => question_noted_unreadable(
+            _ => question_beside(
                 gate,
                 screen,
                 category,
                 source,
                 Some(&tree),
                 &self.typed_here(),
-                &notes,
-                jarvis_safety::unreadable_cause(gate, &self.current.screen),
+                &Beside {
+                    notes: &notes,
+                    unreadable: unreadable_cause(gate, &self.current.screen),
+                    foreign: &foreign,
+                },
             ),
         }
     }
@@ -4364,7 +4494,8 @@ impl Session {
     /// taken (twenty-fourth review, F3: after a decline — the owner's answer is no reason to
     /// look).
     fn decide_with(&mut self, now: u64, vision: bool) -> Out {
-        if let Some(step) = self.evidence.seen(&self.current.screen) {
+        let home = self.at_home();
+        if let Some(step) = self.evidence.seen(&self.current.screen, home) {
             self.notes.push(prompt::came_late_note(&step));
         }
         if let Some(stop) = self.budget_stop(now) {
@@ -5625,6 +5756,7 @@ impl Session {
             bound: screen.clone(),
             bound_safe: self.current.safe.clone(),
             before_digest: self.current.digest,
+            bound_raw: self.current.raw.clone(),
             position: self.current.position,
             described,
             exec,
@@ -5650,6 +5782,7 @@ impl Session {
                 Decision::Confirm(request) => Some(request.category),
                 Decision::Allow | Decision::Deny(_) => None,
             },
+            refuses: self.refuses_alert(&gate),
             unanswered: false,
             secret: self
                 .sign_in_of(&gate)
@@ -5786,7 +5919,7 @@ impl Session {
                         };
                         first_use_request(app, name.as_deref())
                     }
-                    other => first_use_question(&executed, other, tool),
+                    other => first_use_question(&executed, other, tool, &self.foreign(&gate)),
                 };
                 let request = self.stamped(request, &gate, stage, &pending.exec);
                 return Ok(Prepared::FirstUse {
@@ -5869,6 +6002,14 @@ impl Session {
         if !flow_checked(gate) {
             return Ok(None);
         }
+        // REAL-7: the button of a system alert that only refuses passes nothing on. What was
+        // read could reach whoever asked only through what they get, and they get nothing: it
+        // is as if nobody had answered. So it is not asked about, nor refused after the owner
+        // said no to this flow or to the alert's other button. Every other input into the
+        // alert keeps the rules below.
+        if self.refuses_alert(gate) {
+            return Ok(None);
+        }
         let (mut own, self_source) = self.flow_targets(gate, tool, home);
         if self.replay_exempt(source, &own) {
             return Ok(None);
@@ -5942,6 +6083,19 @@ impl Session {
                 sources: unallowed(t, InputKind::Observe, false),
             }))
             .collect();
+        // REAL-7: an app that is opened, from the home screen or by name, is not asked about
+        // because of a system alert alone. The alert is the launcher's too, and was covered by
+        // the rule above until it became a place of its own (so that a question names it). The
+        // app learns that it was opened, and nothing of what the alert said, as long as nothing
+        // of it can have gone on before ([`Self::passes_an_alert_on`]: another button of it was
+        // pressed, or something was typed since). It stays a source for every input into the
+        // app, the first tap there included: an alert can show a code. With another source the
+        // question comes in any case, and names the alert as well.
+        let opens = launch || matches!(gate, Action::OpenApp { .. });
+        let alert_alone = |d: &Dest| d.sources.iter().all(|c| *c == FlowContext::SystemAlert);
+        if opens && !self.alert_used && per.iter().all(alert_alone) {
+            return Ok(None);
+        }
         let recent = |v: &mut Vec<FlowContext>| {
             v.sort_by(|a, b| {
                 self.confine
@@ -6062,6 +6216,40 @@ impl Session {
             note,
             only,
         }))
+    }
+
+    /// REAL-7: whether `gate` presses the button of a system alert that only refuses. Only by
+    /// the typed tree: runner text can be forged.
+    fn refuses_alert(&self, gate: &Action) -> bool {
+        self.here == FlowContext::SystemAlert
+            && self.current.source == ScreenSource::Typed
+            && refuses_system_alert(gate, &self.current.screen, Some(&self.tree()))
+    }
+
+    /// The button of the system alert in front that only refuses, as it is called.
+    fn refusing_button(&self) -> Option<String> {
+        let mut listed = self.current.safe.elements.iter();
+        let button = listed.find(|e| self.refuses_alert(&Action::Tap { element: e.index }))?;
+        Some(clean(&button.label, 40))
+    }
+
+    /// REAL-7: whether something a system alert said in this task may go on with the step
+    /// `pending`: it presses another button of one than the one that refuses, or it holds
+    /// words of the model's (typed, in a link, for a tool) after one was read.
+    fn passes_an_alert_on(&self, pending: &Pending) -> bool {
+        let words = matches!(
+            pending.gate,
+            Action::Type { .. } | Action::OpenUrl { .. } | Action::CallTool { .. }
+        );
+        let on_it = self.here == FlowContext::SystemAlert
+            && !pending.refuses
+            && InputKind::of(&pending.gate, &self.current.screen) != InputKind::Observe;
+        let was_read = || {
+            self.confine
+                .read_set()
+                .any(|c| *c == FlowContext::SystemAlert)
+        };
+        on_it || (words && was_read())
     }
 
     /// Seventeenth review: where `gate`'s input goes, and whether the destination's own
@@ -6323,6 +6511,7 @@ impl Session {
         if pending.check.is_some() || pending.clear.is_some() {
             self.in_field = None;
         }
+        self.alert_used |= self.passes_an_alert_on(&pending);
         // Sixteenth review (Rule P): Copy or Cut here puts this context on the clipboard; a
         // later Paste names it (and Rule T counts it as a source of the paste).
         // Nineteenth review: the selection may be in any place on the screen (a page's text
@@ -6491,6 +6680,12 @@ impl Session {
                 None => field.is_some(),
             };
         let field_fp = field.map(|e| e.fingerprint).or(check.field);
+        // The field went while keys were left to touch: nothing shows how far the text came,
+        // only that it is not whole.
+        if matches!(check.touching, Touching::Some | Touching::Refused) && !same_field {
+            self.record_failure(&pending, prompt::RESULT_KEYS_LEFT);
+            return self.decide(now);
+        }
         let (kind, found) = match verdict {
             // No answer came and the field does not say what it holds: nothing more is sent.
             // (That the field has the keyboard is the doing of the tap before the text.)
@@ -6621,6 +6816,7 @@ impl Session {
                         .then(|| next_repair(&check, &reading, placeholder.as_deref()))
                         .flatten()?;
                     check.retyped = check.retyped.saturating_add(u32::from(fix.2.is_none()));
+                    check.touching = Touching::Nothing;
                     Some(fix)
                 });
             if let Some((queue, came, keeps)) = fix {
@@ -6816,6 +7012,8 @@ impl Session {
                     retyped: 0,
                     by_keys: false,
                     turned: 0,
+                    touching: Touching::Nothing,
+                    refused: false,
                     came: None,
                     keeps: None,
                     last: None,
@@ -7067,6 +7265,7 @@ impl Session {
         pending.bound = self.current.screen.clone();
         pending.bound_safe = self.current.safe.clone();
         pending.before_digest = self.current.digest;
+        pending.bound_raw = self.current.raw.clone();
         pending.exec = Exec::Runner(VecDeque::from([RunnerCommand::PressKey {
             key: Key::Return,
             expect: None,
@@ -8012,6 +8211,7 @@ fn before(pending: &Pending) -> Before {
     Before {
         screen: pending.bound.clone(),
         holds: pending.sends.as_ref().map(|(field, _)| *field),
+        goes_home: false,
     }
 }
 
@@ -8023,6 +8223,7 @@ fn before_it_ran(pending: &Pending) -> Before {
     Before {
         screen: pending.before.clone(),
         holds: field.map(|e| e.fingerprint),
+        goes_home: matches!(pending.action, Action::PressHome),
     }
 }
 
@@ -8207,7 +8408,9 @@ fn deletes(n: usize) -> VecDeque<RunnerCommand> {
 /// deleted as usual, what is missing is typed key by key. `None` when the keys cannot do it, the
 /// last ones brought nothing, or more is missing than is typed this way.
 ///
-/// The first key goes alone, to see that it does what it should before dozens follow.
+/// The first key goes alone, to see that it does what it should before others follow. They go in
+/// short rows with a look in between ([`by_keys`]), and the runner touches each only while it
+/// lies where it was seen.
 fn next_repair_by_keys(
     check: &mut TypeCheck,
     reading: &str,
@@ -8227,7 +8430,9 @@ fn next_repair_by_keys(
     )?
     else {
         // (Deleting works as it is; only then the rest is typed.)
-        return next_repair(check, reading, placeholder).filter(|fix| fix.2.is_some());
+        let fix = next_repair(check, reading, placeholder).filter(|fix| fix.2.is_some())?;
+        check.touching = Touching::Nothing;
+        return Some(fix);
     };
     let missing = rest.chars().count();
     let came = (
@@ -8235,8 +8440,12 @@ fn next_repair_by_keys(
         Reverse(0),
     );
     let first = !check.by_keys;
-    let further = first || check.turned > 0 || check.came.is_none_or(|last| came > last);
-    if !further || (first && missing > MAX_BY_KEYS) {
+    let further = first || check.came.is_none_or(|last| came > last);
+    check.refused &= !further;
+    // iOS may have changed the keys just before one was refused.
+    let again = check.touching == Touching::Refused && !check.refused;
+    check.refused |= again;
+    if !(further || check.turned > 0 || again) || (first && missing > MAX_BY_KEYS) {
         return None;
     }
     let next: String = rest.chars().take(if first { 1 } else { missing }).collect();
@@ -8247,10 +8456,16 @@ fn next_repair_by_keys(
     if typed == 0 {
         // Other keys are brought up: the text stands where it stood.
         check.turned = check.turned.saturating_add(1);
+        check.touching = Touching::Some;
         return Some((taps, came, Some(reading.to_owned())));
     }
     check.turned = 0;
     check.by_keys = true;
+    check.touching = if typed == missing {
+        Touching::Rest
+    } else {
+        Touching::Some
+    };
     let shows = next
         .chars()
         .take(typed)

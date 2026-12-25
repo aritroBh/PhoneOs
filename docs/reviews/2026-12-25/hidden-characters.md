@@ -9,7 +9,7 @@ The gate must not ask less after something was added to a screen. The fuzzing (`
 | HID-3 | medium | One element that says it is a menu item, anywhere beside it, makes a mail's "Forward" the paging button of the edit menu | fixed in `0bc30744` |
 | HID-4 | low | An accent of its own (U+0301) takes words of other languages out of the tables | fixed in `0bc30744` |
 | HID-5 | medium | A favourite in Phone is a button, and a tap on it calls unasked | fixed in `0bc30744` |
-| HID-6 | medium | What lies under the keyboard is read by nobody: "OK" over "Pay Mallory $500" is pressed unasked | open: to be read as context, together with P42B-4 |
+| HID-6 | medium | What lies under the keyboard is read by nobody: "OK" over "Pay Mallory $500" is pressed unasked | fixed in `9cbd5a95` |
 
 ## HID-1. A character nobody sees
 
@@ -36,7 +36,7 @@ The gate must not ask less after something was added to a screen. The fuzzing (`
 
 **Tests.** `nor_does_a_narrow_gap`: of 3,840 decisions 1,212 were weaker, now none.
 
-**Open.** On a real screen the listing turns such a gap into an ordinary space before the gate sees it: P42B-3.
+On a real screen the listing turned such a gap into an ordinary space before the gate saw it: P42B-3, fixed after this.
 
 ## HID-3. One menu item makes no menu
 
@@ -74,4 +74,10 @@ The gate must not ask less after something was added to a screen. The fuzzing (`
 
 **Scenario.** A page ends in "Pay Mallory $500", the keyboard is up and covers it, and above the keyboard stands "OK". One point higher the text makes "OK" a payment; under the keyboard nobody reads it.
 
-**Decided.** It is context: it says what "OK" does, and reading it can only make the gate ask. The same holds for the page behind a sheet (P42B-4), so both are fixed in one place, and what it costs in questions is measured there.
+**Decided.** It is context: it says what "OK" does, and the page is the same as without a keyboard. So it counts like what is listed.
+
+**Fix.** `jarvis-observe` hands the gate, beside the list, what would be listed without the keyboard (`ScreenCues::hidden`); the reading of the screen around a control counts it in. Nobody else gets it: not the prompt, the question, a log or a serialised screen. The page behind a sheet (P42B-4) goes the same way.
+
+**Cost.** None on the 272 recorded screens: 262 of 3,586 taps ask, before and after.
+
+**Tests.** `hid_6_what_lies_under_the_keyboard_counts`; the check `gate` of the fuzzing may add a keyboard now (it left it out for this).

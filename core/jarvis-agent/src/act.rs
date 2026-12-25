@@ -137,9 +137,9 @@ impl TypedState {
     /// the app in front (`front`) **when it is sent**, before anything verifies it: whatever
     /// happens next — the text checks out, differs and survives the one retry, Return is
     /// held, the runner fails or reports a lock, the step is cancelled — the text may be in
-    /// the app. Every `TypeText` reaches the runner through here: the model's `type`, the
-    /// corrective retry, skill and learned-flow steps. Any command but a wait also arms the
-    /// observation trigger ([`Self::observed`]).
+    /// the app. Every `TypeText`, and every key that is touched instead of one, reaches the
+    /// runner through here: the model's `type`, the corrective retry, skill and learned-flow
+    /// steps. Any command but a wait also arms the observation trigger ([`Self::observed`]).
     pub(crate) fn emit(
         &mut self,
         cmd: RunnerCommand,
@@ -149,7 +149,10 @@ impl TypedState {
         if !matches!(cmd, RunnerCommand::Wait { .. }) {
             self.acted = true;
         }
-        if matches!(cmd, RunnerCommand::TypeText { .. }) {
+        if matches!(
+            cmd,
+            RunnerCommand::TypeText { .. } | RunnerCommand::TouchKey { .. }
+        ) {
             self.typed_sent(pending, front);
         }
         let expect = expectation(&cmd, front);
@@ -281,6 +284,7 @@ fn expectation(cmd: &RunnerCommand, front: &str) -> Option<Expect> {
         RunnerCommand::Tap { .. }
         | RunnerCommand::LongPress { .. }
         | RunnerCommand::Swipe { .. }
+        | RunnerCommand::TouchKey { .. }
         | RunnerCommand::TypeText { .. } => true,
         RunnerCommand::LaunchApp { .. }
         | RunnerCommand::OpenUrl { .. }

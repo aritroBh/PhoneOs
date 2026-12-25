@@ -120,6 +120,10 @@ pub(super) const TABLE: Language = Language {
              隐私政策",
         ),
         (
+            Refuses,
+            "取消|不允许|以后|以后再说|稍后|稍后再说|暂不|现在不用",
+        ),
+        (
             SecretField,
             "密码|验证码|安全码|口令|卡号|有效期|恢复密钥|动态码|校验码",
         ),

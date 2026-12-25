@@ -391,6 +391,8 @@ fn typed_check() -> TypeCheck {
         retyped: 0,
         by_keys: false,
         turned: 0,
+        touching: Touching::Nothing,
+        refused: false,
         came: None,
         keeps: None,
         last: None,
@@ -424,6 +426,94 @@ fn a_failed_piece_says_that_the_first_ones_are_there() {
     assert!(failed(0, &text, 0), "the second piece");
     assert!(!failed(0, "hello", 0), "the only piece");
     assert!(!failed(0, &text, 1), "a repair: what is there was read");
+}
+
+/// A key that is not where it was is looked for once more, because iOS changes the keys by
+/// itself. The second time at the same place ends it, and so does a key that types nothing.
+#[test]
+fn a_refused_key_is_looked_for_once_more() {
+    use jarvis_observe::KeyCap;
+    let keys: Vec<TypingKey> = "helo"
+        .chars()
+        .map(|c| TypingKey {
+            cap: KeyCap::Char(c),
+            name: c.to_string(),
+            frame: jarvis_proto::Rect::new(0.0, 700.0, 40.0, 50.0),
+        })
+        .collect();
+    let mut check = TypeCheck {
+        by_keys: true,
+        came: Some((1, Reverse(0))),
+        ..typed_check()
+    };
+    // How many keys go out when the field shows `reading`, after the last ones were `refused`
+    // or not.
+    let mut touches = |reading: &str, refused: bool| {
+        if refused {
+            check.touching = Touching::Refused;
+        }
+        let (queue, came, _) = next_repair_by_keys(&mut check, reading, None, &keys)?;
+        check.came = Some(came);
+        Some(queue.len())
+    };
+    assert_eq!(touches("he", false), Some(3));
+    assert_eq!(touches("he", true), Some(3), "once more");
+    assert_eq!(touches("hel", true), Some(2), "the next one: once more too");
+    assert_eq!(touches("hel", true), None);
+    assert_eq!(touches("hell", false), Some(1));
+    assert_eq!(
+        touches("hell", false),
+        None,
+        "it was touched and typed nothing"
+    );
+}
+
+/// A refused key leads to a look at the field, whatever the reason. When the field is gone the
+/// model is told that the text is not whole; after the last key it may well be.
+#[test]
+fn a_field_that_goes_before_the_last_key_was_not_filled() {
+    let mut s = field_with("he");
+    let step = |s: &Session, touching: Touching| Pending {
+        check: Some(TypeCheck {
+            field: Some(fingerprint(s, 1)),
+            by_keys: true,
+            touching,
+            ..typed_check()
+        }),
+        ..typing((*s.current.screen).clone(), Some(1), "hello")
+    };
+    for refusal in [RunnerResult::key_gone(), RunnerResult::err("no")] {
+        let mut s = s.clone();
+        let sent = Box::new(step(&s, Touching::Rest));
+        let out = s.on_act(
+            0,
+            VecDeque::new(),
+            sent,
+            false,
+            Event::ActResult(refusal),
+            "x",
+        );
+        assert_eq!(out.into_effect().name(), "observe");
+        let State::AwaitingObservation { purpose } = &s.state else {
+            panic!("{:?}", s.state)
+        };
+        let ObservePurpose::Verify(step) = purpose else {
+            panic!("{purpose:?}")
+        };
+        let touching = step.check.as_ref().map(|c| c.touching);
+        assert_eq!(touching, Some(Touching::Refused));
+    }
+    let steps = [Touching::Refused, Touching::Some, Touching::Rest].map(|t| step(&s, t));
+    see(&mut s, page(SHOP, vec![button("Welcome", 0)]));
+    let told_after = steps.map(|step| {
+        let mut s = s.clone();
+        let check = step.check.clone().unwrap();
+        s.verify_typing(0, step, check);
+        told(&s).0
+    });
+    assert_eq!(told_after[0], prompt::RESULT_KEYS_LEFT);
+    assert_eq!(told_after[1], prompt::RESULT_KEYS_LEFT);
+    assert_ne!(told_after[2], prompt::RESULT_KEYS_LEFT);
 }
 
 /// The page listed the field under another number after the tap: the step follows it when it

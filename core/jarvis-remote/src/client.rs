@@ -32,7 +32,9 @@ use crate::crypto::{
     CONFIRM_LEN, MAC_LEN, NONCE_LEN, PUBLIC_LEN,
 };
 use crate::error::{ClientError, MessageError, PersistError};
-use crate::hub::{MAX_CATALOG_ENTRIES, MAX_ID_CHARS, MAX_SCREEN_TEXT_CHARS, MAX_SUMMARY_CHARS};
+use crate::hub::{
+    MAX_ANSWER_CHARS, MAX_CATALOG_ENTRIES, MAX_ID_CHARS, MAX_SCREEN_TEXT_CHARS, MAX_SUMMARY_CHARS,
+};
 use crate::message::{CatalogEntry, ClientMessage, ServerMessage};
 use crate::pairing::parse_code;
 use crate::permissions::remotely_approvable;
@@ -655,7 +657,7 @@ fn sanitize(msg: ServerMessage) -> ServerMessage {
         },
         ServerMessage::Finished { status, summary } => ServerMessage::Finished {
             status,
-            summary: clean_text(&summary, MAX_SUMMARY_CHARS, false),
+            summary: clean_text(&summary, MAX_ANSWER_CHARS, false),
         },
         ServerMessage::Skills { skills, workflows } => ServerMessage::Skills {
             skills: clean_entries(skills),

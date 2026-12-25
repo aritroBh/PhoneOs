@@ -185,6 +185,10 @@ pub(super) const TABLE: Language = Language {
              căutare|căutați|acasă|termeni|politica de confidențialitate",
         ),
         (
+            Refuses,
+            "anulează|anulați|nu permite|nu permiteți|nu acum|mai târziu|închide|închideți",
+        ),
+        (
             SecretField,
             "parolă|parola|cod de acces|codul de acces|cod de verificare|codul de verificare|\
              cod de securitate|codul de securitate|cod de confirmare|cod unic|număr card|\

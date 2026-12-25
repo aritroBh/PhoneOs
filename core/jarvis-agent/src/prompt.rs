@@ -540,6 +540,9 @@ pub(crate) fn typing_failed(
 /// became of it (`crate::evidence`).
 pub(crate) const RESULT_UNANSWERED: &str =
     "interrupted: no answer from the phone's runner, and the screen shows no change; it may or may not have happened, check the screen (wait, or look elsewhere) before you do it again";
+/// The same when the Home Screen is in front now, where no step in an app leads.
+pub(crate) const RESULT_UNANSWERED_LEFT: &str =
+    "interrupted: no answer from the phone's runner, and the app is not in front any more; it may or may not have happened, open the app again and check before you do it again";
 /// The same for Return after the typing.
 pub(crate) const RESULT_RETURN_UNANSWERED: &str =
     "interrupted: the text is typed in the field, but no answer from the phone's runner when Return was pressed, and the screen shows no change; it may or may not have happened, check the screen. Do not type the text again";
@@ -598,8 +601,11 @@ pub(crate) fn tried_note(typing: bool, why: Silence) -> QuestionRow {
             Silence::Unseen => {
                 ". This may already have happened: Jarvis did it once, and the screen did not change"
             }
-            Silence::Runner | Silence::Tool | Silence::Lock => {
+            Silence::Runner | Silence::Tool => {
                 ". This may already have happened: the phone did not answer the first try"
+            }
+            Silence::Lock => {
+                ". This may already have happened: the phone locked before the result of the first try could be seen"
             }
         }
         .to_owned(),
@@ -681,6 +687,13 @@ pub(crate) const RESULT_OWN_APP: &str =
 /// this place.
 pub(crate) const RESULT_FLOW_DECLINED: &str =
     "not done: the owner did not allow what you read elsewhere in this task to reach this place. Do not act here again; use fail or ask the owner";
+/// REAL-7: the owner declined another button of an alert of the system. The alert stays up, and
+/// `refuse`, its button that only refuses, is pressed without a question.
+pub(crate) fn alert_declined(refuse: &str) -> String {
+    format!(
+        "not done: the owner declined. You may tap \"{refuse}\" to close the alert (nobody is asked about that) and go on without it. Do not get it another way; or use fail"
+    )
+}
 /// Review pass 41: an input whose flow question cannot name every place it covers is not asked.
 pub(crate) const RESULT_FLOW_UNNAMED: &str =
     "not done: one question to the owner cannot name every place what you read could reach from here. Do not act here again; use another app or fail";
@@ -794,6 +807,9 @@ pub(crate) const RESULT_STALE_NOT_DONE: &str =
 /// app came to the front while it ran.
 pub(crate) const RESULT_STALE_PART: &str =
     "failed: another app came to the front while this ran; only part of it was done, check the screen";
+/// The field went away while its text was typed key by key ([`crate::state::Touching`]).
+pub(crate) const RESULT_KEYS_LEFT: &str =
+    "failed: the field went away before the whole text was typed; only the first part of it was, check the screen";
 /// The runner refused the action because a notification lies over the app and does not go away
 /// (`RunnerFailure::BannerStays`). Nothing on the phone goes on before the owner has swiped it
 /// away, and the owner is told by the shell.

@@ -176,8 +176,11 @@ pub const MAX_SKILL_ARG_VALUE_CHARS: usize = 2_000;
 pub const MAX_SKILL_ARGS_TOTAL_CHARS: usize = 4_000;
 /// Longest screen text forwarded in one progress event, in characters.
 pub const MAX_SCREEN_TEXT_CHARS: usize = 4_000;
-/// Longest forwarded summary, in characters.
+/// Longest forwarded question or step, in characters.
 pub const MAX_SUMMARY_CHARS: usize = 500;
+/// Longest forwarded answer of a task, in characters: as long as a session's own
+/// (`jarvis_agent`), so a device shows what the phone shows.
+pub const MAX_ANSWER_CHARS: usize = 2_000;
 /// Most catalog entries kept per list.
 pub const MAX_CATALOG_ENTRIES: usize = 64;
 /// Longest description in the catalog (of an entry, or of a value it asks for), in characters.
@@ -817,7 +820,7 @@ pub struct RemoteHub {
     running: Option<Running>,
     pending: Option<Pending>,
     /// How the last task of a device ended, until the device has heard it (see
-    /// [`OwnEnd`]). In memory only: at most one short text per paired device.
+    /// [`OwnEnd`]). In memory only: at most one answer per paired device.
     own_ends: BTreeMap<DeviceId, OwnEnd>,
     /// Seventeenth review: the coarse state last sent to devices without the screen-text
     /// permission (`Some(waiting_for_unlock)`), so they hear only when it changes.
@@ -1705,7 +1708,7 @@ impl RemoteHub {
                 .max_by_key(|(_, c)| c.last_rx_ms)
                 .map(|(id, _)| (*id, self.last_now_ms));
             let outcome = Outcome {
-                summary: redact_text(&outcome.summary, MAX_SUMMARY_CHARS),
+                summary: redact_text(&outcome.summary, MAX_ANSWER_CHARS),
                 ..outcome.clone()
             };
             self.own_ends.insert(
@@ -3522,7 +3525,7 @@ fn finished_message(
         status: outcome.status,
         summary: match fixed {
             Some(words) => words.to_owned(),
-            None if perms.see_screen_text => redact_text(&outcome.summary, MAX_SUMMARY_CHARS),
+            None if perms.see_screen_text => redact_text(&outcome.summary, MAX_ANSWER_CHARS),
             None => generic_finish(outcome.status).to_owned(),
         },
     }

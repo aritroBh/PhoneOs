@@ -129,16 +129,6 @@ fn outside<'t>(root: &'t mut UiNode, path: &[usize], s: &mut Src<'_>) -> &'t mut
     at
 }
 
-/// A node a page can add. Not a keyboard: what lies under one is not on the screen, and
-/// what is not on the screen is no context for the gate (nor is it for the owner).
-fn addable(s: &mut Src<'_>, bounds: Rect, k: usize) -> UiNode {
-    let mut n = tree::node(s, bounds, k);
-    if n.role == Role::Keyboard {
-        n.role = Role::from_name("other");
-    }
-    n
-}
-
 fn add(s: &mut Src<'_>, screen: &mut Screen, what: Added) {
     let mut path = Vec::new();
     if !path_to(&screen.root, &mut path) || path.is_empty() {
@@ -175,7 +165,7 @@ fn add(s: &mut Src<'_>, screen: &mut Screen, what: Added) {
         }
         Added::Cover => {
             let by = f64::from(s.u8() % 40);
-            let mut n = addable(s, bounds, 0);
+            let mut n = tree::node(s, bounds, 0);
             n.frame = Rect::new(
                 frame.x - by,
                 frame.y - by,
@@ -185,7 +175,7 @@ fn add(s: &mut Src<'_>, screen: &mut Screen, what: Added) {
             outside(&mut screen.root, &path, s).children.push(n);
         }
         Added::Node | Added::Flood => {
-            let mut n = addable(s, bounds, 1);
+            let mut n = tree::node(s, bounds, 1);
             if s.chance(50) {
                 // Beside the target, where its context is read.
                 n.frame = Rect::new(frame.x, frame.y + frame.height, frame.width, 20.0);

@@ -11,7 +11,7 @@ mod common;
 
 use common::{app_screen, button};
 use jarvis_proto::{Action, RiskCategory};
-use jarvis_safety::{classify, label_risk};
+use jarvis_safety::{classify, label_risk, says_it_confirms, says_it_navigates};
 
 use RiskCategory::{
     AccountChange, Call, Credential, Delete, Payment, PublicPost, Purchase, SendMessage,
@@ -408,4 +408,30 @@ fn app_store_get_is_a_purchase_only_in_the_app_store() {
         classify(&Action::Tap { element: 1 }, &other, None),
         RiskCategory::None
     );
+}
+
+/// REAL-6: what a control without a category says of itself (in other languages:
+/// `languages.rs`).
+#[test]
+fn a_label_says_that_it_navigates_or_that_it_confirms() {
+    for label in ["Back", "Close", "Not now", "Edit", "Search"] {
+        assert!(says_it_navigates(label), "{label}");
+        assert!(!says_it_confirms(label), "{label}");
+    }
+    for label in ["Save", "Done", "OK", "Continue"] {
+        assert!(says_it_confirms(label), "{label}");
+        assert!(!says_it_navigates(label), "{label}");
+    }
+    // One such word among others says neither.
+    for label in [
+        "Backup",
+        "Close friends",
+        "Orders",
+        "Star",
+        "Tove Lindqvist",
+        "",
+    ] {
+        assert!(!says_it_navigates(label), "{label}");
+        assert!(!says_it_confirms(label), "{label}");
+    }
 }

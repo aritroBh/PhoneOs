@@ -141,6 +141,10 @@ pub(super) const TABLE: Language = Language {
              gizlilik politikası",
         ),
         (
+            Refuses,
+            "vazgeç|iptal|izin verme|şimdi değil|daha sonra|sonra",
+        ),
+        (
             SecretField,
             "parola|şifre|doğrulama kodu|güvenlik kodu|onay kodu|tek kullanımlık kod|\
              kart numarası|son kullanma tarihi|kurtarma anahtarı|pin kodu",

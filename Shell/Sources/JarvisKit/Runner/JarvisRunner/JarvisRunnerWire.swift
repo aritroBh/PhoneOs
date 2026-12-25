@@ -157,6 +157,7 @@ extension RunnerWireRequest {
             case .launchApp: "launch_app"
             case .openUrl: "open_url"
             case .wait: "wait"
+            case .touchKey: "touch_key"
             }
         case .lockState, .stayAwake: "lock state"
         case .viewerScreenshot: "screenshot"

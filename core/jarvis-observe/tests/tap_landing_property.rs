@@ -33,6 +33,12 @@
 //!   scrollable ancestor at least half the screen high, not in a web view; no modal
 //!   ancestor): T floats over it.
 //!
+//! Review pass 42 (P42B-1, P42B-16): a row without a label that shows something covers what
+//! comes before it in the tree. T is any listed element now. iOS gives a text, a picture or a
+//! group that is no part of a row no touches: under a point for one lies no row at all, and of
+//! the second exception only a text field, which a tap merely focuses. The same where T sticks
+//! out of a view that holds it, for which there is no second exception.
+//!
 //! Tenth review: the generator adds overlays taller than 320 pt, nested scrollers (rows
 //! holding a carousel or an inner list, some page-sized), landscape and iPad-sized screens,
 //! bar children reaching outside their bar, and a same-window overlay holding a page-sized
@@ -595,11 +601,14 @@ fn name(role: &Role) -> String {
     }
 }
 
+fn says_something(n: &UiNode) -> bool {
+    n.label.as_deref().is_some_and(|l| !l.trim().is_empty())
+        || (!n.secure && n.value.as_deref().is_some_and(|v| !v.trim().is_empty()))
+}
+
 fn takes_taps(n: &UiNode) -> bool {
-    let has_text = n.label.as_deref().is_some_and(|l| !l.trim().is_empty())
-        || (!n.secure && n.value.as_deref().is_some_and(|v| !v.trim().is_empty()));
     match &n.role {
-        Role::Cell => has_text,
+        Role::Cell => says_something(n),
         Role::Button
         | Role::Link
         | Role::Switch
@@ -924,6 +933,44 @@ fn floats_over(w: &World<'_>, t: usize, n: usize) -> bool {
     !anc.iter().any(|&a| modal(role(a))) && anc.iter().any(|&a| page(a) && w.flat[a].end <= t)
 }
 
+/// Whether raw node `i` is a row without a label that shows something: it covers what comes
+/// before it in the tree (P42B-1).
+fn bare_row(w: &World<'_>, i: usize) -> bool {
+    let shows = |k: usize| {
+        let n = w.flat[k].node;
+        w.drawn[k]
+            && clip(n.frame).is_some()
+            && (n.role == Role::Image || takes_taps(n) || says_something(n))
+    };
+    let node = w.flat[i].node;
+    node.role == Role::Cell && !takes_taps(node) && (i + 1..w.flat[i].end).any(shows)
+}
+
+/// Whether iOS gives raw node `t` the touches on it, or to the row it is part of: not a text, a
+/// picture or a group elsewhere (P42B-16).
+fn receives(w: &World<'_>, t: usize) -> bool {
+    let keeps = |i: &usize| {
+        let n = w.flat[*i].node;
+        w.drawn[*i]
+            && part_shown(w, *i).is_some()
+            && (n.role == Role::Cell || takes_taps(n) || scroller(&n.role))
+    };
+    std::iter::once(t)
+        .chain(ancestors(&w.flat, t))
+        .find(keeps)
+        .is_some_and(|i| i == t || w.flat[i].node.role == Role::Cell)
+}
+
+/// Whether a target with listed frame `tf` lies in every view around raw node `t`: where it
+/// sticks out of one it gets no touches (P42B-16).
+fn inside_its_views(w: &World<'_>, t: usize, tf: Rect) -> bool {
+    let around = ancestors(&w.flat, t).into_iter();
+    around
+        .filter(|a| w.drawn[*a])
+        .filter_map(|a| part_shown(w, a))
+        .all(|view| holds(&view, &tf))
+}
+
 /// Whether `n` lies under the target's bar `home` with the page it belongs to.
 fn under_the_bar(w: &World<'_>, n: usize, home: Option<(usize, Rect, bool)>) -> bool {
     home.is_some_and(|b| !scrolled_under(w, n, b).is_empty() || behind_the_page(w, n, b))
@@ -964,6 +1011,8 @@ fn violation(
         return Some(format!("{p:?} is lost to the floating bar #{bi} below it"));
     }
     let tnode = w.flat[t].node;
+    let receives = receives(w, t);
+    let held = inside_its_views(w, t, tf);
     for (i, fl) in w.flat.iter().enumerate() {
         if i == t || !w.drawn[i] || inside(&w.flat, t, i) {
             continue;
@@ -983,9 +1032,18 @@ fn violation(
         }
         let mut excused = under_the_bar(w, i, home);
         *behind += usize::from(excused && n.label.as_deref() == Some("Backdrop"));
-        if !excused && !inside(&w.flat, i, t) && floats_over(w, t, i) {
+        let field = matches!(
+            n.role,
+            Role::TextField | Role::SecureTextField | Role::TextView | Role::SearchField
+        );
+        if !excused && (receives || field) && held && !inside(&w.flat, i, t) && floats_over(w, t, i)
+        {
             *floats += usize::from(takes_taps(n));
             excused = true;
+        }
+        let later = i >= w.flat[t].end;
+        if bare_row(w, i) && (later || !receives) && !excused {
+            return Some(format!("{p:?} is on the row #{i} {:?}", n.frame));
         }
         if takes_taps(n) {
             if inside(&w.flat, i, t) {
@@ -1021,10 +1079,7 @@ fn violation(
             }
             continue;
         }
-        let labelled = n.label.as_deref().is_some_and(|l| !l.trim().is_empty())
-            || (!n.secure && n.value.as_deref().is_some_and(|v| !v.trim().is_empty()));
-        let later = i >= w.flat[t].end;
-        if labelled && later && !container(&n.role) && !excused {
+        if says_something(n) && later && !container(&n.role) && !excused {
             return Some(format!(
                 "{p:?} is on labelled content #{i} {:?} {:?} drawn later",
                 n.role, n.label
@@ -1055,6 +1110,8 @@ fn spot(
 #[derive(Default)]
 struct Tally {
     controls: usize,
+    /// Rows without a label, texts, pictures and groups (P42B-1, P42B-16).
+    others: usize,
     points: usize,
     refused: usize,
     in_bars: usize,
@@ -1095,10 +1152,9 @@ fn check(seed: u64, tally: &mut Tally) {
     }
     for e in &view.screen.elements {
         let t = view.sources[(e.index - 1) as usize] as usize;
-        if !takes_taps(w.flat[t].node) {
-            continue;
-        }
-        tally.controls += 1;
+        let control = takes_taps(w.flat[t].node);
+        tally.controls += usize::from(control);
+        tally.others += usize::from(!control);
         match spot(e, &view.screen, &tree) {
             Ok(p) => {
                 tally.points += 1;
@@ -1177,14 +1233,16 @@ fn every_tap_point_lands_on_its_control_alone() {
         }
     }
     println!(
-        "{screens} screens ({} landscape or iPad): {} controls, {} points ({} inside their \
-         bar, {} of them iOS 27's floating ones; {} moved up, clear of such a bar), {} refused; \
+        "{screens} screens ({} landscape or iPad): {} controls and {} other elements, {} points \
+         ({} inside their bar, {} of them iOS 27's floating ones; {} moved up, clear of such a \
+         bar), {} refused; \
          {} times something as large as the page lay behind it under a bar's control; {} \
          controls of a page lay under a point of what floats over it; {} \
          controls were out of view, {} cut at the edge of their list; {} rows with a button \
          were tapped beside it, {} of them not in the middle",
         tally.other_sizes,
         tally.controls,
+        tally.others,
         tally.points,
         tally.in_bars,
         tally.in_floating,
@@ -1199,7 +1257,7 @@ fn every_tap_point_lands_on_its_control_alone() {
     );
     assert!(tally.points > tally.refused && tally.in_bars > 0 && tally.refused > 0);
     assert!(tally.other_sizes > 0 && tally.behind > 0 && tally.in_floating > 0);
-    assert!(tally.kept_clear > 0 && tally.floats > 0);
+    assert!(tally.kept_clear > 0 && tally.floats > 0 && tally.others > 0);
     assert!(tally.out_of_view > 0 && tally.cut > 0);
     assert!(tally.rows > tally.rows_beside && tally.rows_beside > 0);
 }

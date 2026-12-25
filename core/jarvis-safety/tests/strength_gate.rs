@@ -21,7 +21,7 @@ use jarvis_safety::gestures::{
 };
 use jarvis_safety::{
     app_level, approval_context, check_app, denied_app_names, first_use_question, gate_on,
-    gate_owned, search_names_denied_app, touches_screen, Budget, FirstUse, Gate,
+    gate_owned, search_names_denied_app, touches_screen, Budget, FirstUse, Foreign, Gate,
 };
 
 fn tap(element: u32) -> Action {
@@ -70,6 +70,68 @@ fn an_approval_ends_when_any_one_thing_changes() {
     ] {
         assert!(!yes.holds_on(&tap(3), now), "{what}");
         assert!(!yes.differences(&tap(3), now).is_empty(), "{what}");
+    }
+}
+
+/// REAL-5: the same words in other letters are the same words, but for the control's own and
+/// for what a text field holds; and nothing else may differ along with them.
+#[test]
+fn letter_case_ends_an_approval_in_the_controls_own_words_and_in_fields_only() {
+    let mut asked_on = checkout();
+    asked_on.elements[0].value = Some("Paid Later".into());
+    asked_on.elements[1].value = Some("Summer20".into());
+    asked_on.elements[1].placeholder = Some("Code".into());
+    let yes = approval_context(&tap(3), &asked_on);
+    let now = |change: &dyn Fn(&mut CompactScreen)| {
+        let mut s = asked_on.clone();
+        change(&mut s);
+        s
+    };
+    let small = now(&|s| {
+        s.elements[0].label = "total $20.00".into();
+        s.elements[0].value = Some("paid later".into());
+        s.elements[1].label = "COUPON".into();
+        s.elements[1].placeholder = Some("code".into());
+    });
+    assert!(yes.holds_in_any_case(&tap(3), &asked_on));
+    assert!(yes.holds_in_any_case(&tap(3), &small));
+    // The exact check still sees it, and it is not named as what changed.
+    assert!(!yes.holds_on(&tap(3), &small));
+    assert_eq!(yes.change_note(&tap(3), &small), None);
+    // Nor is it when something else did change.
+    let mut paid = small.clone();
+    paid.elements[1].value = Some("Summer50".into());
+    assert_eq!(
+        yes.change_note(&tap(3), &paid).as_deref(),
+        yes.change_note(&tap(3), &now(&|s| s.elements[1] = paid.elements[1].clone()))
+            .as_deref()
+    );
+    for (what, now) in [
+        (
+            "its own words",
+            now(&|s| s.elements[2].label = "NEXT".into()),
+        ),
+        (
+            "what a field holds",
+            now(&|s| s.elements[1].value = Some("SUMMER20".into())),
+        ),
+        (
+            "another amount",
+            now(&|s| s.elements[0].label = "total $21.00".into()),
+        ),
+        ("another state", now(&|s| s.elements[0].selected = true)),
+        (
+            "another app",
+            now(&|s| s.app_bundle_id = "com.other.shop".into()),
+        ),
+        (
+            "another Return key",
+            now(&|s| s.cues.return_key = Some("send".into())),
+        ),
+        ("one line less", now(&|s| s.elements.truncate(2))),
+        ("one line more", now(&|s| s.elements.push(label(4, "Sale")))),
+    ] {
+        assert!(!yes.holds_in_any_case(&tap(3), &now), "{what}");
     }
 }
 
@@ -418,7 +480,8 @@ fn an_unreadable_link_is_shown_before_it_is_opened() {
     let open = Action::OpenUrl {
         url: "https://printer/setup".into(),
     };
-    let asked = first_use_question(&open, &FirstUse::UnreadableSite, None).summary;
+    let asked =
+        first_use_question(&open, &FirstUse::UnreadableSite, None, &Foreign::default()).summary;
     assert_eq!(
         asked,
         "Let Jarvis open \"https://printer/setup\"? It cannot read which site this is."
