@@ -121,6 +121,14 @@ public final class TaskLedger: Sendable {
         }
     }
 
+    /// Entries about something that never ran, oldest first.
+    func add(_ entries: [TaskRecord]) {
+        state.withLock { s in
+            s.unsaved += entries
+            flush(&s)
+        }
+    }
+
     /// Tries once more to save what could not be saved (`problem`); nothing to do otherwise. The
     /// app calls it every few seconds: Jarvis may be ended before Activity is opened or another
     /// task ends, and the next launch would tell of a finished task as cut off. It writes a whole
@@ -250,5 +258,14 @@ extension TaskRecord {
         TaskRecord(id: runId, task: name, status: .interrupted, summary: unfinishedSummary, steps: 0, modelCalls: 0,
                    durationMs: 0, finishedAt: date, isWorkflow: true, workflowRunId: runId, workflowName: name,
                    sessionIds: [], requestedBy: origin.remoteDeviceName, closedWhileRunning: true)
+    }
+
+    /// The entry for scheduled times of a workflow that passed without a run. Its id names the
+    /// first of them: when the next one is missed too, the entry is replaced, not added to.
+    static func missed(_ run: MissedRun, workflow id: String, name: String, at date: Date) -> TaskRecord {
+        let entry = "missed-\(id)-\(run.first)"
+        return TaskRecord(id: entry, task: name, status: .interrupted, summary: run.sentence(), steps: 0, modelCalls: 0,
+                          durationMs: 0, finishedAt: date, isWorkflow: true, workflowRunId: entry, workflowName: name,
+                          sessionIds: [], didNotRun: true)
     }
 }
