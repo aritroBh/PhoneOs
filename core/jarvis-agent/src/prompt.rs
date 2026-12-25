@@ -1129,6 +1129,18 @@ fn closing_with(task: Option<String>, last: Option<&Entry>) -> String {
         "{first}{CHECK} {it} is finished, use done;{fail} otherwise choose the next action.\nYour JSON reply:"
     )
 }
+/// To a step that would set the switch `label` back, which step `step` of this run turned `on`.
+pub(crate) fn own_work(label: &str, on: bool, step: usize) -> String {
+    let state = if on { "on" } else { "off" };
+    let switch = match clean(label, 40) {
+        l if l.is_empty() => "this switch".to_owned(),
+        l => format!("\"{l}\""),
+    };
+    format!(
+        "not done: you turned {switch} {state} in step {step}. If that is what the task wants, use done."
+    )
+}
+
 /// How the question whether the task is done begins (see [`closing`]).
 const CHECK: &str = "If the last step or the screen shows";
 
@@ -1158,8 +1170,14 @@ pub(crate) fn step_line(
 ) -> String {
     let tag = if step.replayed { " (saved)" } else { "" };
     let mut outcome = step.outcome(changes);
-    if newest && step.unsent {
-        outcome.push_str(TYPED_NOT_SENT);
+    if newest {
+        if step.unsent {
+            outcome.push_str(TYPED_NOT_SENT);
+        }
+        if let Some(waits) = &step.form_waits {
+            outcome.push_str("; ");
+            outcome.push_str(waits);
+        }
     }
     if numbered {
         return format!("{number}. {}{tag} -> {outcome}\n", step.action);
@@ -1553,6 +1571,7 @@ mod differential {
                     result: random_text(&mut r),
                     change: r.chance(30).then(|| random_text(&mut r)),
                     own_change: r.chance(10).then(|| random_text(&mut r)),
+                    form_waits: r.chance(10).then(|| random_text(&mut r)),
                     remark: if r.chance(10) {
                         random_text(&mut r)
                     } else {

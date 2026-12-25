@@ -5,7 +5,7 @@
 //! sanitised, tool output and user answers are sanitised.
 
 use jarvis_proto::{Action, CompactScreen};
-use jarvis_safety::{redact, sanitize_screen_text_with_limit};
+use jarvis_safety::{redact_lines, sanitize_screen_text_with_limit};
 
 /// Characters of a label or text quoted in a history line.
 const QUOTE_CHARS: usize = 32;
@@ -32,6 +32,8 @@ pub(crate) struct Entry {
     pub remark: String,
     /// It typed a text that waits to be sent or submitted (told while it is the newest step).
     pub unsent: bool,
+    /// What the form it typed into still waits for (`crate::greyed`; told as long).
+    pub form_waits: Option<String>,
     /// The step came from a learned flow, not the model.
     pub replayed: bool,
 }
@@ -78,6 +80,7 @@ impl History {
             own_change: None,
             remark: String::new(),
             unsent: false,
+            form_waits: None,
             replayed,
         });
     }
@@ -94,10 +97,11 @@ impl History {
         }
     }
 
-    /// Marks the newest step ([`Entry::unsent`]).
-    pub(crate) fn mark_unsent(&mut self, unsent: bool) {
+    /// Marks the newest step ([`Entry::unsent`], [`Entry::form_waits`]).
+    pub(crate) fn mark_unsent(&mut self, unsent: bool, form_waits: Option<String>) {
         if let Some(step) = self.entries.last_mut() {
             step.unsent = unsent;
+            step.form_waits = form_waits;
         }
     }
 
@@ -120,7 +124,7 @@ impl History {
 
 /// Prompt-safe short text: redacted, sanitised, quotes turned into `'`, capped.
 pub(crate) fn clean(text: &str, max_chars: usize) -> String {
-    sanitize_screen_text_with_limit(&redact(text), max_chars).replace('"', "'")
+    sanitize_screen_text_with_limit(&redact_lines(text), max_chars).replace('"', "'")
 }
 
 fn quoted(text: &str) -> String {

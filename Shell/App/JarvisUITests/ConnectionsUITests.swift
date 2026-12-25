@@ -87,6 +87,26 @@ final class ConnectionsUITests: ConnectionsTestCase {
         XCTAssertEqual(listed.asked, ["Run the Shortcut “Log water”?"])
     }
 
+    /// iOS does not confirm that it is the owner: the form stays, with the reason and all that was
+    /// typed.
+    @MainActor
+    func testAShortcutThatIsRefusedStaysInItsForm() {
+        let app = launch(["-jarvis-owner-refuses"])
+        openConnections(in: app)
+        touchSwitch("shortcuts", in: app)
+        waitForSwitch("shortcuts", at: "1", in: app)
+        tap("connections.addShortcut", in: app)
+        let name = app.textFields["shortcut.edit.name"]
+        require(name, "the field for the name", in: app)
+        name.tap()
+        name.typeText("Log water\n")
+        app.navigationBars.buttons["Save"].firstMatch.tap()
+        require(element("settings.refused", in: app), "why the Shortcut is not listed", in: app)
+        XCTAssertEqual(name.value as? String, "Log water", "what was typed is gone")
+        app.navigationBars.buttons["Cancel"].firstMatch.tap()
+        XCTAssertFalse(app.buttons["connections.shortcut.0"].firstMatch.waitForExistence(timeout: 3), "it was listed all the same")
+    }
+
     /// Links that another app could open, in the scheme Jarvis registers: none of them starts
     /// anything.
     @MainActor

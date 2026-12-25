@@ -1308,12 +1308,43 @@ struct RunnerReadinessTests {
             // full, held against docs/INSTALL.md, and names the passcode as well: HOUR-2, HOUR-7.)
             #expect(status.explanation.contains("passcode") && status.explanation.contains("Control > Setup"))
         }
-        for status in missing + [.unknown, .ready, .silent, .stuck, .busy, .wrongKey, .otherBuild, .notAllowed, .failing("x")] {
+        // After an update of iOS opening it is the first thing to try as well.
+        let updated = RunnerReadiness.iOSUpdated.explanation
+        #expect(updated.hasPrefix("Open the app \(RunnerReadiness.appName)") && updated.contains("iOS was updated") && updated.contains("installed again"))
+        #expect(updated.contains("Control > Setup > \(RunnerCheck.state(.iOSUpdated).action?.label.text ?? "")"))
+        for status in missing + [.unknown, .ready, .silent, .stuck, .busy, .wrongKey, .otherBuild, .notAllowed, .iOSUpdated, .failing("x")] {
             #expect(!status.title.isEmpty)
             // One sentence: a full stop at the end and none before a space.
             #expect(status.explanation.hasSuffix(".") && !status.explanation.dropLast().contains(". "), "\(status.explanation)")
             #expect(status.isReady == (status == .ready))
         }
+    }
+
+    /// GAP-16: after an update of iOS the runner was only "not running", and opening it did not
+    /// help: the update had taken away what it needs.
+    @Test("a runner that has not answered since iOS was updated is told as that, until it answers once")
+    func afterAnUpdate() {
+        var settings = JarvisSettings()
+        let before = PhoneVersion([27, 1]), after = PhoneVersion([27, 2])
+        let others: [RunnerReadiness] = [.unknown, .neverStarted, .stuck, .busy, .wrongKey, .otherBuild, .notAllowed, .failing("x")]
+        // It has never answered on this iPhone: nothing is known about an update.
+        for found in others + [.notRunning, .silent] { #expect(settings.know(found, on: before) == found) }
+        #expect(settings.runnerAnsweredOn == nil)
+
+        #expect(settings.know(.ready, on: before) == .ready)
+        for found in others + [.notRunning, .silent] { #expect(settings.know(found, on: before) == found) }
+
+        for _ in 0..<2 {
+            #expect(settings.know(.notRunning, on: after) == .iOSUpdated)
+            #expect(settings.know(.silent, on: after) == .iOSUpdated)
+        }
+        // Where something else is wrong it did start on the new iOS.
+        for found in others { #expect(settings.know(found, on: after) == found) }
+        #expect(settings.runnerAnsweredOn == before)
+
+        #expect(settings.know(.ready, on: after) == .ready)
+        #expect(settings.know(.notRunning, on: after) == .notRunning)
+        #expect(settings.runnerAnsweredOn == after)
     }
 
     // MARK: - Finding it by itself

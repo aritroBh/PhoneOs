@@ -11,6 +11,7 @@ struct BackupSettings: Codable, Equatable, Sendable {
     var policyMode: PolicyModeOption?
     var firstUseApproval: Bool?
     var relaxedCategories: [RiskCategoryOption]?
+    var ownerCheckBeforePaying: Bool?
     var denyCategories: [RiskCategoryOption]?
     var maxSteps: Int?
     var maxMinutes: Int?
@@ -33,6 +34,7 @@ struct BackupSettings: Codable, Equatable, Sendable {
         case policyMode = "policy_mode"
         case firstUseApproval = "first_use_approval"
         case relaxedCategories = "relaxed_categories"
+        case ownerCheckBeforePaying = "owner_check_before_paying"
         case denyCategories = "deny_categories"
         case maxSteps = "max_steps"
         case maxMinutes = "max_minutes"
@@ -63,12 +65,14 @@ struct BackupSettings: Codable, Equatable, Sendable {
         "away_acknowledged": "an answer the owner gave on another day",
         "setup_progress": "how far the first run is on this phone",
         "local_network_asked": "what iOS has asked on this phone",
+        "runner_answered_on": "the iOS of this phone",
     ]
 
     init(_ settings: JarvisSettings) {
         policyMode = settings.policyMode
         firstUseApproval = settings.firstUseApproval
         relaxedCategories = settings.relaxedCategories
+        ownerCheckBeforePaying = settings.ownerCheckBeforePaying
         denyCategories = settings.denyCategories
         maxSteps = settings.maxSteps
         maxMinutes = settings.maxMinutes
@@ -162,6 +166,7 @@ public struct SettingsChange: Sendable, Equatable, Identifiable {
         case policyMode(PolicyModeOption)
         case firstUseApproval(Bool)
         case asks(RiskCategoryOption, Bool)
+        case ownerCheckBeforePaying(Bool)
         case never(RiskCategoryOption, Bool)
         case maxSteps(Int)
         case maxMinutes(Int)
@@ -183,6 +188,7 @@ public struct SettingsChange: Sendable, Equatable, Identifiable {
         case .policyMode(let mode): settings.policyMode = mode
         case .firstUseApproval(let on): settings.firstUseApproval = on
         case .asks(let category, let asks): settings.setAsksBefore(category, asks)
+        case .ownerCheckBeforePaying(let on): settings.ownerCheckBeforePaying = on
         case .never(let category, let never):
             settings.denyCategories.removeAll { $0 == category }
             if never { settings.denyCategories.append(category) }
@@ -236,6 +242,10 @@ extension BackupSettings {
                 add("asks.\(category.rawValue)", category.title, now: now ? "Asks first" : "Does not ask",
                     then: now ? "Does not ask" : "Asks first", loosens: now, .asks(category, !now))
             }
+        }
+        if let on = ownerCheckBeforePaying {
+            add("owner_check_before_paying", "Face ID before payments, purchases and account changes",
+                now: settings.ownerCheckBeforePaying, then: on, loosens: !on, .ownerCheckBeforePaying(on))
         }
         for category in RiskCategoryOption.allCases {
             let now = settings.denyCategories.contains(category)

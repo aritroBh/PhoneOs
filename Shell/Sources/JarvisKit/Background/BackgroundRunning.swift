@@ -102,6 +102,7 @@ public final class BackgroundRunning {
         for notice in [OwnerNotice.startsSoon, .goesOnSoon, .inTheWay] { notices.remove(notice) }
         if keepAlive.scene != .background {
             notices.remove(.interrupted)
+            notices.remove(.lowBattery)
             tell(nil)
         }
         follow()
@@ -118,6 +119,7 @@ public final class BackgroundRunning {
         guard scene == .front else { return }
         isComing = false
         activity.cameToFront()
+        notices.remove(.lowBattery)
         tell(nil)
     }
 
@@ -244,6 +246,8 @@ public final class BackgroundRunning {
             tell(toldItself ? nil : end)
         }
         if case .session(_, .update(.effectCompleted(.act, .actResult(let result)))) = event { followBanner(result) }
+        // In front the line about the battery on Ask says it.
+        if case .workflowRefused(_, let block) = event, block.isLowBattery, keepAlive.scene == .background { notices.post(.lowBattery) }
         follow()
     }
 

@@ -45,7 +45,9 @@ public struct AskDesk {
         self.isMissing = isMissing
     }
 
-    public func ask(_ text: String) -> Answer {
+    /// `unasked`: what began it when the owner has not just touched the phone for it (a request
+    /// that waited, `WaitingRequests`).
+    public func ask(_ text: String, unasked: UnaskedRun? = nil) -> Answer {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return .refused(nil) }
         // Before anything else: no sheet asks which skill while none could start.
@@ -55,14 +57,14 @@ public struct AskDesk {
             route = try workflows.resolve(words)
         } catch {
             // The matcher failing must not stop the owner's task: run it as words.
-            return start(words, skill: nil,
+            return start(words, skill: nil, unasked: unasked,
                          note: "Jarvis could not look for a matching skill or workflow (\(OwnerText.problem(error))), so it did what you said.")
         }
         switch route {
-        case .plain: return start(words, skill: nil, note: nil)
-        case .runSkill(_, let context): return start(words, skill: context, note: nil)
+        case .plain: return start(words, skill: nil, unasked: unasked, note: nil)
+        case .runSkill(_, let context): return start(words, skill: context, unasked: unasked, note: nil)
         case .runWorkflow(let workflow):
-            switch runner.start(id: workflow.id, unasked: nil) {
+            switch runner.start(id: workflow.id, unasked: unasked) {
             case .success: return .startedWorkflow
             case .failure(let refusal): return .refused(StandingProblem(refusal))
             }
@@ -111,8 +113,8 @@ public struct AskDesk {
         }
     }
 
-    private func start(_ words: String, skill: SkillContext?, note: String?) -> Answer {
-        switch center.start(words, skill: skill, origin: .owner, unasked: nil) {
+    private func start(_ words: String, skill: SkillContext?, unasked: UnaskedRun?, note: String?) -> Answer {
+        switch center.start(words, skill: skill, origin: .owner, unasked: unasked) {
         case .success: return .startedTask(note: note)
         case .failure(.emptyTask): return .refused(nil)
         case .failure(let refusal): return .refused(StandingProblem(refusal))

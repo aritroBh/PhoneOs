@@ -8,12 +8,16 @@ public struct WorkflowRunTag: Sendable, Equatable {
     public var name: String
     /// 0-based index of the step that started the session.
     public var step: Int
+    /// The workflow came from a file and the owner has not looked at its words (the core's
+    /// `startSession` says so): the text of the step is not theirs.
+    public var fromFile: Bool
 
-    public init(runId: String, workflowId: String, name: String, step: Int) {
+    public init(runId: String, workflowId: String, name: String, step: Int, fromFile: Bool = false) {
         self.runId = runId
         self.workflowId = workflowId
         self.name = name
         self.step = step
+        self.fromFile = fromFile
     }
 }
 
@@ -36,15 +40,19 @@ public enum TaskOrigin: Sendable, Equatable {
     public var isVoice: Bool { self == .voice }
 
     /// Whether such a task runs on the owner's own words (the core's
-    /// `TaskOrigin::is_owner_words`): typed or confirmed by touch here, or written by them as a
-    /// workflow's step. Nobody can tell from a voice, or from a paired device, that it is the
+    /// `TaskOrigin::is_owner_words`): typed or confirmed by touch here, or written (or looked at,
+    /// when a file brought it) as a workflow's step. Nobody can tell from a voice, or from a paired device, that it is the
     /// owner. A full match, so that a new origin has to choose.
     public var isOwnersWords: Bool {
         switch self {
-        case .owner, .workflow: true
+        case .owner: true
+        case .workflow(let tag): !tag.fromFile
         case .remote, .voice: false
         }
     }
+
+    /// A step of a workflow whose words are still a file's (the core's `TaskOrigin::File`).
+    public var isFromFile: Bool { workflow?.fromFile ?? false }
 
     public var workflow: WorkflowRunTag? {
         if case .workflow(let tag) = self { return tag }
@@ -100,9 +108,10 @@ public final class TaskCenter {
 
         /// Whether it begins on Jarvis's own page. A run that a paired device or a workflow asked
         /// for does not mean what happens to be on the screen, unless the step says so. A typed or
-        /// spoken request can ("answer this"), and a typed one begins in Jarvis anyway.
+        /// spoken request can ("answer this"), and a typed one begins in Jarvis anyway: one that was
+        /// typed to be done next as well, whatever app the task before it left open.
         var startsOnOwnPage: Bool {
-            !onScreen && (origin.workflow != nil || origin.isRemote)
+            !onScreen && (origin.workflow != nil || origin.isRemote || unasked == .next)
         }
     }
 
@@ -308,13 +317,7 @@ public final class TaskCenter {
                       voiceRequest: UInt64? = nil, wantsAnswer: Bool = false, unasked: UnaskedRun?, onScreen: Bool = false)
         -> Result<Task<TaskRunOutcome, Never>, Refusal> {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // One rule for whoever asks, the one a paired device's text has: something visible, and
-        // not more than the model gets to read (the rest was cut off without a word).
-        switch try? remoteTaskProblem(text: trimmed) {
-        case .empty?: return .failure(.emptyTask)
-        case .tooLong(let characters, let limit)?: return .failure(.taskTooLong(Int(clamping: characters), limit: Int(clamping: limit)))
-        case nil: break
-        }
+        if let refusal = Self.refusal(ofWords: trimmed) { return .failure(refusal) }
         if let why = settingsProblem() { return .failure(.settingsUnavailable(why)) }
         guard session == nil else { return .failure(.busy) }
         if let workflow, origin.workflow?.runId != workflow.runId {
@@ -340,6 +343,17 @@ public final class TaskCenter {
         }
         sessionTask = task
         return .success(task)
+    }
+
+    /// Why these words are no task. One rule for whoever asks, the one a paired device's text has:
+    /// something visible, and not more than the model gets to read (the rest was cut off without a
+    /// word).
+    static func refusal(ofWords words: String) -> Refusal? {
+        switch try? remoteTaskProblem(text: words) {
+        case .empty?: .emptyTask
+        case .tooLong(let characters, let limit)?: .taskTooLong(Int(clamping: characters), limit: Int(clamping: limit))
+        case nil: nil
+        }
     }
 
     /// Announces `current` and runs it to its end.

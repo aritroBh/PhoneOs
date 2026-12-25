@@ -180,7 +180,23 @@ enum InstallationReminders { static func plan(_ reminders: [Installation.Reminde
 
 // MARK: What lies over the screen
 
-@MainActor enum Presented { static var isQuestion: Bool { false } }
+@MainActor enum Presented {
+    static var isQuestion: Bool { false }
+    static var count: Int { 0 }
+}
+
+// MARK: The owner's check
+
+final class SystemOwnerCheck: OwnerCheckPort {
+    var hasPasscode: Bool { false }
+    func isOwner(_ reason: String) async -> Bool { true }
+}
+
+struct PlaygroundOwnerCheck: OwnerCheckPort {
+    var refuses: Bool
+    var hasPasscode: Bool { refuses }
+    func isOwner(_ reason: String) async -> Bool { false }
+}
 
 // MARK: The phone test
 
@@ -221,6 +237,7 @@ struct GalleryStates {
     var regularTabs: Bool
     var demoSlow = false
     var ownerRefuses = false
+    var startsSoon = false
     var demoPictures = false
     var ownerRefuses = false
 
