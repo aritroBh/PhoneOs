@@ -22,8 +22,10 @@ use jarvis_proto::fixtures::{node, rect, screen, text, IPHONE_SIZE};
 use jarvis_proto::{
     AppInfo, ConfirmRequest, Effect, Event, Key, ModelOutput, ModelProfile, ModelRequest,
     Observation, Outcome, OutcomeStatus, Point, Policy, RiskCategory, Role, RunnerCommand,
-    RunnerResult, Screen, SessionConfig, TaskSpec, TimedEvent, ToolCall, ToolResult, UiNode,
+    RunnerFailure, RunnerResult, Screen, SessionConfig, TaskSpec, TimedEvent, ToolCall, ToolResult,
+    UiNode,
 };
+use jarvis_testkit::gbnf::Grammar;
 
 // -------------------------------------------------------------------------------------------
 // The driver.
@@ -329,6 +331,8 @@ struct Chat {
     /// Sent, and shown from then on.
     under_way: Vec<(u64, String)>,
     shown: Vec<String>,
+    /// The name stands a point lower: no row reads differently for that.
+    nudged: bool,
     /// The runner's answers to the coming commands, by their place in the order, and whether
     /// the phone carries the command out.
     answers: Vec<(usize, RunnerResult, bool)>,
@@ -346,6 +350,7 @@ impl Chat {
             server: 0,
             under_way: Vec::new(),
             shown: Vec::new(),
+            nudged: false,
             answers: Vec::new(),
             commands: 0,
         }
@@ -374,7 +379,8 @@ impl World for Chat {
             self.shown.push(m);
             self.draft.clear();
         }
-        let mut kids = vec![text("Mom", rect(16.0, 70.0, 200.0, 30.0))];
+        let top = if self.nudged { 71.0 } else { 70.0 };
+        let mut kids = vec![text("Mom", rect(16.0, top, 200.0, 30.0))];
         for (i, m) in self.shown.iter().enumerate() {
             let y = 120.0 + 50.0 * i as f64;
             kids.push(node(Role::Cell, m, rect(16.0, y, 300.0, 40.0)));
@@ -701,4 +707,147 @@ fn last_7_a_routine_without_the_step_that_was_given_back_does_not_say_done() {
         .memory(first.memory)
         .run(config(), task);
     assert!(w.on, "{}", second.transcript());
+}
+
+/// Whether `request` lets a model that is held to its grammar tap `label` on the screen `front`.
+fn offers_tap(request: &ModelRequest, front: &Screen, label: &str) -> bool {
+    let element = compact(front)
+        .elements
+        .iter()
+        .find(|e| e.label == label)
+        .unwrap()
+        .index;
+    let reply = format!(r#"{{"thought":"","action":"tap","element":{element}}}"#);
+    Grammar::read(request.grammar.as_deref().unwrap()).allows(&reply)
+}
+
+/// LAST-8: Send was tried twice and never done, because another app or a notification was in
+/// front, or because the screen moved after the owner's yes. It is no dead end.
+#[test]
+fn last_8_a_step_that_was_never_done_stays_on_offer() {
+    let mut held = config();
+    held.model.supports_grammar = true;
+    let send = tap("Send");
+    let banner = RunnerResult {
+        failure: Some(RunnerFailure::BannerStays),
+        ..RunnerResult::err("a notification is over the app")
+    };
+    let refused = [RunnerResult::stale("com.apple.springboard"), banner];
+    let twice = refused.map(|r| {
+        Chat::with(SAY)
+            .answer(0, r.clone(), false)
+            .answer(1, r, false)
+    });
+    let refused = twice.map(|chat| Rig::new(chat, &[&send, &send, DONE]));
+    let moving = Rig::new(Chat::with(SAY), &[&send, &send, DONE]).owner(|_, w, _| {
+        w.nudged = !w.nudged;
+        true
+    });
+    for rig in refused.into_iter().chain([moving]) {
+        let (r, mut w) = rig.run(held.clone(), TELL_MOM);
+        assert_eq!(r.requests.len(), 3, "{}", r.transcript());
+        assert!(w.sent.is_empty());
+        let front = w.screen(0);
+        for (i, request) in r.requests.iter().enumerate() {
+            let offered = offers_tap(request, &front, "Send");
+            assert!(offered, "request {i}: {}\n{}", request.user, r.transcript());
+        }
+    }
+}
+
+/// LAST-9: "three times" is as often as "3 times".
+#[test]
+fn last_9_a_light_blinks_as_often_as_was_asked() {
+    let done = r#"{"action":"done","summary":"Blinked"}"#;
+    for (often, times) in [
+        ("3 times", 3),
+        ("three times", 3),
+        ("four times", 4),
+        ("five times", 5),
+    ] {
+        let mut script = vec![tap("Power"); times * 2];
+        script.push(done.into());
+        let lamp = Lamp {
+            on: false,
+            open: true,
+            answers: Vec::new(),
+            commands: 0,
+        };
+        let task = format!("Blink the lamp {often}");
+        let (r, w) = Rig::new(lamp, &script).run(config(), &task);
+        let taps = r.log.iter().filter(|l| l.contains("act Tap")).count();
+        assert_eq!(
+            (taps, w.on),
+            (times * 2, false),
+            "{often}: {}",
+            r.transcript()
+        );
+        assert_eq!(r.outcome.status, OutcomeStatus::Success, "{often}");
+    }
+}
+
+// -------------------------------------------------------------------------------------------
+// A list of alarms.
+// -------------------------------------------------------------------------------------------
+
+/// Alarms with a button each that deletes them.
+struct Alarms {
+    left: Vec<&'static str>,
+    /// Questions so far.
+    asked: u32,
+    /// The line under the title.
+    next: String,
+}
+
+impl World for Alarms {
+    fn screen(&mut self, _now: u64) -> Screen {
+        let mut kids = vec![
+            text("Alarms", rect(150.0, 70.0, 93.0, 30.0)),
+            text(&self.next, rect(16.0, 110.0, 361.0, 30.0)),
+        ];
+        for (i, name) in self.left.iter().enumerate() {
+            let y = 160.0 + 60.0 * i as f64;
+            kids.push(text(name, rect(16.0, y, 200.0, 44.0)));
+            let delete = format!("Delete {name}");
+            kids.push(node(Role::Button, &delete, rect(230.0, y, 147.0, 44.0)));
+        }
+        page("com.example.alarms", "Alarms", kids, false)
+    }
+
+    fn act(&mut self, cmd: &RunnerCommand, now: u64) -> RunnerResult {
+        let s = self.screen(now);
+        self.left
+            .retain(|name| !presses(cmd, &s, &format!("Delete {name}")));
+        RunnerResult::ok()
+    }
+}
+
+/// LAST-10: six alarms, each with a question. Three times in the whole task the line about the
+/// next alarm changes while the owner reads. In between everything goes well.
+#[test]
+fn last_10_late_answers_far_apart_do_not_end_a_task_that_goes_well() {
+    let names = ["Six", "Seven", "Eight", "Nine", "Ten", "Noon"];
+    let alarms = Alarms {
+        left: names.to_vec(),
+        asked: 0,
+        next: "Rings in 7 hours".into(),
+    };
+    // The second, the fourth and the sixth are asked twice.
+    let mut script = Vec::new();
+    for (i, name) in names.iter().enumerate() {
+        let times = 1 + i % 2;
+        script.extend(vec![tap(&format!("Delete {name}")); times]);
+    }
+    script.push(r#"{"action":"done","summary":"All alarms are deleted"}"#.into());
+    let (r, w) = Rig::new(alarms, &script)
+        .owner(|_, w, _| {
+            w.asked += 1;
+            if w.asked % 3 == 2 {
+                w.next = format!("Rings in {} minutes", 60 - w.asked);
+            }
+            true
+        })
+        .run(config(), "Delete all my alarms");
+    assert!(w.left.is_empty(), "{}", r.transcript());
+    assert_eq!(r.outcome.status, OutcomeStatus::Success);
 }

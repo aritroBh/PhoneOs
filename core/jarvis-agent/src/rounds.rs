@@ -483,7 +483,13 @@ const MAX_ASKED: usize = 20;
 /// of day, dates, prices and decimals are no such number; "at 8" cannot be told from "8 cans",
 /// which only makes the last warning come later.
 pub(crate) fn asked_times(request: &str) -> usize {
-    const WORDS: [(&str, usize); 10] = [
+    const WORDS: [(&str, usize); 16] = [
+        ("twice", 2),
+        ("two", 2),
+        ("thrice", 3),
+        ("three", 3),
+        ("four", 4),
+        ("five", 5),
         ("six", 6),
         ("seven", 7),
         ("eight", 8),
