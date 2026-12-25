@@ -128,6 +128,8 @@ final class XCUITestPhoneRunner: PhoneRunner {
     private var pendingLockNotes: [String] = []
     /// Notes about the last commands for the next observation (a held gesture, `BannerGate`).
     private var pendingCommandNotes: [String] = []
+    /// The last command typed a text: the next one goes on in the same field (`TypedParts`).
+    private var typedLast = false
     /// When the current command's XCUITest event call began (after the keyboard wait for
     /// typing), for the held-gesture check (`BannerGate.heldNote`).
     private var eventStarted = ContinuousClock.now
@@ -1274,6 +1276,8 @@ final class XCUITestPhoneRunner: PhoneRunner {
             }
         }
         let app = application(unidentified ? Self.springboard : bundleId)
+        let goesOn = typedLast
+        typedLast = false
         // XCTest asks the app of a coordinate for its frame before every touch, and SpringBoard
         // answers when the app in front hangs. Its points are those of the upright screen, so
         // an app that lies on its side is asked itself.
@@ -1288,7 +1292,7 @@ final class XCUITestPhoneRunner: PhoneRunner {
             // At XCTest's own speed; the requested duration is not honoured.
             return send { drag(ground, from: from, to: to, speed: .default, rest: Touching.rest(from: from, to: to)) }
         case .typeText(let text):
-            return typingRefusal(app) ?? send { app.typeText(text) }
+            return typeText(text, goesOn: goesOn, in: app)
         case .pressKey(let key):
             return press(key, in: app)
         case .launchApp(let id):
@@ -1379,6 +1383,43 @@ final class XCUITestPhoneRunner: PhoneRunner {
             return typeKey(" ", app)
         case .escape:
             return typeKey(XCUIKeyboardKey.escape.rawValue, app)
+        }
+    }
+
+    /// Types `text`, the first character alone (`TypedParts`).
+    private func typeText(_ text: String, goesOn: Bool, in app: XCUIApplication) -> RunnerResult {
+        if let refusal = typingRefusal(app) { return refusal }
+        let hasKeys = app.keyboards.firstMatch.exists
+        if hasKeys { waitForKeys(app) }
+        for (index, part) in TypedParts.of(text, goesOn: goesOn).enumerated() {
+            if index > 0 {
+                if hasKeys { waitForKeys(app) }
+                // The wait can have taken a second. What came up meanwhile keeps the rest back,
+                // and the answer must not say that nothing was typed.
+                if let blocked = typingBlocked(app) {
+                    return fail("only the first character was typed; then: \(blocked.error ?? "something came up over the app")")
+                }
+            }
+            let result = send { app.typeText(part) }
+            guard result.ok else { return result }
+        }
+        typedLast = true
+        return ok
+    }
+
+    /// Longest wait for a key that can be touched. iOS 27 hides the keyboard at every `typeText`
+    /// and shows it again 1 to 1.4 s later (docs/research/iphone/xcuitest-speed.md, rule 19).
+    private static let keysWait: TimeInterval = 2
+
+    /// Waits until a key of the keyboard can be touched: what is typed while the keyboard still
+    /// slides in can be lost, though the field has the focus already.
+    private func waitForKeys(_ app: XCUIApplication) {
+        let key = app.keyboards.keys.firstMatch
+        let end = Date().addingTimeInterval(Self.keysWait)
+        XCTestHabits.withoutIdleWait {
+            while !(key.exists && key.isHittable), Date() < end {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            }
         }
     }
 

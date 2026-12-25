@@ -22,7 +22,7 @@ What the app still lacked to be useful on a phone, each part built on its own ma
 - [x] Pass 41's findings (below)
 - [~] Pass 42: three attackers since 25 December 04:41 (the question's words, how controls are classified and hit, what happens without a question), and the independent flow checker with the new actions
 - [~] First-run setup: what is missing, and a fix for each line
-- [~] A real model finishing 12 or more tasks in real iOS apps on the simulator: 3 of 15 in the first run, its ten findings are being fixed
+- [~] A real model finishing 12 or more tasks in real iOS apps on the simulator: 2 of 15 in the first run (it counted 3, one was right for the wrong reason); its eleven findings are being fixed
 - [~] The same UI tests and tree probes on iOS 27, the version the owner's phone runs
 - [~] Fuzzing of every parser, random sessions with faults, sanitizers
 - [x] Mutation testing of the core: does a test fail when a line is broken (`docs/TEST-STRENGTH.md`)
