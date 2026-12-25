@@ -155,8 +155,63 @@ struct ScreenDecisionTests {
         between.outcome = nil
         #expect(bar(.standingBy, isRunning: true, workflow: between) == RunBarText(isRunning: true, live: LiveRun(), workflow: between))
         #expect(bar(.standingBy, isRunning: true, workflow: between).title == "Jarvis is working")
+        // The workflow's own question: no task runs, and it waits for the owner all the same.
+        between.activity = .asking("Go on?")
+        #expect(bar(.standingBy, isRunning: true, workflow: between).title == "Jarvis needs you")
         #expect(bar(.standingBy, isRunning: false, workflow: ended).title == "Jarvis is done")
         #expect(bar(.standingBy, isRunning: false, workflow: ended).detail == "Evening. Close this to see the result.")
+    }
+
+    // MARK: GAP-22: a workflow that waits says what for
+
+    @Test("a workflow's page: what it does, what it waits for, and nothing of the step before while the next one is looked at")
+    @MainActor
+    func workflowNow() async throws {
+        let app = AppHarness("workflow-now")
+        defer { app.cleanUp() }
+        let evening = try app.library.save(WorkflowDraft(name: "Evening", steps: [StepDraft(kind: .notify, text: "Good night")]))
+        _ = try await value(of: try app.runner.start(id: evening.id).get(), "the workflow")
+        var progress = try #require(app.runner.progress)
+        progress.outcome = nil
+        func now(_ activity: WorkflowRunner.Activity, _ status: LiveRun.Status) -> WorkflowNow {
+            progress.activity = activity
+            var live = LiveRun(task: "Turn off Wi-Fi")
+            live.status = status
+            return WorkflowNow(progress, live: live)
+        }
+        let task = WorkflowRunner.Activity.session("Turn off Wi-Fi")
+        #expect(now(task, .driving).text == "Doing: Turn off Wi-Fi")
+        #expect(now(task, .locked).text == "Unlock to continue" && now(task, .locked).status == .locked)
+        #expect(now(task, .needsYou).text == "Needs you: Turn off Wi-Fi" && now(task, .needsYou).status == .needsYou)
+        #expect(now(.asking("Go on?"), .done).text == "Asking you: Go on?" && now(.asking("Go on?"), .done).status == .needsYou)
+        for before in [LiveRun.Status.done, .stopped, .standingBy] {
+            #expect(now(task, before).status == .driving, "shows how the step before ended")
+            #expect(now(.waiting(untilMs: 0), before).status == .driving)
+        }
+    }
+
+    @Test("a workflow on a locked phone: the page says \u{201C}Unlock to continue\u{201D}, not that it is doing the task")
+    @MainActor
+    func lockedWorkflow() async throws {
+        let phone = PhoneWithApps(front: PhoneWithApps.jarvis, locked: true)
+        let app = AppHarness("workflow-locked", demoRunner: { _, _ in phone }, demoModel: { _ in OpeningModel(opens: nil) },
+                             configuration: DriverConfiguration(unlockPollInterval: .milliseconds(5)))
+        defer { app.cleanUp() }
+        var live = LiveRun()
+        var lines: [String] = []
+        app.center.observe { event in
+            if case .sessionStarted(let session) = event { live = LiveRun(task: session.text) }
+            if case .session(_, let run) = event { live.apply(run) }
+            guard let progress = app.runner.progress, progress.isRunning else { return }
+            let line = WorkflowNow(progress, live: live).text
+            if lines.last != line { lines.append(line) }
+        }
+        let w = try app.library.save(WorkflowDraft(name: "Morning", steps: [StepDraft(kind: .runTask, text: "Check the weather")]))
+        let run = try app.runner.start(id: w.id).get()
+        try await eventually("the wait for the unlock") { lines.last == "Unlock to continue" }
+        phone.setLocked(false)
+        #expect(try await value(of: run, "the workflow").status == .succeeded)
+        #expect(lines.last == "Doing: Check the weather")
     }
 
     // MARK: UI-22: a rule that could not be saved

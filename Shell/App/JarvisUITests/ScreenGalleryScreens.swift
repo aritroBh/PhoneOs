@@ -69,6 +69,8 @@ enum GalleryScreens {
         .then("workflow-question", .tap("workflow.detail.run"), .ready("yesno.yes")),
         .then("workflow-approval", .tap("yesno.yes"), .ready("confirm.approve")),
         .then("workflow-done", pages: true, .tap("confirm.approve"), .wait("workflow.run.status")),
+        .start("workflow-locked", with: [examples, "-jarvis-demo-locked"], .tab("Workflows"), .tap("workflows.row.goodnight"), .tap("workflow.detail.run"),
+               .tap("yesno.yes"), .wait("run.lock.title")),
         .start("workflow-long-question", with: [longTexts], .tab("Workflows"), .tapFirst("workflows.row."), .tap("workflow.detail.run"), .ready("yesno.yes")),
         .then("workflow-long-notification", pages: true, .tap("yesno.yes"), .wait("workflow.run.status")),
         .start("workflow-warning", with: [examples], pages: true, .tab("Workflows"), .tap("workflows.row.weekly-review"), .wait("workflow.detail.warnings")),

@@ -928,6 +928,7 @@ struct WorkflowRunView: View {
     }
 
     @ViewBuilder private func content(_ progress: WorkflowRunner.Progress) -> some View {
+        let now = WorkflowNow(progress, live: model.live)
         AdaptiveStack {
             Chip(text: progress.isRunning ? "Running workflow" : "Workflow", icon: .workflows,
                  foreground: progress.isRunning ? Theme.tally : Theme.textSoft, fill: Theme.raised)
@@ -948,14 +949,16 @@ struct WorkflowRunView: View {
                     .accessibilityIdentifier("workflow.run.title")
                 if let outcome = progress.outcome {
                     outcomeCard(outcome)
+                } else if now.status == .locked {
+                    UnlockCard(reason: model.live.lockReason, waitedMs: model.live.lockedWaitMs)
                 } else {
-                    activityLine(progress.activity)
+                    activityLine(now)
                 }
                 WorkflowChain(workflow: progress.workflow, states: progress.states, prefix: "workflow.run")
                 if case .session = progress.activity, progress.isRunning {
                     VStack(alignment: .leading, spacing: Theme.gapSmall) {
                         TextAndTrailing {
-                            StatusPill(status: model.live.status, isStarting: model.live.isStarting)
+                            StatusPill(status: now.status, isStarting: model.live.isStarting)
                         } trailing: {
                             Text(model.live.caption(appName: model.name(ofApp:))).font(Theme.monoSmall).foregroundStyle(Theme.textTertiary)
                         }
@@ -1007,18 +1010,10 @@ struct WorkflowRunView: View {
         }
     }
 
-    private func activityLine(_ activity: WorkflowRunner.Activity) -> some View {
-        let text: String = switch activity {
-        case .starting: "Starting…"
-        case .session(let task): "Doing: \(task)"
-        case .asking(let question): "Asking you: \(question)"
-        case .notifying(let text): "Notifying: \(text)"
-        case .waiting: "Waiting…"
-        case .finished: "Finished"
-        }
-        return HStack(spacing: Theme.gapSmall) {
-            StatusDot(color: Theme.tally, pulsing: true)
-            Text(text)
+    private func activityLine(_ now: WorkflowNow) -> some View {
+        HStack(spacing: Theme.gapSmall) {
+            StatusDot(color: now.status.color, pulsing: now.status.pulses)
+            Text(now.text)
                 .font(Theme.body)
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)

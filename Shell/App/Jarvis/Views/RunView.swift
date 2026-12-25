@@ -79,7 +79,8 @@ struct RunView: View {
             if let device = live.requestedBy {
                 note("From \(device)", icon: .remote, identifier: "run.requestedBy")
             }
-            if model.isRunning {
+            // Not while it waits for the owner's touch, or for the unlock.
+            if model.isRunning, live.status != .needsYou, live.status != .locked {
                 note("Leave the screen alone while Jarvis works", icon: .info, identifier: "run.handsOff")
             }
         }
@@ -198,8 +199,9 @@ private struct SightSwitch: View {
     }
 }
 
-/// "Unlock to continue": the needs-you treatment, the lock symbol, the time waited.
-private struct UnlockCard: View {
+/// "Unlock to continue": the needs-you treatment, the lock symbol, the time waited. On a task's
+/// page and on a workflow's.
+struct UnlockCard: View {
     var reason: String?
     var waitedMs: UInt64
 
