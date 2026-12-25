@@ -17,7 +17,9 @@ struct MusicTools {
             throw ToolError.failed("Nothing in the music library is called \(what). Only the owner's library can be played, not the whole Apple Music catalogue.")
         }
         guard meant.count == 1 else {
-            let list = ResultList.fitting(meant.map(entry))
+            // Names that begin alike look the same when they are cut.
+            let alike = Set(meant.map { entry($0) }).count < meant.count
+            let list = ResultList.fitting(meant.map { entry($0, nameUpTo: alike ? 160 : 60) })
             let cut = list.count < meant.count ? ", the first \(list.count)" : ""
             throw ToolError.failed("Nothing was played: \(meant.count) match \(what)\(cut): \(list.text). Give the whole name with the artist, or kind.")
         }
@@ -29,6 +31,10 @@ struct MusicTools {
         guard let action = try arguments.choice("action", MusicAction.self) else { throw ToolError.invalidArguments("action is missing") }
         guard let before = try await port.nowPlaying() else {
             throw ToolError.failed("Nothing is queued in the Music app. Name something to play with music_play.")
+        }
+        // What is heard then is another app's, and iOS lets Jarvis control only Music.
+        guard before.playing || action == .play else {
+            throw ToolError.failed("Nothing was changed: the Music app is not playing. If another app plays, do it there.")
         }
         try await port.control(action)
         let now = try await port.nowPlaying() ?? before
@@ -43,8 +49,9 @@ struct MusicTools {
     /// Whatever has every word of `name` in its own name or its artist's.
     private func search(_ name: String, _ kinds: [MusicKind]) async throws -> [MusicItem] {
         let text = PlainText.line(name, max: 200)
-        // "So What by Miles Davis": "by" is in neither.
-        let named = text.split(separator: " ").map(String.init).filter { PlainText.key($0) != "by" }
+        // "So What by Miles Davis": "by" is in neither, and the word at which a result cut a long
+        // name ("Pr…") is no whole one.
+        let named = text.split(separator: " ").map(String.init).filter { PlainText.key($0) != "by" && !$0.hasSuffix("…") }
         let words = named.isEmpty ? [text] : named
         // The library looks for one text at a time: the longest word leaves the least to read.
         // Apple does not say whether its search minds case and accents, so when nothing is
@@ -66,16 +73,22 @@ struct MusicTools {
         return items.filter { seen.insert([$0.kind.rawValue, PlainText.key($0.name), PlainText.key($0.artist ?? "")]).inserted }
     }
 
-    /// Whether `given` is the item's name, alone or with its artist ("So What by Miles Davis").
+    /// Whether `given` is the item's name, alone or with its artist ("So What by Miles Davis"),
+    /// also as a result shows a long one ("Symphony No. 9 in D Mi… by Berliner Philharmoniker").
     private func isExactly(_ given: String, _ item: MusicItem) -> Bool {
         let (given, name) = (PlainText.key(given), PlainText.key(item.name))
+        if let cut = given.firstIndex(of: "…"), cut > given.startIndex, name != given {
+            let rest = given[given.index(after: cut)...].trimmingCharacters(in: .whitespaces)
+            let artist = rest.hasPrefix("by ") ? String(rest.dropFirst(3)) : rest
+            return PlainText.names(String(given[...cut]), item.name) && (artist.isEmpty || PlainText.names(artist, item.artist ?? ""))
+        }
         guard let artist = item.artist.map(PlainText.key), !artist.isEmpty else { return given == name }
         return [name, "\(name) \(artist)", "\(name) by \(artist)", "\(artist) \(name)"].contains(given)
     }
 
     /// `the album “Kind of Blue” by Miles Davis`
-    private func entry(_ item: MusicItem) -> String {
-        "the \(item.kind.rawValue) “\(PlainText.line(item.name, max: 60))”\(by(item.artist))"
+    private func entry(_ item: MusicItem, nameUpTo length: Int = 60) -> String {
+        "the \(item.kind.rawValue) “\(PlainText.line(item.name, max: length))”\(by(item.artist))"
     }
 
     private func by(_ artist: String?) -> String {

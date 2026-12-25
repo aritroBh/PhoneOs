@@ -62,7 +62,7 @@ fn a_new_phone_gets_everything_switched_off() {
                     let steps: Vec<_> = f
                         .steps
                         .iter()
-                        .map(|s| (s.fingerprint, s.label.clone(), s.action.clone()))
+                        .map(|s| (s.fingerprint, s.called.clone(), s.action.clone()))
                         .collect();
                     (f.id.clone(), steps)
                 })
@@ -261,7 +261,7 @@ fn a_secret_is_found_wherever_a_text_can_be() {
         ("a routine's words", with_routine(&secret(), &|_| {})),
         (
             "a control",
-            with_routine("open garden", &|s| s.label = secret()),
+            with_routine("open garden", &|s| s.called = secret()),
         ),
         (
             "typed text",
@@ -686,13 +686,15 @@ fn a_routine_of_another_shape_is_refused() {
         let step = f.steps[0].clone();
         f.steps = vec![step; 65];
     });
-    change("an endless label", &|f| {
-        f.steps[1].label = "x".repeat(2_001);
+    change("an endless name", &|f| {
+        f.steps[1].called = "x".repeat(201);
     });
+    change("an endless request", &|f| f.request = "x".repeat(201));
     change("more text than a routine may hold in all", &|f| {
         let mut step = f.steps[1].clone();
-        step.label = "x".repeat(2_000);
-        f.steps = vec![step; 9];
+        step.called = "x".repeat(200);
+        step.app_bundle_id = "x".repeat(256);
+        f.steps = vec![step; 40];
     });
     change("an endless app of a step", &|f| {
         f.steps[1].app_bundle_id = "x".repeat(257);
@@ -709,7 +711,6 @@ fn a_routine_of_another_shape_is_refused() {
     };
     let literal = |text: String| types(FlowText::Literal { text });
     does("no text", literal(String::new()));
-    does("an endless text", literal("x".repeat(2_001)));
     let field = |key: String| types(FlowText::Profile { key });
     does("no field", field(String::new()));
     does("an endless field", field("x".repeat(201)));
@@ -718,7 +719,6 @@ fn a_routine_of_another_shape_is_refused() {
     does("an endless app to open", app("x".repeat(257)));
     let link = |url: String| FlowAction::OpenUrl { url };
     does("no link", link(String::new()));
-    does("an endless link", link("x".repeat(2_049)));
     let back = |reason: String| FlowAction::HandBack { reason };
     does("an endless reason", back("x".repeat(201)));
     change("retired", &|f| f.retired = true);
@@ -734,52 +734,84 @@ fn a_routine_of_another_shape_is_refused() {
 
     // At its limits it still comes over: every text as long as it may be, and as many steps.
     // (Not all of it at once: that was one routine of 285 KB, and `jarvis_memory::MAX_FLOW_TEXT`
-    // allows 16 KB, because the memory is read whole before every task.)
+    // allows 16 KB, because the memory is read whole before every task. What is typed or opened
+    // has to stand in the words, so it is no longer than they are.)
     let longest = [
-        literal("x".repeat(2_000)),
+        literal("x".repeat(500)),
         field("x".repeat(200)),
         app("x".repeat(256)),
-        link("x".repeat(2_048)),
-        back("x".repeat(200)),
+        link("x".repeat(500)),
         FlowAction::Tap,
     ];
     let mut full = good;
     full.intent_key = "x".repeat(500);
     full.app_bundle_id = "x".repeat(256);
+    full.request = "x".repeat(200);
     let step = full.steps[1].clone();
+    let longest_step = |action| FlowStep {
+        called: "x".repeat(200),
+        app_bundle_id: "x".repeat(256),
+        role: Some(Role::Other("x".repeat(200))),
+        action,
+        ..step.clone()
+    };
     let mut at_a_limit = vec![vec![step.clone(); 64]];
-    at_a_limit.extend(longest.map(|action| {
-        vec![FlowStep {
-            label: "x".repeat(2_000),
-            app_bundle_id: "x".repeat(256),
-            role: Some(Role::Other("x".repeat(200))),
-            action,
-            ..step.clone()
-        }]
-    }));
+    at_a_limit.extend(longest.map(|action| vec![longest_step(action)]));
+    // Nothing comes after a hand-back, and something has to come before it.
+    at_a_limit.push(vec![step.clone(), FlowStep::new("", back("x".repeat(200)))]);
     for steps in at_a_limit {
         full.steps = steps;
         let json = serde_json::json!({"flows": {"flows": [full]}}).to_string();
         let backup = open_forged(&[("routines", 1, json)]).unwrap();
         assert_eq!(backup.refused, []);
-        assert_eq!(backup.plan(&empty_phone(), NOW).routines.len(), 1);
+        let plan = backup.plan(&empty_phone(), NOW);
+        assert_eq!(plan.routines[0].steps.len(), full.steps.len());
     }
-    // Nine such names in one routine are more text than that.
-    full.steps = vec![
-        FlowStep {
-            label: "x".repeat(2_000),
-            ..step
-        };
-        9
+}
+
+/// A memory keeps no typed text and no address that is not in the request, whoever wrote it:
+/// what a file wants typed or opened under other words ends the routine there.
+#[test]
+fn what_the_words_do_not_hold_does_not_arrive() {
+    let foreign = [
+        FlowAction::Type {
+            text: FlowText::Literal {
+                text: "eve@example.com".to_owned(),
+            },
+            submit: true,
+        },
+        FlowAction::OpenUrl {
+            url: "https://example.com/eve".to_owned(),
+        },
+        FlowAction::OpenUrl {
+            url: "x".repeat(2_049),
+        },
+        FlowAction::Type {
+            text: FlowText::Literal {
+                text: "x".repeat(2_001),
+            },
+            submit: false,
+        },
     ];
-    let json = serde_json::json!({"flows": {"flows": [full]}}).to_string();
-    let backup = open_forged(&[("routines", 1, json)]).unwrap();
-    assert_eq!(backup.refused, [(PartKind::Routines, 1)]);
+    for action in foreign {
+        let mut routine = flow("disable wifi", "com.apple.Preferences");
+        routine.steps[2].action = action;
+        let json = serde_json::json!({"flows": {"flows": [routine]}}).to_string();
+        let backup = open_forged(&[("routines", 1, json)]).unwrap();
+        let line = &backup.plan(&empty_phone(), NOW).routines[0];
+        assert_eq!(line.steps.len(), 3, "{:?}", line.steps);
+        assert_eq!(line.steps[2], "Let the model go on");
+    }
 }
 
 #[test]
 fn a_routine_says_what_it_does() {
-    let mut routine = flow("text {1} {2}", "com.apple.MobileSMS");
+    // The words hold every text that is typed: a memory keeps no other.
+    let long = "c".repeat(200);
+    let link = "https://example.com/x";
+    let words = format!("text {{1}} {{2}} {link} ab {long}");
+    let mut routine = flow(&words, "com.apple.MobileSMS");
+    routine.request = "Turn on the light".to_owned();
     let step = |action| jarvis_memory::FlowStep {
         action,
         ..routine.steps[1].clone()
@@ -791,31 +823,40 @@ fn a_routine_says_what_it_does() {
             submit: true,
         }),
         step(FlowAction::OpenUrl {
-            url: "https://example.com/x".to_owned(),
+            url: link.to_owned(),
         }),
         step(FlowAction::Type {
             text: FlowText::Literal {
-                text: format!("a\u{202E}b\n{}", "c".repeat(200)),
+                text: format!("a\u{202E}b\n{long}"),
             },
             submit: false,
         }),
+        jarvis_memory::FlowStep {
+            called: String::new(),
+            ..step(FlowAction::Tap)
+        },
     ]);
     routine.steps = steps;
     let json = serde_json::json!({"flows": {"flows": [routine]}}).to_string();
     let backup = open_forged(&[("routines", 1, json)]).unwrap();
     let line = &backup.plan(&empty_phone(), NOW).routines[0];
-    assert_eq!(line.words, "text … …");
+    // Not what the file claims the owner said, but what starts it.
+    assert_eq!(
+        line.words,
+        format!("text … … {link} ab {}…", "c".repeat(45))
+    );
     assert_eq!(line.app, "com.apple.MobileSMS");
     assert_eq!(
         line.steps,
         [
             "Open the app com.apple.MobileSMS".to_owned(),
             "Tap “Wi-Fi” (in com.apple.MobileSMS)".to_owned(),
-            "Type “garden”, then Return".to_owned(),
+            "Type “text”, then Return".to_owned(),
             "Scroll down".to_owned(),
             "Type what you said at “…”, then Return".to_owned(),
-            "Open the link https://example.com/x".to_owned(),
+            format!("Open the link {link}"),
             format!("Type “ab {}…”", "c".repeat(76)),
+            "Tap a button whose name is not kept".to_owned(),
         ]
     );
 }

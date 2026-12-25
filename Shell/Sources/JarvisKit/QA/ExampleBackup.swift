@@ -38,11 +38,11 @@ public enum ExampleBackup {
     static let memory = #"""
     {"schema_version":1,"flows":{"flows":[
     {"id":"a","app_bundle_id":"com.apple.Preferences","intent_key":"turn on dark mode","steps":[
-    {"fingerprint":1,"role":"button","label":"Display & Brightness","app_bundle_id":"com.apple.Preferences","action":{"type":"tap"},"screen_hash_before":1},
-    {"fingerprint":2,"role":"button","label":"Dark","app_bundle_id":"com.apple.Preferences","action":{"type":"tap"},"screen_hash_before":2}],
+    {"fingerprint":1,"role":"button","app_bundle_id":"com.apple.Preferences","action":{"type":"tap"},"screen_hash_before":1},
+    {"fingerprint":2,"role":"button","called":"Dark","app_bundle_id":"com.apple.Preferences","action":{"type":"tap"},"screen_hash_before":2}],
     "successes":5,"failures":0,"last_used_ms":1,"retired":false},
     {"id":"b","app_bundle_id":"com.apple.mobiletimer","intent_key":"start the stopwatch","steps":[
-    {"fingerprint":3,"role":"button","label":"Start","app_bundle_id":"com.apple.mobiletimer","action":{"type":"tap"},"screen_hash_before":3}],
+    {"fingerprint":3,"role":"button","called":"Start","app_bundle_id":"com.apple.mobiletimer","action":{"type":"tap"},"screen_hash_before":3}],
     "successes":3,"failures":0,"last_used_ms":1,"retired":false}
     ]},"profile":{"fields":{}},"log":{"entries":[]},"approved_apps":[]}
     """#

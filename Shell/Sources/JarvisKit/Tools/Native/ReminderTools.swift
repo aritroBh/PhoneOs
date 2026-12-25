@@ -10,13 +10,13 @@ struct ReminderTools {
     func find(_ arguments: NativeArguments) async throws -> String {
         let text = try arguments.text("text")
         var list: String?
-        if let given = try arguments.text("list") { list = try await existingList(given) }
+        if let given = try arguments.text("list") { list = try oneOf(try await port.lists(), called: given, "list") }
         let found = sorted(try await port.open()).filter { reminder in
             (text.map { PlainText.matches($0, [reminder.title]) } ?? true) && (list.map { reminder.list == $0 } ?? true)
         }
         let about = (text.map { " with “\(PlainText.line($0, max: 60))”" } ?? "") + (list.map { " in “\(PlainText.line($0, max: 60))”" } ?? "")
         guard !found.isEmpty else { return "No open reminders\(about)." }
-        return ResultList.sentence(found.count, "open reminder", "open reminders", about, entries: found.map(entry))
+        return ResultList.sentence(found.count, "open reminder", "open reminders", about, entries: found.map { entry($0) })
     }
 
     // MARK: - Add
@@ -45,7 +45,7 @@ struct ReminderTools {
             remarks.append("It has no date, so it will not alert.")
         }
         var list: String?
-        if let given = try arguments.text("list") { list = try await existingList(given) }
+        if let given = try arguments.text("list") { list = try oneOf(try await port.lists(), called: given, "list") }
         let same = try await port.open().first {
             PlainText.key($0.title) == PlainText.key(title) && $0.due == due && (list == nil || $0.list == list)
         }
@@ -59,19 +59,32 @@ struct ReminderTools {
     func done(_ arguments: NativeArguments) async throws -> String {
         let title = try arguments.required("title")
         var list: String?
-        if let given = try arguments.text("list") { list = try await existingList(given) }
+        if let given = try arguments.text("list") { list = try oneOf(try await port.lists(), called: given, "list") }
+        let day = try arguments.day("day")
         let open = sorted(try await port.open())
-        let named = open.filter { PlainText.names(title, $0.title) && (list == nil || $0.list == list) }
+        let there = open.filter { reminder in (list == nil || reminder.list == list) && (day == nil || reminder.due.map(self.day) == day) }
+        // One that is called exactly so is meant, before those that only begin like it.
+        let exact = there.filter { PlainText.key($0.title) == PlainText.key(title) }
+        let named = exact.isEmpty ? there.filter { PlainText.names(title, $0.title) } : exact
         guard let reminder = named.first else {
-            let start = "Nothing was changed: no open reminder is called “\(PlainText.line(title, max: 60))”\(list.map { " in “\($0)”" } ?? "")."
+            let start = "Nothing was changed: no open reminder\(day.map { " due on \($0.named)" } ?? "") is called “\(PlainText.line(title, max: 60))”\(list.map { " in “\(PlainText.line($0, max: 60))”" } ?? "")."
             guard !open.isEmpty else { return try failed("\(start) There are no open reminders.") }
-            let entries = ResultList.fitting(open.map(entry))
+            let entries = ResultList.fitting(open.map { entry($0) })
             let cut = entries.count < open.count ? " (the first \(entries.count) of \(open.count))" : ""
             return try failed("\(start) Open are\(cut): \(entries.text).")
         }
+        // Long titles that begin alike look the same in a list that cuts them.
+        guard Set(named.map { PlainText.key($0.title) }).count == 1 else {
+            let entries = ResultList.fitting(named.map { entry($0, titleUpTo: 160) }).text
+            return try failed("Nothing was changed: \(named.count) open reminders begin like this: \(entries). Say which with day, or with the whole title.")
+        }
         let lists = Set(named.map(\.list))
         guard lists.count == 1 else {
-            return try failed("Nothing was changed: \(named.count) open reminders have this title: \(ResultList.fitting(named.map(entry)).text). Say which with list.")
+            return try failed("Nothing was changed: \(named.count) open reminders have this title: \(ResultList.fitting(named.map { entry($0) }).text). Say which with list.")
+        }
+        // Reminders sets the next one as soon as one is done: a second call would mark tomorrow's.
+        if reminder.repeats, day == nil, let due = reminder.due.map(self.day), due > time.today {
+            return try failed("Nothing was changed: “\(PlainText.line(reminder.title, max: 60))” repeats and is next due on \(due.named). To mark that one as done already, call again with day=\(due).")
         }
         try await port.complete(reminder)
         // Two of the same title in the same list: the one due first, and the result says so.
@@ -82,16 +95,6 @@ struct ReminderTools {
 
     private func failed(_ why: String) throws(ToolError) -> String { throw .failed(why) }
 
-    // MARK: - Lists
-
-    /// The owner's name of a list, or a refusal that says which there are.
-    private func existingList(_ given: String) async throws -> String {
-        let lists = try await port.lists()
-        if let list = lists.first(where: { $0 == given }) ?? lists.first(where: { PlainText.key($0) == PlainText.key(given) }) { return list }
-        let names = lists.isEmpty ? "none" : ResultList.fitting(lists.map { "“\(PlainText.line($0, max: 60))”" }).text
-        throw ToolError.invalidArguments("there is no list “\(PlainText.line(given, max: 60))”; the lists are \(names)")
-    }
-
     // MARK: - Writing
 
     /// Due first, soonest first; then those without a date by title.
@@ -99,6 +102,13 @@ struct ReminderTools {
         reminders.sorted { a, b in
             let (x, y) = (moment(a.due) ?? .distantFuture, moment(b.due) ?? .distantFuture)
             return x == y ? (a.title, a.id) < (b.title, b.id) : x < y
+        }
+    }
+
+    private func day(_ due: ReminderItem.Due) -> LocalDay {
+        switch due {
+        case .day(let day): day
+        case .time(let date): time.day(of: date)
         }
     }
 
@@ -111,12 +121,12 @@ struct ReminderTools {
     }
 
     /// `“Buy milk”, due Fri 2026-12-25T09:00, list Groceries`
-    private func entry(_ reminder: ReminderItem) -> String {
+    private func entry(_ reminder: ReminderItem, titleUpTo length: Int = 60) -> String {
         let due = switch reminder.due {
         case nil: ""
         case .day(let day): ", due \(day.named)"
         case .time(let date): ", due \(time.stamp(date))"
         }
-        return "“\(PlainText.line(reminder.title, max: 60))”\(due), list \(PlainText.line(reminder.list, max: 40))"
+        return "“\(PlainText.line(reminder.title, max: length))”\(due), list \(PlainText.line(reminder.list, max: 40))"
     }
 }

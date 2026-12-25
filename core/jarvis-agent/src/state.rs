@@ -59,6 +59,8 @@ pub(crate) struct Pending {
     /// The screen the model step was chosen on (original, unsanitised; for verification and
     /// recording).
     pub before: Arc<CompactScreen>,
+    /// What learned routines read beside the element list of `before`.
+    pub around: Arc<jarvis_memory::Around>,
     /// The prompt-safe copy of `before` (for describing what changed in the history).
     pub before_safe: Arc<CompactScreen>,
     /// The screen `gate` was gated on, which an approval is bound to: `before`, but the
@@ -89,6 +91,9 @@ pub(crate) struct Pending {
     pub only_return: bool,
     /// What the history says behind a result that went well.
     pub note: Option<&'static str>,
+    /// The text was typed into a field that does not show it, and nothing else says that it
+    /// is there.
+    pub unseen: bool,
     /// For the Return part: its field, and what that held when Return was decided.
     pub sends: Option<(u64, String)>,
     /// Fifteenth review (R1): the typing part of a `type … submit` was asked as one question
@@ -377,6 +382,9 @@ pub(crate) enum Chosen {
     /// was expected to change it and did not yet (`Session::verify`). Refused (checked
     /// before the wait is sent, and again before the look): the first reading concludes.
     VerifySettle,
+    /// The one more look, after a settle wait, at a screen a learned routine's next step (or
+    /// its end) does not fit. Refused: the model takes over at once.
+    RoutineSettle,
 }
 
 /// Why the session is waiting for an observation.
@@ -527,6 +535,10 @@ pub(crate) enum State {
         /// The action under verification (`settle_looked` set).
         pending: Box<Pending>,
     },
+    /// `Effect::Act` is outstanding for the settle wait before one more look at a screen a
+    /// learned routine's next step does not fit yet (see `Session::routine_step`). A `Decide`
+    /// observation follows unless the look is refused.
+    AwaitingRoutineWait,
     /// Run 147: `Effect::Act` is outstanding for the settle wait, or the one repeated
     /// focusing tap, of a typing whose field showed no focus after its focusing tap (see
     /// `Session::after_focus_tap`). A `Focus` observation follows.
@@ -583,6 +595,7 @@ impl State {
             | State::AwaitingRelook { .. }
             | State::AwaitingTypeWait { .. }
             | State::AwaitingVerifyWait { .. }
+            | State::AwaitingRoutineWait
             | State::AwaitingFocusRetry { .. } => "waiting for the runner",
             State::AwaitingTool { .. } => "waiting for a tool result",
             State::AwaitingConfirm { .. } => "waiting for a confirmation",
@@ -601,7 +614,9 @@ impl State {
             } => Phase::Verifying,
             State::AwaitingTypeWait { .. } | State::AwaitingVerifyWait { .. } => Phase::Verifying,
             State::AwaitingFocusRetry { .. } => Phase::Acting,
-            State::AwaitingObservation { .. } | State::AwaitingRelook { .. } => Phase::Observing,
+            State::AwaitingObservation { .. }
+            | State::AwaitingRelook { .. }
+            | State::AwaitingRoutineWait => Phase::Observing,
             State::AwaitingModel { .. } => Phase::Thinking,
             State::AwaitingAct { .. } => Phase::Acting,
             State::AwaitingTool { .. } => Phase::CallingTool,

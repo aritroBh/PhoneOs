@@ -310,6 +310,13 @@ pub(crate) fn divergence_note(reason: &str) -> String {
     )
 }
 
+/// Note when every step of a learned flow is done and the model has to look at the end.
+pub(crate) fn routine_end_note(reason: &str) -> String {
+    format!(
+        "A saved routine did its steps, marked (saved): {reason}. Read the current screen. If the task is done, use done and say what the owner wanted to know; if not, continue from here."
+    )
+}
+
 /// Hint when the same action keeps being chosen on an unchanged screen.
 pub(crate) const STUCK_HINT: &str =
     "You chose the same action on the same screen 3 times and nothing changed. Try something different, scroll, go back, or use fail.";
