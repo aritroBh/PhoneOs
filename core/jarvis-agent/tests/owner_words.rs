@@ -509,3 +509,38 @@ fn the_part_before_the_steps_stays_the_same() {
     }
     assert!(run.requests[0].user.starts_with(&first.1), "{}", first.1);
 }
+
+/// Found by the fuzzer: a request can fill the model's window so that no answer fits beside
+/// it, not even "Yes". The same question then came back for every answer, for ever.
+#[test]
+fn a_question_that_no_answer_fits_does_not_come_back_for_ever() {
+    let fill = |n: usize| "\u{5bb6}".repeat(n);
+    // As long as a request may be in this window.
+    let most = (1..2_000)
+        .rev()
+        .find(|n| refusal(&fill(*n), None, 2_048).is_none())
+        .unwrap();
+    let ask = r#"{"thought":"which","action":"ask_user","question":"Which door is it?"}"#;
+    let run = run(
+        with_context(2_048),
+        &fill(most),
+        MemoryStore::new(),
+        composer_phone(),
+        Script::model(&[ask, DONE]).answers(&["Yes"; 20]),
+    );
+    let asked = run
+        .effects
+        .iter()
+        .filter(|e| matches!(e, Effect::AskUser { .. }))
+        .count();
+    assert_eq!(asked, 3);
+    assert_eq!(run.outcome.status, OutcomeStatus::Failed);
+    assert!(
+        run.outcome
+            .summary
+            .contains("too long for the model in use")
+            && run.outcome.summary.contains("larger window"),
+        "{}",
+        run.outcome.summary
+    );
+}
