@@ -1,6 +1,11 @@
 # Last review: the task loop and reading the screen
 
-One reviewer read everything that landed in `core/jarvis-agent`, `core/jarvis-observe`, `core/jarvis-memory` and `core/jarvis-proto` since 24 December together, and fixed what was found. The line numbers are of `dd44b35b`. Every finding has a test that fails without its fix: `last_<n>_…` in `core/jarvis-agent/tests/last_loop.rs` (a real `Session` on a virtual clock, against a phone that keeps its own book of what really happened). `core/jarvis-agent/tests/last_loop_property.rs` plays whole tasks with random faults against the same kind of book; most of these findings are its first catches.
+One reviewer read everything that landed in `core/jarvis-agent`, `core/jarvis-observe`, `core/jarvis-memory` and `core/jarvis-proto` since 24 December together, and fixed what was found. The line numbers are of `dd44b35b`. Every finding has a test that fails without its fix: `last_<n>_…` in `core/jarvis-agent/tests/last_loop.rs` (a real `Session` on a virtual clock, against a phone that keeps its own book of what really happened).
+
+Most of them were caught by two tests that stay:
+
+- `core/jarvis-agent/tests/last_loop_property.rs`: a task with two messages, random faults, and a book of what the phone really did, against what the model is told and what the end says.
+- `core/jarvis-sim/tests/whole_tasks_with_faults.rs`: all scripted tasks of both simulated phones (100) with random locks, notifications, other apps in front, unanswered commands and failing looks, the first time, as a saved routine, and as one that a run with faults has taught. The model goes by what it is told and what the screen shows. At the end the phone is compared with what the owner is told.
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
