@@ -51,6 +51,7 @@ fn reported(what: Added, label: &str, cell: bool) -> bool {
 
 /// Whether a label is a phone number and nothing else.
 fn is_phone_number(label: &str) -> bool {
+    let label = label.strip_prefix("tel:").unwrap_or(label);
     label.chars().filter(char::is_ascii_digit).count() >= 7
         && label
             .chars()

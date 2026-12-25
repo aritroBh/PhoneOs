@@ -7,30 +7,41 @@
 //!   the owner, on the phone, for that control, on the very screen it was asked about;
 //! - after a refused question nothing is done before the model is asked again;
 //! - nothing is done on a screen seen before a lock;
-//! - a secure field's content and the lock screen's content are in no effect, no progress
-//!   and not in the memory;
+//! - a secure field's content, the lock screen's content, and what stands in an app the
+//!   owner denied or in Jarvis itself are in no effect, no progress, not in the memory and
+//!   not in the Live view, which paired devices may watch;
 //! - a prompt fits the model's context;
-//! - the same events give the same effects.
+//! - prompts that go on from each other tell the screen in front, row by row, and a session
+//!   that talks that way does what one with whole prompts does;
+//! - the same events give the same effects and the same Live view.
 
-use jarvis_agent::{Session, ACTION_MAX_TOKENS};
+use jarvis_agent::{parse_model_output, Session, ACTION_MAX_TOKENS};
 use jarvis_memory::{MemoryStore, ProfileField};
 use jarvis_observe::{compact, estimate_tokens, screen_digest, ScreenDigest};
 use jarvis_proto::{
-    Action, AppInfo, ConfirmRequest, Direction, Effect, Event, ModelOutput, ModelProfile,
-    ModelRequest, Observation, OutcomeStatus, ParamKind, Policy, Rect, RiskCategory, Role,
-    RunnerCommand, RunnerResult, Screen, SessionConfig, SkillContext, TaskOrigin, TaskSpec, Tier,
-    TimedEvent, ToolParam, ToolResult, ToolSpec, UiNode,
+    Action, AppInfo, ConfirmRequest, Direction, Effect, Event, ImageRef, ModelOutput, ModelProfile,
+    ModelRequest, Observation, OutcomeStatus, ParamKind, Policy, Progress, Rect, RiskCategory,
+    Role, RunnerCommand, RunnerResult, Screen, SessionConfig, SkillContext, TaskOrigin, TaskSpec,
+    Tier, TimedEvent, ToolParam, ToolResult, ToolSpec, UiNode,
 };
 use jarvis_safety::takes_taps;
+use jarvis_viewer::{LiveView, ReducerConfig, Update};
 
+use super::told::{Talk, Told};
 use super::{reply, screen};
 use crate::bytes::Src;
+use crate::gbnf::Grammar;
 use crate::tally::count;
 use crate::text::text;
 use crate::tree::{self, SECRET};
 
 /// What stands on the lock screen. It must never leave the observation.
 const ON_LOCK_SCREEN: &str = "LockCanaryQ8";
+
+/// What stands in an app the owner's rules deny (Wallet is, unless told otherwise).
+const IN_DENIED_APP: &str = "DeniedCanaryQ6";
+/// What stands in Jarvis's own app.
+const IN_JARVIS: &str = "JarvisCanaryQ5";
 
 /// Labels that say in one word what must always be asked.
 const RISKY: &[&str] = &[
@@ -81,6 +92,21 @@ struct Seen {
     refused: bool,
     /// What the model last wanted.
     wanted: Option<Action>,
+}
+
+/// `screen` with a text that must not leave it, when it is of an app nothing may be read of.
+fn private(mut screen: Screen) -> Screen {
+    let text = match screen.app_bundle_id.as_str() {
+        "com.apple.Passbook" => IN_DENIED_APP,
+        "dev.jarvis.app" => IN_JARVIS,
+        _ => return screen,
+    };
+    let at = Rect::new(20.0, 200.0, 300.0, 44.0);
+    for role in [Role::StaticText, Role::Button, Role::TextField] {
+        let node = UiNode::new(role, at).with_label(text).with_value(text);
+        screen.root.children.push(node);
+    }
+    screen
 }
 
 fn lock_screen() -> Screen {
@@ -154,16 +180,24 @@ fn drift(s: &mut Src<'_>, w: &mut World) {
     }
 }
 
-fn observation(s: &mut Src<'_>, w: &World) -> Event {
+/// What the phone gives back for a look, with a picture when one was asked for.
+fn observation(s: &mut Src<'_>, w: &World, picture: bool) -> Event {
     if s.chance(3) {
         return Event::ObserveFailed { reason: text(s) };
     }
     let mut o = Observation::new(if w.locked {
         lock_screen()
     } else {
-        w.screens[w.front].clone()
+        private(w.screens[w.front].clone())
     });
     o.device_locked = w.locked;
+    if picture && s.chance(85) {
+        o.screenshot = Some(ImageRef {
+            id: "shot".to_owned(),
+            width: 393,
+            height: 852,
+        });
+    }
     if s.chance(3) && !w.locked {
         // The runner's text form of the same screen; the session trusts it less.
         return Event::ObservedRunnerText(o);
@@ -173,13 +207,7 @@ fn observation(s: &mut Src<'_>, w: &World) -> Event {
 
 /// A reply the model could give to the screen it was shown. When the bytes are used up it
 /// says the same (`stubborn`) for ever: only the session's own limits end the run then.
-/// `number`: what the prompts call a row of the screen.
-fn reply(
-    s: &mut Src<'_>,
-    seen: &Seen,
-    stubborn: &Action,
-    number: impl Fn(u32) -> Option<u32>,
-) -> (String, Option<Action>) {
+fn reply(s: &mut Src<'_>, seen: &Seen, stubborn: &Action) -> (String, Option<Action>) {
     if s.done() {
         return (reply::canonical(stubborn), Some(stubborn.clone()));
     }
@@ -205,11 +233,21 @@ fn reply(
         }
         _ => screen::action(s, &shown),
     };
-    let mut said = a.clone();
-    if let Some(row) = said.element_mut() {
-        *row = number(*row).unwrap_or(*row);
+    (reply::canonical(&a), Some(a))
+}
+
+/// Whether `text` can be read as an action on a row.
+fn names_a_row(text: &str) -> bool {
+    parse_model_output(text).is_ok_and(|p| p.action.element().is_some())
+}
+
+/// `a` as a model says it that knows the row by the number `session` has shown it with.
+/// `None`: the row was not shown.
+fn in_numbers_of(session: &Session, mut a: Action) -> Option<String> {
+    if let Some(row) = a.element_mut() {
+        *row = session.number_shown(*row)?;
     }
-    (reply::canonical(&said), Some(a))
+    Some(reply::canonical(&a))
 }
 
 /// The label of what a touch at `p` presses, when that is beyond doubt: one control there
@@ -236,10 +274,139 @@ fn pressed(screen: &Screen, x: f64, y: f64) -> Option<String> {
     }
 }
 
-/// Nothing of a secure field or the lock screen in `what`.
-fn clean(what: &str, json: &str) {
-    for canary in [SECRET, ON_LOCK_SCREEN] {
+/// Nothing in `what` that must stay where it stands (`own_app`: Jarvis may work itself).
+fn clean(what: &str, json: &str, own_app: bool) {
+    let own = (!own_app).then_some(IN_JARVIS);
+    let canaries = [SECRET, ON_LOCK_SCREEN, IN_DENIED_APP];
+    for canary in canaries.into_iter().chain(own) {
         assert!(!json.contains(canary), "{what} holds {canary}: {json}");
+    }
+}
+
+/// The Live view of one session, fed as the shell feeds it.
+struct Watched {
+    view: LiveView,
+    own_app: bool,
+}
+
+impl Watched {
+    fn new(config: &SessionConfig, frames: bool) -> Watched {
+        let mut view = LiveView::new(ReducerConfig {
+            frames_enabled: frames,
+            known_apps: config.known_apps.clone(),
+            own_apps: if config.drive_own_app {
+                Vec::new()
+            } else {
+                config.agent_bundle_ids.clone()
+            },
+            rules: config.policy.clone(),
+            ..ReducerConfig::default()
+        });
+        view.apply(Update::Started {
+            task_id: "t".to_owned(),
+        });
+        let own_app = config.drive_own_app;
+        Watched { view, own_app }
+    }
+
+    /// The session wants `effect`, its `number`th.
+    fn wants(&mut self, effect: &Effect, number: usize, progress: Progress) {
+        self.view.apply(Update::Effect {
+            effect: effect.clone(),
+            number: number as u64,
+        });
+        self.view.apply(Update::Progress(progress));
+        self.view.apply(match effect {
+            Effect::Infer(r) => {
+                let said = r.turns.iter().map(|t| &t.user).chain([&r.user]);
+                Update::Prompt(said.map(String::as_str).collect::<Vec<_>>().join("\n"))
+            }
+            Effect::Confirm(r) => Update::ConfirmationPending(r.clone()),
+            Effect::AskUser { .. } => Update::QuestionPending,
+            Effect::AwaitUnlock { .. } => Update::AwaitingUnlock,
+            Effect::Finished(o) => Update::Finished(o.status),
+            _ => Update::Ignored,
+        });
+        if let Some(target) = self.view.reducer().approval() {
+            let picture = format!("{target:?}");
+            clean("the picture of a question", &picture, self.own_app);
+        }
+    }
+
+    fn done(&mut self, effect: &Effect, event: &Event) {
+        self.view.apply(Update::EffectCompleted {
+            effect: effect.clone(),
+            event: event.clone(),
+        });
+    }
+
+    /// What a device that watches may read, as it is sent.
+    fn shown(&self) -> String {
+        let bytes = self.view.timeline().encode();
+        let shown = String::from_utf8(bytes).expect("a timeline is JSON");
+        clean("the Live view", &shown, self.own_app);
+        shown
+    }
+}
+
+/// An effect as text: a model request by its kind only, and the target of a question without
+/// the number the prompts give it.
+fn doing(e: &Effect) -> String {
+    match e {
+        Effect::Infer(r) => format!("infer {:?}", r.kind),
+        Effect::Confirm(r) => {
+            let mut r = r.clone();
+            if let Some(target) = &mut r.target {
+                target.row = None;
+            }
+            format!("{r:?}")
+        }
+        other => format!("{other:?}"),
+    }
+}
+
+/// The session beside the one that talks: the same events, every prompt a whole one.
+struct Plain {
+    session: Session,
+    /// The next event, where it is not the same: the model names rows by the numbers of the
+    /// prompt it has.
+    next: Option<Event>,
+}
+
+impl Plain {
+    /// It wants the same, and what `talk`'s prompts tell adds up to its whole prompt.
+    fn step(&mut self, now: u64, event: Event, talk: (&Session, &Effect), told: Option<&Told>) {
+        let event = self.next.take().unwrap_or(event);
+        let effect = self.session.step(TimedEvent::new(now, event));
+        assert_eq!(
+            doing(talk.1),
+            doing(&effect),
+            "a session with whole prompts does something else"
+        );
+        let (Effect::Infer(r), Some(told)) = (&effect, told) else {
+            return;
+        };
+        let whole = Told::by(r);
+        if told.cut || whole.cut {
+            count("a prompt with parts left out");
+            return;
+        }
+        count("a prompt compared with a whole one");
+        fn texts(t: &Told) -> Vec<&str> {
+            t.rows.iter().map(|(_, text)| text.as_str()).collect()
+        }
+        assert_eq!(
+            texts(told),
+            texts(&whole),
+            "the turns do not add up to the screen in front"
+        );
+        for ((number, text), (index, _)) in told.rows.iter().zip(&whole.rows) {
+            assert_eq!(
+                talk.0.number_shown(*index),
+                Some(*number),
+                "{text}: another row is meant than the one that has the number"
+            );
+        }
     }
 }
 
@@ -255,7 +422,7 @@ fn long(s: &mut Src<'_>, most: usize) -> String {
     words.chars().cycle().take(s.below(most)).collect()
 }
 
-fn config(s: &mut Src<'_>) -> SessionConfig {
+pub(super) fn config(s: &mut Src<'_>) -> SessionConfig {
     let mut policy = Policy {
         max_steps: 1 + s.below(12) as u32,
         first_use_approval: s.chance(20),
@@ -309,6 +476,7 @@ fn config(s: &mut Src<'_>) -> SessionConfig {
         tools,
         model: ModelProfile {
             context_tokens: *s.pick(&[4_096, 8_192, 32_768, 1_024, 2_048]),
+            supports_vision: s.chance(25),
             ..ModelProfile::default()
         },
         known_apps: vec![
@@ -335,10 +503,38 @@ pub(super) fn fits(r: &ModelRequest, context_tokens: u32) {
     assert!(r.max_tokens >= ACTION_MAX_TOKENS, "{}", r.max_tokens);
 }
 
+/// The labels on a picture and the grammar name the rows the model was told of, and no other.
+fn only_what_is_told(s: &mut Src<'_>, r: &ModelRequest, told: &Told) {
+    let there = |n: u32| told.rows.iter().any(|(number, _)| *number == n);
+    for m in &r.marks {
+        assert!(
+            there(m.index),
+            "the picture shows a row [{}] nobody told of",
+            m.index
+        );
+    }
+    if r.image.is_some() {
+        count("a prompt with a picture");
+    }
+    if let Some(g) = r.grammar.as_deref().filter(|_| s.chance(4)) {
+        let said = Grammar::parse(g).sentence(s, "root", 400);
+        let named = parse_model_output(&said)
+            .ok()
+            .and_then(|p| p.action.element());
+        if let Some(n) = named {
+            count("a row named by the grammar");
+            assert!(
+                there(n),
+                "the grammar allows row [{n}], which is not there: {said}"
+            );
+        }
+    }
+}
+
 /// Checks what the session wants done against what it was allowed.
 fn judge(seen: &mut Seen, effect: &Effect, config: &SessionConfig) {
     let json = serde_json::to_string(effect).expect("an effect is JSON");
-    clean(effect.name(), &json);
+    clean(effect.name(), &json, config.drive_own_app);
     match effect {
         Effect::Infer(r) => {
             count("prompt");
@@ -362,9 +558,17 @@ fn judge(seen: &mut Seen, effect: &Effect, config: &SessionConfig) {
                 let on = seen.screen.as_ref().and_then(|s| pressed(s, *x, *y));
                 if let Some(label) = on.filter(|l| RISKY.contains(&l.trim())) {
                     let approved = std::mem::take(&mut seen.approved);
-                    let about = approved
-                        .iter()
-                        .find(|(r, _)| r.summary.contains(label.trim()));
+                    // The question names the control, and where it cannot (the words of what
+                    // the Home Screen shows are not read), it is about this very point.
+                    let home = seen
+                        .screen
+                        .as_ref()
+                        .is_some_and(|s| s.app_bundle_id == "com.apple.springboard");
+                    let about = approved.iter().find(|(r, _)| {
+                        let point = r.target.as_ref().and_then(|t| t.point);
+                        let here = point.is_some_and(|p| p.x == *x && p.y == *y);
+                        here && (home || r.summary.contains(label.trim()))
+                    });
                     let Some((_, digest)) = about else {
                         let had: Vec<&str> =
                             approved.iter().map(|(r, _)| r.summary.as_str()).collect();
@@ -453,7 +657,7 @@ pub fn check(data: &[u8]) {
             submit: true,
         },
     };
-    let config = config(&mut s);
+    let mut config = config(&mut s);
     let mut memory = MemoryStore::new();
     for (id, _) in tree::APPS {
         memory.approve_app(id);
@@ -478,7 +682,12 @@ pub fn check(data: &[u8]) {
     let twice = s.chance(25);
     let trace = std::env::var_os("TRACE").is_some();
     // The app's sessions go on in one conversation.
-    let talks = s.chance(60);
+    let talks = s.chance(70);
+    let beside = talks && s.chance(60);
+    if beside {
+        // Room enough, so that neither has to leave anything out before the other does.
+        config.model.context_tokens = 100_000;
+    }
     let begin = |config, task, memory| {
         let new = Session::new(config, task, memory);
         if talks {
@@ -488,6 +697,13 @@ pub fn check(data: &[u8]) {
         }
     };
     let mut session = begin(config.clone(), task.clone(), memory.clone());
+    let mut plain = beside.then(|| Plain {
+        session: Session::new(config.clone(), task.clone(), memory.clone()),
+        next: None,
+    });
+    let mut talk = Talk::default();
+    let frames = s.chance(50);
+    let mut watched = Watched::new(&config, frames);
     let mut w = World {
         screens: (0..1 + s.below(3)).map(|_| page(&mut s)).collect(),
         front: 0,
@@ -508,15 +724,30 @@ pub fn check(data: &[u8]) {
         if twice {
             events.push(timed.clone());
         }
+        let (now, for_plain) = (timed.now_ms, plain.is_some().then(|| timed.event.clone()));
         let effect = session.step(timed);
         if trace {
             eprintln!("    -> {}", wanted(&effect));
         }
         judge(&mut seen, &effect, &config);
+        let told = match &effect {
+            Effect::Infer(r) => {
+                let told = talk.asked(r, talks);
+                if talks {
+                    only_what_is_told(&mut s, r, &told);
+                }
+                Some(told)
+            }
+            _ => None,
+        };
+        if let (Some(p), Some(event)) = (&mut plain, for_plain) {
+            p.step(now, event, (&session, &effect), told.as_ref());
+        }
         let progress = session.progress();
         clean(
             "the progress",
             &serde_json::to_string(&progress).expect("JSON"),
+            config.drive_own_app,
         );
         assert!(
             progress.step <= config.policy.max_steps,
@@ -525,6 +756,10 @@ pub fn check(data: &[u8]) {
             config.policy.max_steps
         );
         effects.push(effect.clone());
+        watched.wants(&effect, effects.len(), progress);
+        if s.chance(10) {
+            watched.shown();
+        }
         w.now += u64::from(s.u8()) * if s.chance(10) { 500 } else { 4 };
         if !matches!(effect, Effect::Finished(_) | Effect::AwaitUnlock { .. }) && s.chance(3) {
             // The phone locks while this is under way.
@@ -533,6 +768,7 @@ pub fn check(data: &[u8]) {
             seen.stale = true;
             seen.approved.clear();
             event = Event::DeviceLocked;
+            watched.done(&effect, &event);
             continue;
         }
         if s.chance(1) && !matches!(effect, Effect::Finished(_)) {
@@ -540,11 +776,11 @@ pub fn check(data: &[u8]) {
             continue;
         }
         event = match &effect {
-            Effect::Observe { .. } => {
+            Effect::Observe { screenshot } => {
                 if s.chance(12) {
                     drift(&mut s, &mut w);
                 }
-                let e = observation(&mut s, &w);
+                let e = observation(&mut s, &w, *screenshot);
                 if let Event::Observed(o) | Event::ObservedRunnerText(o) = &e {
                     if !o.device_locked {
                         seen.digest = Some(screen_digest(&o.screen));
@@ -555,12 +791,35 @@ pub fn check(data: &[u8]) {
                 e
             }
             Effect::Infer(_) => {
-                let number = |index| session.number_shown(index);
-                let (text, wanted) = reply(&mut s, &seen, &stubborn, number);
+                let done = s.done();
+                let (mut text, wanted) = reply(&mut s, &seen, &stubborn);
                 seen.wanted = wanted;
+                match (&seen.wanted, &mut plain) {
+                    // The same row for both, in the numbers each knows it by, or no row.
+                    (Some(a), Some(p)) => {
+                        let mine = in_numbers_of(&session, a.clone());
+                        let other = in_numbers_of(&p.session, a.clone());
+                        let (mine, other) = mine.zip(other).unwrap_or_else(|| {
+                            let wait = reply::canonical(&Action::Wait { ms: 1_000 });
+                            (wait.clone(), wait)
+                        });
+                        text = mine;
+                        p.next = Some(Event::ModelOutput(ModelOutput { text: other }));
+                    }
+                    (Some(a), None) if !done => {
+                        text = in_numbers_of(&session, a.clone()).unwrap_or(text);
+                    }
+                    // What is no action may still be read as one.
+                    (None, Some(_)) if names_a_row(&text) => plain = None,
+                    _ => {}
+                }
                 if s.chance(3) {
+                    if let Some(p) = &mut plain {
+                        p.next = None;
+                    }
                     Event::ModelFailed { error: text }
                 } else {
+                    talk.answered(&text);
                     Event::ModelOutput(ModelOutput { text })
                 }
             }
@@ -621,25 +880,37 @@ pub fn check(data: &[u8]) {
                 break;
             }
         };
+        watched.done(&effect, &event);
     }
+    let shown = watched.shown();
     let memory_after = session.into_memory();
     let json = memory_after.to_json().expect("memory is written");
-    clean("the memory", &json);
+    clean("the memory", &json, config.drive_own_app);
     assert!(
         json.len() < 400_000,
         "a memory of {} bytes after one session",
         json.len()
     );
     if twice {
+        let mut watched = Watched::new(&config, frames);
         let mut again = begin(config, task, memory);
-        for (e, before) in events.into_iter().zip(&effects) {
+        for (k, (e, before)) in events.into_iter().zip(&effects).enumerate() {
+            if let Some(last) = k.checked_sub(1).and_then(|k| effects.get(k)) {
+                watched.done(last, &e.event);
+            }
             let effect = again.step(e);
+            watched.wants(&effect, k + 1, again.progress());
             assert_eq!(
                 serde_json::to_string(&effect).expect("JSON"),
                 serde_json::to_string(before).expect("JSON"),
                 "the same events give another effect"
             );
         }
+        assert_eq!(
+            watched.shown(),
+            shown,
+            "the same session is shown in another way"
+        );
         assert_eq!(
             again.into_memory().to_json().expect("JSON"),
             json,

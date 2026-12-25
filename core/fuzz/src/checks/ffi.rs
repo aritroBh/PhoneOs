@@ -69,7 +69,7 @@ fn snapshot(s: &mut Src<'_>) -> f::RunnerSnapshot {
 }
 
 /// Any event at all, whatever the session waits for.
-fn event(s: &mut Src<'_>) -> f::Event {
+pub(super) fn event(s: &mut Src<'_>) -> f::Event {
     match s.below(18) {
         0..=3 => f::Event::Observed {
             observation: p::Observation::new(tree::screen(s)).into(),
