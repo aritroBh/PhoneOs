@@ -112,13 +112,15 @@ public enum ModelBackendFactory {
     }
 }
 
-/// A `ModelProvider` wrapper that reports each prompt (user part) and reply.
+/// A `ModelProvider` wrapper that reports each prompt (user part) and reply, and what the reply
+/// took when the model counts that.
 public final class TappedModel: ModelProvider {
     private let inner: any ModelProvider
     private let onPrompt: @Sendable (ModelRequest) -> Void
-    private let onReply: @Sendable (String) -> Void
+    private let onReply: @Sendable (String, ModelCost?) -> Void
 
-    public init(_ inner: any ModelProvider, onPrompt: @escaping @Sendable (ModelRequest) -> Void, onReply: @escaping @Sendable (String) -> Void) {
+    public init(_ inner: any ModelProvider, onPrompt: @escaping @Sendable (ModelRequest) -> Void,
+                onReply: @escaping @Sendable (String, ModelCost?) -> Void) {
         self.inner = inner
         self.onPrompt = onPrompt
         self.onReply = onReply
@@ -128,10 +130,16 @@ public final class TappedModel: ModelProvider {
 
     public func generate(_ request: ModelRequest) async throws -> String {
         onPrompt(request)
-        let reply = try await inner.generate(request)
+        let reply: String
+        var cost: ModelCost?
+        if let counting = inner as? any CountingModel {
+            (reply, cost) = try await counting.generateCounted(request)
+        } else {
+            reply = try await inner.generate(request)
+        }
         // Nobody waits any more (the deadline passed, the phone locked, the task was stopped):
         // the driver drops this answer, so nobody is shown it as the model's choice either.
-        if !Task.isCancelled { onReply(reply) }
+        if !Task.isCancelled { onReply(reply, cost) }
         return reply
     }
 }
@@ -475,7 +483,10 @@ public final class JarvisCoordinator: Sendable {
         let model = TappedModel(
             baseModel,
             onPrompt: { line.yield(.prompt($0.userParts)) },
-            onReply: { line.yield(.reply($0)) }
+            onReply: { reply, cost in
+                line.yield(.reply(reply))
+                if let cost { line.yield(.cost(cost)) }
+            }
         )
 
         // The groups and Shortcuts as they are on now; this run's runner opens a Shortcut
