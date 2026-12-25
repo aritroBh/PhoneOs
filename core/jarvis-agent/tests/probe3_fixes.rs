@@ -1487,7 +1487,9 @@ fn f7d_page_inputs_open_native_lists() {
         (&select, "Alpha", None),
         (&select, "Gamma", None),
         (&date, "Reset", Some(RiskCategory::Delete)),
-        (&date, "Done", Some(RiskCategory::Delete)),
+        // Asked as a deletion before, for the "Reset" beside it. In this sheet it keeps the date
+        // (`evaluate::sets_a_date`, docs/ARCHITECTURE.md, *What real trees showed*).
+        (&date, "Done", None),
         (&file, "Photo Library", None),
         (&file, "Choose File", None),
     ] {
