@@ -103,14 +103,11 @@ public enum KnownApps {
         CatalogApp(bundleId: $0.bundleId, name: $0.name, aliases: $0.aliases)
     }
 
-    private static let suggestions: [String: TrustLevelOption] = Dictionary(
-        all.compactMap { app in app.suggestedTrust.map { (app.bundleId, $0) } },
-        uniquingKeysWith: { first, _ in first }
+    private static let byId: [String: KnownApp] = Dictionary(
+        all.map { ($0.bundleId, $0) }, uniquingKeysWith: { first, _ in first }
     )
 
-    public static func suggestedTrust(for bundleId: String) -> TrustLevelOption? {
-        suggestions[bundleId]
-    }
+    public static func app(_ bundleId: String) -> KnownApp? { byId[bundleId] }
 
     /// The most results the Apps screen shows for a search.
     public static let searchLimit = 8

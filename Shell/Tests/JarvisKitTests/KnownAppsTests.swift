@@ -30,10 +30,16 @@ import JarvisCore
         #expect(rule("com.lastpass.ilastpass")?.name == "LastPass")
         #expect(rule("com.spotify.client") == nil)
 
-        settings.appTrust.append(AppTrust(bundleIdPrefix: "com.lastpass", name: "LastPass", level: .trusted))
+        // A wider entry does not unlock it; an entry for the app itself does.
+        settings.appTrust.append(AppTrust(bundleIdPrefix: "com", name: "Everything", level: .trusted))
         policy = try defaultSessionConfig().policy
         settings.apply(to: &policy)
-        #expect(policy.appRules.filter { $0.bundleIdPrefix.hasPrefix("com.lastpass") }.map(\.level) == [.trusted])
+        #expect(rule("com.lastpass.ilastpass")?.level == .denied)
+
+        settings.appTrust.append(AppTrust(bundleIdPrefix: "com.lastpass.ilastpass", name: "LastPass", level: .trusted))
+        policy = try defaultSessionConfig().policy
+        settings.apply(to: &policy)
+        #expect(policy.appRules.filter { $0.bundleIdPrefix == "com.lastpass.ilastpass" }.map(\.level) == [.trusted])
     }
 
     @Test func theAppsScreenShowsTheSuggestedLevel() {

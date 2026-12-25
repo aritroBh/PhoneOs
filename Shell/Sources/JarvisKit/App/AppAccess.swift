@@ -114,7 +114,7 @@ public enum AppAccessCatalog {
             return AppAccess(
                 bundleId: id,
                 name: names[id] ?? id,
-                trust: settings.trust(for: id) ?? KnownApps.suggestedTrust(for: id),
+                trust: KnownApps.app(id).flatMap(settings.suggestion(for:)) ?? settings.trust(for: id),
                 deniedByCore: coreDeniedApps.contains { matches(id, $0) },
                 appActions: own.filter { $0.tier == .shortcut }.map(\.name),
                 directTools: own.filter { $0.tier == .native }.map(\.name),
