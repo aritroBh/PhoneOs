@@ -117,6 +117,9 @@ pub enum Request {
     },
     /// `lockState()`.
     LockState,
+    /// `stayAwake()`: the lock state too, asked while the model computes. The runner then
+    /// keeps the phone from locking itself.
+    StayAwake,
     /// `viewerScreenshot()`.
     ViewerScreenshot,
     /// `frontBundleId()`.
@@ -147,7 +150,7 @@ impl Request {
             Request::Hello { .. } => ReplyKind::Hello,
             Request::Snapshot { .. } => ReplyKind::Snapshot,
             Request::Perform { .. } => ReplyKind::Performed,
-            Request::LockState => ReplyKind::LockState,
+            Request::LockState | Request::StayAwake => ReplyKind::LockState,
             Request::ViewerScreenshot => ReplyKind::ViewerScreenshot,
             Request::FrontBundleId => ReplyKind::FrontBundleId,
         }
@@ -168,7 +171,7 @@ pub enum Reply {
     Snapshot(Box<Snapshot>),
     /// Answer to [`Request::Perform`]: carried out, or refused with a reason.
     Performed(RunnerResult),
-    /// Answer to [`Request::LockState`].
+    /// Answer to [`Request::LockState`] and [`Request::StayAwake`].
     LockState(LockState),
     /// Answer to [`Request::ViewerScreenshot`].
     ViewerScreenshot(Option<Screenshot>),
@@ -214,6 +217,7 @@ const REQ_PERFORM: u8 = 0x03;
 const REQ_LOCK: u8 = 0x04;
 const REQ_VIEWER_SHOT: u8 = 0x05;
 const REQ_FRONT: u8 = 0x06;
+const REQ_AWAKE: u8 = 0x07;
 const REP_HELLO: u8 = 0x81;
 const REP_SNAPSHOT: u8 = 0x82;
 const REP_PERFORMED: u8 = 0x83;
@@ -235,6 +239,7 @@ pub fn encode_request(
         Request::Snapshot { .. } => REQ_SNAPSHOT,
         Request::Perform { .. } => REQ_PERFORM,
         Request::LockState => REQ_LOCK,
+        Request::StayAwake => REQ_AWAKE,
         Request::ViewerScreenshot => REQ_VIEWER_SHOT,
         Request::FrontBundleId => REQ_FRONT,
     };
@@ -245,7 +250,10 @@ pub fn encode_request(
         Request::Hello { protocol_version } => w.u8(*protocol_version),
         Request::Snapshot { include_screenshot } => w.bool(*include_screenshot),
         Request::Perform { command } => write_command(&mut w, command)?,
-        Request::LockState | Request::ViewerScreenshot | Request::FrontBundleId => {}
+        Request::LockState
+        | Request::StayAwake
+        | Request::ViewerScreenshot
+        | Request::FrontBundleId => {}
     }
     Ok(w.buf)
 }
@@ -267,6 +275,7 @@ pub fn decode_request(bytes: &[u8]) -> Result<(u64, u64, Request), MessageError>
             command: read_command(&mut r)?,
         },
         REQ_LOCK => Request::LockState,
+        REQ_AWAKE => Request::StayAwake,
         REQ_VIEWER_SHOT => Request::ViewerScreenshot,
         REQ_FRONT => Request::FrontBundleId,
         _ => return Err(MessageError::Unknown("request kind")),
@@ -801,8 +810,15 @@ const FLAG_HITTABLE: u8 = 1 << 2;
 const FLAG_FOCUSED: u8 = 1 << 3;
 const FLAG_SELECTED: u8 = 1 << 4;
 const FLAG_SECURE: u8 = 1 << 5;
-const FLAG_ALL: u8 =
-    FLAG_ENABLED | FLAG_VISIBLE | FLAG_HITTABLE | FLAG_FOCUSED | FLAG_SELECTED | FLAG_SECURE;
+/// Version 4: the node's `filled` mark follows the flags (four bytes).
+const FLAG_FILLED: u8 = 1 << 6;
+const FLAG_ALL: u8 = FLAG_ENABLED
+    | FLAG_VISIBLE
+    | FLAG_HITTABLE
+    | FLAG_FOCUSED
+    | FLAG_SELECTED
+    | FLAG_SECURE
+    | FLAG_FILLED;
 
 /// Writes one node without its children, followed by its child count.
 #[cfg(test)]
@@ -832,12 +848,16 @@ fn write_node_with(w: &mut Writer, n: &UiNode, children: usize) -> Result<(), Me
         (n.focused, FLAG_FOCUSED),
         (n.selected, FLAG_SELECTED),
         (n.secure, FLAG_SECURE),
+        (n.filled.is_some(), FLAG_FILLED),
     ] {
         if on {
             flags |= bit;
         }
     }
     w.u8(flags);
+    if let Some(mark) = n.filled {
+        w.u32(mark);
+    }
     w.length(children, "children")
 }
 
@@ -858,6 +878,11 @@ fn read_node(r: &mut Reader<'_>) -> Result<(UiNode, usize), MessageError> {
     if flags & !FLAG_ALL != 0 {
         return Err(MessageError::Unknown("node flags"));
     }
+    let filled = if flags & FLAG_FILLED != 0 {
+        Some(r.u32()?)
+    } else {
+        None
+    };
     // Every child takes at least MIN_NODE_LEN more bytes.
     let children = r.count(MIN_NODE_LEN)?;
     Ok((
@@ -874,6 +899,7 @@ fn read_node(r: &mut Reader<'_>) -> Result<(UiNode, usize), MessageError> {
             focused: flags & FLAG_FOCUSED != 0,
             selected: flags & FLAG_SELECTED != 0,
             secure: flags & FLAG_SECURE != 0,
+            filled,
             // Not reserved: nested claims would multiply; children grow as they are read.
             children: Vec::new(),
         },
@@ -921,7 +947,7 @@ fn node_len(n: &UiNode) -> (usize, bool) {
         cut |= c;
         4 + s.len()
     };
-    let mut len = 1 + 32 + 1 + 4;
+    let mut len = 1 + 32 + 1 + 4 + n.filled.map_or(0, |_| 4);
     if let Role::Other(name) = &n.role {
         len += text(name);
     }
@@ -1048,7 +1074,14 @@ mod tests {
     fn a_nested_tree_round_trips_in_order() {
         let mut root = UiNode::new(Role::Application, Rect::new(0.0, 0.0, 10.0, 10.0));
         let mut mid = UiNode::new(Role::Other("Foo".into()), Rect::new(0.0, 0.0, 5.0, 5.0));
-        mid.children = vec![leaf("a"), leaf("b")];
+        // Version 4: a secure field that holds something, with its mark (0 is a mark too).
+        let mut filled = leaf("a");
+        filled.role = Role::SecureTextField;
+        filled.secure = true;
+        filled.filled = Some(0);
+        let mut other = filled.clone();
+        other.filled = Some(u32::MAX);
+        mid.children = vec![filled, other, leaf("b")];
         root.children = vec![mid, leaf("c")];
         let mut w = Writer::default();
         write_tree(&mut w, &root).unwrap();

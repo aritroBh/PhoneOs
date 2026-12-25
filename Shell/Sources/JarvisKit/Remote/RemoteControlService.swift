@@ -587,8 +587,9 @@ public final class RemoteControlService {
     }
 
     /// "Watch the screen layout" for a device: it may see the Live view (outlines of the
-    /// screen, where Jarvis taps, step captions; never pictures of the screen, passwords
-    /// or the lock screen). Off by default; stored with the device. Off ends its stream at
+    /// screen, where Jarvis taps, the kind of each step; the words on the screen only with
+    /// "See what Jarvis sees"; never pictures of the screen, passwords or the lock screen).
+    /// Off by default; stored with the device. Off ends its stream at
     /// once. Never changes what may be approved.
     public func setWatchScreen(deviceId: String, _ allowed: Bool) throws {
         try ownerAction { try $0.setWatchScreen(nowMs: self.clock(), deviceId: deviceId, allowed: allowed) }
@@ -846,7 +847,7 @@ public final class RemoteControlService {
             case .runWorkflow(let taskId, let deviceId, let id):
                 guard !closing else { continue }
                 let origin = TaskOrigin.remote(taskId: taskId, deviceId: deviceId, deviceName: deviceName(deviceId))
-                if case .failure(let refusal) = runner.start(id: id, origin: origin) {
+                if case .failure(let refusal) = runner.start(id: id, origin: origin, unasked: .device) {
                     enqueue(.local(.sessionFinished(taskId: taskId, outcome: Self.failed(refusal.description))))
                 }
             case .cancelTask(_, let taskId):
@@ -903,7 +904,7 @@ public final class RemoteControlService {
 
     private func startRemote(taskId: UInt64, deviceId: String, text: String, skill: SkillContext?) {
         let origin = TaskOrigin.remote(taskId: taskId, deviceId: deviceId, deviceName: deviceName(deviceId))
-        if case .failure(let refusal) = center.start(text, skill: skill, origin: origin) {
+        if case .failure(let refusal) = center.start(text, skill: skill, origin: origin, unasked: .device) {
             enqueue(.local(.sessionFinished(taskId: taskId, outcome: Self.failed(refusal.description))))
         }
     }
@@ -984,7 +985,10 @@ public final class RemoteControlService {
                 // The typed screen: the core builds and redacts any text remotes see.
                 // Seventeenth review: nor Jarvis's own app while the run does not drive it
                 // (the core shows the model a stub of it; a remote sees no more).
+                // Nor a screen of a sign-in: one with a field for a password or a code
+                // (`screenHidden` too), nor any while the task waits for its owner.
                 let withheld = progress.screenLocked || progress.waitingForUnlock || progress.screenHidden
+                    || progress.ownerNeed != nil
                 if withheld { lastScreen = nil }
                 enqueue(.local(.progress(progress: progress, screen: withheld ? nil : lastScreen)))
             case .confirmationPending(let request):

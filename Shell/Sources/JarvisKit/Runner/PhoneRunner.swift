@@ -35,6 +35,11 @@ public protocol PhoneRunner: Sendable {
     /// `false`.
     var takesGesturePermit: Bool { get }
 
+    /// `true` when `launchApp` brings an app that already runs to the front as it is. Only then
+    /// may Jarvis open itself in the middle of a run: a runner that starts the app anew would end
+    /// the run with it. Default `false`.
+    var opensAppsAsTheyAre: Bool { get }
+
     /// The bundle id of the app a call of this runner is waiting for now (`nil`: none, or it
     /// cannot tell). Read from outside while that call hangs, so it must not wait for it.
     var waitsFor: String? { get }
@@ -50,12 +55,22 @@ public protocol PhoneRunner: Sendable {
     /// relies on `RunnerObservation.deviceLocked` and `RunnerFailure.deviceLocked`.
     func lockState() async throws -> DeviceLockState
 
+    /// `lockState()`, asked every few seconds while the model or a tool works for the task. A
+    /// runner that can also keeps the phone from locking itself meanwhile: reading its screen is
+    /// no use of it to iOS. The default only answers.
+    func stayAwake() async throws -> DeviceLockState
+
     /// A screenshot for the Live view only ("Show real screen in Live view"): the screenshot
     /// call alone, no tree read. `SessionDriver` calls it best-effort after an observation
     /// the core asked no pixels for, with its own short deadline; every error is ignored and
     /// nothing of it reaches the core. Runners that cannot take one return `nil` (the
     /// default): the Live view shows the wireframe.
     func viewerScreenshot() async throws -> CapturedScreenshot?
+
+    /// The text that a picture of the screen shows, read on the phone, for a control the tree
+    /// does not name (`MissingControl`). `nil` when this runner cannot read pictures (the
+    /// default).
+    func textInPicture() async throws -> [PictureText]?
 
     /// The bundle id of the app in front now, read cheaply (no tree): what the stale-screen
     /// guard compares a command's `expect` with before sending it (`FrontAppGuard`).
@@ -76,6 +91,9 @@ extension PhoneRunner {
     /// Default: `perform` does not ask before an event.
     public var takesGesturePermit: Bool { false }
 
+    /// Default: nobody has seen that it does.
+    public var opensAppsAsTheyAre: Bool { false }
+
     /// Default: the runner cannot tell.
     public var waitsFor: String? { nil }
 
@@ -85,8 +103,14 @@ extension PhoneRunner {
     /// Default: the runner cannot tell.
     public func lockState() async throws -> DeviceLockState { .unknown }
 
+    /// Default: the lock state alone.
+    public func stayAwake() async throws -> DeviceLockState { try await lockState() }
+
     /// Default: the runner cannot tell which app is in front.
     public func frontBundleId() async throws -> String? { nil }
+
+    /// Default: the runner cannot read pictures.
+    public func textInPicture() async throws -> [PictureText]? { nil }
 
     /// Default: no Live view screenshots.
     public func viewerScreenshot() async throws -> CapturedScreenshot? { nil }
@@ -488,9 +512,14 @@ public final class LockCheckingRunner: PhoneRunner {
     }
 
     public var verifiesFrontApp: Bool { inner.verifiesFrontApp }
+    public var opensAppsAsTheyAre: Bool { inner.opensAppsAsTheyAre }
 
     public func lockState() async throws -> DeviceLockState {
         try await inner.lockState()
+    }
+
+    public func stayAwake() async throws -> DeviceLockState {
+        try await inner.stayAwake()
     }
 
     public func viewerScreenshot() async throws -> CapturedScreenshot? {

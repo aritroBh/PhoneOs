@@ -533,11 +533,13 @@ final class OnDeviceSpeechRecognizer: SpeechRecognizing, @unchecked Sendable {
     }
 
     func isAvailable() async -> Bool {
-        guard let recognizer = SFSpeechRecognizer(locale: VoiceAdapters.locale),
-              recognizer.supportsOnDeviceRecognition else { return false }
-        let status = SFSpeechRecognizer.authorizationStatus()
-        return status != .denied && status != .restricted
+        let readiness = VoiceAdapters.readiness()
+        return readiness == .ready || readiness == .notAsked
     }
+
+    func readiness() async -> VoiceReadiness { VoiceAdapters.readiness() }
+
+    func prepare() async { _ = await VoiceAdapters.authorize() }
 
     func events() -> AsyncStream<SpeechRecognitionEvent> { stream }
 
@@ -692,10 +694,28 @@ final class SystemSpeechSynthesizer: NSObject, SpeechSynthesizing, AVSpeechSynth
     private let sink: AsyncStream<UInt64>.Continuation
     private let lock = NSLock()
     private var ids: [ObjectIdentifier: UInt64] = [:]
+    private var observer: (any NSObjectProtocol)?
 
     override init() {
         (stream, sink) = AsyncStream.makeStream(of: UInt64.self)
         super.init()
+        observer = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: nil
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.renew() }
+        }
+    }
+
+    deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    /// The system's audio service restarted: a synthesiser made before never speaks again, and
+    /// never says that a line has ended. (The core has dropped its lines: the restart reads as
+    /// an interruption.)
+    @MainActor private func renew() {
+        made = nil
+        lock.withLock { ids = [:] }
     }
 
     @MainActor private func synthesizer() -> AVSpeechSynthesizer {

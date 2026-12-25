@@ -300,6 +300,9 @@ fn safari_form_with_keyboard_lists_the_minimized_address_bar() {
     assert_eq!(
         labels(&c),
         vec![
+            // The page's title, which nothing else on the screen says (review of 2026-12-24,
+            // OBS-22: until then the words of a group were dropped).
+            "Jarvis QA form",
             "Contact form",
             "Full name",
             "Full name",
@@ -321,10 +324,11 @@ fn safari_form_with_keyboard_lists_the_minimized_address_bar() {
         assert_eq!(count_label(&c, gone), 0, "{gone}");
     }
     // Token ceiling, as in `token_estimates_stay_close_to_the_known_numbers`: 137 counted
-    // (it was 96 while the estimate was bytes / 4).
+    // (it was 96 while the estimate was bytes / 4). The estimate was 141 then, and is 152
+    // since the page's title has a line of its own (OBS-22).
     let t = tokens(&c);
     println!("safari_form_keyboard: {t} tokens");
-    assert!(t <= 141, "safari_form_keyboard: {t} tokens (ceiling 141)");
+    assert!(t <= 152, "safari_form_keyboard: {t} tokens (ceiling 152)");
     assert!(
         t >= 137 * 9 / 10,
         "safari_form_keyboard: {t} tokens, suspiciously few"
@@ -803,11 +807,12 @@ fn the_bar_rule_measured_on_the_fixtures() {
     println!("{}", rows.join("\n"));
     println!("total: refused {total_rule}, no bars {total_none}, excused {total_excused}");
     // The rule in force refuses exactly the two genuine covers (`KNOWN_REFUSALS`); without
-    // bars the back button and the tab-bar buttons of `long_list_scrolled` are refused
-    // (rows scrolled under them), and the rows under the bars are not.
+    // bars the back button of `long_list_scrolled` is refused (a row scrolled under it), and
+    // the rows under the bars are not. Until OBS-6 its five tab-bar buttons needed the bar
+    // rule too (6 and 6): the tree lists them after the page, so they float over it now.
     assert_eq!(total_rule, KNOWN_REFUSALS.len());
-    assert_eq!(total_excused, 6, "{}", rows.join("\n"));
-    assert_eq!(total_none, 6, "{}", rows.join("\n"));
+    assert_eq!(total_excused, 1, "{}", rows.join("\n"));
+    assert_eq!(total_none, 1, "{}", rows.join("\n"));
 }
 
 /// With the keyboard up every listed control that is not under the `Keyboard` node's own

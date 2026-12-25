@@ -181,6 +181,7 @@ final class CredentialProbeTests: Probe3Case {
         }
         attachQuery(front, slug, "The same moment: what does XCUITest's query view of the app in front reach?")
         await runnerLook("\(slug)", slug)
+        listedProcesses(slug)
         let parts = sides.others.map { "\($0.id) \($0.tree.count) nodes" }
         fact("\(slug): front \(frontId) \(sides.front?.count ?? 0) nodes, SpringBoard \(sides.board?.count ?? 0) nodes, others: \(parts.isEmpty ? "none" : parts.joined(separator: "; ")); the runner's top layer \(lastRunnerFront)")
         return sides
@@ -258,6 +259,25 @@ final class CredentialProbeTests: Probe3Case {
         }
         await press(["Cancel", "Not Now", "Close", "close", "Done", "OK", "Dismiss"], in: sides, front, frontId, "leave \(slug)")
         await pause(1)
+        // Closed: does the runner see that, or does the process of the sheet still count as in front?
+        await runnerLook("\(slug), left", slug.lowercased().replacingOccurrences(of: " ", with: "-") + "-left")
+        listedProcesses("\(slug), left")
+        fact("\(slug), left: the runner's top layer \(lastRunnerFront)")
+    }
+
+    /// The processes whose sheets are the owner's (the core's list), as the runner asks for them:
+    /// the application state of each, and its windows when it is in the foreground.
+    @MainActor
+    private func listedProcesses(_ moment: String) {
+        let rows = systemSheetProcesses().map { id -> String in
+            let app = XCUIApplication(bundleIdentifier: id)
+            let state = stateText(app)
+            guard state == "4" else { return "\(id)=\(state)" }
+            var windows = 0
+            tolerant("count the windows of \(id)") { windows = app.windows.count }
+            return "\(id)=4 with \(windows) windows"
+        }
+        fact("\(moment): the listed processes: \(rows.joined(separator: ", "))")
     }
 
     /// The nodes in and around the bar above the keyboard, as facts: what a saved password, a

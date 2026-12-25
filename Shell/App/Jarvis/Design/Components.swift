@@ -105,7 +105,8 @@ struct StatusPill: View {
     /// How the run ended, once it has: the pill then says it in the same words as the result and
     /// Activity.
     var ended: TaskRecord.Status?
-    /// The touch on Start was taken; the run itself has not begun (`AppModel.isStarting`).
+    /// The touch on Start was taken; the run itself has not begun (`AppModel.isStarting`,
+    /// `LiveRun.isStarting`).
     var isStarting = false
 
     var body: some View {
@@ -439,7 +440,7 @@ extension TaskRecord.Status {
         case .cancelled: .stop
         case .failed: .error
         case .blocked: .denied
-        case .interrupted: .lock
+        case .interrupted: .wait
         }
     }
 
@@ -462,7 +463,7 @@ extension TaskRecord.Status {
         case .failed: "Failed"
         case .cancelled: "Stopped"
         case .blocked: "Blocked"
-        case .interrupted: "Phone stayed locked"
+        case .interrupted: "Interrupted"
         }
     }
 }

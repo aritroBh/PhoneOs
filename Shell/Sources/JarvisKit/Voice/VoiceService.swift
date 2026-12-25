@@ -52,10 +52,26 @@ public final class VoiceService {
     public private(set) var status: VoiceStatus
     /// The transcript row, if one is shown.
     public private(set) var transcript: Transcript?
-    /// On-device recognition can run here (else voice is off: nothing listens).
-    public private(set) var isAvailable = false
-    /// The last problem worth showing (activation failed, the core refused a step).
-    public private(set) var lastError: String?
+    /// What stands between the owner and a spoken task (nil until `start()` has read it). Read
+    /// again when Jarvis comes to the front, when the settings change and after a failure.
+    public private(set) var readiness: VoiceReadiness?
+    /// On-device recognition can run here (else nothing listens for the wake word).
+    public var isAvailable: Bool { readiness == .ready || readiness == .notAsked }
+    /// Why voice does not work now, for the owner: the core failed, the owner wants "Hey
+    /// Jarvis" and the phone does not allow it, the audio session was refused, or what
+    /// listens fails again and again.
+    public var lastError: String? {
+        coreError ?? (settings.wakeWord ? unavailability : nil) ?? sessionError ?? listeningError
+    }
+    private var coreError: String?
+    /// Until the session starts again, or the owner comes back.
+    private var sessionError: String?
+    /// Until the core says that listening works.
+    private var listeningError: String?
+    private var unavailability: String? {
+        guard let readiness, !isAvailable else { return nil }
+        return VoiceCheck.state(readiness).sentence.text
+    }
     /// The settings the owner chose.
     public private(set) var settings: VoiceSettings
     /// The lines said, in order (the last 50), with their kind.
@@ -123,7 +139,7 @@ public final class VoiceService {
         self.clock = clock ?? SystemMonotonicClock()
         self.tickInterval = tickInterval
         self.startTask = startTask ?? { [center] text, origin, request in
-            switch center.start(text, origin: origin, voiceRequest: request) {
+            switch center.start(text, origin: origin, voiceRequest: request, unasked: origin.unasked) {
             case .success: nil
             case .failure(let refusal): refusal
             }
@@ -140,8 +156,9 @@ public final class VoiceService {
     /// Nothing is waiting to be stepped or carried out (tests wait for it).
     public var isSettled: Bool { !working && inbox.isEmpty }
 
-    /// Push to talk can be offered.
-    public var canPushToTalk: Bool { isAvailable && !poisoned }
+    /// Push to talk can be offered: this phone recognises speech by itself. Where the owner has
+    /// not allowed it, the button says so when it is touched.
+    public var canPushToTalk: Bool { !poisoned && readiness != nil && readiness != .notOnThisPhone }
 
     // MARK: - Lifecycle
 
@@ -177,8 +194,9 @@ public final class VoiceService {
             // request yet).
             send(.task(event: .started))
         }
-        isAvailable = await ports.recognizer.isAvailable()
+        let ready = await ports.recognizer.readiness()
         guard running else { return }
+        readiness = ready
         send(.settingsChanged(settings: effective(settings)))
         if let tickInterval {
             ticker = Task { @MainActor [weak self] in
@@ -225,6 +243,8 @@ public final class VoiceService {
         recognizing = false
         armed = false
         audioUse = nil
+        sessionError = nil
+        listeningError = nil
         // Tracked, after any earlier cleanup: `start()` awaits it.
         let previous = cleanup
         cleanup = Task {
@@ -275,6 +295,7 @@ public final class VoiceService {
     public func setSettings(_ settings: VoiceSettings) {
         self.settings = settings
         send(.settingsChanged(settings: effective(settings)))
+        lookAgain()
         changed()
     }
 
@@ -299,6 +320,10 @@ public final class VoiceService {
     public func setScene(_ scene: VoiceScene) {
         self.scene = scene
         send(.sceneChanged(scene: scene))
+        guard scene == .active, running else { return }
+        // The core tries anew what the audio session was refused for.
+        sessionError = nil
+        lookAgain()
     }
 
     /// The scene last reported.
@@ -307,6 +332,21 @@ public final class VoiceService {
     /// Time passed (the timer calls it; tests call it after moving their clock).
     public func tick() {
         send(.tick)
+    }
+
+    /// The owner may have allowed or refused something in Settings, and the language's model may
+    /// have come or gone.
+    private func lookAgain() {
+        guard running else { return }
+        let generation = self.generation
+        Task { @MainActor [weak self] in
+            guard let ready = await self?.ports.recognizer.readiness(), let self,
+                  self.running, generation == self.generation, ready != self.readiness else { return }
+            let listened = self.isAvailable
+            self.readiness = ready
+            if self.isAvailable != listened { self.send(.settingsChanged(settings: self.effective(self.settings))) }
+            self.changed()
+        }
     }
 
     private func effective(_ settings: VoiceSettings) -> VoiceSettings {
@@ -330,6 +370,7 @@ public final class VoiceService {
             guard recognizing, id == recognitionId else { return }
             recognizing = false
             send(.recognizerFailed(reason: reason))
+            lookAgain()
         }
     }
 
@@ -348,6 +389,7 @@ public final class VoiceService {
             guard armed, id == armId else { return }
             armed = false
             send(.recognizerFailed(reason: reason))
+            lookAgain()
         }
     }
 
@@ -448,6 +490,11 @@ public final class VoiceService {
         while !inbox.isEmpty {
             let generation = self.generation
             let event = inbox.removeFirst()
+            if case .pushToTalk(pressed: true) = event {
+                // iOS's two questions come before the core counts the seconds of the request.
+                await ports.recognizer.prepare()
+                guard running, generation == self.generation else { continue }
+            }
             let effects: [VoiceEffect]
             do {
                 effects = try core.step(nowMs: clock.nowMs(), event: event)
@@ -458,10 +505,13 @@ public final class VoiceService {
             // The core activates one session for listening and speaking; which of the two
             // this step is about says its other effects.
             let listens = effects.contains { $0.usesMicrophone }
+            var refused = false
             for effect in effects {
                 // `stop()` while this step's effects were carried out: the rest are dropped.
                 guard running, generation == self.generation else { break }
-                await perform(effect, listens: listens)
+                // Without the audio session nothing listens and nothing is said.
+                if refused, effect.needsAudioSession { continue }
+                if await !perform(effect, listens: listens) { refused = true }
             }
             guard generation == self.generation else { continue }
             if let use = audioUse, use != .speaking, use != listening {
@@ -480,10 +530,11 @@ public final class VoiceService {
         working = false
     }
 
-    private func perform(_ effect: VoiceEffect, listens: Bool) async {
+    /// False when the audio session was refused.
+    private func perform(_ effect: VoiceEffect, listens: Bool) async -> Bool {
         if effect.usesMicrophone, audioUse == .speaking {
             // The session was activated for speech only; the microphone needs more.
-            await activateAudio(for: listening)
+            guard await activateAudio(for: listening) else { return false }
         }
         switch effect {
         case .armWakeWord:
@@ -530,11 +581,23 @@ public final class VoiceService {
         case .stopTask:
             stopTask()
         case .activateAudioSession:
-            await activateAudio(for: listens ? listening : .speaking)
+            return await activateAudio(for: listens ? listening : .speaking)
+        case .retryAudioSession:
+            // Nobody has asked for it just now: the owner's music goes on.
+            if listening == .listening, await ports.audio.isOtherAudioPlaying() {
+                refuseAudio("Another app is playing sound. Voice is paused.")
+                return false
+            }
+            return await activateAudio(for: listens ? listening : .speaking)
         case .deactivateAudioSession:
             audioUse = nil
             await ports.audio.deactivate()
+        case .listeningFailed(let reason):
+            listeningError = reason
+        case .listeningWorks:
+            listeningError = nil
         }
+        return true
     }
 
     /// What the microphone needs the audio session for, by the owner's settings.
@@ -542,25 +605,32 @@ public final class VoiceService {
         settings.listensBehindOtherApps ? .listeningBesideOthers : .listening
     }
 
-    private func activateAudio(for use: VoiceAudioUse) async {
+    @discardableResult
+    private func activateAudio(for use: VoiceAudioUse) async -> Bool {
         do {
             try await ports.audio.activate(for: use)
             audioUse = use
+            sessionError = nil
+            return true
         } catch {
-            audioUse = nil
-            lastError = "The audio session could not start (\(error)). Voice is paused."
-            // As an interruption that ended without "resume": nothing listens until the
-            // owner acts again (the mic button, the settings, coming back to Jarvis).
-            send(.audioInterrupted(began: true, shouldResume: false))
-            send(.audioInterrupted(began: false, shouldResume: false))
+            refuseAudio("The audio session could not start (\(error)). Voice is paused.")
+            return false
         }
+    }
+
+    /// (Only while a step's effects are carried out.) The core hears of it before anything else:
+    /// until then it believes that something listens.
+    private func refuseAudio(_ why: String) {
+        audioUse = nil
+        sessionError = why
+        inbox.insert(.audioRefused, at: 0)
     }
 
     /// The core caught a panic: voice is off for good in this run.
     private func poison(_ error: any Error) async {
         poisoned = true
         inbox.removeAll()
-        lastError = "Voice stopped after an internal error (\(CoreErrorMessage(error).message))."
+        coreError = "Voice stopped after an internal error (\(CoreErrorMessage(error).message))."
         if recognizing { await ports.recognizer.stop(id: recognitionId) }
         if armed { await ports.wakeWord.disarm(id: armId) }
         recognizing = false
@@ -581,6 +651,14 @@ extension VoiceEffect {
     var usesMicrophone: Bool {
         switch self {
         case .armWakeWord, .startRecognizer: true
+        default: false
+        }
+    }
+
+    /// Listens, or makes a sound that belongs to it.
+    var needsAudioSession: Bool {
+        switch self {
+        case .armWakeWord, .startRecognizer, .speak, .playCue(cue: .listening): true
         default: false
         }
     }

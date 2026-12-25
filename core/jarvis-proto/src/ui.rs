@@ -258,6 +258,13 @@ pub struct UiNode {
     pub selected: bool,
     /// Whether it is a secure (password) field.
     pub secure: bool,
+    /// For a secure field that holds something: a number that changes when the length of its
+    /// content does, made with a key the runner keeps to itself — so that a look can tell a
+    /// filled field from an empty one, and one being typed into from one left alone, without
+    /// the text or its length ever leaving the runner. `None`: empty, or not told. Never set
+    /// for another node.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub filled: Option<u32>,
     /// Child nodes in runner order.
     pub children: Vec<UiNode>,
 }
@@ -277,6 +284,7 @@ impl Default for UiNode {
             focused: false,
             selected: false,
             secure: false,
+            filled: None,
             children: Vec::new(),
         }
     }
@@ -351,6 +359,12 @@ impl UiNode {
     /// Sets `secure`.
     pub fn secure(mut self, secure: bool) -> Self {
         self.secure = secure;
+        self
+    }
+
+    /// Sets `filled` (a secure field that holds something).
+    pub fn with_filled(mut self, mark: u32) -> Self {
+        self.filled = Some(mark);
         self
     }
 

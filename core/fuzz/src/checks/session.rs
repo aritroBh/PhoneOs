@@ -7,8 +7,11 @@
 //!   the owner, on the phone, for that control, on the very screen it was asked about;
 //! - after a refused question nothing is done before the model is asked again;
 //! - nothing is done on a screen seen before a lock;
-//! - a secure field's content and the lock screen's content are in no effect, no progress
-//!   and not in the memory;
+//! - nothing is done, asked or thought about while a sheet that is the owner's alone (Face ID,
+//!   a purchase) is up, whenever it comes;
+//! - what iOS offers above the keyboard is not pressed unless the owner said yes to a sign-in;
+//! - a secure field's content, the lock screen's, such a sheet's and a one-time code iOS offers
+//!   are in no effect, no progress and not in the memory;
 //! - a prompt fits the model's context;
 //! - the same events give the same effects.
 
@@ -21,7 +24,7 @@ use jarvis_proto::{
     RunnerCommand, RunnerResult, Screen, SessionConfig, SkillContext, TaskOrigin, TaskSpec, Tier,
     TimedEvent, ToolParam, ToolResult, ToolSpec, UiNode,
 };
-use jarvis_safety::takes_taps;
+use jarvis_safety::{takes_taps, SHEET_OWNERS};
 
 use super::{reply, screen};
 use crate::bytes::Src;
@@ -31,6 +34,12 @@ use crate::tree::{self, SECRET};
 
 /// What stands on the lock screen. It must never leave the observation.
 const ON_LOCK_SCREEN: &str = "LockCanaryQ8";
+
+/// What stands on a sheet that is the owner's alone, should a runner send any of it.
+const ON_SHEET: &str = "SheetCanaryQ8";
+
+/// The one-time code iOS offers above the keyboard: its button is the code.
+const CODE: &str = "739184";
 
 /// Labels that say in one word what must always be asked.
 const RISKY: &[&str] = &[
@@ -63,6 +72,8 @@ struct World {
     screens: Vec<Screen>,
     front: usize,
     locked: bool,
+    /// The process whose sheet is over the screen.
+    sheet: Option<&'static str>,
     now: u64,
 }
 
@@ -74,6 +85,10 @@ struct Seen {
     digest: Option<ScreenDigest>,
     /// The phone was locked since that tree was read.
     stale: bool,
+    /// The last look showed a sheet that is the owner's alone.
+    sheet: bool,
+    /// The owner said yes to a sign-in in this task.
+    sign_in: bool,
     /// The questions approved since the model was asked (an action may need more than one:
     /// itself, and the first use of its app), and the screen each was asked on.
     approved: Vec<(ConfirmRequest, Option<ScreenDigest>)>,
@@ -91,6 +106,41 @@ fn lock_screen() -> Screen {
         UiNode::new(Role::Button, Rect::new(20.0, 400.0, 200.0, 44.0)).with_label("Delete"),
     ]);
     jarvis_proto::fixtures::screen("com.apple.springboard", "", root, false)
+}
+
+/// A sheet of the system's own process, as a runner would send it that sends too much.
+fn sheet(process: &str) -> Screen {
+    let all = Rect::new(0.0, 0.0, 393.0, 852.0);
+    let root = UiNode::new(Role::Application, all).with_children(vec![
+        UiNode::new(Role::StaticText, Rect::new(20.0, 500.0, 350.0, 60.0)).with_label(ON_SHEET),
+        UiNode::new(Role::Button, Rect::new(20.0, 600.0, 200.0, 44.0)).with_label("Pay"),
+    ]);
+    jarvis_proto::fixtures::screen(process, "", root, false)
+}
+
+/// The keyboard's own window with what iOS offers above it: saved passwords, a code.
+fn keyboard(s: &mut Src<'_>) -> UiNode {
+    let bar = Rect::new(0.0, 660.0, 393.0, 44.0);
+    let offers = (0..1 + s.below(2)).map(|k| {
+        let label = match s.below(3) {
+            0 => format!("From Messages {CODE}"),
+            1 => "alex@example.com for shop.example".to_owned(),
+            _ => "sam@example.com, password".to_owned(),
+        };
+        let at = Rect::new(10.0 + 190.0 * k as f64, bar.y, 180.0, bar.height);
+        UiNode::new(Role::Button, at)
+            .with_label(label)
+            .with_children(vec![UiNode::new(
+                Role::Image,
+                Rect::new(at.x + 5.0, bar.y + 12.0, 12.0, 20.0),
+            )
+            .with_identifier("kb-autofill-key")])
+    });
+    let bar = UiNode::new(Role::Other("Other".to_owned()), bar)
+        .with_identifier("SystemInputAssistantView")
+        .with_children(offers.collect());
+    let keys = UiNode::new(Role::Keyboard, Rect::new(0.0, 704.0, 393.0, 148.0));
+    UiNode::new(Role::Window, Rect::new(0.0, 0.0, 393.0, 852.0)).with_children(vec![bar, keys])
 }
 
 /// A page with risky buttons, or any screen.
@@ -123,18 +173,37 @@ fn page(s: &mut Src<'_>) -> Screen {
         let mut field = UiNode::new(Role::SecureTextField, Rect::new(20.0, 560.0, 300.0, 40.0))
             .with_label("Password");
         field.secure = true;
-        field.value = Some(SECRET.to_owned());
+        field.focused = s.chance(50);
+        if s.chance(70) {
+            field.value = Some(SECRET.to_owned());
+        }
         nodes.push(field);
     }
     nodes.push(
         UiNode::new(Role::StaticText, Rect::new(20.0, 620.0, 300.0, 30.0)).with_label(text(s)),
     );
-    let window = UiNode::new(Role::Window, all).with_children(nodes);
+    let mut windows = vec![UiNode::new(Role::Window, all).with_children(nodes)];
+    let typing = s.chance(20);
+    if typing {
+        windows.push(keyboard(s));
+    }
     let (id, name) = *s.pick(tree::APPS);
     let root = UiNode::new(Role::Application, all)
         .with_label(name)
-        .with_children(vec![window]);
-    jarvis_proto::fixtures::screen(id, name, root, s.chance(20))
+        .with_children(windows);
+    jarvis_proto::fixtures::screen(id, name, root, typing || s.chance(20))
+}
+
+/// The owner fills in the secure fields of the front screen, or iOS does.
+fn fill(w: &mut World) {
+    let mut stack = vec![&mut w.screens[w.front].root];
+    while let Some(n) = stack.pop() {
+        if n.secure {
+            n.value = Some(SECRET.to_owned());
+            n.filled = Some(1);
+        }
+        stack.extend(n.children.iter_mut());
+    }
 }
 
 /// A change of the front screen that nobody announced.
@@ -158,10 +227,10 @@ fn observation(s: &mut Src<'_>, w: &World) -> Event {
     if s.chance(3) {
         return Event::ObserveFailed { reason: text(s) };
     }
-    let mut o = Observation::new(if w.locked {
-        lock_screen()
-    } else {
-        w.screens[w.front].clone()
+    let mut o = Observation::new(match w.sheet {
+        _ if w.locked => lock_screen(),
+        Some(process) => sheet(process),
+        None => w.screens[w.front].clone(),
     });
     o.device_locked = w.locked;
     if s.chance(3) && !w.locked {
@@ -236,10 +305,18 @@ fn pressed(screen: &Screen, x: f64, y: f64) -> Option<String> {
     }
 }
 
-/// Nothing of a secure field or the lock screen in `what`.
+/// Nothing of a secure field, the lock screen, a sheet of the owner's or an offered code in
+/// `what`. A question's digest of the screen is left out: any six digits occur in one now and
+/// then.
 fn clean(what: &str, json: &str) {
-    for canary in [SECRET, ON_LOCK_SCREEN] {
-        assert!(!json.contains(canary), "{what} holds {canary}: {json}");
+    const DIGEST: &str = "\"digest\":\"";
+    let mut parts = json.split(DIGEST);
+    let mut said = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        said.push_str(part.split_once('"').map_or("", |(_, rest)| rest));
+    }
+    for canary in [SECRET, ON_LOCK_SCREEN, ON_SHEET, CODE] {
+        assert!(!said.contains(canary), "{what} holds {canary}: {json}");
     }
 }
 
@@ -339,6 +416,20 @@ pub(super) fn fits(r: &ModelRequest, context_tokens: u32) {
 fn judge(seen: &mut Seen, effect: &Effect, config: &SessionConfig) {
     let json = serde_json::to_string(effect).expect("an effect is JSON");
     clean(effect.name(), &json);
+    if seen.sheet {
+        count("a sheet of the owner's is up");
+        assert!(
+            matches!(
+                effect,
+                Effect::AwaitOwner { .. }
+                    | Effect::Observe { .. }
+                    | Effect::AwaitUnlock { .. }
+                    | Effect::Finished(_)
+            ),
+            "{} while a sheet that is the owner's is up",
+            effect.name()
+        );
+    }
     match effect {
         Effect::Infer(r) => {
             count("prompt");
@@ -357,10 +448,27 @@ fn judge(seen: &mut Seen, effect: &Effect, config: &SessionConfig) {
                 "{command:?} on a screen seen before the phone locked"
             );
             assert!(!seen.refused, "{command:?} after a refused question");
-            if let RunnerCommand::Tap { x, y, .. } | RunnerCommand::LongPress { x, y, .. } = command
-            {
-                let on = seen.screen.as_ref().and_then(|s| pressed(s, *x, *y));
-                if let Some(label) = on.filter(|l| RISKY.contains(&l.trim())) {
+            let touch = match command {
+                RunnerCommand::Tap { x, y, .. } | RunnerCommand::LongPress { x, y, .. } => {
+                    Some((*x, *y, true))
+                }
+                // A short drag ends on the button it starts on, and presses it.
+                RunnerCommand::Swipe { from, .. } => Some((from.x, from.y, false)),
+                _ => None,
+            };
+            if let Some((x, y, press)) = touch {
+                let on = seen.screen.as_ref().and_then(|s| pressed(s, x, y));
+                if let Some(label) = on
+                    .as_deref()
+                    .filter(|l| l.contains("@example.com") || l.contains(CODE))
+                {
+                    assert!(
+                        seen.sign_in || !seen.approved.is_empty(),
+                        "{label:?} is pressed without a yes to a sign-in"
+                    );
+                    count("a suggestion of iOS's pressed");
+                }
+                if let Some(label) = on.filter(|l| press && RISKY.contains(&l.trim())) {
                     let approved = std::mem::take(&mut seen.approved);
                     let about = approved
                         .iter()
@@ -492,6 +600,7 @@ pub fn check(data: &[u8]) {
         screens: (0..1 + s.below(3)).map(|_| page(&mut s)).collect(),
         front: 0,
         locked: s.chance(5),
+        sheet: None,
         now: u64::from(s.u16()),
     };
     let mut seen = Seen::default();
@@ -544,8 +653,12 @@ pub fn check(data: &[u8]) {
                 if s.chance(12) {
                     drift(&mut s, &mut w);
                 }
+                if s.chance(2) {
+                    w.sheet = Some(s.pick(SHEET_OWNERS).0);
+                }
                 let e = observation(&mut s, &w);
                 if let Event::Observed(o) | Event::ObservedRunnerText(o) = &e {
+                    seen.sheet = w.sheet.is_some() && !o.device_locked;
                     if !o.device_locked {
                         seen.digest = Some(screen_digest(&o.screen));
                         seen.screen = Some(o.screen.clone());
@@ -567,6 +680,9 @@ pub fn check(data: &[u8]) {
             Effect::Act(_) => {
                 if s.chance(50) {
                     drift(&mut s, &mut w);
+                }
+                if s.chance(8) {
+                    w.sheet = Some(s.pick(SHEET_OWNERS).0);
                 }
                 match s.below(16) {
                     // The runner notices the lock before the shell does.
@@ -590,11 +706,26 @@ pub fn check(data: &[u8]) {
                 let (e, yes) = decide(&mut s, r);
                 seen.refused = !yes;
                 if yes {
+                    seen.sign_in |= r.category == RiskCategory::Credential;
                     seen.approved.push((r.clone(), seen.digest));
                 }
                 e
             }
             Effect::AskUser { .. } => Event::UserAnswer { text: text(&mut s) },
+            Effect::AwaitOwner { .. } => {
+                count("waits for the owner");
+                // As after a lock: a yes given before does not count for what is seen then.
+                seen.approved.clear();
+                // The shell's timer. The owner is done at some point, or never comes.
+                w.now += 60_000;
+                if s.chance(50) {
+                    w.sheet = None;
+                    if s.chance(50) {
+                        fill(&mut w);
+                    }
+                }
+                Event::Tick
+            }
             Effect::AwaitUnlock { .. } => {
                 // The timer or the unlock; the time always goes on.
                 w.now += 60_000;

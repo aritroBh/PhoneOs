@@ -109,8 +109,10 @@ Swift side has not followed fails there in a few minutes. The tests run in group
 process of its own (`scripts/swift-tests.py` says why). A second job compiles JarvisKit with
 the compilers of the two Xcodes (Swift 6.3.3 and 6.4.3), plain and optimised: 6.3.3 has crashed
 on code the other compilers took. The app and UI tests under `App/` are compiled only on a
-macOS runner (`ios.yml`, `ios27.yml`, `ios-build.yml`); `ios.yml` runs the same script on the
-Mac host first.
+macOS runner. `app-types.yml` answers first: `scripts/typecheck-app.sh` checks the app, the
+Live Activity, the UI tests and the runner against the simulator's SDK without building
+anything, with bindings made on Linux. The whole builds are `ios-build.yml`, `ios.yml` and
+`ios27.yml`; `ios.yml` runs the same script as Linux on the Mac host first.
 
 `scripts/host-test.sh`, when the tests fail or the test process dies, reruns every suite
 alone, then every test of a failing suite alone, and on a Mac prints the newest crash report
@@ -295,9 +297,12 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
 ## TaskCenter, workflows, remote control (JarvisKit side, Linux-tested)
 
 - **`TaskCenter`** (`App/TaskCenter.swift`, main actor): the one entry every task takes —
-  Ask, Siri, Run now, a workflow step, a paired device — `start(text, skill:, origin:)` →
-  `JarvisCoordinator.run` with the owner's settings, the one `HumanPromptBroker` and the same
-  `OwnerAttention`, so nothing skips first use, a confirmation or the lock handling. One
+  Ask, Siri, Run now, a workflow step, a paired device — `start(text, skill:, origin:,
+  unasked:)` → `JarvisCoordinator.run` with the owner's settings, the one `HumanPromptBroker`
+  and the same `OwnerAttention`, so nothing skips first use, a confirmation or the lock
+  handling. `unasked` says what began the run when no touch did (`UnaskedRun`; no default).
+  Before such a run looks at the screen, the driver brings Jarvis's own page to the front,
+  unless the run means what is on the screen (`Entrance`, `SessionDriver.enter`). One
   session at a time; while a workflow holds the slot only its own steps start. Observers get
   `sessionStarted / session(RunEvent) / sessionFinished / workflowStarted / workflowFinished`
   in order on the main actor (the run view and remote control both listen). `TaskOrigin`
@@ -315,7 +320,8 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   message (`name`, `trigger…`, `steps[i]…`) to its place on the form. A draft may hold values
   of a skill chosen earlier; saving (and `warnings`) leaves out those the chosen skill does not take.
 - **`WorkflowRunner`** (main actor): drives one `JarvisWorkflowRun` — `startSession` →
-  `TaskCenter.run` (origin `.workflow`), `askOwner` → the broker's yes/no prompt
+  `TaskCenter.run` (origin `.workflow`; each begins on Jarvis's own page unless its step has
+  `onScreen`), `askOwner` → the broker's yes/no prompt
   (`HumanPrompt.yesNo`; at most `askLimit`, as a question inside a task, then `notAnswered` and
   the run stops), `notify` → `WorkflowNotifier`, `wait` → a cancellable sleep on the
   monotonic clock, `finished` → `recordRun` plus an Activity entry (`TaskRecord.isWorkflow`,
@@ -411,19 +417,19 @@ apps, so the cursor is shown inside Jarvis, not over the app being driven.
 
 ### Approval preview
 
-The confirmation sheet shows a screenshot taken when Jarvis asked (or the layout of that
-screen) with the control the action names outlined (docs/ARCHITECTURE.md, *Approval preview*,
+The confirmation sheet shows the layout of the screen Jarvis asks about (or a picture of it)
+with the control the action names outlined (docs/ARCHITECTURE.md, *Approval preview*,
 which lists exactly what is checked: the outline comes from the tree the core used; pixels are
 not checked by the core, and content outside the accessibility tree can differ). The core's
 viewer computes the picture (`LiveViewModel.approvalTarget`: the evaluated observation's
 `ViewerFrameKey`, its screen id, the target in unit coordinates, caption, VoiceOver label).
 With "Show the real screen when Jarvis asks" on (`JarvisSettings.approvalScreenshots`, default
-on → `DriverConfiguration.approvalScreenshots`, driver default off), `SessionDriver` makes one
-best-effort capture of that observation before it asks (`viewerScreenshotTimeout`; the core's
-own pixels, taken with the tree, are reused as is; the Live view's frame of it or a fresh
-capture is kept only when a tree read after it shows the very screen evaluated, phone
-unlocked), whichever app is in front, into an `ApprovalFrameStore` (one frame, memory only),
-and removes it as soon as the question is resolved or the phone locks.
+on → `DriverConfiguration.approvalScreenshots`, driver default off), `SessionDriver` keeps the
+picture that this very observation carried because the core had asked for one, phone unlocked,
+in an `ApprovalFrameStore` (one frame, memory only), and removes it as soon as the question is
+resolved or the phone locks. It takes none for the question. The core asks for pictures only
+for a model that reads them, and no model does yet (`ModelBackendFactory.modelReadsPictures`):
+until then the switch is not shown and the sheet shows the drawing.
 `ApprovalPreview.make(prompt:target:frames:appActive:)` binds the picture to the pending
 confirmation and the open question, and shows the screenshot ("Screen when Jarvis asked") only
 under exactly the evaluated key, with the screen's aspect ratio (±2%) and the app active; else
@@ -510,7 +516,8 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   view section with its two settings, then the rules (identifiers `rules.*` kept). The
   settings beyond the rules: "Show real screen in Live view" (`liveViewScreenshots`,
   `live_view_screenshots`, off by default) and "Show the real screen when Jarvis asks"
-  (`approvalScreenshots`, `approval_screenshots`, on by default; see *Approval preview*). Workflows: list (trigger, steps, on/off, next run,
+  (`approvalScreenshots`, `approval_screenshots`, on by default; shown once a model reads
+  pictures, see *Approval preview*). Workflows: list (trigger, steps, on/off, next run,
   load-issue banner, schedule note), detail as a node chain, editor (trigger kinds, ordered
   steps with add/remove/reorder, on-failure, the core's messages inline, skill warnings), Run
   now with the workflow run view (step states, the session inside, Stop, outcome). Ask runs a

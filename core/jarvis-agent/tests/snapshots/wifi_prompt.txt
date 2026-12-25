@@ -27,14 +27,8 @@ Rules:
 - "… more below" means the list continues: scroll before deciding something is missing.
 - A line ending "(under the tab bar: scroll)" or "(covered)" is hidden: scroll to bring it clear before tapping it.
 - For saved personal data type {{profile.KEY}} with a key from Profile keys; never invent it.
-- Never guess passwords or codes. For Face ID, passcode, CAPTCHA or a missing detail use ask_user.
-- A question is answered with done: as soon as the screen shows the answer, put it in summary. A line needs no tap to be read.
-- Do the whole task and nothing beyond it: send what you typed; delete one, not all.
-- When the task is finished, or the screen shows it is already so, use done; if it cannot be done use fail.
-How an iPhone works:
-- Messages has texts with people and companies, Mail letters, bills, newsletters and bookings, Calendar appointments, Reminders to-dos and shopping lists, Clock alarms and timers, Contacts numbers and addresses, Photos pictures (search finds what is on them), Settings everything about the phone itself, Safari websites.
-- Not in one app? Look in another of its kind (a second chat app).
-- To delete or change a row of a list, swipe it left; if nothing shows, long_press it. An open note is a text field: type into it.
+- Password or code: type "" in its field, iOS or the owner fills it in. CAPTCHA or missing detail: ask_user.
+- When the task is finished use done; if it cannot be done use fail.
 
 === USER ===
 Task: Turn off Wi-Fi

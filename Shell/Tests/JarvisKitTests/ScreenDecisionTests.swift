@@ -329,6 +329,20 @@ struct ScreenDecisionTests {
         #expect(workflow.stepsText == nil)
     }
 
+    @Test("a task that was just started does not stand by")
+    func starting() {
+        var live = LiveRun()
+        #expect(!live.isStarting, "there is no task")
+        live.task = "Turn off Wi-Fi"
+        #expect(live.isStarting)
+        live.status = .driving
+        #expect(!live.isStarting)
+        live.status = .standingBy
+        live.result = RunResult(outcome: Outcome(status: .failed, summary: "x", steps: 0, durationMs: 0),
+                                endReason: .sessionFinished, memory: .saved, effectCount: 0, modelCalls: 0)
+        #expect(!live.isStarting, "it is over before it began")
+    }
+
     // MARK: GAP-20: the words of a task that did not work out can be changed
 
     @Test("the words are offered to be changed when a task is over and did not do what was asked")

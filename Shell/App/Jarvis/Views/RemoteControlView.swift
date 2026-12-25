@@ -356,7 +356,7 @@ private struct DeviceCard: View {
             .padding(.horizontal, Theme.gutter)
             .frame(minHeight: 52)
             .accessibilityIdentifier("\(prefix).watchScreen")
-            note("Shows this device your screen as a drawing, with the words on it (shortened), where Jarvis taps and what it types. Never pictures, and never the lock screen.")
+            note("Shows this device your screen as a drawing without its words, and where Jarvis taps. With \u{201C}See what Jarvis sees\u{201D} also the words on it (shortened) and what it types. Never pictures, and never the lock screen.")
                 .padding(.bottom, Theme.gap)
                 .accessibilityIdentifier("\(prefix).watchScreenNote")
             if watching {

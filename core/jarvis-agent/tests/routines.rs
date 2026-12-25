@@ -1634,6 +1634,9 @@ fn form_phone(field: &'static str, go: &'static str) -> Phone {
 
 #[test]
 fn flow_8_no_code_password_or_card_number_is_stored() {
+    // What the owner alone enters. Before: the run typed all of them once the owner agreed.
+    // Now a one-time code and a PIN are never typed: iOS or the owner fills them in.
+    let theirs = ["Verification code", "PIN"];
     for (task, field, value) in [
         ("Finish signing in to Shop", "Verification code", "482913"),
         (
@@ -1665,9 +1668,10 @@ fn flow_8_no_code_password_or_card_number_is_stored() {
             form_phone(field, "Continue"),
             &[type_into(field, value), tap("Continue"), done("Done")],
         );
-        assert!(
+        assert_eq!(
             typed_texts(&r).iter().any(|t| t == value),
-            "{field}: the run typed it once the owner agreed: {:?}",
+            !theirs.contains(&field),
+            "{field}: the run typed it once the owner agreed, or left it to them: {:?}",
             r.outcome
         );
         let flows = serde_json::to_string(&r.memory.flows).unwrap();

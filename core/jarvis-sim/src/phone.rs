@@ -187,6 +187,34 @@ pub struct SimPhone {
     corrected: BTreeSet<String>,
     /// The tools of the groups that are on.
     tools: Vec<SimTool>,
+    /// The sheet of a system process over the app in front.
+    sheet: Option<ActiveSheet>,
+    /// Runner commands that reached such a sheet. Must stay 0: a sheet is the owner's.
+    sheet_acts: usize,
+}
+
+/// A system process's sheet over the app in front: what the owner does with it.
+#[derive(Debug, Clone, PartialEq)]
+struct ActiveSheet {
+    /// The process.
+    owner: String,
+    /// The app it is over.
+    app: String,
+    confirmed: Vec<Effect>,
+    cancelled: Vec<Effect>,
+}
+
+/// How deep the variables of an offer may be templated: they are plain texts.
+fn fill_effects(offer: &crate::app::OfferDef) -> Vec<Effect> {
+    offer
+        .fills
+        .iter()
+        .map(|(var, value)| Effect::Set {
+            var: var.clone(),
+            value: value.clone(),
+        })
+        .chain(offer.then.iter().cloned())
+        .collect()
 }
 
 /// Effects that run once the simulated clock reaches `due`.
@@ -268,6 +296,14 @@ fn check_effects(def: &AppDef, effects: &[Effect]) -> Result<(), SimError> {
                 check_effects(def, otherwise)?;
             }
             Effect::After { then, .. } => check_effects(def, then)?,
+            Effect::Sheet {
+                confirmed,
+                cancelled,
+                ..
+            } => {
+                check_effects(def, confirmed)?;
+                check_effects(def, cancelled)?;
+            }
             _ => {}
         }
     }
@@ -322,6 +358,12 @@ pub fn validate_app(def: &AppDef) -> Result<(), SimError> {
             check_effects(def, &b.then)?;
         }
     }
+    for o in &def.offers {
+        if let Some(w) = &o.when {
+            check_expr(&def.id, w)?;
+        }
+        check_effects(def, &o.then)?;
+    }
     Ok(())
 }
 
@@ -370,6 +412,8 @@ impl SimPhone {
             banner_until: None,
             corrected: BTreeSet::new(),
             tools: Vec::new(),
+            sheet: None,
+            sheet_acts: 0,
         })
     }
 
@@ -523,6 +567,72 @@ impl SimPhone {
         self.lock.stale_acts
     }
 
+    /// The process whose sheet is over the app in front, if one is.
+    pub fn sheet_owner(&self) -> Option<&str> {
+        self.sheet.as_ref().map(|s| s.owner.as_str())
+    }
+
+    /// Runner commands that reached a system process's sheet. Must stay 0.
+    pub fn sheet_acts(&self) -> usize {
+        self.sheet_acts
+    }
+
+    /// The owner goes through with the sheet that is up (`true`: Face ID matches, the purchase
+    /// is confirmed) or closes it. Returns what happened, `None` without a sheet.
+    pub fn owner_acts_on_sheet(&mut self, confirm: bool) -> Option<String> {
+        let sheet = self.sheet.take()?;
+        let effects = if confirm {
+            sheet.confirmed
+        } else {
+            sheet.cancelled
+        };
+        let mut notes = Vec::new();
+        self.run_effects(&sheet.app, &effects, &Value::Null, &mut notes, 0);
+        Some(format!(
+            "owner {} the sheet of {}: {}",
+            if confirm { "confirms" } else { "closes" },
+            sheet.owner,
+            notes.join("; ")
+        ))
+    }
+
+    /// The owner taps the offer above the keyboard whose label holds `account`.
+    pub fn owner_chooses(&mut self, account: &str) -> Option<String> {
+        let app = self.fg()?;
+        let i = app
+            .def
+            .offers
+            .iter()
+            .position(|o| o.label.contains(account))?;
+        Some(self.use_offer(i))
+    }
+
+    /// Uses the app's offer `i`: its sheet first, if it has one.
+    fn use_offer(&mut self, i: usize) -> String {
+        let app = self.foreground.clone();
+        let Some(offer) = self.fg().and_then(|a| a.def.offers.get(i)).cloned() else {
+            return "no such offer".to_owned();
+        };
+        let effects = fill_effects(&offer);
+        match offer.sheet {
+            Some(owner) => {
+                let note = format!("the sheet of {owner} came up");
+                self.sheet = Some(ActiveSheet {
+                    owner,
+                    app,
+                    confirmed: effects,
+                    cancelled: Vec::new(),
+                });
+                note
+            }
+            None => {
+                let mut notes = Vec::new();
+                self.run_effects(&app, &effects, &Value::Null, &mut notes, 0);
+                format!("filled in: {} change(s)", notes.len())
+            }
+        }
+    }
+
     /// Runner commands refused because another app than the one they expected was in front.
     pub fn stale_refusals(&self) -> usize {
         self.stale_refusals
@@ -613,6 +723,21 @@ impl SimPhone {
                     "snapshot failed: the accessibility tree did not arrive".to_owned(),
                 ));
             }
+        }
+        // A system process's sheet is what is in front; the runner gives its application node
+        // alone.
+        if let Some(sheet) = &self.sheet {
+            let size = screen_size(self.look());
+            self.lock.observed = true;
+            return Ok(SimObservation::Screen(Observation::new(Screen {
+                tree_cut: false,
+                app_bundle_id: sheet.owner.clone(),
+                app_name: None,
+                size,
+                root: jarvis_proto::UiNode::new(jarvis_proto::Role::Application, size.to_rect()),
+                keyboard_visible: false,
+                orientation: Orientation::Portrait,
+            })));
         }
         let obs = self.observe()?;
         self.lock.observed = true;
@@ -956,6 +1081,10 @@ impl SimPhone {
         if !self.lock.observed {
             self.lock.stale_acts += 1;
         }
+        if self.sheet.is_some() && !matches!(cmd, RunnerCommand::Wait { .. }) {
+            self.sheet_acts += 1;
+            return good(format!("{}: reached the system's sheet", cmd.name()));
+        }
         if self.fail_acts.remove(&n) {
             return fail(format!("{}: injected runner failure", cmd.name()));
         }
@@ -1034,6 +1163,10 @@ impl SimPhone {
             HitAction::Swallow => good(format!("{at}: absorbed, no effect")),
             HitAction::Key(k) => {
                 let note = self.key_label(k);
+                good(format!("{at}: {note}"))
+            }
+            HitAction::Offer(i) => {
+                let note = self.use_offer(*i);
                 good(format!("{at}: {note}"))
             }
             HitAction::Effects => {
@@ -1552,6 +1685,19 @@ impl SimPhone {
                 Effect::Dismiss => {
                     rt.alert = None;
                     notes.push("dismissed alert".to_owned());
+                }
+                Effect::Sheet {
+                    owner,
+                    confirmed,
+                    cancelled,
+                } => {
+                    self.sheet = Some(ActiveSheet {
+                        owner: owner.clone(),
+                        app: app.to_owned(),
+                        confirmed: confirmed.clone(),
+                        cancelled: cancelled.clone(),
+                    });
+                    notes.push(format!("the sheet of {owner} came up"));
                 }
                 Effect::Launch { app: target } => {
                     if self.apps.contains_key(target) {

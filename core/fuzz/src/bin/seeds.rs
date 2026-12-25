@@ -83,7 +83,7 @@ fn screens(out: &mut Out) {
         let size = ViewerSize::new(screen.size.width, screen.size.height);
         let mut labels = jarvis_viewer::privacy::LabelCache::new();
         let (elements, elements_truncated) =
-            jarvis_viewer::reducer::wireframe(&screen.root, size, &mut labels);
+            jarvis_viewer::reducer::wireframe(&screen.root, size, &[], &mut labels);
         let timeline = ViewerTimeline {
             task_id: "t".to_owned(),
             screens: vec![ViewerScreen {
@@ -111,6 +111,7 @@ fn screens(out: &mut Out) {
             },
         ),
         ("lock-state", Request::LockState),
+        ("stay-awake", Request::StayAwake),
     ] {
         out.put(
             "runner",

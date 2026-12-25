@@ -49,6 +49,11 @@
 //! assistant's identifier and drawing a control over the app's Send button) is ordinary
 //! content — hashed whole, listed and contesting taps (see `crate::layout`).
 //!
+//! **Suggestions.** iOS's own suggestion for a sign-in in the prediction bar is listed, so it is
+//! hashed (a record of its own, `O`): the label Jarvis composes for it — which entry, for which
+//! account, never the password or the code —, the site, its frame and its state. A suggestion
+//! that comes, goes or names another account voids an approval.
+//!
 //! Not part of it:
 //!
 //! * `focused` and the raw `hittable` flag;
@@ -59,9 +64,11 @@
 //! * the keyboard's and the input assistant's text, above;
 //! * on SpringBoard only, the badge part after the first comma of an app **icon**'s label
 //!   (role `Icon`: `Mail, 3 unread` → `Mail`); other nodes keep their whole label;
-//! * the position (`12%`) of iOS's scroll indicators (`Vertical scroll bar, N pages` /
-//!   `Horizontal scroll bar, N page`: an `Other` node with a whole percentage as value).
-//!   Their label, page count included, stays in;
+//! * the position (`12%`) of iOS's scroll indicators (see `crate::indicator`), and the
+//!   frame of the bar inside one: iOS moves it at will while nothing scrolls (at `0%` of the
+//!   same list it was captured 712 points long at the top, and 178 at the bottom), and an
+//!   approval was void without a visible change. The indicator's label, page count included,
+//!   and its own frame stay in;
 //! * the **order** within a run of consecutive **order-free** sibling subtrees (v6, below).
 //!
 //! # The Home Screen (v7)
@@ -151,13 +158,16 @@ use jarvis_safety::home_bound;
 use sha2::{Digest, Sha256};
 
 use crate::compact::return_key;
+use crate::indicator::{holds_only_its_bar, indicator};
 use crate::layout::{addr, Layout, Quiet};
 
-/// The version tag the digest input starts with. v7 (first UI tests on iOS 27): SpringBoard's
-/// tree is reduced first (module docs, *The Home Screen*). v6 (CI run of df4a416): order-free runs of
-/// hidden, area-less sibling subtrees are hashed as a sorted multiset (module docs,
-/// *Order*). v5: the prediction bar's inner nodes left out (eighth review).
-const DIGEST_VERSION: &[u8] = b"jarvis-screen-digest-v7";
+/// The version tag the digest input starts with. v8 (review of 2026-12-24, OBS-13): the bar
+/// inside a scroll indicator left out, and its position in every language and number format.
+/// v7 (first UI tests on iOS 27): SpringBoard's tree is reduced first (module docs, *The Home
+/// Screen*). v6 (CI run of df4a416): order-free runs of hidden, area-less sibling subtrees are
+/// hashed as a sorted multiset (module docs, *Order*). v5: the prediction bar's inner nodes
+/// left out (eighth review).
+const DIGEST_VERSION: &[u8] = b"jarvis-screen-digest-v8";
 
 /// The exact digest of a raw screen (see the module docs). `Debug` shows a short hex prefix.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -227,32 +237,6 @@ fn is_icon(role: &Role) -> bool {
     matches!(role, Role::Other(name) if name.trim().eq_ignore_ascii_case("icon"))
 }
 
-/// Whether `node` is one of iOS's scroll indicators, whose value (the position) is left out.
-pub(crate) fn is_scroll_indicator(node: &UiNode) -> bool {
-    if !matches!(node.role, Role::Other(_)) {
-        return false;
-    }
-    let label = node.label.as_deref().unwrap_or("").trim().to_lowercase();
-    let Some(rest) = label
-        .strip_prefix("vertical scroll bar,")
-        .or_else(|| label.strip_prefix("horizontal scroll bar,"))
-    else {
-        return false;
-    };
-    let pages = rest
-        .trim()
-        .strip_suffix("pages")
-        .or_else(|| rest.trim().strip_suffix("page"));
-    let percent = node
-        .value
-        .as_deref()
-        .map(str::trim)
-        .and_then(|v| v.strip_suffix('%'))
-        .is_some_and(|p| !p.is_empty() && p.len() <= 3 && p.chars().all(|c| c.is_ascii_digit()));
-    pages.is_some_and(|p| !p.trim().is_empty() && p.trim().chars().all(|c| c.is_ascii_digit()))
-        && percent
-}
-
 /// A frame rounded to whole points (saturating; frames are small screen coordinates).
 fn put_frame(sink: &mut impl Sink, frame: Option<Rect>) {
     match frame {
@@ -279,7 +263,7 @@ fn put_content(sink: &mut impl Sink, node: &UiNode, springboard: bool, shown: bo
             l
         }
     });
-    let value = if secure || is_scroll_indicator(node) {
+    let value = if secure || indicator(node).is_some() {
         None
     } else {
         node.value.as_deref()
@@ -470,6 +454,16 @@ fn feed(screen: &Screen, sink: &mut impl Sink) {
         if v.quiet == Quiet::Assistant && layout.quiet_root(node) != Some(Quiet::Assistant) {
             return true;
         }
+        // iOS's own suggestion for a sign-in is listed, so it is hashed: under the label Jarvis
+        // composes (the account, never a password or a code), with its place and its state.
+        if let Some(offer) = layout.offer(node) {
+            sink.put(b"O");
+            put_str(sink, &offer.label());
+            put_opt(sink, offer.site.as_deref());
+            put_frame(sink, layout.on_screen(node.frame));
+            sink.put(&[u8::from(node.enabled), u8::from(node.visible)]);
+            return true;
+        }
         let secure = node.secure || node.role == Role::SecureTextField;
         sink.put(b"N");
         sink.put(&v.depth.to_le_bytes());
@@ -501,9 +495,16 @@ fn feed(screen: &Screen, sink: &mut impl Sink) {
                 ]);
                 return true;
             }
+            // Written above.
+            Quiet::Offer => return true,
             Quiet::No => sink.put(b"T"),
         }
         put_content(sink, node, springboard, v.shown);
+        if holds_only_its_bar(node) {
+            // The frame of a scroll indicator's bar moves by itself.
+            sink.put(b"B");
+            return false;
+        }
         true
     });
 }

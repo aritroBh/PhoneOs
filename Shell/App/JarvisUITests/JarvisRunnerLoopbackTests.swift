@@ -97,7 +97,10 @@ final class JarvisRunnerLoopbackTests: QATestCase {
         let still = try await hasty.snapshot(includeScreenshot: false)
         XCTAssertNil(still.root.flatMap { Self.find($0, identifier: "alerts.show") }, "the tap came after it was reported as not carried out")
 
-        // 2. The same tap through the protocol changes the screen.
+        // 2. The same tap through the protocol changes the screen. The runner serves one client at a
+        // time: the second one took the first one's place. A read connects it again; a command that
+        // may have left on the closed connection would not be sent twice.
+        _ = try await client.lockState()
         let result = try await client.perform(tap)
         XCTAssertTrue(result.ok, "tap refused: \(result.error ?? "")")
         var opened = false

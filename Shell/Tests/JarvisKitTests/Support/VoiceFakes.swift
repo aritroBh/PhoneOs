@@ -7,7 +7,12 @@ import Synchronization
 // play what the hardware would report (a transcript, a finished utterance, an interruption).
 
 final class FakeRecognizer: SpeechRecognizing {
-    private let available: Bool
+    /// What iOS allows now.
+    let allowed: Mutex<VoiceReadiness>
+    /// iOS asks the owner about the microphone: `prepare`, or without it `start`, waits for the
+    /// answer.
+    let asks = Mutex(false)
+    let waits = Mutex(false)
     private let stream: AsyncStream<SpeechRecognitionEvent>
     private let sink: AsyncStream<SpeechRecognitionEvent>.Continuation
     /// Ids started, finished and stopped, in order.
@@ -16,13 +21,24 @@ final class FakeRecognizer: SpeechRecognizing {
     let stopped = Mutex<[UInt64]>([])
 
     init(available: Bool = true) {
-        self.available = available
+        allowed = Mutex(available ? .ready : .notOnThisPhone)
         (stream, sink) = AsyncStream.makeStream(of: SpeechRecognitionEvent.self)
     }
 
-    func isAvailable() async -> Bool { available }
+    func isAvailable() async -> Bool { await readiness() == .ready }
+    func readiness() async -> VoiceReadiness { allowed.withLock { $0 } }
+    func prepare() async { await answered() }
     func events() -> AsyncStream<SpeechRecognitionEvent> { stream }
-    func start(id: UInt64) async { started.withLock { $0.append(id) } }
+    func start(id: UInt64) async {
+        started.withLock { $0.append(id) }
+        await answered()
+    }
+    private func answered() async {
+        while asks.withLock({ $0 }) {
+            waits.withLock { $0 = true }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+    }
     func finish(id: UInt64) async { finished.withLock { $0.append(id) } }
     func stop(id: UInt64) async { stopped.withLock { $0.append(id) } }
 
@@ -55,13 +71,20 @@ final class FakeWakeWord: WakeWordDetecting {
     private let sink: AsyncStream<WakeWordEvent>.Continuation
     let arms = Mutex<[UInt64]>([])
     let disarms = Mutex<[UInt64]>([])
+    /// Every arming fails at once, with this reason.
+    let fails = Mutex<String?>(nil)
 
     init() {
         (stream, sink) = AsyncStream.makeStream(of: WakeWordEvent.self)
     }
 
     func events() -> AsyncStream<WakeWordEvent> { stream }
-    func arm(id: UInt64) async { arms.withLock { $0.append(id) } }
+    func arm(id: UInt64) async {
+        arms.withLock { $0.append(id) }
+        guard let reason = fails.withLock({ $0 }) else { return }
+        disarms.withLock { $0.append(id) }
+        sink.yield(.failed(id: id, reason: reason))
+    }
     func disarm(id: UInt64) async { disarms.withLock { $0.append(id) } }
 
     /// The current arming, while armed.
@@ -124,6 +147,7 @@ final class FakeAudioSession: AudioSessionControlling {
     let activations = Mutex(0)
     let deactivations = Mutex(0)
     let failActivation = Mutex(false)
+    let otherAppPlays = Mutex(false)
     /// "activate" / "deactivate", in the order they completed.
     let order = Mutex<[String]>([])
     /// A deactivation takes this long (a slow cleanup).
@@ -140,6 +164,8 @@ final class FakeAudioSession: AudioSessionControlling {
         activations.withLock { $0 += 1 }
         order.withLock { $0.append("activate") }
     }
+
+    func isOtherAudioPlaying() async -> Bool { otherAppPlays.withLock { $0 } }
 
     func deactivate() async {
         if let delay = deactivateDelay.withLock({ $0 }) { try? await Task.sleep(for: delay) }

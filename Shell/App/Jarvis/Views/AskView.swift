@@ -109,6 +109,17 @@ struct AskView: View {
                     // phone they shared it, and the end of a long request was out of sight.
                     .layoutPriority(1)
             }
+            if let error = model.voiceError {
+                // Why the microphone button did nothing, or "Hey Jarvis" is not heard.
+                Text(error)
+                    .font(Theme.meta)
+                    .foregroundStyle(Theme.errorText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Theme.gutter + 4)
+                    .padding(.bottom, Theme.gapSmall)
+                    .accessibilityIdentifier("ask.voiceError")
+            }
             Composer(showingActivity: $showingActivity)
         }
         .screenBackground(underBars: false)
@@ -257,7 +268,7 @@ private struct Composer: View {
         composerFocused = false
         let answer = model.ask(text)
         if !answer.keepsWords { text = "" }
-        if case .refused(let why?) = answer { announce(why) }
+        if case .refused(let why?) = answer { announce(why.text) }
     }
 }
 

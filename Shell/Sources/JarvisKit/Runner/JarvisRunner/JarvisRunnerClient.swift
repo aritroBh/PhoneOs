@@ -175,6 +175,10 @@ public final class JarvisRunnerClient: PhoneRunner {
     /// means the channel failed (`FrontAppGuard` then refuses the command).
     public var verifiesFrontApp: Bool { true }
 
+    /// Jarvis's runner activates an app that runs, it never starts it anew (`launchApp` in
+    /// `XCUITestPhoneRunner`).
+    public var opensAppsAsTheyAre: Bool { true }
+
     // MARK: - PhoneRunner
 
     public func snapshot(includeScreenshot: Bool) async throws -> RunnerObservation {
@@ -206,7 +210,15 @@ public final class JarvisRunnerClient: PhoneRunner {
     }
 
     public func lockState() async throws -> DeviceLockState {
-        switch try await call(.lockState, configuration.readTimeout) {
+        try await lockState(.lockState)
+    }
+
+    public func stayAwake() async throws -> DeviceLockState {
+        try await lockState(.stayAwake)
+    }
+
+    private func lockState(_ question: RunnerWireRequest) async throws -> DeviceLockState {
+        switch try await call(question, configuration.readTimeout) {
         case .lockState(let state): return state.deviceLockState
         case let other: throw Self.failure(other, not: "a lock state")
         }
@@ -324,7 +336,7 @@ public final class JarvisRunnerClient: PhoneRunner {
     static func mayRetry(after error: any Error, _ request: RunnerWireRequest) -> Bool {
         if error is RequestNotSent { return true }
         switch request {
-        case .snapshot, .lockState, .viewerScreenshot, .frontBundleId:
+        case .snapshot, .lockState, .stayAwake, .viewerScreenshot, .frontBundleId:
             if case .unreachable = mapped(error, authenticated: true) { return true }
             return false
         case .hello, .perform:

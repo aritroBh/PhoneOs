@@ -399,7 +399,7 @@ public final class RemoteControllerModel {
         }
 
         /// Leaves out what "See what Jarvis sees" and "Approve for you" show, where this device
-        /// does not (any more) have them.
+        /// does not (any more) have them. (The picture is not in the state: `apply` drops it.)
         mutating func keepOnlyWhatIsAllowed(_ allowed: RemotePermissions) {
             question = question.flatMap { q in
                 var q = q
@@ -436,7 +436,9 @@ public final class RemoteControllerModel {
             case .failed: "Failed"
             case .cancelled: "Stopped"
             case .blocked: "Blocked"
-            case .interrupted: "Phone stayed locked"
+            // The phone stayed locked, the owner did not do their part, or iOS suspended
+            // Jarvis: the summary says which.
+            case .interrupted: "Interrupted"
             }
         }
     }
@@ -1237,17 +1239,6 @@ public final class RemoteControllerModel {
             if let error = keepPairing(deviceId, json, current) { return close(because: .notKept(error)) }
         }
         for case .send(let out) in received.events { connection.write(out) }
-        if !received.viewer.isEmpty {
-            live.receive(received.viewer, client: current.client).forEach(connection.write)
-            state.live = live.state
-            switch live.state {
-            case .denied, .ended, .incompatible:
-                // The permission is gone, or this device will not hear when it goes.
-                state.watchWanted = false
-                live = live.withoutPicture()
-            case .idle, .starting, .watching: break
-            }
-        }
         for event in received.events {
             switch event {
             case .send, .paired:
@@ -1273,6 +1264,19 @@ public final class RemoteControllerModel {
                 handle(message)
             case .undecodable:
                 note(.refusal, "The phone sent something this version does not understand")
+            }
+        }
+        // After the messages: when a permission goes, `apply` drops the picture it showed, and
+        // the phone sends the one that is still allowed right behind that message.
+        if !received.viewer.isEmpty, link?.generation == current.generation {
+            live.receive(received.viewer, client: current.client).forEach(connection.write)
+            state.live = live.state
+            switch live.state {
+            case .denied, .ended, .incompatible:
+                // The permission is gone, or this device will not hear when it goes.
+                state.watchWanted = false
+                live = live.withoutPicture()
+            case .idle, .starting, .watching: break
             }
         }
         changed()
@@ -1482,8 +1486,9 @@ public final class RemoteControllerModel {
     /// the screen, and it subscribes only when it may see progress.
     private func apply(_ permissions: RemotePermissions) {
         if state.permissions?.seeScreenText == true, !permissions.seeScreenText {
-            // The messages kept for the tests hold the words too.
+            // The messages kept for the tests hold the words too, and so does the picture.
             forgetReceived()
+            live = live.withoutPicture()
         }
         state.permissions = permissions
         state.keepOnlyWhatIsAllowed(permissions)
@@ -1553,6 +1558,7 @@ public final class RemoteControllerModel {
         case .waitingForUser: "Waiting for an answer"
         case .finished: "Finished"
         case .waitingForUnlock: "Waiting for an unlock"
+        case .waitingForOwner: "Waiting for its owner"
         }
     }
 

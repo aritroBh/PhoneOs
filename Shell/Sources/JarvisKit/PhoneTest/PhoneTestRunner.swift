@@ -370,7 +370,8 @@ public final class PhoneTestRunner: Sendable {
             try await $0.perform(.tap(x: x, y: y), expect: CommandExpect(bundleId: app))
         }
         if result.ok { return .done(milliseconds: milliseconds) }
-        if result.failure == .stale { return .heldBack(milliseconds: milliseconds) }
+        // A banner that stays until it is swiped away is held back for as well.
+        if [.stale, .bannerStays].contains(result.failure) { return .heldBack(milliseconds: milliseconds) }
         throw refusal(result)
     }
 

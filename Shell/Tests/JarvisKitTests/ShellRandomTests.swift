@@ -71,6 +71,9 @@ final class ShellRun {
     private var prompts: Set<Int> = []
     /// The scheduled minutes that ran, with the workflow they ran for.
     private var fired: [String: Int64] = [:]
+    /// Workflow id → when this life of the app last started it for its schedule (real time), and
+    /// when it had been saved last by then.
+    private var began: [String: (atMs: UInt64, savedMs: UInt64)] = [:]
     private var credentials: Redacted<String>?
     private var calendar = Calendar(identifier: .gregorian)
     private var workflows: [String] = []
@@ -210,6 +213,8 @@ final class ShellRun {
 
     private func schedule(_ minutes: Int) {
         wall += Double(minutes) * 60
+        // Forwards time passes; backwards only the clock is moved.
+        world.scheduleClock.advance(by: .seconds(max(0, minutes) * 60))
         let time = LocalTime(date: wall, calendar: calendar)
         // A clock that ran more than an hour ahead was wrong (it was a day before a clock that was
         // ahead by exactly one run lost that run, WF-22): its minutes have not been and may come.
@@ -221,6 +226,11 @@ final class ShellRun {
         if fired.updateValue(fire.scheduledMinute, forKey: "\(id) \(fire.scheduledMinute)") != nil {
             problem("the scheduled minute \(fire.scheduledMinute) of \(id) ran twice")
         }
+        let real = world.scheduleClock.nowMs()
+        if let last = began[id], last.savedMs == fire.workflow.updatedMs, real - last.atMs < 3_600_000 {
+            problem("\(id) was started by its schedule twice within an hour")
+        }
+        began[id] = (real, fire.workflow.updatedMs)
     }
 
     private func pair() async {
@@ -252,6 +262,7 @@ final class ShellRun {
 
     /// Jarvis is opened again over what the dead process left.
     private func relaunch() async {
+        began = [:]
         ShellTally.shared.add("kills")
         if !world.isIdle { ShellTally.shared.add("kills in the middle") }
         world.die()

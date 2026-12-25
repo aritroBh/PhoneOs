@@ -115,7 +115,22 @@ impl Phone {
         self.apply(fed.effects)
     }
 
+    /// Pairs a device that may see what Jarvis sees: without it the stream has no words in it
+    /// ([`the_layout_alone_has_no_words`]), and most tests here compare all of it.
     fn pair(&mut self, rng: &mut Rng, conn: u64) -> Controller {
+        let mut c = self.pair_new(rng, conn);
+        self.now += 1;
+        let fx = self
+            .hub
+            .set_permissions(self.now, c.device_id.clone(), reader())
+            .unwrap();
+        let out = self.apply(fx);
+        self.deliver(&mut c, out);
+        c
+    }
+
+    /// Pairs a device with what a new one may do.
+    fn pair_new(&mut self, rng: &mut Rng, conn: u64) -> Controller {
         let offer = self.hub.open_pairing(self.now, rng.bytes()).unwrap();
         let client = JarvisRemoteClient::pair(offer.code, "Work Mac".into(), rng.bytes()).unwrap();
         let mut c = self.connect(rng, conn, client);
@@ -235,6 +250,14 @@ impl Phone {
             .set_watch_screen(self.now, c.device_id.clone(), allowed)
             .unwrap();
         self.apply(fx)
+    }
+}
+
+/// What a new device may do, and "See what Jarvis sees".
+fn reader() -> RemotePermissions {
+    RemotePermissions {
+        see_screen_text: true,
+        ..new_device_remote_permissions().unwrap()
     }
 }
 
@@ -393,7 +416,7 @@ fn with_the_permission_the_controller_shows_what_the_phone_shows() {
     let device = &phone.hub.devices().unwrap()[0];
     assert!(device.watch_screen);
     // The other permissions (and so approvals) are untouched.
-    assert_eq!(device.permissions, new_device_remote_permissions().unwrap());
+    assert_eq!(device.permissions, reader());
     phone.start_watching(&mut c);
     assert!(c.client.is_watching().unwrap());
     assert!(phone.hub.is_watching(1).unwrap());
@@ -605,4 +628,36 @@ fn stores_from_before_the_permission_load_with_it_off() {
             .unwrap_err(),
         JarvisError::RemoteUnknownDevice { .. }
     ));
+}
+
+/// "Watch the screen layout" without "See what Jarvis sees": outlines and taps, no words.
+#[test]
+fn the_layout_alone_has_no_words() {
+    let mut rng = Rng(18);
+    let mut phone = Phone::new("");
+    let mut c = phone.pair_new(&mut rng, 1);
+    let out = phone.set_watch(&mut c, true);
+    phone.deliver(&mut c, out);
+    phone.start_watching(&mut c);
+    for u in session_updates() {
+        let out = phone.update(u);
+        phone.deliver(&mut c, out);
+    }
+    let seen = phone.viewer.timeline().unwrap();
+    let shown = c.view.timeline().unwrap();
+    assert_eq!(seen.steps.len(), shown.steps.len());
+    assert_eq!(seen.screens.len(), shown.screens.len());
+    // The words of that session: its app, its rows, its buttons.
+    let phone_text = format!("{seen:?}");
+    let words = ["Settings", "com.apple.Preferences", "Wi-Fi"];
+    for word in words {
+        assert!(phone_text.contains(word), "the scenario: {word}");
+    }
+    let text = viewer_text(&c.events);
+    for word in words {
+        assert!(!text.contains(word), "{word}");
+    }
+    for (a, b) in seen.screens.iter().zip(&shown.screens) {
+        assert_eq!(a.element_count, b.element_count);
+    }
 }

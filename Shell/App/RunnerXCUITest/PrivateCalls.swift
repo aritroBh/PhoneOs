@@ -60,6 +60,16 @@ enum PrivateCalls {
         return method_getImplementation(method)
     }
 
+    private typealias Number = @convention(c) (AnyObject, Selector) -> Int32
+
+    /// The process an element of XCTest's belongs to.
+    static func process(of element: NSObject) -> Int32? {
+        let name = "processIdentifier"
+        guard let code = code(element, name, types: "i@:") else { return nil }
+        let process = unsafeBitCast(code, to: Number.self)(element, NSSelectorFromString(name))
+        return process > 0 ? process : nil
+    }
+
     static func returnType(_ method: Method) -> String {
         let pointer = method_copyReturnType(method)
         defer { free(pointer) }

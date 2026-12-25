@@ -1,0 +1,72 @@
+name: app-types
+
+# Does the code that only a Mac can compile still compile: the app, its Live Activity, the UI
+# tests, the runner, and what JarvisKit has for Apple's systems only? Checked against the iOS
+# simulator's SDK without building anything, so the answer comes minutes after a push; the whole
+# build (ios-build.yml) takes most of an hour, and twice in one day a missing `.text` kept every
+# Mac busy with a state that could not compile. The bindings come from Linux: the Mac, of which
+# there are few, compiles no Rust.
+# (On pull requests, like shell.yml: a run for a push cannot read that workflow's cache.)
+on:
+  push:
+    branches: [main]
+    paths: ["core/**", "Shell/**", ".github/workflows/app-types.yml"]
+  pull_request:
+    paths: ["core/**", "Shell/**", ".github/workflows/app-types.yml"]
+
+# A run in flight is finished, the newest push waits, older waiting ones are dropped.
+concurrency:
+  group: app-types-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  bindings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # The cache of shell.yml's tests, read only.
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: shell-${{ runner.os }}-${{ hashFiles('core/Cargo.lock') }}
+          restore-keys: shell-${{ runner.os }}-
+      - name: Bindings
+        run: |
+          (cd core && rustup show)
+          Shell/scripts/bootstrap.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bindings
+          path: |
+            Shell/Generated/JarvisCoreFFI
+            Shell/Sources/JarvisCore/JarvisCore.swift
+          if-no-files-found: error
+          retention-days: 1
+
+  app:
+    name: app, runner and UI tests (types only)
+    needs: bindings
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bindings
+          path: Shell
+      - name: Type-check against the iOS simulator's SDK
+        run: |
+          major="$(xcodebuild -version | sed -n 's/^Xcode \([0-9]*\).*/\1/p' | head -n 1)"
+          if [ "${major:-0}" -lt 26 ]; then
+            newest="$(printf '%s\n' /Applications/Xcode_*.app | sed -n 's|.*/Xcode_\([0-9][0-9.]*\)\.app$|\1 &|p' | sort -V | tail -n 1 | cut -d' ' -f2-)"
+            [ -n "$newest" ] || { echo "::error::no Xcode 26+ found under /Applications"; exit 1; }
+            export DEVELOPER_DIR="$newest/Contents/Developer"
+          fi
+          Shell/scripts/typecheck-app.sh

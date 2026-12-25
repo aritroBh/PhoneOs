@@ -217,8 +217,8 @@ struct OneRunPerMinuteTests {
         var value: LocalTime { time.withLock { $0 } }
     }
 
-    private func scheduler(_ h: AppHarness, _ now: Now, file: Bool = true) -> WorkflowScheduler {
-        let scheduler = WorkflowScheduler(library: h.library, stateURL: file ? h.coordinator.paths.workflowSchedule : nil, files: h.files)
+    private func scheduler(_ h: AppHarness, _ now: Now, file: Bool = true, clock: any MonotonicClock = SystemMonotonicClock()) -> WorkflowScheduler {
+        let scheduler = WorkflowScheduler(library: h.library, stateURL: file ? h.coordinator.paths.workflowSchedule : nil, files: h.files, clock: clock)
         h.center.observe { scheduler.heard($0, at: now.value) }
         return scheduler
     }
@@ -396,9 +396,12 @@ struct OneRunPerMinuteTests {
         let w = try h.library.save(daily("Morning", 8, 0))
         // 08:00 in Berlin is 07:00 UTC; 08:00 in New York is 13:00 UTC.
         let now = Now(local(7, 0, "Europe/Berlin"))
-        let s = scheduler(h, now)
+        let clock = ManualClock()
+        let s = scheduler(h, now, clock: clock)
         try await run(h, w.id)
+        clock.advance(by: .seconds(6 * 3_600))
         #expect(s.tick(at: local(13, 0, "America/New_York"), runner: h.runner) == nil, "08:00 of the same day ran twice")
+        clock.advance(by: .seconds(86_400))
         #expect(s.tick(at: local(13, 0, day: 1, "America/New_York"), runner: h.runner) == w.id)
     }
 
@@ -464,6 +467,17 @@ struct ConditionPresetTests {
             ], onFailure: .stop, createdMs: 0, updatedMs: 0, runs: 0, lastRunMs: nil, lastOutcome: nil)
             #expect(WorkflowDraft(workflow: workflow).coreSteps == workflow.steps)
         }
+    }
+
+    @Test("\u{201C}start with the app that is open\u{201D} is saved with the step and is off for every other one")
+    func onScreen() {
+        let steps = [StepDraft(kind: .runTask, text: "Save this page", onScreen: true), StepDraft(kind: .runSkill, skillId: "s", onScreen: true),
+                     StepDraft(kind: .runTask, text: "Check the weather"), StepDraft(kind: .notify, text: "hi", onScreen: true)]
+        let core = WorkflowDraft(name: "W", steps: steps).coreSteps
+        #expect(core == [.runTask(text: "Save this page", onScreen: true), .runSkill(skillId: "s", args: [:], onScreen: true),
+                         .runTask(text: "Check the weather"), .notify(text: "hi")])
+        #expect(core.map(StepDraft.init).map(\.onScreen) == [true, true, false, false])
+        #expect(StepDraft(kind: .runTask, text: "x") != StepDraft(kind: .runTask, text: "x", onScreen: true), "the form would not see the change")
     }
 
     @Test("out of range, and a step that is no condition: no crash")

@@ -177,6 +177,14 @@ struct RemoteLiveViewTests {
         remote.close()
     }
 
+    /// These tests compare all of the stream, so their device may also see what Jarvis sees:
+    /// without that no word is in it (`RemoteDeviceStateTests.layoutHasNoWords`; before, there
+    /// was no difference).
+    private func letWatchAll(_ r: RemoteHarness, _ id: String) throws {
+        try r.service.setPermissions(deviceId: id, .device(text: true))
+        try r.service.setWatchScreen(deviceId: id, true)
+    }
+
     @Test("with the permission the controller's scene equals the phone's for a demo run; off ends it at once, audited")
     func watchThenRevoke() async throws {
         let r = harness("live-watch")
@@ -184,10 +192,10 @@ struct RemoteLiveViewTests {
         let phone = PhoneLiveView(r)
         let remote = try await r.pairDevice()
         let deviceId = try #require(remote.deviceId)
-        try r.service.setWatchScreen(deviceId: deviceId, true)
+        try letWatchAll(r, deviceId)
         #expect(r.service.watchScreen(deviceId))
         #expect(r.service.devices.first?.watchScreen == true)
-        #expect(r.service.devices.first?.permissions == (try newDeviceRemotePermissions()), "nothing else changed")
+        #expect(r.service.devices.first?.permissions == .device(text: true), "nothing else changed")
         #expect(r.service.audit.entries.contains { $0.text == "Watch the screen layout: on" })
         #expect(try r.secrets.read(RemoteControlService.secretKey)?.contains("\"watch_screen\":true") == true,
                 "the permission is stored with the device")
@@ -229,7 +237,7 @@ struct RemoteLiveViewTests {
         defer { r.cleanUp() }
         let phone = PhoneLiveView(r)
         let remote = try await r.pairDevice()
-        try r.service.setWatchScreen(deviceId: try #require(remote.deviceId), true)
+        try letWatchAll(r, try #require(remote.deviceId))
         let view = RemoteLiveView()
         try remote.startWatching(view)
         try await eventually("the snapshot") { view.state == .watching }
@@ -253,7 +261,7 @@ struct RemoteLiveViewTests {
         let first = try await r.pairDevice()
         let deviceId = try #require(first.deviceId)
         let credentials = try #require(first.credentials)
-        try r.service.setWatchScreen(deviceId: deviceId, true)
+        try letWatchAll(r, deviceId)
         try await runWifiOff(r)
         first.close()
         try await eventually("the closed connection") { !r.service.isConnected(deviceId) }

@@ -18,7 +18,8 @@
 
 use jarvis_observe::{compact_view, screen_digest};
 use jarvis_proto::fixtures::IPHONE_SIZE;
-use jarvis_proto::{Rect, Role, Screen, UiNode};
+use jarvis_proto::{Element, Rect, Role, Screen, UiNode};
+use jarvis_safety::home_view;
 
 /// Random trees checked by default (the review used 200,000; `DIGEST_TREES` overrides).
 const TREES: usize = 5_000;
@@ -70,6 +71,10 @@ fn role(r: &mut Rng, depth: usize) -> Role {
         Role::Other("StatusBar".into()),
         Role::Other("Icon".into()),
         Role::SecureTextField,
+        Role::Picker,
+        Role::Other("Picker".into()),
+        Role::Other("DatePicker".into()),
+        Role::Table,
     ];
     if depth <= 1 && r.chance(30) {
         return Role::Keyboard;
@@ -142,9 +147,13 @@ fn tree(r: &mut Rng) -> Screen {
     }
 }
 
-/// The compact content an approval compares (A2): no frames, focus or fingerprints.
+/// The compact content an approval compares (A2): no frames, focus or fingerprints. On the
+/// Home Screen of the tree a session reads (`home_view`), and without an icon's badge, which
+/// is no part of an approval there (`ApprovalContext`; found by 60,000 trees on digest v7).
 fn facts(s: &Screen) -> Vec<String> {
-    let v = compact_view(s);
+    let home = home_view(s);
+    let v = compact_view(home.as_ref().unwrap_or(s));
+    let badge = |e: &Element| home.is_some() && e.role == Role::Button;
     v.screen
         .elements
         .iter()
@@ -153,7 +162,7 @@ fn facts(s: &Screen) -> Vec<String> {
                 "{}|{}|{:?}|{:?}|{}{}{}",
                 e.role.as_str(),
                 e.label,
-                e.value,
+                e.value.as_ref().filter(|_| !badge(e)),
                 e.placeholder,
                 e.selected,
                 e.enabled,
@@ -250,6 +259,108 @@ fn equal_digest_implies_equal_compact_content_for_non_frame_mutations() {
     eprintln!("checked {checked} equal-digest pairs");
 }
 
+/// Gives a random node of `s` (no text input, whose words iOS would read) a scroll
+/// indicator, as iOS reports it in some language; its place, by child indices.
+fn with_indicator(r: &mut Rng, s: &mut Screen) -> Vec<usize> {
+    const LABELS: [&str; 5] = [
+        "Vertical scroll bar, 3 pages",
+        "Horizontal scroll bar, 1 page",
+        "Vertikaler Balken, 3 Seiten",
+        "Barra de desplazamiento vertical, 12 páginas",
+        "縦スクロールバー、3ページ",
+    ];
+    let mut path = Vec::new();
+    let mut n = &mut s.root;
+    while !n.children.is_empty() && (path.is_empty() || r.chance(70)) {
+        let i = r.below(n.children.len() as u64) as usize;
+        if n.children[i].role == Role::Keyboard {
+            break; // Of a keyboard the digest takes every frame, and no words.
+        }
+        path.push(i);
+        n = &mut n.children[i];
+    }
+    let (upright, wide) = (r.chance(50), r.f(11.0, 30.0));
+    let (x, y, long) = (r.f(-20.0, 420.0), r.f(-50.0, 900.0), r.f(40.0, 800.0));
+    let plain = || Role::Other("Other".into());
+    let (strip, bar) = if upright {
+        (
+            Rect::new(x, y, wide, long),
+            Rect::new(x + wide - 3.0, y + 5.0, 3.0, 20.0),
+        )
+    } else {
+        (
+            Rect::new(x, y, long, wide),
+            Rect::new(x + 5.0, y + wide - 3.0, 20.0, 3.0),
+        )
+    };
+    let mut it = UiNode::new(plain(), strip)
+        .with_label(LABELS[r.below(LABELS.len() as u64) as usize])
+        .with_children(vec![UiNode::new(plain(), bar)]);
+    it.value = Some("0%".into());
+    n.children.push(it);
+    path.push(n.children.len() - 1);
+    path
+}
+
+/// Review of 2026-12-24 (OBS-13), digest v8: where a list stands, in the number format of
+/// any region, and where iOS drew the bar of its indicator are left out of the digest. What
+/// the approval and the gate read of the screen does not depend on them, but for the "more
+/// above" and "more below" of the model's list; everything else about an indicator counts.
+#[test]
+fn what_the_digest_leaves_out_of_an_indicator_is_in_no_view() {
+    let mut r = Rng(0x0BAD_CAFE_1234_5678);
+    let n = trees(TREES);
+    let (mut quiet, mut loud) = (0usize, 0usize);
+    for t in 0..n {
+        let mut s = tree(&mut r);
+        // The Home Screen's tree is reduced before both, and has tests of its own.
+        s.app_bundle_id = "com.example.app".into();
+        let path = with_indicator(&mut r, &mut s);
+        let mut m = s.clone();
+        let it = at_path(&mut m.root, &path);
+        let slide = r.f(1.0, 20.0);
+        let kind = r.below(6);
+        match kind {
+            0 => {
+                let v = ["7%", "7\u{a0}%", "%7", "7 %", "\u{667}\u{66a}"];
+                it.value = Some(v[r.below(5) as usize].into());
+            }
+            1 => {
+                let f = &mut it.children[0].frame;
+                (f.x, f.y) = if f.width > f.height {
+                    (f.x + slide, f.y)
+                } else {
+                    (f.x, f.y + slide)
+                };
+            }
+            2 => it.children[0].frame = Rect::default(),
+            3 => it.label = Some("Balance, 3 pages".into()),
+            4 => it.value = Some("$7".into()),
+            _ => it.children[0].label = Some("Pay".into()),
+        }
+        let same = screen_digest(&s) == screen_digest(&m);
+        // (Without its bar's size, mutation 2, it is known by the English words only.)
+        if kind < 2 {
+            assert!(same, "tree {t}, mutation {kind}");
+        }
+        if same {
+            quiet += 1;
+            let (mut a, mut b) = (compact_view(&s), compact_view(&m));
+            // Where the page stands is what an indicator is there for: it tells a scroll
+            // that did something from one at the end, and is in no approval.
+            for v in [&mut a, &mut b] {
+                (v.screen.cues.more_above, v.screen.cues.more_below) = (false, false);
+                v.position = 0;
+            }
+            assert_eq!(a, b, "tree {t}, mutation {kind}");
+        } else {
+            loud += 1;
+        }
+    }
+    eprintln!("{n} trees: digest equal {quiet}, different {loud}");
+    assert!(quiet > n / 3 && loud > n / 4, "{quiet} {loud}");
+}
+
 // ---------------------------------------------------------------------------------------
 // Digest v6: the order-free rule against an independent oracle.
 // ---------------------------------------------------------------------------------------
@@ -268,6 +379,9 @@ fn ghost(r: &mut Rng, depth: usize) -> UiNode {
         Role::StaticText,
         Role::Image,
         Role::Link,
+        Role::Picker,
+        Role::Other("Picker".into()),
+        Role::Table,
     ];
     let role = roles[r.below(roles.len() as u64) as usize].clone();
     let text = matches!(role, Role::StaticText | Role::Image);
@@ -325,6 +439,10 @@ fn gen_runs(r: &mut Rng, depth: usize, budget: &mut usize) -> UiNode {
         Role::Switch,
         Role::Other("Icon".into()),
         Role::SecureTextField,
+        Role::Picker,
+        Role::Other("Picker".into()),
+        Role::Other("DatePicker".into()),
+        Role::Table,
     ];
     let w = IPHONE_SIZE.width;
     let h = IPHONE_SIZE.height;

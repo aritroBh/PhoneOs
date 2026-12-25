@@ -5,7 +5,7 @@ One reader compared the plan, the checklist and the owner's requests with the co
 | Id | Severity | What | State |
 |---|---|---|---|
 | GAP-1 | high | The result never reaches the owner: no notification, no spoken answer, nothing brings Jarvis back | open: (b) Jarvis back in front, (c) the result in a Notify step; (a) the notification is in `9c8016f` |
-| GAP-2 | high | A run that begins in another app stops with a needless question, or ends at once when that app is on "Never" | open, workflows (small half), core (medium half) |
+| GAP-2 | high | A run that begins in another app stops with a needless question, or ends at once when that app is on "Never" | small half fixed in 21c99dea (`UnaskedRunTests`): schedules, automations, paired devices and all steps of a workflow begin on Jarvis's own page; open, core (medium half): spoken tasks |
 | GAP-3 | medium | An answer cannot be read again, and a run leaves no record of its steps | the answer: fixed in `66df0218`; open: the steps of a run, which would keep names from the screen on the disk (for the owner to decide) |
 | GAP-4 | high | A workflow or a paired device takes the phone out of the owner's hand without a word | open, workflows: Jarvis's own page first and some seconds before it begins; a notification at the start is in `f355dc0a` |
 | GAP-5 | medium | An app whose screen has no readable elements cannot be used (same work as IPH-18) | open, open |
@@ -16,7 +16,7 @@ One reader compared the plan, the checklist and the owner's requests with the co
 | GAP-10 | medium | Remote control: the controller cannot start skills or workflows, and nothing scans the QR code | open, remote control |
 | GAP-11 | medium | Filling in forms with the owner's data: the core has it, no screen and no bridge | open, backup |
 | GAP-12 | medium | Nothing can be forgotten or taken back: history, task log, apps once allowed | open, backup, routines |
-| GAP-13 | medium | "Show real screen in Live view" does nothing with Jarvis's own runner | open, live view |
+| GAP-13 | medium | "Show real screen in Live view" does nothing with Jarvis's own runner | built, its simulator test has not run yet: the runner takes the picture (`viewerScreenshot()`) |
 | GAP-14 | low | Nothing to start from: no built-in skill, no example workflow | Ask offers three examples since `25a81c8`; open: built-in skills and workflow templates, workflows |
 | GAP-15 | medium | Nothing says whether "Hey Jarvis" is being heard | open, wake word |
 | GAP-16 | low | Small promises: a queue for tasks, Face ID, battery and heat, export of the log, what to do before an iOS update | open, recovery |

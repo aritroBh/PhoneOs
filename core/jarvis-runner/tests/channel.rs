@@ -143,6 +143,7 @@ fn node(role: Role, label: &str, n: u32) -> UiNode {
         focused: n.is_multiple_of(11),
         selected: n.is_multiple_of(13),
         secure: n.is_multiple_of(17),
+        filled: None,
         children: vec![],
     }
 }
@@ -304,6 +305,7 @@ fn every_message_round_trips_through_the_channels() {
         (Request::LockState, Reply::LockState(LockState::Locked)),
         (Request::LockState, Reply::LockState(LockState::Unlocked)),
         (Request::LockState, Reply::LockState(LockState::Unknown)),
+        (Request::StayAwake, Reply::LockState(LockState::Unlocked)),
         (Request::ViewerScreenshot, Reply::ViewerScreenshot(None)),
         (
             Request::ViewerScreenshot,

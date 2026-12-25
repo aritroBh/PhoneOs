@@ -1,0 +1,1162 @@
+== fact-a-banner-01
+App: Settings (com.apple.Preferences)
+[1] StaticText "Settings" @ 20,120 133x41
+[2] Button "Apple Account, Sign in to access your iCloud data, the App Store, Apple services, and more." @ 20,168 400x90
+[3] Button "Optimizing Search and Siri" @ 20,293 400x52
+[4] Button "General" @ 20,380 400x52
+[5] Button "Accessibility" @ 20,432 400x52
+[6] Button "Action Button" @ 20,484 400x52
+[7] Button "Appearance" @ 20,536 400x52
+[8] Button "Camera" @ 20,588 400x52
+[9] Button "Home Screen & App Library" @ 20,640 400x52
+[10] Button "Search" @ 20,692 400x52
+[11] Button "Siri" @ 20,744 400x52
+[12] Button "StandBy" @ 20,796 400x52
+[13] Button "Screen Time" (under the toolbar: scroll) @ 20,883 400x52 refused: the toolbar
+[14] SearchField "Search" @ 28,890 384x28
+[15] Button "Dictate" @ 380,893 17x22
+… more below; scroll down
+
+== fact-a-banner-02
+App: com.apple.springboard
+[1] Other "JARVIS, now, Jarvis probe, Probe banner 4417" @ 8,59 424x66 no point
+[2] Button "now, Jarvis probe, Probe banner 4417" @ 8,59 424x66
+
+== fact-a-banner-03
+App: Settings (com.apple.Preferences)
+[1] Button (disabled) (under the navigation bar: scroll) @ 8,59 424x66 refused: the navigation bar
+[2] StaticText "Settings" @ 20,120 133x41
+[3] Button "Apple Account, Sign in to access your iCloud data, the App Store, Apple services, and more." @ 20,168 400x90
+[4] Button "Optimizing Search and Siri" @ 20,293 400x52
+[5] Button "General" @ 20,380 400x52
+[6] Button "Accessibility" @ 20,432 400x52
+[7] Button "Action Button" @ 20,484 400x52
+[8] Button "Appearance" @ 20,536 400x52
+[9] Button "Camera" @ 20,588 400x52
+[10] Button "Home Screen & App Library" @ 20,640 400x52
+[11] Button "Search" @ 20,692 400x52
+[12] Button "Siri" @ 20,744 400x52
+[13] Button "StandBy" @ 20,796 400x52
+[14] Button "Screen Time" (under the toolbar: scroll) @ 20,883 400x52 refused: the toolbar
+[15] SearchField "Search" @ 28,890 384x28
+[16] Button "Dictate" @ 380,893 17x22
+… more below; scroll down
+
+== fact-b-browser-sheets-01
+App: Jarvis (dev.jarvis.app)
+
+== fact-b-browser-sheets-02
+App: com.apple.springboard
+
+== fact-b-browser-sheets-05
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes" @ 20,62 44x44
+[2] StaticText "Browser sheets" @ 20,120 245x41
+[3] Button "Open in-app browser" @ 20,168 400x52
+[4] Button "Start web sign-in" @ 20,220 400x52
+[5] Cell "Signing in" @ 20,272 400x52
+[6] Cell "http://127.0.0.1:63276/" @ 20,324 400x52
+[7] Button "Playground" (selected) @ 25,877 90x54
+[8] Button "Ask" @ 100,877 90x54
+[9] Button "Skills" @ 175,877 90x54
+[10] Button "Apps" @ 250,877 90x54
+[11] Button "Control" @ 325,877 90x54
+
+== fact-b-browser-sheets-06
+App: com.apple.springboard
+[1] StaticText "“Jarvis” Wants to Use “127.0.0.1” to Sign In" @ 90,417 260x42
+[2] StaticText "This allows the app and website to share information about you." @ 90,467 260x38
+[3] Button "Cancel" @ 76,525 140x48
+[4] Button "Continue" @ 224,525 140x48
+
+== fact-b-browser-sheets-07
+as fact-b-browser-sheets-01
+
+== fact-b-browser-sheets-08
+as fact-b-browser-sheets-02
+
+== fact-c-menus-01
+App: Jarvis (dev.jarvis.app)
+Keyboard: visible
+[1] Button "Fact probes" @ 20,62 44x44
+[2] StaticText "Menus" @ 20,120 107x41
+[3] TextField "Probe text" value="Probe edit menu text" (focused) @ 40,183 360x22
+[4] Button "Previous Page" @ 0,224 25x36
+[5] Cell "Hold for the context menu" @ 20,220 400x110
+[6] MenuItem "Cut" @ 24,220 56x44
+[7] MenuItem "Copy" @ 80,220 68x44
+[8] MenuItem "Replace…" @ 148,220 99x44
+[9] MenuItem "AutoFill" @ 247,220 83x44
+[10] Button "Next Page" @ 328,224 36x36
+[11] Cell "No action chosen" @ 20,330 400x52
+
+== fact-c-menus-02
+as fact-b-browser-sheets-02
+
+== fact-c-menus-03
+App: Jarvis (dev.jarvis.app)
+[1] Other "Preview" @ 20,220 400x110
+[2] Cell "Hold for the context menu" @ 20,220 400x110
+[3] Button "Probe first action" @ 95,360 250x42
+[4] Button "Probe second action" @ 95,402 250x42
+
+== fact-c-menus-04
+as fact-b-browser-sheets-02
+
+== fact-e-safari-landscape-01
+App: Safari (com.apple.mobilesafari)
+[1] Other "Jarvis QA form" @ 0,62 440x796
+[2] StaticText "Contact form" @ 24,88 244x50
+[3] StaticText "Full name" @ 24,164 84x26
+[4] TextField "Full name" @ 24,189 392x45
+[5] StaticText "Email address" @ 24,249 122x26
+[6] TextField "Email address" @ 24,274 392x45
+[7] Button "Send form" @ 24,342 392x51
+[8] Button "Back" (disabled) @ 34,874 48x48
+[9] Button "Page Menu" @ 90,874 48x48
+[10] TextField "Address" value="‎127.0.0.1" @ 187,888 66x20
+[11] Button "refresh" @ 319,887 18x22
+[12] Button "Tabs" @ 358,874 48x48
+
+== fact-e-safari-landscape-02
+App: Safari (com.apple.mobilesafari)
+[1] Button "Back" (disabled) @ 72,10 44x44
+[2] Button "Bookmarks" @ 128,10 44x44
+[3] Button "Address" value="‎127.0.0.1" (selected) @ 298,10 360x44
+[4] Button "Page Menu" @ 298,10 44x44
+[5] Button "refresh" @ 619,10 30x44
+[6] Button "Share" @ 752,10 44x44
+[7] Button "New tab" @ 796,10 44x44
+[8] Button "Tabs" @ 840,10 44x44
+[9] Button (covered) @ 72,64 812x36 refused: Button "" inside it
+[10] Button value="Probe3 web" @ 74,66 159x32
+[11] Button value="Received" @ 236,66 159x32
+[12] Button value="127.0.0.1" @ 398,66 159x32
+[13] Button value="Probe3 web" @ 560,66 159x32
+[14] TextField "Address" value="Jarvis QA form" @ 723,66 159x32
+[15] Button "Close" (covered) @ 723,66 32x32 refused: [14]
+[16] Button value="Jarvis QA form" (selected) (covered) @ 755,66 127x32 refused: TextField "Address" inside it
+[17] Other "Jarvis QA form" @ 62,110 832x330 tap 478,220
+[18] StaticText "Contact form" @ 86,136 244x50
+[19] StaticText "Full name" @ 86,212 84x26
+[20] TextField "Full name" @ 86,237 784x45
+[21] StaticText "Email address" @ 86,297 122x26
+[22] TextField "Email address" @ 86,322 784x45
+[23] Button "Send form" @ 86,390 784x50
+… more below; scroll down
+
+== fact-e-safari-landscape-03
+as fact-e-safari-landscape-01
+
+== fact-g-share-sheet-01
+App: Jarvis (dev.jarvis.app)
+[1] Image "safari" (position not known: cannot be tapped) @ 35,35 64x64
+[2] Other "127.0.0.1" (position not known: cannot be tapped) @ 114,57 272x20
+[3] Cell "Reminders" (position not known: cannot be tapped) @ 27,115 82x120
+[4] Cell "More" (position not known: cannot be tapped) @ 123,115 82x120
+[5] Cell "Copy" (position not known: cannot be tapped) @ 27,237 82x134
+[6] Cell "Save Image" (position not known: cannot be tapped) @ 123,237 82x134
+[7] Cell "Assign to Contact" (position not known: cannot be tapped) @ 218,237 82x134
+[8] Cell "View More" (position not known: cannot be tapped) @ 313,237 82x134
+
+== fact-g-share-sheet-02
+as fact-b-browser-sheets-02
+
+== fact-g-share-sheet-04
+App: Jarvis (dev.jarvis.app)
+[1] Image "safari" (position not known: cannot be tapped) @ 35,35 64x64
+[2] Other "Jarvis QA form" (position not known: cannot be tapped) @ 114,48 272x18
+[3] Other "127.0.0.1" (position not known: cannot be tapped) @ 114,66 272x20
+[4] Cell "Reminders" (position not known: cannot be tapped) @ 27,115 82x120
+[5] Cell "More" (position not known: cannot be tapped) @ 123,115 82x120
+[6] Cell "Copy" (position not known: cannot be tapped) @ 27,237 82x134
+[7] Cell "Save Image" (position not known: cannot be tapped) @ 123,237 82x134
+[8] Cell "Assign to Contact" (position not known: cannot be tapped) @ 218,237 82x134
+[9] Cell "View More" (position not known: cannot be tapped) @ 313,237 82x134
+
+== fact-g-share-sheet-05
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes" @ 20,62 44x44
+[2] StaticText "Share sheet" @ 20,120 189x41
+[3] Button "Share text" @ 20,168 400x52
+[4] Button "Share link and image" @ 20,220 400x52
+[5] Button "Playground" (selected) @ 25,877 90x54
+[6] Button "Ask" @ 100,877 90x54
+[7] Button "Skills" @ 175,877 90x54
+[8] Button "Apps" @ 250,877 90x54
+[9] Button "Control" @ 325,877 90x54
+
+== fact-h-controls-01
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes" @ 20,62 44x44
+[2] StaticText "Controls" @ 20,120 136x41
+[3] Picker "Probe choice" value="Two" @ 40,183 360x216
+[4] StaticText "Probe date" @ 40,429 83x20
+[5] Picker value="January" (selected) @ 67,453 133x216
+[6] Picker value="15" (selected) @ 205,453 49x216
+[7] Picker value="2027" (selected) @ 259,453 75x216
+[8] Slider "Probe level" value="40%" @ 40,700 360x31
+[9] Switch "Probe switch" (off) @ 339,758 63x28
+[10] Button "Probe count 3" value="3" @ 40,808 360x32
+[11] Button "Probe count 3, Decrement" value="3" @ 306,808 47x32
+[12] Button "Probe count 3, Increment" value="3" @ 353,808 47x32
+[13] Button "Playground" (selected) @ 25,877 90x54
+[14] Button "Ask" @ 100,877 90x54
+[15] Button "Skills" @ 175,877 90x54
+[16] Button "Apps" @ 250,877 90x54
+[17] Button "Control" @ 325,877 90x54
+
+== fact-h-controls-02
+as fact-h-controls-01
+
+== fact-home-icon-menu-01
+App: com.apple.springboard
+[1] Button "Remove App" @ 160,133 250x42
+[2] Button "Edit Home Screen" @ 160,175 250x42
+[3] Button "Battery" @ 160,217 250x42
+[4] Button "Cellular" @ 160,259 250x42
+[5] Button "Wi-Fi" @ 160,301 250x42
+[6] Button "Bluetooth" @ 160,343 250x42
+
+== fact-r23-snapshot-counter-01
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes" @ 20,62 44x44
+[2] StaticText "Snapshot counter" @ 20,120 282x41
+[3] StaticText "calls: 0" @ 187,208 67x26
+[4] Other "Counted element" @ 110,266 220x64
+[5] Button "Playground" (selected) @ 25,877 90x54
+[6] Button "Ask" @ 100,877 90x54
+[7] Button "Skills" @ 175,877 90x54
+[8] Button "Apps" @ 250,877 90x54
+[9] Button "Control" @ 325,877 90x54
+
+== fact-r23-snapshot-counter-02
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes" @ 20,62 44x44
+[2] StaticText "Snapshot counter" @ 20,120 282x41
+[3] StaticText "calls: 1" @ 189,208 63x26
+[4] Other "Counted element" @ 110,266 220x64
+[5] Button "Playground" (selected) @ 25,877 90x54
+[6] Button "Ask" @ 100,877 90x54
+[7] Button "Skills" @ 175,877 90x54
+[8] Button "Apps" @ 250,877 90x54
+[9] Button "Control" @ 325,877 90x54
+
+== fact-r23-snapshot-counter-03
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes" @ 20,62 44x44
+[2] StaticText "Snapshot counter" @ 20,120 282x41
+[3] StaticText "calls: 2" @ 187,208 66x26
+[4] Other "Counted element" @ 110,266 220x64
+[5] Button "Playground" (selected) @ 25,877 90x54
+[6] Button "Ask" @ 100,877 90x54
+[7] Button "Skills" @ 175,877 90x54
+[8] Button "Apps" @ 250,877 90x54
+[9] Button "Control" @ 325,877 90x54
+
+== fact-r23-snapshot-counter-04
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes" @ 20,62 44x44
+[2] StaticText "Snapshot counter" @ 20,120 282x41
+[3] StaticText "calls: 3" @ 187,208 66x26
+[4] Other "Counted element" @ 110,266 220x64
+[5] Button "Playground" (selected) @ 25,877 90x54
+[6] Button "Ask" @ 100,877 90x54
+[7] Button "Skills" @ 175,877 90x54
+[8] Button "Apps" @ 250,877 90x54
+[9] Button "Control" @ 325,877 90x54
+
+== fact-spotlight-rows-01
+App: Spotlight (com.apple.Spotlight)
+Keyboard: visible (Return key: "search")
+[1] StaticText "Siri Suggestions" @ 20,74 116x18
+[2] Button "Show More" @ 340,74 80x18
+[3] Button "Reminders" @ 33,116 81x95
+[4] Button "News" @ 135,116 72x95
+[5] Button "Calendar" value="Thursday, December 24" @ 232,116 72x95
+[6] Button "Shortcuts" @ 327,116 77x95
+[7] StaticText "Suggestions before and as you type are personalized. You can adjust this in settings." @ 20,247 400x38
+[8] Button "Learn More…" @ 175,287 90x38
+[9] TextField "Search" value="Settings" (focused) @ 8,585 424x48
+[10] Button "Clear text" @ 395,599 20x20
+
+== fact-spotlight-rows-02
+as fact-b-browser-sheets-02
+
+== fact-spotlight-rows-03
+App: Spotlight (com.apple.Spotlight)
+Keyboard: visible (Return key: "go")
+[1] StaticText "Top Hit" @ 20,74 51x18
+[2] Button "Settings" @ 38,116 72x95
+[3] TextField "Settings" value="Settings" (focused) @ 8,585 424x48
+[4] Button "Clear text" @ 395,599 20x20
+
+== fact-spotlight-rows-04
+App: Spotlight (com.apple.Spotlight)
+Keyboard: visible (Return key: "search")
+[1] StaticText "Suggestions" @ 20,74 89x18
+[2] Cell "example.com" @ 0,100 440x56
+[3] Cell "example common app essays" @ 0,156 440x56
+[4] Cell "example.com minecraft" @ 0,213 440x56
+[5] Cell "example.com email address" @ 0,269 440x56
+[6] StaticText "Websites" @ 20,341 66x18
+[7] Button "Show More" @ 340,341 80x18
+[8] Cell "example.com, example.com" @ 0,367 440x96
+[9] Cell "Generate from real-world examples | Examples.com, examples.com" @ 0,463 440x92
+[10] Cell "example.com, en.wikipedia.org › wiki › Example" @ 0,555 440x81 tap 220,582
+[11] TextField "Search" value="example.com" (focused) @ 8,585 424x48
+[12] Button "Clear text" @ 395,599 20x20
+
+== fact-spotlight-rows-05
+as fact-b-browser-sheets-02
+
+== lock-probe-1-baseline-01
+App: Jarvis (dev.jarvis.app)
+[1] StaticText "Playground" @ 20,120 180x41
+[2] Button "Login form" @ 20,168 400x52
+[3] Button "Toggles" @ 20,220 400x52
+[4] Button "Long list" @ 20,272 400x52
+[5] Button "Danger zone" @ 20,324 400x52
+[6] Button "Alerts" @ 20,376 400x52
+[7] Button "Fact probes" @ 20,428 400x52
+[8] Button "Fact probes 3" @ 20,480 400x52
+[9] Button "Playground" (selected) @ 25,877 90x54
+[10] Button "Ask" @ 100,877 90x54
+[11] Button "Skills" @ 175,877 90x54
+[12] Button "Apps" @ 250,877 90x54
+[13] Button "Control" @ 325,877 90x54
+
+== lock-probe-3a-locked-snapshot-01
+as fact-b-browser-sheets-02
+
+== lock-probe-3f-after-locked-activate-01
+as fact-a-banner-01
+
+== lock-probe-4a-home-once-observe-01
+App: com.apple.springboard
+Page 2 of 2 (scroll left for the previous page)
+[1] Button "Fitness" @ 33,92 72x95
+[2] Button "Watch" @ 134,92 72x95
+[3] Button "Reminders" @ 229,92 81x95
+[4] Button "Files" @ 335,92 72x95
+[5] Button "Preview" @ 33,201 72x95
+[6] Button "Utilities folder" value="2 apps" @ 134,201 72x95
+[7] Button "Contacts" @ 234,201 72x95
+[8] Button "JarvisUITests-Runner" @ 317,201 109x98
+[9] Button "Jarvis" @ 33,309 72x95
+[10] Image "Search" @ 193,773 11x11
+[11] Button "Safari" @ 136,844 72x72
+[12] Button "Messages" @ 232,844 72x72
+
+== lock-probe-5-recovery-01
+as lock-probe-1-baseline-01
+
+== lock-probe-5-recovery-02
+App: Jarvis (dev.jarvis.app)
+[1] Button "Playground" @ 20,62 44x44
+[2] StaticText "Toggles" @ 20,120 124x41
+[3] Switch "Show tips" (off) @ 339,183 63x28
+[4] Cell "Tips are off" @ 20,226 400x52
+[5] Button "Playground" (selected) @ 25,877 90x54
+[6] Button "Ask" @ 100,877 90x54
+[7] Button "Skills" @ 175,877 90x54
+[8] Button "Apps" @ 250,877 90x54
+[9] Button "Control" @ 325,877 90x54
+
+== lock-probe-5-recovery-03
+App: Jarvis (dev.jarvis.app)
+[1] Button "Playground" @ 20,62 44x44
+[2] StaticText "Toggles" @ 20,120 124x41
+[3] Switch "Show tips" (on) @ 339,183 63x28
+[4] Cell "Tips are on" @ 20,226 400x52
+[5] Button "Playground" (selected) @ 25,877 90x54
+[6] Button "Ask" @ 100,877 90x54
+[7] Button "Skills" @ 175,877 90x54
+[8] Button "Apps" @ 250,877 90x54
+[9] Button "Control" @ 325,877 90x54
+
+== p12a-surfaces-01-badge-permission
+App: com.apple.springboard
+[1] StaticText "“Jarvis” Would Like to Send You Notifications" @ 90,407 260x42
+[2] StaticText "Notifications may include alerts, sounds, and icon badges. These can be configured in Settings." @ 90,457 260x58
+[3] Button "Don’t Allow" @ 76,535 140x48
+[4] Button "Allow" @ 224,535 140x48
+
+== p12a-surfaces-02-home-badge
+App: com.apple.springboard
+Page 2 of 2 (scroll left for the previous page)
+[1] Button "Fitness" @ 33,92 72x95
+[2] Button "Watch" @ 134,92 72x95
+[3] Button "Reminders" @ 229,92 81x95
+[4] Button "Files" @ 335,92 72x95
+[5] Button "Preview" @ 33,201 72x95
+[6] Button "Utilities folder" value="2 apps" @ 134,201 72x95
+[7] Button "Contacts" @ 234,201 72x95
+[8] Button "JarvisUITests-Runner" @ 317,201 109x98
+[9] Button "Jarvis" value="7 new items" @ 33,298 83x106
+[10] Image "Search" @ 193,773 11x11
+[11] Button "Safari" @ 136,844 72x72
+[12] Button "Messages" @ 232,844 72x72
+
+== p12a-surfaces-03-home-badge-runner
+as p12a-surfaces-02-home-badge
+
+== p12a-surfaces-04-notification-centre
+App: com.apple.springboard
+[1] Button "ListCell" @ 14,0 412x226
+
+== p12a-surfaces-05-notification-centre-settings
+as fact-a-banner-01
+
+== p12a-surfaces-06-notification-centre-runner
+App: unknown.front.app
+
+== p12a-surfaces-07-notification-centre-runner
+as p12a-surfaces-06-notification-centre-runner
+
+== p12a-surfaces-08-control-centre
+App: com.apple.springboard
+[1] Button "Add Controls" @ 46,23 29x29
+[2] Button "Power" @ 365,23 29x29
+[3] Button "Services in use" (disabled) @ 210,50 20x23
+[4] Other "Cellular" value="No signal" @ 52,89 23x15
+[5] StaticText "Carrier" @ 79,85 57x22
+[6] Image "Wi-Fi" @ 139,88 21x16
+[7] StaticText "100%" @ 304,85 50x22
+[8] Other "100% battery power" value="Not charging" @ 356,88 33x15
+
+== p12a-surfaces-10-control-centre-runner
+as p12a-surfaces-06-notification-centre-runner
+
+== p12a-surfaces-12-app-switcher
+as fact-b-browser-sheets-02
+
+== p12a-surfaces-14-app-switcher-runner
+as p12a-surfaces-06-notification-centre-runner
+
+== p12b-swipe-back-01-general
+App: Settings (com.apple.Preferences)
+[1] Button "Settings" @ 20,62 44x44
+[2] StaticText "General" @ 189,74 62x21
+[3] Button "General, Manage your overall setup and preferences for iPhone, such as software updates, device language, CarPlay, AirDrop, and more." @ 40,166 358x170
+[4] Button "About" @ 20,386 400x52
+[5] Button "Screen Capture" @ 20,473 400x52
+[6] Button "AutoFill & Passwords" @ 20,560 400x52
+[7] Button "Dictionary" @ 20,612 400x52
+[8] Button "Fonts" @ 20,664 400x52
+[9] Button "Keyboard" @ 20,716 400x52
+[10] Button "Language & Region" @ 20,768 400x52
+[11] Button "VPN & Device Management" @ 20,855 400x52
+… more below; scroll down
+
+== p12b-swipe-back-03-after-swipe
+as p12b-swipe-back-01-general
+
+== p13h-uikit-01-table-trailing-rest
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows, UIKit" @ 150,74 139x21
+[3] StaticText "none" @ 201,120 38x20
+[4] Cell "Table row 1" @ 0,148 440x53
+[5] Cell "Table row 2" @ 0,201 440x53
+[6] Cell "Table row 3" @ 0,254 440x53
+[7] Cell "Table row 4" @ 0,307 440x53
+[8] Cell "Table row 5" @ 0,360 440x53
+[9] Cell "Table row 6" @ 0,413 440x53
+[10] Cell "Table row 7" @ 0,466 440x53
+[11] Cell "Collection row 1" @ 20,511 400x52
+[12] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [11]
+[13] Cell "Collection row 2" @ 20,563 400x52
+[14] Cell "Collection row 3" @ 20,615 400x52
+[15] Cell "Collection row 4" @ 20,667 400x52
+[16] Cell "Collection row 5" @ 20,719 400x52
+[17] Cell "Collection row 6" @ 20,771 400x52
+[18] Button "Playground" (selected) @ 25,877 90x54
+[19] Button "Ask" @ 100,877 90x54
+[20] Button "Skills" @ 175,877 90x54
+[21] Button "Apps" @ 250,877 90x54
+[22] Button "Control" @ 325,877 90x54
+… more below; scroll down
+
+== p13h-uikit-02-table-trailing-revealed
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows, UIKit" @ 150,74 139x21
+[3] StaticText "none" @ 201,120 38x20
+[4] Cell "uikit.table.row.1" @ 0,148 440x53
+[5] Button "Flag" @ 293,153 63x44
+[6] Button "Delete" @ 367,153 63x44
+[7] Cell "Table row 2" @ 0,201 440x53
+[8] Cell "Table row 3" @ 0,254 440x53
+[9] Cell "Table row 4" @ 0,307 440x53
+[10] Cell "Table row 5" @ 0,360 440x53
+[11] Cell "Table row 6" @ 0,413 440x53
+[12] Cell "Table row 7" @ 0,466 440x53
+[13] Cell "Collection row 1" @ 20,511 400x52
+[14] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [13]
+[15] Cell "Collection row 2" @ 20,563 400x52
+[16] Cell "Collection row 3" @ 20,615 400x52
+[17] Cell "Collection row 4" @ 20,667 400x52
+[18] Cell "Collection row 5" @ 20,719 400x52
+[19] Cell "Collection row 6" @ 20,771 400x52
+[20] Button "Playground" (selected) @ 25,877 90x54
+[21] Button "Ask" @ 100,877 90x54
+[22] Button "Skills" @ 175,877 90x54
+[23] Button "Apps" @ 250,877 90x54
+[24] Button "Control" @ 325,877 90x54
+… more below; scroll down
+
+== p13h-uikit-07-table-leading-revealed
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows, UIKit" @ 150,74 139x21
+[3] StaticText "none" @ 201,120 38x20
+[4] Cell "Table row 1" @ 0,148 440x53
+[5] Cell "Table row 2" @ 0,201 440x53
+[6] Cell "Table row 3" @ 0,254 440x53
+[7] Cell "Table row 4" @ 0,307 440x53
+[8] Button "Remove" @ 10,312 72x44
+[9] Cell "Table row 5" @ 0,360 440x53
+[10] Cell "Table row 6" @ 0,413 440x53
+[11] Cell "Table row 7" @ 0,466 440x53
+[12] Cell "Collection row 1" @ 20,511 400x52
+[13] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [12]
+[14] Cell "Collection row 2" @ 20,563 400x52
+[15] Cell "Collection row 3" @ 20,615 400x52
+[16] Cell "Collection row 4" @ 20,667 400x52
+[17] Cell "Collection row 5" @ 20,719 400x52
+[18] Cell "Collection row 6" @ 20,771 400x52
+[19] Button "Playground" (selected) @ 25,877 90x54
+[20] Button "Ask" @ 100,877 90x54
+[21] Button "Skills" @ 175,877 90x54
+[22] Button "Apps" @ 250,877 90x54
+[23] Button "Control" @ 325,877 90x54
+… more below; scroll down
+
+== p13h-uikit-12-collection-trailing-revealed
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows, UIKit" @ 150,74 139x21
+[3] StaticText "none" @ 201,120 38x20
+[4] Cell "Table row 1" @ 0,148 440x53
+[5] Cell "Table row 2" @ 0,201 440x53
+[6] Cell "Table row 3" @ 0,254 440x53
+[7] Cell "Table row 4" @ 0,307 440x53
+[8] Cell "Table row 5" @ 0,360 440x53
+[9] Cell "Table row 6" @ 0,413 440x53
+[10] Cell "Table row 7" @ 0,466 440x53
+[11] Cell "Collection row 1" @ 0,511 263x52
+[12] Button "Flag" @ 273,515 63x44
+[13] Button "Delete" @ 347,515 63x44
+[14] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [11]
+[15] Cell "Collection row 2" @ 20,563 400x52
+[16] Cell "Collection row 3" @ 20,615 400x52
+[17] Cell "Collection row 4" @ 20,667 400x52
+[18] Cell "Collection row 5" @ 20,719 400x52
+[19] Cell "Collection row 6" @ 20,771 400x52
+[20] Button "Playground" (selected) @ 25,877 90x54
+[21] Button "Ask" @ 100,877 90x54
+[22] Button "Skills" @ 175,877 90x54
+[23] Button "Apps" @ 250,877 90x54
+[24] Button "Control" @ 325,877 90x54
+… more below; scroll down
+
+== p13h-uikit-15-collection-trailing-after-tap
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows, UIKit" @ 150,74 139x21
+[3] StaticText "Deleted collection row 1" @ 129,120 181x20
+[4] Cell "Table row 1" @ 0,148 440x53
+[5] Cell "Table row 2" @ 0,201 440x53
+[6] Cell "Table row 3" @ 0,254 440x53
+[7] Cell "Table row 4" @ 0,307 440x53
+[8] Cell "Table row 5" @ 0,360 440x53
+[9] Cell "Table row 6" @ 0,413 440x53
+[10] Cell "Table row 7" @ 0,466 440x53
+[11] Cell "Collection row 2" @ 20,511 400x52
+[12] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [11]
+[13] Cell "Collection row 3" @ 20,563 400x52
+[14] Cell "Collection row 4" @ 20,615 400x52
+[15] Cell "Collection row 5" @ 20,667 400x52
+[16] Cell "Collection row 6" @ 20,719 400x52
+[17] Cell "Collection row 7" @ 20,771 400x52
+[18] Button "Playground" (selected) @ 25,877 90x54
+[19] Button "Ask" @ 100,877 90x54
+[20] Button "Skills" @ 175,877 90x54
+[21] Button "Apps" @ 250,877 90x54
+[22] Button "Control" @ 325,877 90x54
+… more below; scroll down
+
+== p13h-uikit-17-collection-leading-revealed
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows, UIKit" @ 150,74 139x21
+[3] StaticText "Deleted collection row 1" @ 129,120 181x20
+[4] Cell "Table row 1" @ 0,148 440x53
+[5] Cell "Table row 2" @ 0,201 440x53
+[6] Cell "Table row 3" @ 0,254 440x53
+[7] Cell "Table row 4" @ 0,307 440x53
+[8] Cell "Table row 5" @ 0,360 440x53
+[9] Cell "Table row 6" @ 0,413 440x53
+[10] Cell "Table row 7" @ 0,466 440x53
+[11] Cell "Collection row 2" @ 20,511 400x52
+[12] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [11]
+[13] Cell "Collection row 3" @ 20,563 400x52
+[14] Button "Remove" @ 30,619 72x44
+[15] Cell "Collection row 4" @ 112,615 328x52
+[16] Cell "Collection row 5" @ 20,667 400x52
+[17] Cell "Collection row 6" @ 20,719 400x52
+[18] Cell "Collection row 7" @ 20,771 400x52
+[19] Button "Playground" (selected) @ 25,877 90x54
+[20] Button "Ask" @ 100,877 90x54
+[21] Button "Skills" @ 175,877 90x54
+[22] Button "Apps" @ 250,877 90x54
+[23] Button "Control" @ 325,877 90x54
+… more below; scroll down
+
+== p13h-uikit-20-collection-leading-after-tap
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Swipe rows, UIKit" @ 150,74 139x21
+[3] StaticText "Removed collection row 4" @ 122,120 196x20
+[4] Cell "Table row 1" @ 0,148 440x53
+[5] Cell "Table row 2" @ 0,201 440x53
+[6] Cell "Table row 3" @ 0,254 440x53
+[7] Cell "Table row 4" @ 0,307 440x53
+[8] Cell "Table row 5" @ 0,360 440x53
+[9] Cell "Table row 6" @ 0,413 440x53
+[10] Cell "Table row 7" @ 0,466 440x53
+[11] Cell "Collection row 2" @ 20,511 400x52
+[12] Cell "Table row 8" (covered) @ 0,519 440x53 refused: [11]
+[13] Cell "Collection row 3" @ 20,563 400x52
+[14] Cell "Collection row 5" @ 20,615 400x52
+[15] Cell "Collection row 6" @ 20,667 400x52
+[16] Cell "Collection row 7" @ 20,719 400x52
+[17] Cell "Collection row 8" @ 20,771 400x52
+[18] Button "Playground" (selected) @ 25,877 90x54
+[19] Button "Ask" @ 100,877 90x54
+[20] Button "Skills" @ 175,877 90x54
+[21] Button "Apps" @ 250,877 90x54
+[22] Button "Control" @ 325,877 90x54
+… more below; scroll down
+
+== p15-springboard-01-home
+App: com.apple.springboard
+Page 1 of 2 (scroll right for the next page)
+[1] Button (disabled) @ 29,92 181x203
+[2] Button (disabled) @ 230,92 181x203
+[3] Button "Calendar" value="Thursday, December 24" @ 33,309 72x95
+[4] Button "Photos" @ 134,309 72x95
+[5] Button "Maps" @ 234,309 72x95
+[6] Button "News" @ 335,309 72x95
+[7] Button "Health" @ 33,418 72x95
+[8] Button "Wallet" @ 134,418 72x95
+[9] Button "Siri" @ 234,418 72x95
+[10] Button "Settings" @ 335,418 72x95
+[11] Image "Search" @ 193,773 11x11
+[12] Button "Safari" @ 136,844 72x72
+[13] Button "Messages" @ 232,844 72x72
+
+== p15-springboard-02-home-runner
+as p15-springboard-01-home
+
+== p15-springboard-03-today
+as fact-b-browser-sheets-02
+
+== p15-springboard-04-today-runner
+as fact-b-browser-sheets-02
+
+== p15-springboard-05-app-library
+App: com.apple.springboard
+[1] SearchField "App Library" @ 31,94 378x48
+[2] Button "Other" @ 29,172 181x203
+[3] Button " System" @ 230,172 181x203
+[4] Button "JarvisUITests-Runner" @ 43,186 72x72
+[5] Button "Watch" @ 244,186 72x72
+[6] Button "Files" @ 325,186 72x72
+[7] Button "Fitness" @ 244,267 72x72
+[8] Button " System folder" value="19 apps" @ 325,267 72x72
+
+== p15-springboard-06-app-library-runner
+as p12a-surfaces-06-notification-centre-runner
+
+== p15-springboard-08-folder
+App: com.apple.springboard
+[1] TextField "Utilities, Folder name" value="Utilities" @ 46,210 349x63
+[2] Button "Shortcuts" @ 81,320 77x95
+[3] Button "Passwords" @ 179,320 82x95
+
+== p15-springboard-09-folder-runner
+as p12a-surfaces-06-notification-centre-runner
+
+== p15-springboard-11-jiggle
+App: com.apple.springboard
+Page 2 of 3 (scroll right for the next page)
+[1] Button "Edit" @ 52,19 68x28
+[2] Button "Done" @ 320,19 68x28
+[3] Button "Fitness" @ 33,92 72x95
+[4] Button "Watch" @ 134,92 72x95
+[5] Button "Reminders" @ 229,92 81x95
+[6] Button "Files" @ 335,92 72x95
+[7] Button "Preview" @ 33,201 72x95
+[8] Button "Utilities folder" value="2 apps" @ 134,201 72x95
+[9] Button "Contacts" @ 234,201 72x95
+[10] Button "JarvisUITests-Runner" @ 317,201 109x98
+[11] Button "Jarvis" @ 33,309 72x95
+[12] Image "Search" @ 193,773 11x11
+[13] Button "Safari" @ 136,844 72x72
+[14] Button "Messages" @ 232,844 72x72
+
+== p15-springboard-12-jiggle-runner
+as p12a-surfaces-06-notification-centre-runner
+
+== p15-springboard-14-home-after
+as p15-springboard-01-home
+
+== p5a-messages-01-compose-opened
+App: Messages (com.apple.MobileSMS)
+[1] StaticText "New Message" @ 163,94 113x20
+[2] Button "Cancel" @ 380,86 36x36
+[3] TextView "To:" value="￼" @ 34,146 377x48
+[4] StaticText "Text Message • SMS Encrypted" @ 0,216 440x26
+[5] Button "add" (disabled) @ 20,553 40x40
+[6] TextView (focused) @ 83,553 293x40
+[7] Button @ 388,562 22x22
+[8] StaticText "Speed up your typing by sliding your finger across the letters to compose a word." @ 24,836 392x40
+[9] Button "Continue" @ 83,891 275x33
+
+== p5a-messages-02-compose-opened-runner
+App: Messages (com.apple.MobileSMS)
+[1] StaticText "New Message" @ 163,94 113x20
+[2] Button "Cancel" @ 380,86 36x36
+[3] TextField "To:" value="No Name, Searching" @ 34,146 377x48
+[4] Button "No Name, Searching" @ 55,177 35x6
+[5] StaticText "Text Message • SMS Encrypted" @ 0,216 440x26
+[6] Button "add" (disabled) @ 20,553 40x40
+[7] TextView (focused) @ 83,553 293x40
+[8] Button @ 388,562 22x22
+[9] StaticText "Speed up your typing by sliding your finger across the letters to compose a word." @ 24,836 392x40
+[10] Button "Continue" @ 83,891 275x33
+
+== p5a-messages-03-compose-filled
+App: Messages (com.apple.MobileSMS)
+[1] Button "New Message" value="Show Conversation Details" @ 151,94 137x20
+[2] Button "Cancel" @ 380,86 36x36
+[3] TextField "To:" value="No Name, Searching" @ 34,146 377x48
+[4] Button "No Name, Searching" @ 55,177 35x6
+[5] StaticText "Text Message • SMS Encrypted" @ 0,216 440x26
+[6] Button "add" (disabled) @ 20,553 40x40
+[7] TextField "Message" value="Probe body 8812" (focused) @ 83,553 293x40
+[8] Button "Send" @ 376,559 38x28
+[9] StaticText "Speed up your typing by sliding your finger across the letters to compose a word." @ 24,836 392x40
+[10] Button "Continue" @ 83,891 275x33
+
+== p5b-reminders-01-start
+App: Reminders (com.apple.reminders)
+[1] Button "Back" @ 20,62 44x44
+[2] Button "More" @ 322,66 38x36
+[3] Button "Search" @ 376,66 40x36
+[4] StaticText "Reminders" @ 20,121 165x40
+[5] Other "Reminders List" @ 20,466 400x24
+[6] StaticText "No Reminders" @ 158,466 123x24
+[7] Button "New Reminder" @ 369,885 38x38
+
+== p5c-contacts-01-delete-confirmation
+App: Contacts (com.apple.MobileAddressBook)
+[1] StaticText "Delete Contact" @ 130,772 180x20
+[2] StaticText "Are you sure you want to delete this contact?" @ 130,800 180x38
+[3] Button "Delete" @ 116,858 208x48
+
+== p5c-contacts-02-delete-confirmation-springboard
+as fact-b-browser-sheets-02
+
+== p6a-safari-page-01-page
+App: Safari (com.apple.mobilesafari)
+[1] Other "Probe3 web" @ 0,62 440x796
+[2] StaticText "Web probe" @ 10,72 111x27
+[3] Button "Probe tap target" @ 10,107 152x29
+[4] StaticText "taps:0" @ 166,111 46x21
+[5] TextField "Probe mirror" @ 10,147 216x31
+[6] StaticText "typed:" @ 229,152 47x21
+[7] Link "Probe plain link" @ 10,185 111x21
+[8] StaticText "and" @ 120,185 36x21
+[9] Link "Probe external link" @ 155,185 135x21
+[10] Other "Probe frame" @ 11,211 300x119 tap 161,251
+[11] StaticText "Probe frame text" @ 17,226 115x19
+[12] Button "Probe frame button" @ 17,261 126x20
+[13] TextField "Probe frame field" @ 147,261 154x20
+[14] StaticText "frame idle" @ 17,296 69x19
+[15] Button "Probe alert" @ 10,334 114x30
+[16] Button "Probe confirm" @ 127,334 138x30
+[17] Button "Probe prompt" @ 268,334 135x30
+[18] Button "Probe dialog" @ 10,369 125x30
+[19] StaticText "result:none" @ 10,406 82x21
+[20] Other "Probe select" value="Beta" @ 10,435 91x30
+[21] Other "Probe date" value="Nov 25, 2026" @ 105,434 121x32
+[22] Button "Probe file" value="no file selected" @ 10,476 372x23
+[23] TextField "Probe name" @ 10,509 216x31
+[24] Button "Probe submit" @ 229,509 131x30
+[25] Button "Back" (disabled) @ 34,874 48x48
+[26] Button "Page Menu" @ 90,874 48x48
+[27] TextField "Address" value="‎127.0.0.1" @ 187,888 66x20
+[28] Button "refresh" @ 319,887 18x22
+[29] Button "Tabs" @ 358,874 48x48
+
+== p6a-safari-page-04-js-alert
+App: Safari (com.apple.mobilesafari)
+[1] StaticText "Probe alert text" @ 20,412 400x54 no point
+[2] Button "Close" @ 357,466 43x33
+[3] Button "Back" (disabled) @ 34,874 48x48
+[4] Button "Page Menu" @ 90,874 48x48
+[5] TextField "Address" value="‎127.0.0.1" @ 187,888 66x20
+[6] Button "refresh" @ 319,887 18x22
+[7] Button "Tabs" @ 358,874 48x48
+
+== p6a-safari-page-05-js-alert-springboard
+as fact-b-browser-sheets-02
+
+== p6a-safari-page-07-js-confirm
+App: Safari (com.apple.mobilesafari)
+[1] StaticText "Probe confirm text" @ 20,412 400x54 no point
+[2] Button "Cancel" @ 297,466 53x33
+[3] Button "OK" @ 370,466 30x33
+[4] Button "Back" (disabled) @ 34,874 48x48
+[5] Button "Page Menu" @ 90,874 48x48
+[6] TextField "Address" value="‎127.0.0.1" @ 187,888 66x20
+[7] Button "refresh" @ 319,887 18x22
+[8] Button "Tabs" @ 358,874 48x48
+
+== p6a-safari-page-08-js-confirm-springboard
+as fact-b-browser-sheets-02
+
+== p6a-safari-page-10-js-prompt
+App: Safari (com.apple.mobilesafari)
+[1] StaticText "Probe prompt text" @ 20,386 400x54 no point
+[2] TextField value="x" @ 40,440 360x36
+[3] Button "Cancel" @ 297,492 53x33
+[4] Button "OK" @ 370,492 30x33
+[5] Button "Back" (disabled) @ 34,874 48x48
+[6] Button "Page Menu" @ 90,874 48x48
+[7] TextField "Address" value="‎127.0.0.1" @ 187,888 66x20
+[8] Button "refresh" @ 319,887 18x22
+[9] Button "Tabs" @ 358,874 48x48
+
+== p6a-safari-page-13-html-dialog
+App: Safari (com.apple.mobilesafari)
+[1] Other "Probe3 web" @ 0,62 440x796 tap 220,327
+[2] Other "web dialog" @ 116,408 208x104 tap 220,443
+[3] StaticText "Probe dialog text" @ 135,432 123x21
+[4] Button "Close probe dialog" @ 135,460 170x30
+[5] Button "Back" (disabled) @ 34,874 48x48
+[6] Button "Page Menu" @ 90,874 48x48
+[7] TextField "Address" value="‎127.0.0.1" @ 187,888 66x20
+[8] Button "refresh" @ 319,887 18x22
+[9] Button "Tabs" @ 358,874 48x48
+
+== p6b-safari-inputs-01-select
+App: Safari (com.apple.mobilesafari)
+[1] Button "Alpha" @ 8,445 250x42
+[2] Button "Beta" (selected) @ 8,487 250x42
+[3] Button "Gamma" @ 8,529 250x42
+
+== p6b-safari-inputs-03-select-runner
+as p6b-safari-inputs-01-select
+
+== p6b-safari-inputs-04-date-input
+App: Safari (com.apple.mobilesafari)
+[1] Button "Month" value="November 2026" @ 44,287 352x38
+[2] Button "Show year picker" value="November 2026" @ 60,287 151x38
+[3] Button "Previous Month" @ 307,287 43x38
+[4] Button "Next Month" @ 351,287 43x38
+[5] Button "Sunday, November 1" @ 52,357 48x50
+[6] Button "Monday, November 2" @ 100,357 48x50
+[7] Button "Tuesday, November 3" @ 148,357 48x50
+[8] Button "Wednesday, November 4" @ 196,357 48x50
+[9] Button "Thursday, November 5" @ 244,357 48x50
+[10] Button "Friday, November 6" @ 292,357 48x50
+[11] Button "Saturday, November 7" @ 340,357 48x50
+[12] Button "Sunday, November 8" @ 52,407 48x50
+[13] Button "Monday, November 9" @ 100,407 48x50
+[14] Button "Tuesday, November 10" @ 148,407 48x50
+[15] Button "Wednesday, November 11" @ 196,407 48x50
+[16] Button "Thursday, November 12" @ 244,407 48x50
+[17] Button "Friday, November 13" @ 292,407 48x50
+[18] Button "Saturday, November 14" @ 340,407 48x50
+[19] Button "Sunday, November 15" @ 52,457 48x50
+[20] Button "Monday, November 16" @ 100,457 48x50
+[21] Button "Tuesday, November 17" @ 148,457 48x50
+[22] Button "Wednesday, November 18" @ 196,457 48x50
+[23] Button "Thursday, November 19" @ 244,457 48x50
+[24] Button "Friday, November 20" @ 292,457 48x50
+[25] Button "Saturday, November 21" @ 340,457 48x50
+[26] Button "Sunday, November 22" @ 52,507 48x50
+[27] Button "Monday, November 23" @ 100,507 48x50
+[28] Button "Tuesday, November 24" @ 148,507 48x50
+[29] Button "Wednesday, November 25" (selected) @ 196,507 48x50
+[30] Button "Thursday, November 26" @ 244,507 48x50
+[31] Button "Friday, November 27" @ 292,507 48x50
+[32] Button "Saturday, November 28" @ 340,507 48x50
+[33] Button "Sunday, November 29" @ 52,557 48x50
+[34] Button "Monday, November 30" @ 100,557 48x50
+[35] Button "Reset" @ 69,630 67x38
+[36] Button "Done" @ 333,630 38x38
+
+== p6b-safari-inputs-07-file-input
+App: Safari (com.apple.mobilesafari)
+[1] Button "Photo Library" @ 71,405 250x42
+[2] Button "Choose File" @ 71,447 250x42
+
+== p6b-safari-inputs-10-before-submit-runner
+as p6a-safari-page-01-page
+
+== p6b-safari-inputs-11-form-keyboard
+App: Safari (com.apple.mobilesafari)
+Keyboard: visible (Return key: "go")
+[1] Other "Probe3 web" @ 0,0 440x633
+[2] Other "Probe frame" @ 11,0 300x104 tap 161,35
+[3] StaticText "Probe frame text" @ 17,0 115x19
+[4] Button "Probe frame button" @ 17,35 126x20
+[5] TextField "Probe frame field" @ 147,35 154x20
+[6] StaticText "frame idle" @ 17,70 69x19
+[7] Button "Probe alert" @ 10,108 114x30
+[8] Button "Probe confirm" @ 127,108 138x30
+[9] Button "Probe prompt" @ 268,108 135x30
+[10] Button "Probe dialog" @ 10,143 125x30
+[11] StaticText "result:none" @ 10,180 82x21
+[12] Other "Probe select" value="Beta" @ 10,209 91x30
+[13] Other "Probe date" value="Nov 25, 2026" @ 105,208 121x32
+[14] Button "Probe file" value="no file selected" @ 10,250 372x23
+[15] TextField "Probe name" (focused) @ 10,283 216x31
+[16] Button "Probe submit" @ 229,283 131x30
+[17] Button "Previous" @ 25,583 40x38
+[18] Button "Next" (disabled) @ 79,583 40x38
+[19] Button "AutoFill Contact" @ 139,587 110x30
+[20] Button "Done" @ 375,583 40x38
+
+== p6b-safari-inputs-12-after-return
+App: Safari (com.apple.mobilesafari)
+[1] Other "Received" @ 0,62 440x796
+[2] StaticText "Probe form received" @ 20,86 335x45
+[3] Button "Back" @ 34,874 48x48
+[4] Button "Page Menu" @ 90,874 48x48
+[5] TextField "Address" value="‎127.0.0.1" @ 187,888 66x20
+[6] Button "refresh" @ 319,887 18x22
+[7] Button "Tabs" @ 358,874 48x48
+
+== p6b-safari-inputs-13-basic-auth
+App: Safari (com.apple.mobilesafari)
+[1] StaticText "Sign in to 127.0.0.1 Your password will be sent unencrypted." @ 20,353 400x84 no point
+[2] TextField "User Name" @ 40,437 360x36
+[3] SecureTextField "Password" @ 40,473 360x35
+[4] Button "Cancel" @ 273,524 53x33
+[5] Button "Sign In" @ 346,524 54x33
+[6] Button "Back" (disabled) @ 34,874 48x48
+[7] Button "Page Menu" @ 90,874 48x48
+[8] TextField "Address" value="Sign in to website" @ 151,888 138x20
+[9] Button "Close" @ 319,888 18x20
+[10] Button "Tabs" @ 358,874 48x48
+
+== p6b-safari-inputs-14-basic-auth-springboard
+as fact-b-browser-sheets-02
+
+== p6c-webview-01-webview
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Web view" @ 20,120 152x41
+[3] StaticText "Host chrome" @ 16,168 102x20
+[4] Button "Host button 0" @ 319,168 105x20
+[5] Other "Probe3 web" @ 0,196 440x678
+[6] StaticText "Web probe" @ 10,206 111x27
+[7] Button "Probe tap target" @ 10,241 152x29
+[8] StaticText "taps:0" @ 166,245 46x21
+[9] TextField "Probe mirror" @ 10,281 216x31
+[10] StaticText "typed:" @ 229,286 47x21
+[11] Link "Probe plain link" @ 10,319 111x21
+[12] StaticText "and" @ 120,319 36x21
+[13] Link "Probe external link" @ 155,319 135x21
+[14] Other "Probe frame" @ 11,345 300x119 tap 161,385
+[15] StaticText "Probe frame text" @ 17,360 115x19
+[16] Button "Probe frame button" @ 17,395 126x20
+[17] TextField "Probe frame field" @ 147,395 154x20
+[18] StaticText "frame idle" @ 17,430 69x19
+[19] Button "Probe alert" @ 10,468 114x30
+[20] Button "Probe confirm" @ 127,468 138x30
+[21] Button "Probe prompt" @ 268,468 135x30
+[22] Button "Probe dialog" @ 10,503 125x30
+[23] StaticText "result:none" @ 10,540 82x21
+[24] Other "Probe select" value="Beta" @ 10,569 91x30
+[25] Other "Probe date" value="Nov 25, 2026" @ 105,568 121x32
+[26] Button "Probe file" value="no file selected" @ 10,610 372x23
+[27] TextField "Probe name" @ 10,643 216x31
+[28] Button "Probe submit" @ 229,643 131x30
+[29] Button "Playground" (selected) @ 25,877 90x54
+[30] Button "Ask" @ 100,877 90x54
+[31] Button "Skills" @ 175,877 90x54
+[32] Button "Apps" @ 250,877 90x54
+[33] Button "Control" @ 325,877 90x54
+
+== p6c-webview-05-form-keyboard
+App: Jarvis (dev.jarvis.app)
+Keyboard: visible (Return key: "go")
+… more above; scroll up
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Web view" @ 20,68 152x41
+[3] StaticText "Web view" @ 182,74 76x21
+[4] Other "Probe3 web" @ 0,78 440x490
+[5] StaticText "Web probe" @ 10,88 111x27 no point
+[6] StaticText "Host chrome" @ 16,116 102x20 no point
+[7] Button "Host button 0" (covered) @ 319,116 105x20 refused: [4]
+[8] Button "Probe tap target" @ 10,123 152x29
+[9] StaticText "taps:0" @ 166,127 46x21
+[10] TextField "Probe mirror" @ 10,163 216x31
+[11] StaticText "typed:" @ 229,168 47x21
+[12] Link "Probe plain link" @ 10,201 111x21
+[13] StaticText "and" @ 120,201 36x21
+[14] Link "Probe external link" @ 155,201 135x21
+[15] Other "Probe frame" @ 11,227 300x119 tap 161,267
+[16] StaticText "Probe frame text" @ 17,242 115x19
+[17] Button "Probe frame button" @ 17,277 126x20
+[18] TextField "Probe frame field" @ 147,277 154x20
+[19] StaticText "frame idle" @ 17,312 69x19
+[20] Button "Probe alert" @ 10,350 114x30
+[21] Button "Probe confirm" @ 127,350 138x30
+[22] Button "Probe prompt" @ 268,350 135x30
+[23] Button "Probe dialog" @ 10,385 125x30
+[24] StaticText "result:none" @ 10,422 82x21
+[25] Other "Probe select" value="Beta" @ 10,451 91x30
+[26] Other "Probe date" value="Nov 25, 2026" @ 105,450 121x32
+[27] Button "Probe file" value="no file selected" @ 10,492 372x23
+[28] TextField "Probe name" (focused) @ 10,525 216x31
+[29] Button "Probe submit" @ 229,525 131x30
+[30] Button "Previous" @ 25,583 40x38
+[31] Button "Next" (disabled) @ 79,583 40x38
+[32] Button "Done" @ 375,583 40x38
+
+== p6c-webview-06-after-return
+App: Jarvis (dev.jarvis.app)
+[1] Button "Fact probes 3" @ 20,62 44x44
+[2] StaticText "Web view" @ 20,68 152x41
+[3] StaticText "Web view" @ 182,74 76x21
+[4] StaticText "Host chrome" @ 16,116 102x20
+[5] Button "Host button 0" @ 319,116 105x20
+[6] Other "Received" @ 0,144 440x730
+[7] StaticText "Probe form received" @ 20,168 335x45
+[8] Button "Playground" (selected) @ 25,877 90x54
+[9] Button "Ask" @ 100,877 90x54
+[10] Button "Skills" @ 175,877 90x54
+[11] Button "Apps" @ 250,877 90x54
+[12] Button "Control" @ 325,877 90x54
+
+== p7-landscape-02-landscape
+App: Safari (com.apple.mobilesafari)
+[1] Button "Back" (disabled) @ 72,10 44x44
+[2] Button "Bookmarks" @ 128,10 44x44
+[3] Button "Address" value="‎127.0.0.1" (selected) @ 298,10 360x44
+[4] Button "Page Menu" @ 298,10 44x44
+[5] Button "refresh" @ 619,10 30x44
+[6] Button "Share" @ 752,10 44x44
+[7] Button "New tab" @ 796,10 44x44
+[8] Button "Tabs" @ 840,10 44x44
+[9] Button @ 72,64 812x36
+[10] Button value="Probe3 web" @ 74,66 200x32
+[11] Button value="Received" @ 277,66 200x32
+[12] Button value="127.0.0.1" @ 479,66 200x32
+[13] TextField "Address" value="Probe3 web" @ 682,66 200x32
+[14] Button "Close" (covered) @ 682,66 32x32 refused: [13]
+[15] Button value="Probe3 web" (selected) (covered) @ 714,66 168x32 refused: TextField "Address" inside it
+[16] Other "Probe3 web" @ 62,110 832x330
+[17] StaticText "Web probe" @ 72,120 111x27
+[18] Button "Probe tap target" @ 72,155 152x29
+[19] StaticText "taps:0" @ 228,159 46x21
+[20] TextField "Probe mirror" @ 72,195 216x31
+[21] StaticText "typed:" @ 291,200 47x21
+[22] Link "Probe plain link" @ 72,233 111x21
+[23] StaticText "and" @ 182,233 36x21
+[24] Link "Probe external link" @ 217,233 135x21
+[25] Other "Probe frame" @ 73,259 300x119 tap 223,299
+[26] StaticText "Probe frame text" @ 79,274 115x19
+[27] Button "Probe frame button" @ 79,309 126x20
+[28] TextField "Probe frame field" @ 209,309 154x20
+[29] StaticText "frame idle" @ 79,344 69x19
+[30] Button "Probe alert" @ 72,382 114x30
+[31] Button "Probe confirm" @ 189,382 138x30
+[32] Button "Probe prompt" @ 330,382 135x30
+[33] Button "Probe dialog" @ 468,382 126x30
+[34] StaticText "result:none" @ 72,419 82x21
+… more below; scroll down
+
+== p7-landscape-03-landscape-before-typing-runner
+App: Safari (com.apple.mobilesafari)
+[1] Button "Back" (disabled) @ 72,10 44x44
+[2] Button "Bookmarks" @ 128,10 44x44
+[3] Button "Address" value="‎127.0.0.1" (selected) @ 298,10 360x44
+[4] Button "Page Menu" @ 298,10 44x44
+[5] Button "refresh" @ 619,10 30x44
+[6] Button "Share" @ 752,10 44x44
+[7] Button "New tab" @ 796,10 44x44
+[8] Button "Tabs" @ 840,10 44x44
+[9] Button @ 72,64 812x36
+[10] Button value="Probe3 web" @ 74,66 200x32
+[11] Button value="Received" @ 277,66 200x32
+[12] Button value="127.0.0.1" @ 479,66 200x32
+[13] TextField "Address" value="Probe3 web" @ 682,66 200x32
+[14] Button "Close" (covered) @ 682,66 32x32 refused: [13]
+[15] Button value="Probe3 web" (selected) (covered) @ 714,66 168x32 refused: TextField "Address" inside it
+[16] Other "Probe3 web" @ 62,110 832x330
+[17] StaticText "Web probe" @ 72,120 111x27
+[18] Button "Probe tap target" @ 72,155 152x29
+[19] StaticText "taps:1" @ 228,153 59x29
+[20] TextField "Probe mirror" @ 72,195 216x31
+[21] StaticText "typed:" @ 291,194 63x29
+[22] Link "Probe plain link" @ 72,233 150x29
+[23] StaticText "and" @ 221,233 49x29
+[24] Link "Probe external link" @ 269,233 183x29
+[25] Other "Probe frame" @ 73,267 300x119 tap 223,307
+[26] StaticText "Probe frame text" @ 79,282 115x19
+[27] Button "Probe frame button" @ 79,317 126x20
+[28] TextField "Probe frame field" @ 209,317 154x20
+[29] StaticText "frame idle" @ 79,352 69x19
+[30] Button "Probe alert" @ 72,390 114x30
+[31] Button "Probe confirm" @ 189,390 138x30
+[32] Button "Probe prompt" @ 330,390 135x30
+[33] Button "Probe dialog" @ 468,390 126x30
+[34] StaticText "result:none" @ 72,427 110x13
+… more below; scroll down
+
+== p7-landscape-04-landscape-after
+App: Safari (com.apple.mobilesafari)
+Keyboard: visible
+… more above; scroll up
+[1] Button "Back" (disabled) @ 72,10 44x44
+[2] Button "Bookmarks" @ 128,10 44x44
+[3] Button "Address" value="‎127.0.0.1" (selected) @ 298,10 360x44
+[4] Button "Page Menu" @ 298,10 44x44
+[5] Button "refresh" @ 619,10 30x44
+[6] Button "Share" @ 752,10 44x44
+[7] Button "New tab" @ 796,10 44x44
+[8] Button "Tabs" @ 840,10 44x44
+[9] Other "Probe3 web" @ 62,52 832x208
+[10] Button (covered) @ 72,64 812x36 refused: Other "Web probe"
+[11] StaticText "Web probe" @ 72,62 111x27 no point
+[12] Button value="Probe3 web" (covered) @ 74,66 200x32 refused: [11]
+[13] Button value="Received" (covered) @ 277,66 200x32 refused: Other "Web probe"
+[14] Button value="127.0.0.1" (covered) @ 479,66 200x32 refused: Other "Web probe"
+[15] TextField "Address" value="Probe3 web" (covered) @ 682,66 200x32 refused: Other "Web probe"
+[16] Button "Close" (covered) @ 682,66 32x32 refused: [15]
+[17] Button value="Probe3 web" (selected) (covered) @ 714,66 168x32 refused: TextField "Address" inside it
+[18] Button "Probe tap target" @ 72,97 152x29
+[19] StaticText "taps:1" @ 228,95 59x29
+[20] TextField "Probe mirror" value="land" (focused) @ 72,137 216x31
+[21] StaticText "typed:land" @ 291,136 106x29
+[22] Link "Probe plain link" @ 72,175 150x29
+[23] StaticText "and" @ 221,175 49x29
+[24] Link "Probe external link" @ 269,175 183x29
+[25] Other "Probe frame" @ 73,209 300x51
+[26] StaticText "Probe frame text" @ 79,224 115x19 tap 175,234
+[27] Button "Previous" (disabled) @ 82,210 38x36
+[28] Button "Next" @ 136,210 38x36
+[29] Button "Done" @ 836,210 38x36
+[30] Button "Emoji" @ 3,375 80x65
+[31] Button "Dictate" (covered) @ 873,374 80x66 refused: Button "Dictate"
+… more below; scroll down
+

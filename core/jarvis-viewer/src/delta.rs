@@ -67,6 +67,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::geometry::ViewerSize;
+use crate::layout;
 use crate::reducer::Change;
 use crate::wire::{
     activity_ok, screen_ok, step_ok, text_ok, Activity, ElementKind, Gesture, ScreenSource,
@@ -480,10 +481,15 @@ fn sanitize_state(s: &StepState) -> StepState {
     }
 }
 
+/// What a watching device is told the task waits for, whatever it is.
+pub(crate) const OWN_STEP: &str = "a step only you can do";
+
 fn sanitize_activity(a: &Activity) -> Activity {
     match a {
         Activity::UsingTool(t) => Activity::UsingTool(cap(t)),
         Activity::WaitingForApproval(t) => Activity::WaitingForApproval(cap(t)),
+        // That the task waits for its owner, never for what (Face ID, a purchase).
+        Activity::NeedsOwner(_) => Activity::NeedsOwner(OWN_STEP.to_owned()),
         Activity::Unknown(t) => Activity::Unknown(cap(t)),
         other => other.clone(),
     }
@@ -813,6 +819,19 @@ impl DeltaEncoder {
             out.push(self.next(DeltaBody::Activity(sanitize_activity(&self.activity))));
         }
         out
+    }
+
+    /// [`DeltaEncoder::snapshot`] for a device that may watch the layout only.
+    pub fn snapshot_without_words(&self) -> Vec<ViewerDelta> {
+        // Taken out before it is cut into parts, so every bound holds as for the full one.
+        DeltaEncoder {
+            task_id: self.task_id.clone(),
+            steps: self.steps.iter().map(layout::step).collect(),
+            current_screen: self.current_screen.as_ref().map(layout::screen),
+            activity: layout::activity(&self.activity),
+            ..*self
+        }
+        .snapshot()
     }
 
     /// A snapshot of what was last fed, at the current position: a `reset`, the newest
