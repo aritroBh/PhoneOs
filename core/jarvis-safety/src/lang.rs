@@ -75,9 +75,10 @@ use jarvis_proto::{Action, CompactScreen, Element, RiskCategory, Role};
 
 use crate::actuation::{actuation, Actuation};
 use crate::classify::Signal;
-use crate::phrases::{in_app, join_spelled, max_risk, LabelRisk, Phrase};
+use crate::phrases::{in_app, join_spelled, max_risk, Categories, LabelRisk, Phrase};
 use crate::sets::{match_units, whole_units, Unit};
 use crate::text::tokens;
+use crate::words::{Place, Words};
 
 mod ar;
 mod cs;
@@ -504,6 +505,8 @@ struct Hit {
     start: usize,
     end: usize,
     says: Says,
+    /// It is the first word, or the first words, of the label.
+    first: bool,
     /// It is the whole label (a currency: the label is its price and nothing else).
     whole: bool,
     /// It is the last word, or the last words, of the label.
@@ -558,14 +561,43 @@ fn written_so(text: &str, phrase: &str) -> bool {
     !want.is_empty() && label.windows(want.len()).any(|w| w == want.as_slice())
 }
 
+/// [`written_so`] for the entries found in one text, each compared with it once: a label may
+/// hold the same few words hundreds of times.
+struct Written<'a> {
+    text: &'a str,
+    known: Vec<(u16, bool)>,
+}
+
+impl<'a> Written<'a> {
+    fn new(text: &'a str) -> Written<'a> {
+        Written {
+            text,
+            known: Vec::new(),
+        }
+    }
+
+    /// Whether the text holds the phrase `exact` of `ix` as it is written.
+    fn holds(&mut self, ix: &Index, exact: u16) -> bool {
+        if let Some((_, yes)) = self.known.iter().find(|(k, _)| *k == exact) {
+            return *yes;
+        }
+        let yes = ix
+            .exact
+            .get(usize::from(exact))
+            .is_none_or(|p| written_so(self.text, p));
+        self.known.push((exact, yes));
+        yes
+    }
+}
+
 /// Whether `w` is digits alone (the words and runs compared hold the digits of every script
 /// as ASCII ones).
 fn is_number(w: &str) -> bool {
     !w.is_empty() && w.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// Every entry of the spaced languages in `words`.
-fn find_words(ix: &Index, text: &str, words: &[String], out: &mut Vec<Hit>) {
+/// Every entry of the spaced languages in `words`, the words of `text`.
+fn find_words(ix: &Index, text: &mut Written<'_>, words: &[String], out: &mut Vec<Hit>) {
     for (i, word) in words.iter().enumerate() {
         each_form(word, |form, prefixed| {
             let h = hash(form);
@@ -583,11 +615,7 @@ fn find_words(ix: &Index, text: &str, words: &[String], out: &mut Vec<Hit>) {
                     end += 1;
                     same
                 });
-                if !rest
-                    || e.exact
-                        .and_then(|k| ix.exact.get(usize::from(k)))
-                        .is_some_and(|p| !written_so(text, p))
-                {
+                if !rest || e.exact.is_some_and(|k| !text.holds(ix, k)) {
                     continue;
                 }
                 let before = words.get(..i).unwrap_or_default();
@@ -604,6 +632,7 @@ fn find_words(ix: &Index, text: &str, words: &[String], out: &mut Vec<Hit>) {
                     start: i,
                     end,
                     says: e.says,
+                    first: i == 0,
                     // A word carrying a prefix is not the bare word ("الاتصال", the
                     // connection, is not the button "اتصال", call).
                     whole: if currency {
@@ -659,6 +688,7 @@ fn find_runs(ix: &Index, run: &[char], out: &mut Vec<Hit>) {
                 start: i,
                 end,
                 says: e.says,
+                first: i == 0,
                 whole: if currency {
                     let rest = |c: &char| c.is_ascii_digit() || *c == ' ';
                     before.iter().chain(after).all(rest)
@@ -708,7 +738,8 @@ fn readings(text: &str, toks: &[String], f: impl FnMut(&mut Vec<Hit>)) {
 fn readings_in(ix: &Index, text: &str, toks: &[String], mut f: impl FnMut(&mut Vec<Hit>)) {
     let mut hits = Vec::new();
     let words = words_from(text, toks);
-    find_words(ix, text, &words, &mut hits);
+    let mut written = Written::new(text);
+    find_words(ix, &mut written, &words, &mut hits);
     if !hits.is_empty() {
         f(&mut hits);
         hits.clear();
@@ -717,7 +748,7 @@ fn readings_in(ix: &Index, text: &str, toks: &[String], mut f: impl FnMut(&mut V
     let single =
         |t: &String| t.len() <= 4 && t.chars().count() == 1 && t.chars().all(char::is_alphabetic);
     if words.windows(2).any(|w| w.iter().all(single)) {
-        find_words(ix, text, &join_spelled(&words), &mut hits);
+        find_words(ix, &mut written, &join_spelled(&words), &mut hits);
         if !hits.is_empty() {
             f(&mut hits);
             hits.clear();
@@ -776,9 +807,15 @@ fn surviving(hits: &mut [Hit], counts: impl Fn(&Hit) -> bool, mut f: impl FnMut(
 /// Scandinavia and Switzerland), or one beside a dotted abbreviation of another script
 /// (`129 ر.س`, [`crate::shape::dotted_abbreviation`]).
 fn price_by_form(text: &str) -> bool {
-    use crate::text::is_digit;
+    use crate::text::{is_digit, is_invisible};
     if !read_tables() {
         return false;
+    }
+    // Without what is not drawn, as the words are read (review pass 41: `129.-` before a
+    // zero-width space was no price, and Arabic formats write marks into theirs).
+    if text.chars().any(is_invisible) {
+        let drawn: String = text.chars().filter(|c| !is_invisible(*c)).collect();
+        return price_by_form(&drawn);
     }
     let dashed = text
         .trim_end()
@@ -806,8 +843,12 @@ fn price_by_form(text: &str) -> bool {
 /// Whether `text` shows a price in a currency of these tables, or in a form of its own
 /// ([`price_by_form`]).
 pub(crate) fn shows_price(text: &str) -> bool {
-    text.contains(crate::text::is_digit)
-        && (price_by_form(text) || any(text, |h| h.says == Says::Currency))
+    text.contains(crate::text::is_digit) && shows_price_in(text, &tokens(text))
+}
+
+/// [`shows_price`] for a text with a digit whose [`tokens`] are at hand.
+pub(crate) fn shows_price_in(text: &str, toks: &[String]) -> bool {
+    price_by_form(text) || any_in(text, toks, |h| h.says == Says::Currency)
 }
 
 /// What a control's own words say.
@@ -815,6 +856,9 @@ pub(crate) fn shows_price(text: &str) -> bool {
 pub(crate) struct Own {
     /// The riskiest thing they say it does.
     pub category: RiskCategory,
+    /// Everything they say it does ("Bezahlen und alles löschen" pays and deletes): a denial
+    /// of any refuses, and the question shows the words of each (review pass 41).
+    pub all: Categories,
     /// A generic confirmation.
     pub confirms: bool,
     /// Keeps a change on a settings screen.
@@ -832,6 +876,7 @@ pub(crate) struct Own {
 impl Own {
     fn add(&mut self, o: Own) {
         self.category = max_risk(self.category, o.category);
+        self.all = self.all.with(o.all);
         self.confirms |= o.confirms;
         self.commits |= o.commits;
         self.price_verb |= o.price_verb;
@@ -847,7 +892,7 @@ fn does(h: &Hit, bundle: &str) -> Option<RiskCategory> {
     match h.says {
         Says::Does(c) => Some(c),
         Says::Alone(c) if h.whole => Some(c),
-        Says::Starts(c) if h.start == 0 => Some(c),
+        Says::Starts(c) if h.first => Some(c),
         Says::Ends(c) if h.last => Some(c),
         Says::AloneIn(app, c) if h.whole && in_app(bundle, app.prefix()) => Some(c),
         Says::Harmless => Some(RiskCategory::None),
@@ -864,33 +909,41 @@ fn own_words_of(text: &str, toks: &[String], bundle: &str, row_words: usize) -> 
     let mut out = Own::default();
     readings(text, toks, |hits| {
         hits.retain(|h| usize::from(h.row_words) >= row_words);
-        surviving(
-            hits,
-            |h| does(h, bundle).is_some(),
-            |h| {
-                out.category = max_risk(out.category, does(h, bundle).unwrap_or_default());
-            },
-        );
-        for h in hits.iter() {
-            match h.says {
-                Says::Confirms => out.confirms |= h.apart,
-                Says::Yes => {
-                    let harmless =
-                        |o: &Hit| o.says == Says::Harmless && o.start == 0 && o.end > h.end;
-                    out.confirms |= h.start == 0 && h.apart && !hits.iter().any(harmless);
-                }
-                Says::Commits => out.commits = true,
-                Says::PriceVerb => out.price_verb = true,
-                Says::Leaves => out.leaves |= h.whole,
-                Says::Currency => {
-                    out.price = true;
-                    out.price_alone |= h.whole;
-                }
-                _ => {}
-            }
-        }
+        out.add(own_hits(hits, bundle));
     });
     out.price |= price_by_form(text);
+    out
+}
+
+/// What `hits`, one reading of a control's text, say it does.
+fn own_hits(hits: &mut [Hit], bundle: &str) -> Own {
+    let mut out = Own::default();
+    surviving(
+        hits,
+        |h| does(h, bundle).is_some(),
+        |h| {
+            let c = does(h, bundle).unwrap_or_default();
+            out.category = max_risk(out.category, c);
+            out.all.insert(c);
+        },
+    );
+    for h in hits.iter() {
+        match h.says {
+            Says::Confirms => out.confirms |= h.apart,
+            Says::Yes => {
+                let harmless = |o: &Hit| o.says == Says::Harmless && o.first && o.end > h.end;
+                out.confirms |= h.first && h.apart && !hits.iter().any(harmless);
+            }
+            Says::Commits => out.commits = true,
+            Says::PriceVerb => out.price_verb = true,
+            Says::Leaves => out.leaves |= h.whole,
+            Says::Currency => {
+                out.price = true;
+                out.price_alone |= h.whole;
+            }
+            _ => {}
+        }
+    }
     out
 }
 
@@ -984,6 +1037,7 @@ fn command(first: &str, bundle: &str) -> Own {
                 _ => {
                     if let Some(c) = does(h, bundle) {
                         out.category = max_risk(out.category, c);
+                        out.all.insert(c);
                     }
                 }
             }
@@ -1103,11 +1157,98 @@ pub(crate) fn names_secret(name: &str) -> bool {
 
 /// What Return in a field called `name` does: sends or publishes.
 pub(crate) fn writes(name: &str) -> RiskCategory {
-    let c = riskiest(name, &tokens(name), |h| match h.says {
+    let c = riskiest(name, &tokens(name), what_it_writes);
+    noted(c, c != RiskCategory::None)
+}
+
+/// The category of Return in a field whose name holds `h`.
+fn what_it_writes(h: &Hit) -> Option<RiskCategory> {
+    match h.says {
         Says::Writes(c) => Some(c),
         _ => None,
+    }
+}
+
+/// What the entries found in `text` (its [`tokens`] are `toks`) say, the piece `place` of what
+/// `words` says it is: for the question, which keeps the words that gave a category, and for
+/// what is drawn in another order (review pass 41). As the gate reads each kind of text; the
+/// look-alike sets are read beside it ([`lookalikes`]). `settled` as [`Words`] has it.
+pub(crate) fn said(
+    words: Words<'_>,
+    text: &str,
+    toks: &[String],
+    place: Place,
+    settled: bool,
+) -> LabelRisk {
+    // The app of a text read as a control's, whether as the name of a field, and whether of one
+    // whose Return is pressed.
+    let (control, field, submit) = match words {
+        Words::Control { app } => (Some(app), false, false),
+        Words::Any { app } => (Some(app), true, true),
+        Words::Field { app, submit } => (submit.then_some(app), true, submit),
+        Words::Argument => (Some(""), false, false),
+        // Only what is all of the text ([`typed_risk`]).
+        Words::Typed { app } => {
+            let all = match place == Place::WHOLE {
+                true => command(text, app).all,
+                false => Categories::default(),
+            };
+            return LabelRisk {
+                category: all.iter().next().unwrap_or_default(),
+                all,
+                generic: false,
+            };
+        }
+    };
+    let mut own = Own::default();
+    let mut all = Categories::default();
+    readings(text, toks, |hits| {
+        // What must stand at the start, at the end or alone does so in the text, not in the
+        // piece cut out of it.
+        for h in hits.iter_mut() {
+            h.first &= place.first;
+            h.last &= place.last;
+            h.whole &= place == Place::WHOLE;
+        }
+        if let Some(app) = control {
+            own.add(own_hits(hits, app));
+        }
+        let mut names = |of: &dyn Fn(&Hit) -> Option<RiskCategory>| {
+            surviving(
+                hits,
+                |h| h.says == Says::Harmless || of(h).is_some(),
+                |h| all.insert(of(h).unwrap_or_default()),
+            );
+        };
+        if submit {
+            names(&what_it_writes);
+        }
+        if field {
+            names(&|h| (h.says == Says::SecretField).then_some(RiskCategory::Credential));
+        }
     });
-    noted(c, c != RiskCategory::None)
+    if let (Words::Control { app } | Words::Any { app }, true) =
+        (words, place.first && text.contains(COMMAS))
+    {
+        // The command a long row starts with ([`own_of`]).
+        own.add(command(text.split(COMMAS).next().unwrap_or_default(), app));
+    }
+    all = all.with(own.all);
+    let mut generic = false;
+    if let Words::Control { .. } | Words::Any { .. } = words {
+        generic = own.confirms;
+        if settled && own.commits {
+            all.insert(RiskCategory::AccountChange);
+        }
+        if settled && own.price_verb {
+            all.insert(RiskCategory::Purchase);
+        }
+    }
+    LabelRisk {
+        category: all.iter().next().unwrap_or_default(),
+        all,
+        generic,
+    }
 }
 
 /// Whether `name` names an amount.
@@ -1170,10 +1311,7 @@ pub(crate) fn or_own(read: RiskCategory, action: &Action, screen: &CompactScreen
 }
 
 /// Adds to `lr` what the look-alike character sets of a pressed control's `text` read in the
-/// entries written in Latin letters (`units`, `beyond` and `whole` as
-/// `classify::element_risk_sets` reads the English ones). The sets read a letter without its
-/// accents, so a text that holds a harmless word as it is written with them ([`settles`]:
-/// "Pågår") is left to the reading by words.
+/// entries of these tables ([`lookalikes`]).
 pub(crate) fn add_lookalikes(
     lr: &mut LabelRisk,
     text: &str,
@@ -1181,27 +1319,38 @@ pub(crate) fn add_lookalikes(
     beyond: bool,
     whole: bool,
 ) {
+    let found = lookalikes(text, units, beyond, whole);
+    if found.category != RiskCategory::None || found.generic {
+        crate::classify::look_foreign();
+        *lr = lr.with(found);
+    }
+}
+
+/// What the look-alike character sets of a pressed control's `text` read in the entries
+/// written in Latin letters (`units`, `beyond` and `whole` as `classify::element_risk_sets`
+/// reads the English ones). The sets read a letter without its accents, so a text that holds
+/// a harmless word as it is written with them ([`settles`]: "Pågår") is left to the reading
+/// by words.
+pub(crate) fn lookalikes(text: &str, units: &[Unit], beyond: bool, whole: bool) -> LabelRisk {
     if !read_tables() {
-        return;
+        return LabelRisk::default();
     }
     let [anywhere, alone] = latin_tables();
     let mut found = match_units(units, &[anywhere], beyond);
     if whole {
-        let o = whole_units(units, &[alone]);
-        found.category = max_risk(found.category, o.category);
-        found.generic |= o.generic;
+        found = found.with(whole_units(units, &[alone]));
     }
     if found.category == RiskCategory::None && !found.generic {
-        return;
+        return found;
     }
     let mut settled = false;
     readings(text, &tokens(text), |hits| {
         settled |= hits.iter().any(settles)
     });
-    if !settled {
-        crate::classify::look_foreign();
-        lr.category = max_risk(lr.category, found.category);
-        lr.generic |= found.generic;
+    if settled {
+        LabelRisk::default()
+    } else {
+        found
     }
 }
 

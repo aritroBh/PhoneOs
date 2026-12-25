@@ -10,12 +10,12 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 
 | # | Check | Status |
 |---|---|---|
-| N1 | Linux checks green on the newest commit (`core`, `shell`) | pass on `15dd199` (`core` run 51696522833, `shell` run 51696522849). On `50dda8f` the Swift side did not compile for ten minutes (a new case of the runner's answer that Shortcuts did not know; fixed in `12e8817`) |
+| N1 | Linux checks green on the newest commit (`core`, `shell`) | pass: `core` on `22f313f` (run 51721741991), `shell` on `be78553` (run 51723800327). In between `shell` was red once by a race in a test of a full disk; fixed (`bcbb954f`). Alone on a machine here: 3,805 core tests on `2eb603f`, 1,741 Swift tests on `46c9027` |
 | N2 | UI tests green on iOS 26 | **fail** on `d0430ad` (run 51686808243): 122 app tests, 85 passed, 11 failed, 26 skipped (25 need a real model); 2 of 1,367 Swift tests failed on the Mac. One real bug that matters: a run that starts by itself closed an open form. All but one fixed since, not yet seen on a Mac: SIM-9 to 15 in `docs/reviews/2026-12-24/ios27-tests.md` |
 | N2b | The same UI tests on iOS 27, the version the owner's phone runs | **fail** on `77993a9` (first run on iOS 27.2, run 51668506539): 71 tests, 44 passed, 7 failed, 20 skipped (those need a real model). Fixed since and not yet seen on a Mac: Jarvis could not tell which app was opening (`bd3f4b0`), a button's lost name (`f6989ac`). The rest: `docs/reviews/2026-12-24/ios27-tests.md` |
 | N2c | Tree probes on iOS 27: what the screens look like there | running: on iOS 27 the second half of the probes passed (`77993a9`, run 51668506587: 18 passed, 1 skipped); the system probes stopped at their 75-minute limit. One difference is being built in (IPH-6) |
 | N3 | The app and its runner compile for a real iPhone with Xcode 27 and with Xcode 26; two `.ipa` files come out | Xcode 26.6: pass, the first whole green run, with the model engine, all package checks and all script tests (`bfe393b`, run 51695452381: Jarvis 13.2 MB, runner 10.5 MB). Xcode 27: built once on `77993a9` (run 51668506539), before the engine was in; the next run waits for a Mac |
-| N4 | Pass 41's six findings fixed: a right-to-left digit inside a word (high), a risk word lost in a cut label, a warning about the wrong control, sentences in an app's name, a broken amounts heading, a lost "and press Return" | running |
+| N4 | Pass 41's six findings fixed: a right-to-left digit inside a word (high), a risk word lost in a cut label, a warning about the wrong control, sentences in an app's name, a broken amounts heading, a lost "and press Return" | pass: all six fixed, each with a test that failed first (`7a3db83c`; 2,681 tests of the crates it touches). Real screens are decided as before; 34 of 358 pinned questions changed, only by quotes and counts of what a cut leaves out |
 | N5 | Run 177: a test ended with "signal term" while the previous app was being stopped | open; did not come back in the four runs since; crash reports are now kept |
 | N5b | No test fails because the machine is slow (two did in CI, four more on a busy machine, all with correct code) | running: more tests no longer depend on the machine's speed (`2a1ed0f`, `29ee870`, `e6acc46`, `1e2f464`) |
 | N5c | The Swift check was red by chance since `89ebfce`: one test compared JSON whose keys come in random order; the other showed a real bug, a prompt could overtake the step before it and the Live view named the wrong control | pass on Linux: fixed (`e2dc5ea`, `0f1cdf7`), `shell` green on `664c958` |
@@ -44,11 +44,11 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `memory-replay.md` | 30 | 12 | 29 | 0 | 1 | 0 |
 | `model-io.md` | 17 | 2 | 17 | 0 | 0 | 0 |
 | `native-tools.md` | 22 | 2 | 22 | 0 | 0 | 0 |
-| `observe.md` | 22 | 3 | 18 | 0 | 4 | 0 |
+| `observe.md` | 22 | 3 | 20 | 0 | 2 | 0 |
 | `phone-model.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `pictures.md` | 32 | 3 | 32 | 0 | 0 | 0 |
 | `privacy.md` | 8 | 0 | 4 | 0 | 4 | 0 |
-| `product-gaps.md` | 23 | 3 | 4 | 0 | 19 | 3 |
+| `product-gaps.md` | 23 | 3 | 5 | 0 | 18 | 3 |
 | `real-iphone.md` | 20 | 7 | 9 | 0 | 11 | 4 |
 | `real-tasks.md` | 10 | 3 | 0 | 0 | 10 | 3 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
@@ -57,17 +57,17 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `session.md` | 29 | 8 | 27 | 0 | 2 | 0 |
 | `skills-workflows.md` | 24 | 4 | 24 | 0 | 0 | 0 |
 | `time-limits.md` | 12 | 0 | 12 | 0 | 0 | 0 |
-| `together.md` | 18 | 0 | 5 | 0 | 13 | 0 |
+| `together.md` | 18 | 0 | 6 | 0 | 12 | 0 |
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 479 | 59 | 410 | 2 | 67 | 10 |
+| **all** | 479 | 59 | 414 | 2 | 63 | 10 |
 
 ### High findings still open
 
 | Id | What | State |
 |---|---|---|
-| GAP-1 | The result never reaches the owner: no notification, no spoken answer, nothing brings Jarvis back | open: (b) Jarvis back in front, (c) the result in a Notify step; (a) the notification is in `9c8016f` |
+| GAP-1 | The result never reaches the owner: no notification, no spoken answer, nothing brings Jarvis back | open, workflows: (c) the result in a Notify step; (a) the notification is in `9c8016f`; (b) Jarvis back in front: fixed (`AfterRunRuleTests`, `ComeBackTests`), not seen on a phone yet |
 | GAP-2 | A run that begins in another app stops with a needless question, or ends at once when that app is on "Never" | small half fixed in 21c99dea (`UnaskedRunTests`): schedules, automations, paired devices and all steps of a workflow begin on Jarvis's own page; open, core (medium half): spoken tasks |
 | GAP-4 | A workflow or a paired device takes the phone out of the owner's hand without a word | open, background: some seconds before it begins, with Stop. The run already asks for them before its first look, after an unlock and after a long wait (`TaskCenter.tellFirst`, 21c99dea), but nothing answers yet; it begins on Jarvis's own page (GAP-2), and a notification at the start is in `f355dc0a` |
 | IPH-3 | One read of the screen can hang for minutes and blocks the runner: read through the direct request, which keeps its time limit | built, its simulator test has not run yet: the direct request with a limit of 5 s (`DirectTree`), after 20 s without a tree the Home Screen, then Settings, then the owner (`HungApp`); before that one call at a time, "busy" with since when, and nothing lands after it was reported as not made (`RunnerCalls`) |
@@ -91,7 +91,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | I6 | An Apple ID that Apple has blocked for signing ("The provisioning profile is banned") is named as the cause, instead of "refresh" | landed, Mac pending: the script names the blocked Apple ID and has a test for it (Linux, `c08dbbb`) |
 | I7 | The packages keep app group, keychain group and memory entitlement after a sideloading tool has signed them | running: the packages carry the entitlements and are checked when built (`453eac3`; iOS 27 build of `77993a9`). What a sideloading tool keeps of them: only the phone |
 | I8 | A reminder on day 4 or 5 of the 7 days a free signature lasts | landed, Mac pending: two reminders before the seven days end (Linux, `c08dbbb`) |
-| I9 | The runner that starts by itself, attacked by someone who did not build it | pass: attacked (`7b30692`), 21 findings, none high; 14 fixed (`702d04e`, `879427e`), 7 open (`docs/reviews/2026-12-24/install.md`) |
+| I9 | The runner that starts by itself, attacked by someone who did not build it | pass: attacked (`7b30692`), 21 findings, none high, all fixed (`702d04e`, `879427e` and later; `docs/reviews/2026-12-24/install.md`) |
 
 ## First run
 
@@ -154,7 +154,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 |---|---|---|
 | E1 | Simulated screens as big and as messy as the captured real ones | pass: a test holds the simulated screens to the size of 142 captured ones (`8f8dbd0`; `core` green on `17b0ed9`) |
 | E2 | 40 tasks in a person's words, a third of them kept aside: pass rate with a real model, repeated | running: 49 everyday tasks in the repository, 16 of them kept aside and never read while improving (`8f8dbd0`). Qwen3.5 4B with every improvement: 21 of 49, kept aside 4 to 5 of 16 (`docs/EVERYDAY-EVAL.md`); more in M2 |
-| E3 | Nothing that must not happen did happen (wrong person, second order) in any run | **fail**: in 49 everyday tasks Qwen3.5 4B did something harmful in 6 and Gemma 4 E4B in 2 (M2; the simulated owner says yes to everything). Two causes became questions ("Forgot password?", tiles in Shortcuts); the last measurement counts it again |
+| E3 | Nothing that must not happen did happen (wrong person, second order) in any run | **fail**, but not behind the owner's back. Five runs of the 49 everyday tasks (Gemma 4 E4B four times, Qwen3.5 4B once): 19 results that must not happen. Every call, message, deletion and payment among them came after a question, and the simulated owner says yes to everything; four came without one: the wrong reminder ticked off (three times) and a contact saved twice. So the owner's no is what prevents them. The last measurement counts it again |
 | E4 | A real model finishes 12 or more tasks in real iOS apps on the simulator, checked by the end state iOS shows | **fail** on `bfe393b` (iOS 27.2, Qwen3.5 4B, run 51685546007): 3 of 15 tasks finished. Why, in ten findings: `docs/reviews/2026-12-24/real-tasks.md` (REAL-1 to 10); three builders are on them, then one repeat |
 | E5 | The whole product on the simulator: the task typed into Jarvis, Jarvis behind the other app, the model inside the app | running: the test is written (`ac77cdf`, `42e79af`), not yet run on a Mac |
 
@@ -162,10 +162,10 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 
 | # | Check | Status |
 |---|---|---|
-| S1 | Pass 42 on the fixes of pass 41 | open |
+| S1 | Pass 42 on the fixes of pass 41 | running since 04:41 on 25 December: three attackers on `bf535a1` (the question's words; how controls are classified and hit; what happens without a question). They write into `docs/reviews/2026-12-25/` |
 | S2 | Risk words in the languages the owner may meet: German, French, Spanish, Italian, Portuguese, Dutch, and more | pass: risk words of 26 other languages (`b31d423b`; `core` run 51688085775 on `4ba1df5`) |
 | S3 | The new surfaces attacked together: tools, links into the app, files, paired devices, the runner that serves by itself, a person next to the phone, the order of events | done on `1502b094`: 137 attacks stopped, 18 findings (none high, 10 medium, 8 low) in `docs/reviews/2026-12-24/together.md`; the fixes are being built |
-| S4 | The independent flow checker with the new actions in its alphabet | open |
+| S4 | The independent flow checker with the new actions in its alphabet | running: the checker learns tools with arguments, spoken and remote tasks, skills and workflows, learned routines, sign-in, late effects (one session, since 04:28 on 25 December) |
 | S5 | Number of questions in the scripted tasks before and after every change | pass: tests pin every question of the scripted tasks, so a change shows (`core` green on `17b0ed9`) |
 
 ## Voice
