@@ -25,6 +25,8 @@ Other ways in: Siri ("Ask Jarvis"), the Action Button, a Lock Screen widget, a b
 
 Jarvis opens the apps and taps in them like you. **Leave the screen alone meanwhile.** Open Jarvis to see what it sees, where it taps and every step. The lock screen and the Dynamic Island show that a task runs, never what it is about.
 
+**Something for afterwards?** Touch "Do this next" on the task's page and type it, up to three. The next one starts when the one before is done. After a failure, a No or Stop the list waits for "Go on with the next one".
+
 After a question, and after what you said aloud, Jarvis comes back to the front with the result. After "Play my playlist" the other app stays, and a notification says that Jarvis is done.
 
 **To stop it:** Stop in Jarvis, or on the lock screen. If nothing else works, hold both volume buttons: that ends the runner.
@@ -68,7 +70,7 @@ Control > **Remote control**, same Wi-Fi, while Jarvis is open on this iPhone. P
 
 ## What is kept
 
-On this iPhone only: your rules, skills, workflows, learned tasks, and the last 200 tasks with how they ended (Activity). Touch one there to read its answer again and, for the last 50, what Jarvis did step by step. Those steps name the buttons and fields it used; what was typed or answered is there only as a length. Pictures of the screen are never stored. Control > **Backup** makes one file of it (the past tasks only when you switch them on, and without their steps); make one before the 7 days of the signature are over.
+On this iPhone only: your rules, skills, workflows, learned tasks, what you typed to be done next, and the last 200 tasks with how they ended (Activity). Touch one there to read its answer again and, for the last 50, what Jarvis did step by step. Those steps name the buttons and fields it used; what was typed or answered is there only as a length. Pictures of the screen are never stored. Control > **Backup** makes one file of it (the past tasks only when you switch them on, and without their steps); make one before the 7 days of the signature are over.
 
 ## When something goes wrong
 

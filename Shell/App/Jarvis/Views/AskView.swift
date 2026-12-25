@@ -77,6 +77,7 @@ struct AskView: View {
                     StorageCard()
                     AutoLockReminder()
                     SetupCard().id(SetupCard.place)
+                    NextRequests()
                     if !model.suggestions.isEmpty {
                         VStack(spacing: 10) {
                             SectionLabel(text: "Try one")

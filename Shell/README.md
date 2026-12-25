@@ -54,7 +54,8 @@ Shell/
 │     │                          RemoteTransport, Redacted), InMemoryRemoteTransport + InProcessRemote,
 │     │                          RemoteAuditLog
 │     └─ App/                    JarvisSettings (+ Codable mirrors), SettingsStore, SettingsGate, TaskHistory,
-│                                MemorySnapshot, HumanPromptBroker, LiveRun, RunCovers, JarvisCoordinator,
+│                                MemorySnapshot, HumanPromptBroker, OpenQuestion (put aside or on its sheet), LiveRun,
+│                                RunCovers, WaitingRequests ("Do this next"), JarvisCoordinator,
 │                                TaskCenter, ModelBackendFactory, ConnectionProbe, AwayMode, AppAccess
 ├─ App/                          Apple-only, outside Sources/ (never in the Linux build)
 │  ├─ Jarvis/                    SwiftUI app: Design/, Views/, Playground/, Intents/, Platform/
@@ -228,6 +229,10 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   inside its window; a remote start is answered as a failed task).
 - **`TaskHistoryStore`**: `read()`; `append` throws while unreadable; a damaged file is set
   aside and the list starts again.
+- **`WaitingRequests`** (`waiting-requests.json`): what the owner typed to be done next, at most
+  three. Read once after the launch, and again while it was unreadable; all of it then waits for a
+  touch. A change that cannot be saved is not made, and the owner hears why. A request is taken out
+  of the file when its run has begun. Not part of a backup.
 - **`RunLogStore`** (`run-log.json`): what Jarvis did in the last 50 tasks (`RunLog`: the steps by
   the names of their controls, what it asked, and how the owner answered; typed words and answers
   in words as a length only, no pictures), for a task's page in Activity. An entry goes with its

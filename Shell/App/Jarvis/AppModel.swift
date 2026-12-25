@@ -303,6 +303,13 @@ final class AppModel: ObservableObject {
     // Newer features keep their code in AppModel+<Feature>.swift; what must be stored in the
     // class goes under the feature's mark, here and at the end of `init`.
 
+    // "Do this next" (AppModel+Next.swift)
+    @ObservationIgnored private(set) lazy var waitingRequests: WaitingRequests = makeWaitingRequests()
+    /// What waits for the task that runs, or for the owner's touch.
+    var waiting = WaitingRequests.State()
+    /// What the tasks right before the one on the run view found.
+    var answersBefore: [RunScreen.Answer] { run.before }
+
     /// The models that run on this phone (`AppModel+OnDeviceModel.swift`).
     let phoneModels: PhoneModels
     /// What the model screen shows. Changes with every megabyte of a download.
@@ -705,6 +712,7 @@ final class AppModel: ObservableObject {
         if launch.playground && launch.seedConnections { settings.connections = NativeToolsDemo.connections }
         startSetup()
         startBackups()
+        startWaitingRequests()
     }
 
     private static func seedSkills(_ launch: LaunchOptions, at url: URL) {
@@ -720,32 +728,31 @@ final class AppModel: ObservableObject {
 
     // MARK: - Asking
 
-    private var askDesk: AskDesk {
+    var askDesk: AskDesk {
         AskDesk(workflows: workflows, center: center, runner: workflowRunner,
                 isMissing: { [setup] in setup.report.knownBlock(for: .task) != nil })
     }
 
     /// The owner's request from Ask: a workflow or a skill runs it, or a sheet asks which one
-    /// or for missing values, or it is refused (`AskDesk`).
+    /// or for missing values, or it is refused (`AskDesk`). `waited`: the words come from the list
+    /// of what is done next, not from the field; when nothing comes of them they go back there.
     @discardableResult
-    func ask(_ text: String) -> AskDesk.Answer {
+    func ask(_ text: String, waited: Bool = false) -> AskDesk.Answer {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         standingProblem = nil
+        askedText = nil
         let answer = askDesk.ask(trimmed)
+        if !waited, !answer.keepsWords { askedText = trimmed }
         switch answer {
         case .startedTask(let note):
             // It runs once Jarvis has looked whether anything is missing (AppModel+Setup.swift).
-            askedText = trimmed
             update(\.isRunning, to: center.isBusy)
             standingProblem = note.map { StandingProblem($0) }
         case .startedWorkflow:
-            askedText = trimmed
             update(\.isRunning, to: center.isBusy)
         case .askArguments(let candidate):
-            askedText = trimmed
             skillChoice = .arguments(task: trimmed, candidate: candidate, skill: candidate.skill, params: candidate.missingParams)
         case .choose(let workflows, let candidates):
-            askedText = trimmed
             skillChoice = .choose(task: trimmed, candidates: candidates, workflows: workflows)
         case .refused(let why):
             standingProblem = why
@@ -803,7 +810,9 @@ final class AppModel: ObservableObject {
         case .workflow(let id)?: startWorkflow(id) == nil
         case nil: false
         }
-        guard !started else { return }
+        // The words may have come from the list of what is done next.
+        guard !started else { return waitingRequests.hasStarted() }
+        waitingRequests.putBack()
         if let words = askedText { unstartedText = words }
         askedText = nil
     }
@@ -876,7 +885,7 @@ final class AppModel: ObservableObject {
     }
 
     /// The composer waits from now on, not only once the run shows itself.
-    private func startedFromOutside() {
+    func startedFromOutside() {
         standingProblem = nil
         update(\.isRunning, to: center.isBusy)
     }
@@ -1012,8 +1021,8 @@ final class AppModel: ObservableObject {
 
     /// The run view starts over: `run`, and an empty Live view, here and for the devices that
     /// may watch. Nothing of the run before stays with remote control.
-    private func resetRun(to run: LiveRun = LiveRun(), framesEnabled: Bool = false) {
-        self.run.reset(to: run, viewer: coordinator.makeLiveView(settings: settings, framesEnabled: framesEnabled))
+    private func resetRun(to run: LiveRun = LiveRun(), framesEnabled: Bool = false, follows: Bool = false) {
+        self.run.reset(to: run, viewer: coordinator.makeLiveView(settings: settings, framesEnabled: framesEnabled), follows: follows)
         remote.resetLiveView(to: self.run.viewer)
     }
 
@@ -1109,7 +1118,8 @@ final class AppModel: ObservableObject {
             lastSkill = session.skill
             resetRun(to: LiveRun(task: session.text, maxSteps: Int(settings.clampedMaxSteps), skillName: session.skill?.name,
                                  heardByVoice: session.origin.isVoice, requestedBy: session.origin.remoteDeviceName),
-                     framesEnabled: settings.liveViewScreenshots)
+                     framesEnabled: settings.liveViewScreenshots,
+                     follows: session.origin.workflow == nil && waitingRequests.startsByItself)
         case .session(_, let runEvent):
             // A lock abandoned the pending question or confirmation: the broker withdrew that
             // prompt by its id when the driver gave up the wait (never a newer one).
@@ -1386,6 +1396,7 @@ final class AppModel: ObservableObject {
     private func saveAgain() async {
         phoneModels.library.saveAgain()
         settingsGate.saveAgain()
+        waitingRequests.saveAgain()
         update(\.rulesUnsaved, to: settingsGate.unsavedMessage)
         guard coordinator.ledger.problem != nil else { return }
         await Task.detached { [ledger = coordinator.ledger] in ledger.saveAgain() }.value
@@ -1866,6 +1877,7 @@ final class AppModel: ObservableObject {
         if [skills.reloadIfBlocked(), workflows.reloadIfBlocked()].contains(true) { refreshSkills(); refreshWorkflows() }
         readModelsIfBlocked()
         mirrorSettingsProblem()
+        Task { await waitingRequests.load() }
     }
 
     /// A restored backup has replaced the rules file, and the gate has read it.

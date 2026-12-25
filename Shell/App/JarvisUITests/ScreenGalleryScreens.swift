@@ -38,6 +38,15 @@ enum GalleryScreens {
         .start("run-stayed-locked", with: ["-jarvis-demo-stays-locked"], .tap("ask.suggestion.0"), .wait("run.status")),
         .start("run-with-picture", with: ["-jarvis-demo-pictures"], .tap("ask.suggestion.0"), .tap("confirm.approve"), .wait("run.status")),
         .start("run-heard-by-voice", with: ["-jarvis-voice-scripted"], .tap("confirm.decline"), .wait("run.status")),
+        // The task stands still at its question, which is put aside.
+        .start("run-next-typing", .tap("ask.suggestion.0"), .ready("confirm.approve"), .pullDown("confirm.title"), .tap("next.add"),
+               .type("Delete my account", into: "next.field")),
+        .then("run-next", .tap("next.send"), .wait("next.remove.0")),
+        .then("run-next-left", .tap("run.stop"), .ready("next.goOn")),
+        .then("ask-next-left", .tap("run.newTask"), .show("next.goOn")),
+        .start("run-before", .tap("ask.suggestion.0"), .ready("confirm.approve"), .pullDown("confirm.title"), .tap("next.add"),
+               .type("Delete my account", into: "next.field"), .tap("next.send"), .tap("question.waits"), .tap("confirm.approve"),
+               .waitText("confirm.category", contains: "Delete"), .tap("confirm.decline"), .wait("run.status"), .show("run.before.0")),
     ]
 
     static let questions: [GalleryScreen] = [

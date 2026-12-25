@@ -134,6 +134,68 @@ final class ScreenBehaviourUITests: QATestCase {
         XCTAssertFalse(row.exists, "the row stayed after Stop")
     }
 
+    /// Starts a task and types `words` to be done next, while the task stands still at its first
+    /// question. The question is put aside afterwards.
+    @MainActor
+    private func startAndWant(_ words: String, in app: XCUIApplication) {
+        let suggestion = app.buttons["ask.suggestion.0"]
+        require(suggestion, "a task to start", in: app)
+        suggestion.tap()
+        requireEnabled(app.buttons["confirm.approve"], "the first-use question", timeout: 30, in: app)
+        XCTAssertTrue(app.pullSheetDown(by: app.staticTexts["confirm.title"]), "the sheet stayed")
+        let add = app.buttons["next.add"]
+        require(add, "Do this next", in: app)
+        add.tap()
+        let field = app.textFields["next.field"]
+        require(field, "the field for it", in: app)
+        field.typeText(words + "\n")
+        require(app.buttons["next.remove.0"], "the request in the list", in: app)
+        XCTAssertEqual(app.staticTexts["next.row.0"].label, words)
+    }
+
+    /// GAP-16: what comes to mind while a task runs could be typed nowhere. It is done next, and asks
+    /// like any other task; what the first one found is still there.
+    @MainActor
+    func testWhatIsTypedWhileATaskRunsIsDoneNext() {
+        let app = launch()
+        startAndWant("Delete my account", in: app)
+        app.buttons["question.waits"].tap()
+        let approve = app.buttons["confirm.approve"]
+        requireEnabled(approve, "the question again", timeout: 20, in: app)
+        approve.tap()
+        let category = app.descendants(matching: .any)["confirm.category"].firstMatch
+        let deletes = expectation(for: NSPredicate(format: "exists == true AND label CONTAINS %@", "Delete"), evaluatedWith: category)
+        wait(for: [deletes], timeout: 60)
+        app.buttons["confirm.decline"].tap()
+        require(app.staticTexts["run.status"], "the end of the second task", timeout: 30, in: app)
+        XCTAssertEqual(app.staticTexts["run.title"].label, "Delete my account")
+        let before = app.descendants(matching: .any)["run.before.0"].firstMatch
+        require(before, "what the first task found", in: app)
+        XCTAssertTrue(before.label.contains("Turn off Wi-Fi") && before.label.contains("Wi-Fi is off"), before.label)
+        XCTAssertFalse(app.buttons["next.goOn"].exists, "something is left to do")
+    }
+
+    /// After Stop, and after a restart, the list stays and nothing of it starts without a touch.
+    @MainActor
+    func testWhatIsLeftToDoWaitsForATouch() {
+        let app = launch()
+        startAndWant("Turn off Wi-Fi please", in: app)
+        app.buttons["run.stop"].tap()
+        requireEnabled(app.buttons["next.goOn"], "Go on with the next one", timeout: 30, in: app)
+        app.buttons["run.newTask"].tap()
+        require(app.staticTexts["next.row.0"], "the list on Ask", in: app)
+
+        app.terminate()
+        app.launchArguments = ["-jarvis-playground", "-jarvis-regular-tabs"]
+        app.launch()
+        let goOn = app.buttons["next.goOn"]
+        requireEnabled(goOn, "Go on with the next one, after a restart", timeout: 30, in: app)
+        XCTAssertEqual(app.staticTexts["next.row.0"].label, "Turn off Wi-Fi please")
+        XCTAssertFalse(app.staticTexts["run.title"].waitForExistence(timeout: 3), "it started by itself")
+        goOn.tap()
+        requireEnabled(app.buttons["confirm.approve"], "the question of the task that waited", timeout: 30, in: app)
+    }
+
     /// The question comes up over Stop, with Approve where a finger on its way to Stop lands. It
     /// cannot be used for a moment; Decline can at once.
     @MainActor

@@ -254,6 +254,9 @@ final class ShellWorld {
     let audio = FakeAudioSession()
     let voiceClock = ManualClock()
     let remote: RemoteControlService
+    /// "Do this next".
+    let waiting: WaitingRequests
+    private let desk: AskDesk
     let transport = InMemoryRemoteTransport()
     let secrets: any SecretStore
     /// Looks before every start whether something is missing.
@@ -268,6 +271,9 @@ final class ShellWorld {
     private(set) var notStarted = 0
     private var open: TaskCenter.Session?
     private var workflowOpen: TaskCenter.WorkflowSlot?
+    /// The last run ended as done, and nobody said No in it.
+    private var lastWasDone = false
+    private var saidNo = false
 
     /// Deadlines of a few hundredths of a second: what waits for one ends within the run.
     static let limits = DriverConfiguration(
@@ -301,6 +307,9 @@ final class ShellWorld {
         let transport = transport
         remote = RemoteControlService(secrets: secrets, random: GeneratorRandomSource(), transport: { transport }, phoneName: "Phone",
                                       center: app.center, runner: app.runner, tickInterval: .seconds(3_600))
+        let desk = AskDesk(workflows: app.library, center: app.center, runner: app.runner)
+        self.desk = desk
+        waiting = WaitingRequests(center: app.center, files: app.files, isInFront: { true }) { words, unasked in Self.started(desk.ask(words, unasked: unasked)) }
         app.center.observe { [weak self] event in
             guard let self else { return }
             // As the app: the scheduler hears of every start, whoever asked for it.
@@ -309,7 +318,21 @@ final class ShellWorld {
         }
     }
 
+    private static func started(_ answer: AskDesk.Answer) -> Bool {
+        switch answer {
+        case .startedTask, .startedWorkflow: true
+        case .choose, .askArguments, .refused, .missing: false
+        }
+    }
+
+    /// The owner touches "Go on with the next one".
+    func goOnWithTheNext() {
+        guard let words = waiting.takeByTouch() else { return }
+        if Self.started(desk.ask(words)) { waiting.hasStarted() } else { waiting.putBack() }
+    }
+
     private func heard(_ event: TaskCenter.Event) {
+        followTheList(event)
         switch event {
         case .sessionStarted(let session):
             if open != nil { chaos.problem("a task started before the last one ended") }
@@ -361,13 +384,35 @@ final class ShellWorld {
         }
     }
 
+    /// What was typed to be done next starts by itself only after a run that ended as done, with no
+    /// No in it, and never as the first run of a launch.
+    private func followTheList(_ event: TaskCenter.Event) {
+        switch event {
+        case .sessionStarted(let session) where session.origin.workflow == nil:
+            if waiting.startsByItself {
+                ShellTally.shared.add("requests that waited")
+                if !lastWasDone { chaos.problem("a request started by itself, and the run before it had not ended as done") }
+            }
+            (lastWasDone, saidNo) = (false, false)
+        case .workflowStarted: (lastWasDone, saidNo) = (false, false)
+        case .session(_, .update(.effectCompleted(.confirm, event: .userDecision(approved: false, _)))): saidNo = true
+        case .sessionFinished(let session, let outcome) where session.origin.workflow == nil: lastWasDone = outcome.outcome.status == .success && !saidNo
+        case .workflowFinished(_, let outcome): lastWasDone = outcome.status == .succeeded && !saidNo
+        default: break
+        }
+    }
+
     /// What the owner reads at the end of anything: a sentence, not a dump.
     private func check(_ summary: String) {
         if summary.isEmpty || summary.count > 600 { chaos.problem("an end of \(summary.count) characters: \(summary.prefix(80))") }
         for word in notForTheOwner where summary.contains(word) { chaos.problem("not a sentence for the owner: \(summary)") }
     }
 
-    var isIdle: Bool { open == nil && workflowOpen == nil && !app.center.isBusy && !app.runner.isRunning }
+    var isIdle: Bool {
+        open == nil && workflowOpen == nil && !app.center.isBusy && !app.runner.isRunning
+            // Else the next one is about to start.
+            && (waiting.state.requests.isEmpty || waiting.state.needsTouch)
+    }
 
     /// The process ends. Its objects are stopped so that they do not go on beside the next life.
     func die() {

@@ -26,6 +26,8 @@ struct RunView: View {
                     if let result = live.result {
                         ResultCard(result: result, canChangeWords: live.canChangeWords)
                     }
+                    NextRequests(takesMore: true)
+                    AnswersBefore()
                     // A task that never got to a step has nothing to look at or to play again.
                     if live.result == nil || !live.steps.isEmpty {
                         SightSwitch(mode: $sightMode)
