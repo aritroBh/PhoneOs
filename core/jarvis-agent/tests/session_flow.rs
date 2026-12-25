@@ -135,6 +135,7 @@ fn every_request_fits_and_carries_the_contract() {
         tools: false,
         vision: false,
         picture: false,
+        thought: true,
     };
     assert_eq!(r.grammar, Some(action_gbnf_for(&offer)));
     assert_eq!(r.json_schema, Some(action_json_schema_for(&offer)));

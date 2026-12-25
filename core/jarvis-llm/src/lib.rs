@@ -45,6 +45,7 @@ mod clock;
 mod engine;
 #[cfg(test)]
 mod fake;
+mod forced;
 #[cfg(feature = "fuzz")]
 #[doc(hidden)]
 pub mod fuzz;
@@ -60,6 +61,7 @@ mod template;
 mod types;
 
 pub use calls::Beat;
+pub use forced::asked_for;
 pub use model::{built_in, LocalModel};
 pub use types::{
     CpuLimit, CpuScope, LlmError, MemoryNeed, ModelInfo, ModelOptions, Phase, PrefixReuse,
