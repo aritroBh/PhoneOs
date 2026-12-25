@@ -101,7 +101,8 @@ struct RunLogTests {
         let dir = scratchDirectory("run-log-share")
         defer { try? FileManager.default.removeItem(at: dir) }
         let file = try RunLogFile.share(lines, in: dir)
-        #expect(file.lastPathComponent == "Jarvis steps.txt" && (try String(contentsOf: file, encoding: .utf8)) == text)
+        #expect(file.lastPathComponent == "Jarvis steps.txt")
+        #expect(try String(contentsOf: file, encoding: .utf8) == text)
         // Beside a backup that is being shared.
         let backup = try BackupFile.share(Data("b".utf8), name: "Jarvis.jarvisbackup", in: dir)
         RunLogFile.removeShared(in: dir)
