@@ -85,6 +85,8 @@ extern "C" {
         error: *mut c_char,
         size: usize,
     ) -> bool;
+    /// In `accelerate.cpp`; throws nothing.
+    pub fn jarvis_llm_accelerate_spreads(spreads: bool) -> bool;
 }
 
 /// `jarvis_llm_memory` of `shim.cpp`, in bytes.

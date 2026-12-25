@@ -175,7 +175,8 @@ struct RunnerHostTests {
             host = RunnerHost(
                 ids: ids, runningAs: "com.somebody.renamed", runner: runner, port: port, opener: opener, secrets: secrets,
                 permission: permission, random: random,
-                onState: { journal.add("\($0)") }, clock: time.clock, startedMs: startedMs, processorSeconds: { 1.5 }, sleep: time.sleep
+                onState: { journal.add("\($0)") }, clock: time.clock, startedMs: startedMs, processorSeconds: { 1.5 },
+                processorLimit: { (percent: 80, seconds: 60) }, sleep: time.sleep
             )
         }
 
@@ -464,12 +465,14 @@ struct RunnerHostTests {
             #expect(seen.notes.first == "its own note" && seen.notes.count == 2)
             return seen.notes.last.flatMap(RunnerFacts.init(note:))
         }
-        #expect(try await facts() == RunnerFacts(startedMs: 4_990_000, begunMs: 5_000_000, openedMs: 5_000_000, openedAfresh: true, processorMs: 1_500))
+        #expect(try await facts() == RunnerFacts(startedMs: 4_990_000, begunMs: 5_000_000, openedMs: 5_000_000, openedAfresh: true, processorMs: 1_500,
+                                              limit: .init(percent: 80, seconds: 60)))
 
         // "Open Jarvis" some time later finds a Jarvis that has the key.
         rig.time.now.withLock { $0 += 60_000 }
         await rig.host.openJarvis()
-        #expect(try await facts() == RunnerFacts(startedMs: 4_990_000, begunMs: 5_000_000, openedMs: 5_060_000, openedAfresh: false, processorMs: 1_500))
+        #expect(try await facts() == RunnerFacts(startedMs: 4_990_000, begunMs: 5_000_000, openedMs: 5_060_000, openedAfresh: false, processorMs: 1_500,
+                                              limit: .init(percent: 80, seconds: 60)))
         task.cancel()
         await task.value
     }

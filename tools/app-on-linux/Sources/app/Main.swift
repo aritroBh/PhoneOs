@@ -5,24 +5,26 @@ import SwiftUI
 import UIKit
 
 /// Starts the app model over a heavy user's files, lets it run a task in front and one in the
-/// background, and counts the drawings (README.md).
+/// background, and counts the drawings (README.md). With `start` as its first argument: starts the
+/// app itself, not the playground, and looks at what it does before its first screen.
 @main
 @MainActor
 struct Main {
     /// Most drawings of all screens together. What was counted when this was written stands
     /// beside each; a task has room for a few more events, waiting has none.
     enum Limit {
-        static let launch = 20 // 11: the lists once, the setup as its checks answer
+        static let launch = 20 // 9 to 11: the lists once, the setup as its checks answer
         static let nothingNew = 0 // 0
-        static let taskInFront = 80 // 51, of which 26 are the run view
+        static let taskInFront = 80 // 56, of which 27 are the run view
         static let waiting = 0 // 0
-        static let taskInBackground = 12 // 5: it began and it ended
+        static let taskInBackground = 12 // 9: it was asked for, it began and it ended
         static let comingBack = 8 // 4
     }
 
     static func main() async throws {
-        let history = CommandLine.arguments.dropFirst().first.flatMap(Int.init) ?? 200
         let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let history = CommandLine.arguments.last.flatMap(Int.init) ?? 200
+        if CommandLine.arguments.dropFirst().first == "start" { try await start(base, history: history) }
         try HeavyUse.write(to: JarvisPaths(directory: base.appendingPathComponent("Jarvis-playground", isDirectory: true)),
                            size: HeavyUse.Size(history: history))
         print("\(history) past tasks, 200 skills, 100 workflows, 200 learned routines")
@@ -50,6 +52,11 @@ struct Main {
         }
         func runTask() async throws {
             model.ask("Turn off Wi-Fi")
+            // Jarvis still looks whether everything is there: Ask says that the touch was taken.
+            guard model.isStarting else {
+                print("FAILED  nothing shows that the task was taken")
+                exit(1)
+            }
             repeat { try await Task.sleep(for: .milliseconds(20)) } while model.isRunning
         }
 
@@ -91,6 +98,33 @@ struct Main {
             print("FAILED  the task of the background is not on the run view: \(model.live.status)")
             exit(1)
         }
+        exit(isFine ? 0 : 1)
+    }
+}
+
+extension Main {
+    /// The app itself, up to its first screen, for an owner who has used it for long and has
+    /// remote control on.
+    static func start(_ base: URL, history: Int) async throws -> Never {
+        let paths = JarvisPaths(directory: base.appendingPathComponent("Jarvis", isDirectory: true))
+        try HeavyUse.write(to: paths, size: HeavyUse.Size(history: history))
+        var owner = JarvisSettings()
+        owner.setupProgress = SetupProgress(phase: .finished)
+        owner.remoteControlEnabled = true
+        try SettingsStore(fileURL: paths.settings).save(owner)
+
+        let began = ContinuousClock.now
+        let model = AppModel(launch: LaunchOptions(arguments: []))
+        for screen in mainScreens(model) { screen.read() }
+        let before = KeychainSecretStore.asked.withLock { $0 }
+        print("the app itself: \(milliseconds(ContinuousClock.now - began)) ms on the main thread until its screens can be drawn")
+        model.sceneIsVisible(true)
+        model.sceneBecameActive(true)
+        try await Task.sleep(for: .seconds(1))
+        let after = KeychainSecretStore.asked.withLock { $0 }
+        // Asked later: the look at the first number is not empty.
+        let isFine = before == 0 && after > 0
+        print("\(isFine ? "ok    " : "FAILED")  the Keychain before the first screen: asked \(before) times, at most 0 (\(after) a second later)")
         exit(isFine ? 0 : 1)
     }
 }

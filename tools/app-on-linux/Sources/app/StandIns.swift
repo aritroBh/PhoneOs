@@ -1,22 +1,31 @@
 import Foundation
 import JarvisCore
 import JarvisKit
+import Synchronization
 import UIKit
 import UserNotifications
 
 // The app's own adapters to Apple's frameworks (Shell/App/Jarvis/Platform, Playground, Intents),
-// as the app model sees them. In playground mode, which is what runs here, the model takes
-// JarvisKit's simulated ones; these are only there so that it compiles.
+// as the app model sees them. In playground mode, where the drawings are counted, the model takes
+// JarvisKit's simulated ones; these are there so that it compiles, and for the look at the start of
+// the app itself.
 
 // MARK: Keychain, notifications
 
 enum KeychainService { static let remote = "remote", controller = "controller", runner = "runner" }
 
+/// Empty, and counts how often it was asked: on a phone each time is a call to another process.
 struct KeychainSecretStore: SecretStore {
+    static let asked = Mutex(0)
     var service = KeychainService.remote
-    func read(_ key: String) throws -> String? { nil }
-    func write(_ key: String, _ value: String) throws {}
-    func delete(_ key: String) throws {}
+    func read(_ key: String) throws -> String? { count(nil) }
+    func write(_ key: String, _ value: String) throws { count(()) }
+    func delete(_ key: String) throws { count(()) }
+
+    private func count<T>(_ answer: T) -> T {
+        Self.asked.withLock { $0 += 1 }
+        return answer
+    }
 }
 
 struct SecureRandomSource: RandomSource {
