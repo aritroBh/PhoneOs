@@ -88,7 +88,8 @@ pub(crate) fn points_back(request: &str) -> bool {
                 || next.is_some_and(|n| n == "not" || (n != "one" && SMALL.contains(&n)))
         }
         ("instead", next) => next != Some("of"),
-        ("same", next) => next != Some("day"),
+        // "Same as last time" says itself what is meant.
+        ("same", next) => !matches!(next, Some("as" | "day")),
         // "Now for Friday", "now one for Ben", but "now set an alarm for 7".
         ("now", _) => {
             let mut rest = said.iter().skip(1).map(|w| w.norm.as_str());
@@ -112,7 +113,8 @@ pub(crate) fn points_back(request: &str) -> bool {
         let back = match n {
             // What is joined says itself what it means: "turn Wi-Fi off and on again".
             "and" | "but" | "or" | "then" if i > 0 => return false,
-            "again" => few,
+            // "When's my appointment again?" asks for something once known.
+            "again" => few && !question,
             "instead" => few && next != Some("of"),
             // "Text Anna me too": that is the message.
             "also" | "too" => {
@@ -123,7 +125,7 @@ pub(crate) fn points_back(request: &str) -> bool {
                 let idiom = matches!(next, Some("day" | "days" | "hand" | "night" | "way"));
                 named <= 1 && last == Some("the") && !idiom
             }
-            "same" => named <= 1 && last == Some("the") && next != Some("time"),
+            "same" => named <= 1 && last == Some("the") && !matches!(next, Some("as" | "time")),
             "her" | "him" | "them" => object,
             "it" => {
                 let clause = next.is_some_and(|n| ASKS.contains(&n));
@@ -251,6 +253,9 @@ mod tests {
         "Show me the photos from the other day",
         "Show me the other day's photos",
         "Open Mail and Calendar at the same time",
+        "Order the same as last time from Thai Garden",
+        "Same as last time from Thai Garden",
+        "When's my dentist appointment again?",
         "Search for never again",
         "Play Never Again",
         "Play Me Too",
