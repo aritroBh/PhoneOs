@@ -14,7 +14,7 @@ One reviewer read everything that landed in `core/jarvis-agent`, `core/jarvis-ob
 | LAST-8 | medium | A step that was never done counts as one that came to nothing: with a call in front twice, or two late answers, "Send" is not offered any more and the task cannot be finished | fixed in `456cb6d4` |
 | LAST-9 | low | "Blink the lamp three times" ends as "Stuck" after two rounds: the words from "two" to "five" are no numbers | fixed in `a063e709` |
 | LAST-10 | medium | Three late answers in a whole task end it, however far apart and however well it goes in between | fixed in `db81e016` |
-| LAST-11 | medium | The runner does not answer the tap on Send, then the phone locks: the model is told "done" for something nobody knows | fixed in `HASH11` |
+| LAST-11 | medium | The runner does not answer the tap on Send, then the phone locks: the model is told "done" for something nobody knows | fixed in `395b0218` |
 
 "`done` right after a step the lock had refused is a success" was found here too, while `da9846f5` fixed it.
 
