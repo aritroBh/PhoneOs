@@ -5,7 +5,13 @@
 //! * parentheses nested very deep: it calls itself for each level until the stack is full;
 //! * `{3,1}`, at most fewer than at least: it counts the difference down past zero and
 //!   allocates until the memory is full;
-//! * an empty grammar: it takes that for no grammar, and the reply would be free.
+//! * an empty grammar: it takes that for no grammar, and the reply would be free;
+//! * a rule that comes back to itself behind something that can be empty: it goes round in it
+//!   until the memory is full. That one is found where the grammar is read (`Forced::loops`).
+//!
+//! This guards against mistakes, not against somebody who means harm: `((("a"?){100}){100}){100}`
+//! can go on in a million ways, llama.cpp keeps each of them, and nothing here notices. Only the
+//! core writes grammars, and never such ones.
 
 /// How deep parentheses may be nested. The core's grammar nests 6 deep.
 const DEEPEST: usize = 100;

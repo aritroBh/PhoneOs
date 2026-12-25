@@ -27,6 +27,21 @@ iPhone 17 Pro Max simulator, Xcode 26.5. 122 app tests: 85 passed, 11 failed, 26
 | SIM-14 | low | Three faults of the tests: a touch on a row that ends under the tab bar goes to the bar (`testOnlyAListedShortcutRuns`), a test starts on another tab than it thinks (`testALinkFromOutsideDoesNothing`), a label is read before it is there (`testASpokenTaskWithSomethingMissingStartsNothing`) | fixed; to be seen on the Mac |
 | SIM-15 | low | Two tests that depend on what comes first: `LocalModelRuntimeTests` (another choice) and `testTypedTreeAndTapOverAuthenticatedLoopback` | fixed (the second in `b145e75`); to be seen on the Mac |
 
+## iOS 27.2, `dab8239` (run 51694700935)
+
+iPhone 18 Pro Max simulator, Xcode 27. 138 app tests: 95 passed, 17 failed, 26 skipped (they need a real model). The commit is of 25 December, 00:33 UTC; most of the causes had been fixed in the hours after it.
+
+- Eight failures are SIM-9, 10, 13, 14 and 15 again, all fixed after this commit.
+- Four have one cause: on iOS 27.2 the runner's direct request for a tree is never used (RUN-24 in [runner.md](runner.md), high). It falls back to XCUITest's `snapshot()`, which cannot read a screen of 90 levels and has no time limit: the three `DirectTreeTests`, and `testTheHarmlessPartOnce`, where one look at a Safari that had just started took 20 seconds.
+- The other five:
+
+| Id | Severity | What | State |
+|---|---|---|---|
+| SIM-16 | low | With the sample files of a heavy user a workflow is due, and its run comes up over the test (`testLaunch`, `testTypingATask`, `testSkillsAndTheirSearch`, `testActivityWithTheLargestText`) | fixed in `ab83bdc5`; to be seen on the Mac |
+| SIM-17 | low | The owner has typed the password, but the run waits for an answer and then has the model choose the same step again, until it stops as stuck (`testLoginFormWithOwnerEnteredPassword`) | fixed in `b4f52308`: the run goes on by itself as soon as the field holds something; to be seen on the Mac |
+
+What the run showed besides, all on iOS 27.2: the runner started by its icon opened Jarvis by itself (10.7 s); 9 of 9 taps landed where they should; 40 characters typed twice without a fault; the Live Activity's changes were seen on the Home Screen, and its Stop ended a run from there and from the lock screen; a lock in the middle of a task waits and goes on after the unlock; a form in Safari filled in and sent; a learned task repeated without the model; pairing and controlling a second phone over the local connection; all six backup tests, all six of the model page and all three of the voice.
+
 ## What was seen
 
 **SIM-1.** The tap on the Settings icon went out at 4.49 s of the test. The runner looked at 6.35 s and again at 7.19 s. Both times the accessibility client named SpringBoard as the only active application, and SpringBoard no longer had its icons. XCUITest's own launch of Settings on the same simulator took from 5.7 s to 14.4 s. So the app was still opening; nothing unknown was in front. Two looks 700 ms apart are too few on a slow start, and a big app that starts cold on a phone can be slow as well.
