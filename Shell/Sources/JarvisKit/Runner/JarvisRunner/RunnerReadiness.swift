@@ -59,7 +59,7 @@ public enum RunnerReadiness: Sendable, Equatable {
         case .ready:
             "The runner answered and proved its key."
         case .neverStarted, .notRunning:
-            "\(Self.open) on your Home Screen; if it closes again because the iPhone was restarted, run install-on-iphone.sh --start on the Mac or, without one, mount the developer disk image again (docs/INSTALL.md)."
+            "\(Self.open) on your Home Screen, and enter your passcode there if the iPhone asks for it; if it closes again, Control > Setup > Start the runner has the steps, for a Mac and for any other computer."
         case .silent:
             "\(Self.open) on your Home Screen once to wake it, then come back to Jarvis."
         case .stuck:
