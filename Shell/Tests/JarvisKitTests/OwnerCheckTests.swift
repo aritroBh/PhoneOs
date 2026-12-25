@@ -118,6 +118,13 @@ private struct Touch: Sendable, CustomTestStringConvertible {
               touch: { $0.appTrust[0].name = "Garden" }, bothWays: true),
         Touch(testDescription: "an app off the list of denied ones", from: { $0.appTrust.append(AppTrust(bundleIdPrefix: "com.bank", name: "Bank", level: .denied)) }) { $0.appTrust.removeLast() },
         Touch(testDescription: "all apps of a maker trusted") { $0.appTrust.append(AppTrust(bundleIdPrefix: "com.example", name: "Example", level: .trusted)) },
+        Touch(testDescription: "one app trusted, of all whose ids begin so", from: {
+            $0.policyMode = .stepByStep
+            $0.appTrust = [AppTrust(bundleIdPrefix: "com.example.shop.*", name: "Shop", level: .stepByStep)]
+        }) { $0.appTrust = [AppTrust(bundleIdPrefix: "com.example.shop", name: "Shop", level: .trusted)] },
+        Touch(testDescription: "all whose ids begin so trusted, not the one app", from: {
+            $0.appTrust = [AppTrust(bundleIdPrefix: "com.example.shop", name: "Shop", level: .trusted)]
+        }) { $0.appTrust = [AppTrust(bundleIdPrefix: "com.example.shop.*", name: "Shop", level: .trusted)] },
         Touch(testDescription: "all apps of com, beside a denied one called com",
               from: { $0.appTrust = [AppTrust(bundleIdPrefix: "com", name: "All", level: .denied), AppTrust(bundleIdPrefix: "eve.com", name: "Eve", level: .denied)] }) { $0.appTrust[0].level = .trusted },
         Touch(testDescription: "a Shortcut listed") { $0.connections = shortcut { _ in } },

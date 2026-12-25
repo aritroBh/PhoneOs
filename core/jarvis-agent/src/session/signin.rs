@@ -213,11 +213,18 @@ impl Session {
             any: codes,
             changed: codes,
         };
-        let mut stack: Vec<&mut UiNode> = vec![&mut screen.root];
-        while let Some(n) = stack.pop() {
+        // A browser's own address field is on no page's form. It names the site, and it changes
+        // when a site sends one on after the password: hidden, every site of the rest of the
+        // task would be one place (FLO-4).
+        let browser = jarvis_safety::is_browser(&app);
+        let mut stack: Vec<(&mut UiNode, bool)> = vec![(&mut screen.root, false)];
+        while let Some((n, in_page)) = stack.pop() {
+            let in_page = in_page || n.role == Role::WebView;
+            let address = browser && !in_page && jarvis_safety::address_like(n);
             let secret = signin::holds_secret(n)
                 || (for_code && n.focused && n.role.is_text_input())
                 || (n.role.is_text_input()
+                    && !address
                     && form.iter().any(|f| {
                         f.is(
                             n.identifier.as_deref(),
@@ -239,7 +246,7 @@ impl Session {
                     signin::empty_field(n);
                 }
             }
-            stack.extend(n.children.iter_mut());
+            stack.extend(n.children.iter_mut().map(|c| (c, in_page)));
         }
         hidden
     }
