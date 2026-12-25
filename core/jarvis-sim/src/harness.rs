@@ -78,6 +78,8 @@ pub struct RunSetup {
     pub approved_apps: Vec<String>,
     /// Overrides the policy's limit on waiting for an unlock (simulated milliseconds).
     pub max_locked_wait_ms: Option<u64>,
+    /// When the owner asks for the task (`TaskSpec::asked_ms`); 0: not told.
+    pub asked_ms: u64,
     /// Overrides the policy's limit on waiting for the owner (simulated milliseconds).
     pub max_owner_wait_ms: Option<u64>,
     /// Faults injected into the phone (locks, failing observations, dropped characters).
@@ -107,6 +109,7 @@ impl Default for RunSetup {
             catalog: Vec::new(),
             approved_apps: Vec::new(),
             max_locked_wait_ms: None,
+            asked_ms: 0,
             max_owner_wait_ms: None,
             faults: Faults::default(),
             tools: Vec::new(),
@@ -200,7 +203,7 @@ impl RunSetup {
         }
         self.talk(Session::new(
             self.session_config(phone),
-            TaskSpec::new(id, task),
+            TaskSpec::new(id, task).asked_at(self.asked_ms),
             memory,
         ))
     }
