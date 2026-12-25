@@ -95,6 +95,10 @@ public struct NotificationsCheck: ReadinessCheck {
 
     @MainActor public func act(_ action: SetupAction) async { await ask() }
 
+    /// What a no means for a task, for the card on Ask.
+    static let whatRefusingMeans: SetupText =
+        "Notifications are switched off, so nothing tells you when Jarvis has a question or needs an unlock behind another app."
+
     public static func state(_ access: NotificationAccess) -> ReadinessState {
         switch access {
         case .allowed: .ready("Jarvis may send you notifications.")
@@ -205,20 +209,16 @@ private extension ConnectionGroup {
 
 // MARK: - Local network
 
-/// Addresses an app can reach without iOS asking about the local network: those of this phone.
-public enum ThisPhone {
-    /// Whether `address` (a URL) names this phone itself. Anything else, a name that cannot be
-    /// told included, counts as elsewhere: then Jarvis does not connect by itself.
-    public static func has(_ address: String) -> Bool {
-        let host = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased() ?? ""
-        return ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host)
-    }
-}
-
-/// iOS does not tell an app whether it may use the local network; what Remote control meets
-/// when it listens is all there is to know.
+/// iOS does not tell an app whether it may use the local network. What Remote control meets when
+/// it listens, and what a model on the owner's network answers, is all there is to know.
 public enum LocalNetworkReadiness: Sendable, Equatable, CaseIterable {
     case notUsed
+    /// The owner connected a model there, and Jarvis has not looked for it: iOS asks at the
+    /// first try.
+    case modelNotTried
+    case modelAnswers
+    /// The model does not answer, and iOS says nothing about the network either.
+    case modelSilent
     case starting
     case working
     /// iOS refused it: the owner said no, or switched it off.
@@ -230,7 +230,7 @@ public struct LocalNetworkCheck: ReadinessCheck {
     public let id = ReadinessCheckID.localNetwork
     public let title: SetupText = "Local network"
     public let noun: SetupText = "the local network"
-    public let purpose: SetupText = "Lets the devices you paired reach this iPhone over your Wi-Fi."
+    public let purpose: SetupText = "Lets Jarvis reach a model on your own network, and the devices you paired reach this iPhone."
     public let needs = ReadinessNeeds(required: [.remoteControl])
 
     private let read: @Sendable () async -> LocalNetworkReadiness
@@ -243,7 +243,12 @@ public struct LocalNetworkCheck: ReadinessCheck {
 
     public static func state(_ network: LocalNetworkReadiness) -> ReadinessState {
         switch network {
-        case .notUsed: .ready("Not needed while Remote control is off.")
+        case .notUsed: .ready("Not needed: Remote control is off, and you connected no model on your network.")
+        case .modelNotTried: .ready("Not used yet: this iPhone asks you the first time.")
+        case .modelAnswers: .ready("Jarvis reaches the model on your network.")
+        case .modelSilent:
+            .needsOwner("The model on your network does not answer, so Jarvis cannot tell whether it may use the network.",
+                        SetupAction("Check its address", .page(.model)))
         case .starting: .working("Remote control is starting.", progress: nil)
         case .working: .ready("Your paired devices can reach this iPhone.")
         case .refused: .needsOwner("The local network is switched off for Jarvis.", .openSettings)

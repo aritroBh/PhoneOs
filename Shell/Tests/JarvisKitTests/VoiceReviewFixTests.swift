@@ -78,8 +78,9 @@ struct VoiceReviewFixTests {
         #expect(!service.status.recognizing)
     }
 
-    /// S1: the row of a confirmed request goes when its start is refused, and the row of a
-    /// hands-free request when its task ends.
+    /// S1: the row of a confirmed request waits for Start again when its start is refused (the
+    /// words are the owner's, APP-13) and goes when the owner discards it, and the row of a
+    /// hands-free request goes when its task ends.
     @Test func theRowGoesWhenItsExchangeEnds() async throws {
         let app = AppHarness("voice-fix-row", rules: Self.leaving)
         let recognizer = FakeRecognizer()
@@ -104,7 +105,10 @@ struct VoiceReviewFixTests {
         try await eventually("the row waits for a touch") { service.transcript?.needsConfirm == true && service.isSettled }
         service.confirmTranscript("turn off Wi-Fi")
         try await eventually("refused") { service.isSettled && synth.texts.contains("I am busy.") }
-        #expect(service.status.phase == .idle)
+        #expect(service.status.phase == .confirming(text: "turn off Wi-Fi"))
+        #expect(service.transcript?.needsConfirm == true, "\(String(describing: service.transcript))")
+        service.discardTranscript()
+        try await eventually("discarded") { service.isSettled && service.status.phase == .idle }
         #expect(service.transcript == nil, "\(String(describing: service.transcript))")
 
         let w = VoiceHarness("voice-fix-row-hands-free", rules: Self.approving, settings: wakeOn())

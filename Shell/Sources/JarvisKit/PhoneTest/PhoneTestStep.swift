@@ -107,7 +107,7 @@ public enum PhoneTestStepID: String, Codable, Sendable, CaseIterable, Identifiab
         case .dark: [23]
         case .lock: [11]
         case .soundAgain: [18]
-        case .work: [2, 3, 13, 17, 31]
+        case .work: [2, 3, 13, 17, 31, 35]
         case .limitTwo: [4, 24]
         case .limitNew: [27]
         case .limitOne: [5, 24]

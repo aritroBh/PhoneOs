@@ -189,6 +189,7 @@ enum GalleryScreens {
         .start("ask-not-ready", with: setup("fresh"), .wait("ask.setup.text")),
         .then("ask-task-refused", .tap("ask.suggestion.0"), .waitText("ask.setup.text", contains: "did not start")),
         .start("ask-downloading", with: setup("downloading"), .wait("ask.setup.text")),
+        .start("ask-no-notifications", with: setup("quiet"), .wait("ask.setup.text")),
         .start("ask-ending", with: setup("ending"), .wait("ask.setup.text")),
         .then("setup-installation", pages: true, .tap("ask.setup.fix"), .wait("setup.guide.title")),
     ]

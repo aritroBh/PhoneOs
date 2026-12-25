@@ -223,6 +223,9 @@ public struct URLSessionTransport: HTTPTransport {
         case .cannotConnectToHost?, .cannotFindHost?, .dnsLookupFailed?: "nothing answers at \(address)"
         case .timedOut?: "no answer from \(address) in time"
         case .networkConnectionLost?: "the connection to \(address) broke off"
+        // What iOS answers when the owner refused the local network, too (TN3179).
+        case .notConnectedToInternet? where LocalNetwork.has("http://\(address)"):
+            "this phone has no network, or it does not let Jarvis into yours: Settings > Privacy & Security > Local Network"
         case .notConnectedToInternet?, .dataNotAllowed?, .internationalRoamingOff?: "this phone has no network"
         case .appTransportSecurityRequiresSecureConnection?: "iOS allows only https for \(address)"
         case .badServerResponse?, .cannotParseResponse?, .zeroByteResource?: "what answers at \(address) does not speak HTTP"
