@@ -25,13 +25,14 @@ public final class PromotableTasks: Sendable {
 
     init(lookup: @escaping Lookup) { self.lookup = lookup }
 
-    /// Task text to routine id, for the tasks of `history` that succeeded. `memoryJSON` and
+    /// Task text to routine id, for the tasks of `history` that succeeded and have all their
+    /// words (`TaskRecord.hidesWords`). `memoryJSON` and
     /// `routines` belong together (`JarvisCoordinator.memory()`); a routine that is a skill
     /// already is left out.
     public func find(in history: [TaskRecord], memoryJSON: String, routines: [MemorySnapshot.LearnedFlow], skills: [Skill]) -> [String: String] {
         let promoted = Set(skills.flatMap(\.flowKeys))
         let open = routines.filter { !promoted.contains($0.intentKey) }.map(\.id)
-        let tasks = Set(history.lazy.filter { $0.status == .success && $0.isWorkflow != true }.map(\.task))
+        let tasks = Set(history.lazy.filter { $0.status == .success && $0.isWorkflow != true && $0.hidesWords != true }.map(\.task))
 
         let before = known.withLock { $0 }
         var answers = before?.memoryJSON == memoryJSON && before?.open == open ? before?.answers ?? [:] : [:]

@@ -48,8 +48,10 @@ final class BackupPhone {
     let skills: SkillLibrary
     let workflows: WorkflowLibrary
     var busy = false
+    /// Without a passcode, until a test gives it one.
+    let owner = FakeOwner()
     private(set) lazy var service = BackupService(
-        coordinator: coordinator, settings: gate, skills: skills, workflows: workflows, random: SeededBytes(7),
+        coordinator: coordinator, settings: gate, skills: skills, workflows: workflows, owner: OwnerCheck(port: owner), random: SeededBytes(7),
         appVersion: "0.1.0", isBusy: { [unowned self] in busy }, now: { Self.now }
     )
 
