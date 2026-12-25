@@ -1,8 +1,11 @@
 //! Stored data: memory (profile, learned flows, task log), skills, workflows and settings,
 //! whole, cut in half, doubled, damaged, and written by a newer version.
 
-use jarvis_memory::{MemoryError, MemoryStore, Next, Replayer};
-use jarvis_proto::{Policy, SessionConfig, TaskSpec, TimedEvent};
+use jarvis_memory::{
+    MemoryError, MemoryStore, Next, RecordedStep, Recorder, Replayer, MAX_FLOW_TEXT,
+};
+use jarvis_observe::compact;
+use jarvis_proto::{Action, CompactScreen, Policy, Role, SessionConfig, TaskSpec, TimedEvent};
 use jarvis_remote::DeviceStore;
 use jarvis_skills::{
     match_skills, resolve_utterance, Awaiting, RunLimits, SkillError, SkillStore, Weekday,
@@ -12,12 +15,22 @@ use serde_json::{json, Value};
 
 use crate::bytes::Src;
 use crate::checks::reply::same_json;
+use crate::checks::screen;
+use crate::tally::count;
 use crate::text::text;
+use crate::tree;
 
 /// The caps the stores promise (`jarvis_memory`: 200 flows, 100 log entries, 500 apps).
 const MAX_FLOWS: usize = 200;
 const MAX_LOG: usize = 100;
 const MAX_APPS: usize = 500;
+
+/// Typed into a secure field, and a value the owner marked as sensitive: never remembered.
+const IN_SECURE_FIELD: &str = "TypedCanaryQ3";
+const SENSITIVE: &str = "OwnersCanaryQ2";
+
+/// Marks and quotes at the edges of a value that are not part of it.
+const SET_OFF: &str = ".,;:!…-–—−\"“”„«»";
 
 /// Words of requests, some with slots and spelling variants.
 const REQUESTS: &[&str] = &[
@@ -37,9 +50,15 @@ const REQUESTS: &[&str] = &[
     "don't call bob",
     "",
     "play {song}",
+    "text mom are you home?",
+    "set the temperature to -5",
+    "search for C++ on x",
+    "open the C# page, please",
+    "send $20 to bob - thanks!",
+    "text mom: \"see you at 5\"",
 ];
 
-fn request(s: &mut Src<'_>) -> String {
+pub(crate) fn request(s: &mut Src<'_>) -> String {
     if s.chance(70) {
         (*s.pick(REQUESTS)).to_owned()
     } else {
@@ -385,12 +404,16 @@ fn learned(s: &mut Src<'_>) {
     let Ok(f) = serde_json::from_value::<jarvis_memory::Flow>(v) else {
         return;
     };
-    // Nothing is learned from a run without steps.
-    if f.steps.is_empty() {
+    // Nothing is learned from a run without steps, or with more text than a routine may hold.
+    let size = serde_json::to_string(&f).expect("a routine is JSON").len();
+    if f.steps.is_empty() || size > MAX_FLOW_TEXT {
         return;
     }
     let mut m = MemoryStore::default();
     m.flows.upsert(f);
+    // As a file it loses what a routine must not hold (this one was not made by the recorder).
+    let t = m.to_json().expect("memory is written");
+    let m = MemoryStore::from_json(&t).expect("what was written is read");
     let before = m.flows.find(&r).map(|(f, b)| (f.steps.clone(), b));
     let t = m.to_json().expect("memory is written");
     let back = MemoryStore::from_json(&t).expect("what was written is read");
@@ -399,6 +422,130 @@ fn learned(s: &mut Src<'_>) {
         after, before,
         "what {r:?} (key {key:?}) finds changes with a restart"
     );
+}
+
+/// What the recorder makes of a run is found by the request it was made for, before and after
+/// a restart; it holds nothing that went into a secure field and nothing the owner marked as
+/// sensitive; and on the very screens it was recorded on it works the same controls.
+fn recorded(s: &mut Src<'_>) {
+    let task = request(s);
+    let mut recorder = Recorder::new(task.clone());
+    recorder.set_sensitive_values(vec![SENSITIVE.to_owned()]);
+    let screens: Vec<CompactScreen> = (0..1 + s.below(3))
+        .map(|_| compact(&tree::screen(s)))
+        .collect();
+    let mut done: Vec<(Action, &CompactScreen)> = Vec::new();
+    for _ in 0..1 + s.below(6) {
+        let screen = s.pick(&screens);
+        let mut action = screen::action(s, screen);
+        let element = action.element().and_then(|i| screen.get(i));
+        if let Action::Type {
+            text, element: at, ..
+        } = &mut action
+        {
+            let focused = || screen.elements.iter().find(|e| e.focused);
+            let field = if at.is_some() { element } else { focused() };
+            if field.is_some_and(|e| e.secure) {
+                *text = IN_SECURE_FIELD.to_owned();
+            } else if s.chance(20) {
+                *text = SENSITIVE.to_owned();
+            } else if s.chance(40) {
+                let words: Vec<&str> = task.split(' ').collect();
+                *text = (*s.pick(&words)).to_owned();
+            }
+        }
+        recorder.record(RecordedStep {
+            action: action.clone(),
+            element,
+            screen,
+        });
+        done.push((action, screen));
+    }
+    let Some(flow) = recorder.finish(true, 5) else {
+        return;
+    };
+    count("a routine learned from a run");
+    let has_values = jarvis_memory::intent::is_slotted(&flow.intent_key);
+    let mut m = MemoryStore::default();
+    m.flows.upsert(flow);
+    let Some((flow, bindings)) = m.flows.find(&task) else {
+        // Values that may be more than one (a name goes on, a second request follows) are the
+        // model's every time.
+        assert!(
+            has_values,
+            "what was learned from {task:?} is not found by it"
+        );
+        count("a routine whose values go to the model");
+        return;
+    };
+    let t = m.to_json().expect("memory is written");
+    for secret in [IN_SECURE_FIELD, SENSITIVE] {
+        assert!(!t.contains(secret), "{secret} is remembered: {t}");
+    }
+    let back = MemoryStore::from_json(&t).expect("what was written is read");
+    // A text that was typed and is not in the request is left out in the file: from there on
+    // the routine stays as it is.
+    let kept = back.flows.find(&task);
+    let kept = kept.unwrap_or_else(|| panic!("what was learned from {task:?} is gone"));
+    let t = back.to_json().expect("memory is written");
+    let again = MemoryStore::from_json(&t).expect("what was written is read");
+    assert_eq!(
+        again.flows.find(&task),
+        Some(kept),
+        "what was learned from {task:?} changes with a second restart"
+    );
+    // The way back from the page the app was left on is no part of a routine: "Back" pressed
+    // before anything else is left out, if more follows.
+    let brings_up = |a: &Action| {
+        matches!(
+            a,
+            Action::Wait { .. }
+                | Action::OpenApp { .. }
+                | Action::OpenUrl { .. }
+                | Action::PressHome
+        )
+    };
+    let goes_back = |a: &Action, screen: &CompactScreen| match a {
+        Action::Wait { .. } => true,
+        Action::Tap { element } => screen.get(*element).is_some_and(|e| {
+            e.role == Role::Button && jarvis_memory::intent_key(&e.label) == "back"
+        }),
+        _ => false,
+    };
+    let first = done.iter().take_while(|(a, _)| brings_up(a)).count();
+    let rest = done.iter().skip(first);
+    let end = first + rest.take_while(|(a, screen)| goes_back(a, screen)).count();
+    if end < done.len() {
+        done.drain(first..end);
+    }
+    let mut replay = Replayer::new(flow, bindings);
+    for (was, screen) in done {
+        let Next::Action(is) = replay.next(screen) else {
+            count("a recorded step is not replayed");
+            return;
+        };
+        // Text for the field with the cursor names that field now.
+        let to_focused = matches!(was, Action::Type { element: None, .. });
+        if to_focused {
+            let named = is.element().and_then(|i| screen.get(i));
+            assert!(named.is_none_or(|e| e.focused), "{was:?} is {is:?} now");
+        } else {
+            assert_eq!(is.element(), was.element(), "{was:?} is {is:?} now");
+        }
+        let same = match (&was, &is) {
+            // Words of the request are typed as the request has them, without what only sets
+            // them off (closing marks, separators, quotes).
+            (Action::Type { text: a, .. }, Action::Type { text: b, .. }) => {
+                let marks = |c: char| c.is_whitespace() || SET_OFF.contains(c);
+                let bare = |t: &str| t.trim_matches(marks).to_lowercase();
+                bare(a) == bare(b)
+            }
+            _ => std::mem::discriminant(&was) == std::mem::discriminant(&is),
+        };
+        assert!(same, "{was:?} is {is:?} now (task {task:?})");
+        count("a recorded step is replayed");
+        replay.advance();
+    }
 }
 
 /// Every store, whole and damaged, and raw text.
@@ -413,7 +560,8 @@ pub fn check(data: &[u8]) {
             read_workflows(&mut s, &t, false, &skills);
             settings(&t);
         }
-        1 => learned(&mut s),
+        1 if s.chance(40) => learned(&mut s),
+        1 => recorded(&mut s),
         2 | 3 => {
             let v = memory(&mut s);
             let (t, newer) = damage(&mut s, v);
