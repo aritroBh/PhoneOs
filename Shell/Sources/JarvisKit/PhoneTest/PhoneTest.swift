@@ -271,7 +271,7 @@ public final class PhoneTest {
         } catch let problem as PhoneTestProblem {
             why = problem
             state = switch problem {
-            case .noRunner, .permissionGone, .notInThisBuild, .notAllowed, .notNeeded, .stopped, .leftOut: .skipped
+            case .noRunner, .permissionGone, .noModel, .notInThisBuild, .notAllowed, .notNeeded, .stopped, .leftOut: .skipped
             case .tookTooLong, .notThere, .refused, .fellAsleep, .tooLittleMemory, .failed: .failed
             }
         } catch is CancellationError {
