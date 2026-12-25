@@ -24,7 +24,9 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use jarvis_observe::{is_input_assistant, offered};
 use jarvis_proto::{OfferKind, OwnerNeed, Rect, Screen, UiNode};
-use jarvis_safety::{owner_sheet, sheet_owner, signin, SecretField, Suggestion};
+use jarvis_safety::{
+    owner_sheet, sheet_owner, shown_place, signin, SecretField, Suggestion, MAX_SUMMARY_CHARS,
+};
 
 use super::*;
 use crate::state::{FormField, OwnerWait, SecretStep, SignIn, SignInKey, Until};
@@ -40,6 +42,18 @@ pub const FILL_WAIT_MS: u64 = 30_000;
 pub const TYPING_REST_MS: u64 = 5_000;
 /// How far (points) a field's edges may move between two looks and still be the same field.
 const SAME_FRAME: f64 = 2.0;
+
+/// About how many characters of an account's and a site's name a sign-in's question shows: as
+/// many as its bound leaves them.
+const SIGN_IN_NAMES: [usize; 4] = [80, 40, 20, 8];
+
+/// A flow's `note` as a sentence of a sign-in's question.
+fn sign_in_flow(note: &QuestionRow) -> QuestionRow {
+    QuestionRow {
+        kind: note.kind,
+        text: format!(" {}.", note.display_text()),
+    }
+}
 
 /// Which suggestion a sign-in uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -353,7 +367,7 @@ impl Session {
                 account: s.account.as_deref().map(|a| a.trim().to_lowercase()),
             },
             what: self.safe_text(&s.what(), MAX_WHAT_CHARS),
-            place: clean(&self.sign_in_place_name(), MAX_WHAT_CHARS),
+            place: place_text(&self.sign_in_place_name()),
             field: self.focused_field().map(|e| e.fingerprint),
             before: self.form_fields(),
             sheet: false,
@@ -506,27 +520,16 @@ impl Session {
         Ok(None)
     }
 
-    /// The question about the sign-in a tap on suggestion `s` starts. The place is named as the
-    /// phone names it (the app, or the site in the browser's address field), the account as
-    /// iOS's own bar does.
-    pub(super) fn sign_in_question(
+    /// What the owner has to know before a password or a code goes into the place in front: that
+    /// nobody can tell whose page it is, and that the request does not ask for it (nor names one
+    /// of `accounts`). Said in the question about iOS's suggestion and in the wait for what they
+    /// type themselves: where iOS has nothing saved, the page may be the wrong one.
+    fn place_and_request_warnings(
         &self,
-        s: &Suggestion,
-        flow: Option<&FlowAsk>,
-    ) -> Vec<QuestionRow> {
-        let row = |kind, text: String| QuestionRow { kind, text };
-        let place = clean(&self.sign_in_place_name(), MAX_WHAT_CHARS);
-        let what = clean(&mask(&s.what(), &self.memory.profile), MAX_WHAT_CHARS);
-        let mut rows = vec![row(
-            QuestionRowKind::Action,
-            match s.kind {
-                OfferKind::Password | OfferKind::Passkey => {
-                    format!("Sign in to {place} with {what}?")
-                }
-                OfferKind::Code => format!("Fill in {what} iOS offers for {place}?"),
-            },
-        )];
-        if matches!(
+        kind: OfferKind,
+        accounts: &[&str],
+    ) -> [Option<&'static str>; 2] {
+        let unknown = matches!(
             self.sign_in_places().first(),
             Some(
                 FlowContext::SiteUnreadable(_)
@@ -534,12 +537,79 @@ impl Session {
                     | FlowContext::NestedWeb(_)
                     | FlowContext::UnreadableScreen(_)
             )
-        ) {
-            rows.push(row(
-                QuestionRowKind::Warning,
-                " Careful: Jarvis cannot tell whose page this is.".to_owned(),
-            ));
+        );
+        let owner = self.owner_texts();
+        let asked = signin::asks_for(&owner, kind, None)
+            || accounts
+                .iter()
+                .any(|a| signin::asks_for(&owner, kind, Some(a)));
+        [
+            unknown.then_some(" Careful: Jarvis cannot tell whose page this is."),
+            (!asked).then_some(match kind {
+                OfferKind::Code => " Your request does not mention a code.",
+                _ => " Your request does not ask to sign in.",
+            }),
+        ]
+    }
+
+    /// The question about the sign-in a tap on suggestion `s` starts. The place is named as the
+    /// phone names it (the app, or the site in the browser's address field), the account as
+    /// iOS's own bar does.
+    ///
+    /// Review pass 41: an app can draw a bar like the system's, so what the bar says stands in
+    /// quotes (F4); and the names are cut, never Jarvis's words, until the question keeps the
+    /// bound every other one has (d). A flow whose note has no room is left out: it is asked
+    /// alone first ([`Session::asked_flow`]).
+    pub(super) fn sign_in_question(
+        &self,
+        s: &Suggestion,
+        flow: Option<&FlowAsk>,
+    ) -> Vec<QuestionRow> {
+        let mut rows = Vec::new();
+        for names in SIGN_IN_NAMES {
+            rows = self.sign_in_rows(s, flow, names);
+            if render_rows(&rows).chars().count() <= MAX_SUMMARY_CHARS {
+                return rows;
+            }
         }
+        rows.retain(|r| r.kind != QuestionRowKind::Flow);
+        rows
+    }
+
+    /// [`Self::sign_in_question`] with about `names` characters of each name.
+    fn sign_in_rows(
+        &self,
+        s: &Suggestion,
+        flow: Option<&FlowAsk>,
+        names: usize,
+    ) -> Vec<QuestionRow> {
+        let row = |kind, text: String| QuestionRow { kind, text };
+        let place = self.sign_in_place_name();
+        let shown = place_text(&place);
+        let masked = |t: &String| mask(t, &self.memory.profile);
+        let what = Suggestion {
+            account: s.account.as_ref().map(masked),
+            ..s.clone()
+        }
+        .asked(names);
+        let mut rows = vec![row(
+            QuestionRowKind::Action,
+            match s.kind {
+                OfferKind::Password | OfferKind::Passkey => {
+                    format!("Sign in to {shown} with {what}?")
+                }
+                OfferKind::Code => format!("Fill in {what} iOS offers for {shown}?"),
+            },
+        )];
+        let flow_row = flow.map(|f| sign_in_flow(&f.note));
+        // Asked for the flow alone, it says what goes where; the sign-in has its own question.
+        if flow.is_some_and(|f| f.only) {
+            rows.extend(flow_row);
+            return rows;
+        }
+        let account = s.account.as_deref();
+        let [whose, not_asked] = self.place_and_request_warnings(s.kind, account.as_slice());
+        rows.extend(whose.map(|w| row(QuestionRowKind::Warning, w.to_owned())));
         // A password goes into every password field of the form, drawn or not.
         if s.kind == OfferKind::Password && !self.current.screen.elements.iter().any(|e| e.secure) {
             rows.push(row(
@@ -548,16 +618,7 @@ impl Session {
                     .to_owned(),
             ));
         }
-        if !signin::asks_for(&self.owner_texts(), s) {
-            rows.push(row(
-                QuestionRowKind::Warning,
-                match s.kind {
-                    OfferKind::Code => " Your request does not mention a code.",
-                    _ => " Your request does not ask to sign in.",
-                }
-                .to_owned(),
-            ));
-        }
+        rows.extend(not_asked.map(|w| row(QuestionRowKind::Warning, w.to_owned())));
         if let Some(site) = s
             .site
             .as_deref()
@@ -565,7 +626,7 @@ impl Session {
         {
             rows.push(row(
                 QuestionRowKind::Note,
-                format!(" iOS has it saved for {}.", clean(site, MAX_WHAT_CHARS)),
+                format!(" iOS has it saved for {}.", quoted_text(site, names)),
             ));
         }
         if s.kind == OfferKind::Password {
@@ -574,10 +635,17 @@ impl Session {
                 " This covers the form's own sign-in button too.".to_owned(),
             ));
         }
-        if let Some(f) = flow {
-            rows.push(row(f.note.kind, format!(" {}.", f.note.display_text())));
-        }
+        rows.extend(flow_row);
         rows
+    }
+
+    /// The row of a flow's `note` in the question about `gate`: a sign-in's question is made of
+    /// whole sentences.
+    pub(super) fn flow_row(&self, gate: &Action, note: &QuestionRow) -> QuestionRow {
+        match self.suggestion_at(gate) {
+            Some(_) => sign_in_flow(note),
+            None => note.clone(),
+        }
     }
 
     /// Whether the owner's yes to a sign-in covers pressing `gate`: the sign-in button of a form
@@ -759,6 +827,8 @@ impl Session {
                 place,
                 unexpected: false,
                 no_offer: false,
+                // Said in the question they have just answered.
+                warnings: String::new(),
                 until: Until::Filled,
                 sheet: false,
                 then: Box::new(ObservePurpose::Verify(Box::new(pending))),
@@ -874,15 +944,28 @@ impl Session {
         });
         self.hand_back();
         let place = self.sign_in_place_name();
+        let kind = if need == OwnerNeed::Code {
+            OfferKind::Code
+        } else {
+            OfferKind::Password
+        };
+        let accounts: Vec<&str> = self
+            .current
+            .suggestions
+            .iter()
+            .filter_map(|(_, s)| s.account.as_deref())
+            .collect();
+        let warnings = self.place_and_request_warnings(kind, &accounts);
         self.start_wait(
             now,
             OwnerWait {
                 need,
                 base: need,
                 app: self.current.screen.app_bundle_id.clone(),
-                place: clean(&place, MAX_WHAT_CHARS),
+                place: place_text(&place),
                 unexpected: false,
                 no_offer,
+                warnings: warnings.into_iter().flatten().collect(),
                 until: Until::Typed {
                     field: Box::new(field),
                     seen: None,
@@ -911,9 +994,10 @@ impl Session {
                 need: step.need,
                 base: step.need,
                 app: self.current.screen.app_bundle_id.clone(),
-                place: clean(&place, MAX_WHAT_CHARS),
+                place: place_text(&place),
                 unexpected: false,
                 no_offer: false,
+                warnings: String::new(),
                 until: Until::Changed {
                     fingerprint: el.fingerprint,
                     was: (el.value.clone(), el.selected, el.enabled),
@@ -970,6 +1054,7 @@ impl Session {
                 place,
                 unexpected,
                 no_offer: false,
+                warnings: String::new(),
                 until: if filling {
                     Until::Filled
                 } else {
@@ -1002,9 +1087,14 @@ impl Session {
             return self.finish(now, OutcomeStatus::Interrupted, &summary);
         }
         let mut reason = wait.need.sentence(some(Some(wait.place.as_str())));
-        if wait.no_offer && !wait.sheet {
-            reason
-                .push_str(" iOS offers nothing saved for it: check that this is the right place.");
+        if !wait.sheet {
+            if wait.no_offer {
+                reason.push_str(
+                    " iOS offers nothing saved for it: check that this is the right place.",
+                );
+            }
+            // Of the page, not of a sheet of the system's over it.
+            reason.push_str(&wait.warnings);
         }
         if wait.unexpected {
             reason.push_str(
@@ -1213,3 +1303,13 @@ fn closed_key(action: &Action, target: &Element, screen: &CompactScreen) -> (Str
 
 /// Longest name of a place or an entry in a question or a history line.
 const MAX_WHAT_CHARS: usize = 100;
+
+/// The name of an app or a site as the owner reads it in a question or a wait, on one line. A
+/// host is not masked like other text of a screen: the owner judges by it, and a site can choose
+/// one that the masking takes for a secret (`pin.evil.example`). One that is too long keeps its
+/// start and its end: whose a site is stands at the end of its host. Review pass 41 (F4): as
+/// every question names a place, an app's name that is not plain in quotes, and what a cut
+/// leaves out is counted.
+pub(super) fn place_text(name: &str) -> String {
+    shown_place(name)
+}

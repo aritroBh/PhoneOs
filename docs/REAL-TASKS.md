@@ -1,6 +1,6 @@
 # Real tasks with a real model in real iOS apps
 
-Status: the tests and the machine measurement are in place; the first results are not in yet.
+Status: first run on 25 December 2026 (iOS 27.2 simulator, Qwen3.5-4B, core `bfe393b`): 3 of 15 tasks finished. What stopped the others is written down in `docs/reviews/2026-12-24/real-tasks.md` (REAL-1 to REAL-10). They are being fixed; then the run is repeated.
 
 ## What runs
 

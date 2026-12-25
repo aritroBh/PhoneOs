@@ -1,5 +1,5 @@
-//! The question's rows (`QuestionRow`): a slot's cut keeps them joining to the cut text, and
-//! the final sanitising pass keeps them joining to the summary.
+//! The question's rows (`QuestionRow`): a slot's cut (a release build's last resort) keeps
+//! them joining to the cut text, and the composed rows are the question as they stand.
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
@@ -32,31 +32,36 @@ fn a_cut_keeps_the_rows_and_their_join() {
     assert_eq!(fit_rows(r.clone(), 1000), r);
 }
 
+/// Review pass 41 (F5): the composed rows are the question; nothing is rewritten after the
+/// pieces are written. (A sanitising pass over the whole line took the `screen` of Jarvis's
+/// heading and a page's `Data` for the prompt's block marker.)
 #[test]
-fn the_final_pass_keeps_rows_that_join_to_the_summary() {
-    // Nothing to sanitise: the rows stand.
+fn the_rows_stand_as_they_are_composed() {
     let r = rows(&[
         (QuestionRowKind::Action, "Tap \"Pay\" in Shop"),
-        (QuestionRowKind::Amount, ". Amounts on screen: $5.00"),
+        (
+            QuestionRowKind::Amount,
+            ". Amounts on screen: \"Data plan $5.00\"",
+        ),
     ]);
-    assert_eq!(finish_question(r.clone(), MAX_SUMMARY_CHARS), r);
-    // A row the pass changes on its own: each row sanitised.
-    let r = rows(&[
-        (QuestionRowKind::Action, "Tap  \"Pay\""),
-        (QuestionRowKind::Sends, ". Sends: x"),
-    ]);
-    let done = finish_question(r, MAX_SUMMARY_CHARS);
-    assert_eq!(render_rows(&done), "Tap \"Pay\". Sends: x");
-    assert_eq!(done.len(), 2);
-    // A change across rows: the summary as one row.
-    let r = rows(&[
-        (QuestionRowKind::Action, "Tap "),
-        (QuestionRowKind::Sends, " x"),
-    ]);
-    let done = finish_question(r, MAX_SUMMARY_CHARS);
-    assert_eq!(
-        render_rows(&done),
-        finish_summary("Tap  x", MAX_SUMMARY_CHARS)
-    );
-    assert_eq!(done.len(), 1);
+    assert_eq!(finish_question(r.clone()), r);
+}
+
+/// A debug build catches a piece that was not cleaned where it was written.
+#[test]
+#[cfg(debug_assertions)]
+#[should_panic(expected = "a piece of the question was not cleaned")]
+fn a_piece_that_was_not_cleaned_is_caught() {
+    finish_question(rows(&[(QuestionRowKind::Action, "Tap  \"Pay\"")]));
+}
+
+/// A debug build catches a row of a fact family without its marker.
+#[test]
+#[cfg(debug_assertions)]
+#[should_panic(expected = "row reads")]
+fn a_row_without_its_marker_is_caught() {
+    finish_question(rows(&[
+        (QuestionRowKind::Action, "Tap \"Pay\""),
+        (QuestionRowKind::Amount, ". Amounts on (screen data)"),
+    ]));
 }

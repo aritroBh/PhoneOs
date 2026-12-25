@@ -7,6 +7,8 @@ import JarvisKit
 /// and what belongs to the screen alone.
 struct ModelScreenState: Equatable {
     var items: [ModelItem] = []
+    /// The one to get when there is none (`ModelLibrary.recommended`).
+    var recommended: String?
     /// Why no model file can be used or fetched now, in the owner's words.
     var problem: String?
     /// Something about a model that has no row any more.
@@ -17,6 +19,8 @@ struct ModelScreenState: Equatable {
     var chosenName = ""
     /// Why it cannot run a task now.
     var refusal: String?
+    /// iOS calls the phone's heat critical: nothing is wrong with the model.
+    var isTooHot = false
 
     /// Why the last touch on a model's row (by its id), or on Import (`importKey`), did not do
     /// what it says.
@@ -78,11 +82,13 @@ extension AppModel {
         // it when Jarvis leaves. That is before the background: what is asked for from there iOS
         // puts off.
         if UIApplication.shared.applicationState != .background { library.cameToFront() }
-        let front: [(Notification.Name, @MainActor @Sendable () -> Void)] = [
+        let changes: [(Notification.Name, @MainActor @Sendable () -> Void)] = [
             (UIApplication.didBecomeActiveNotification, { library.cameToFront() }),
             (UIApplication.willResignActiveNotification, { Self.handDownloadsOver(library) }),
+            (PhoneHeat.changed, { [weak self] in self?.phoneHeatChanged() }),
         ]
-        modelObservers += front.map { name, tell in
+        runtime.setHeat(.now)
+        modelObservers += changes.map { name, tell in
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in MainActor.assumeIsolated { tell() } }
         }
         // What the screens show of the models comes with the library's first report and, for
@@ -90,6 +96,12 @@ extension AppModel {
         // read here: a shortcut that has started Jarvis asks for a model right after this.
         library.readList()
         Task { await library.start() }
+    }
+
+    /// The model works less, or not at all: the model screen says so.
+    private func phoneHeatChanged() {
+        phoneModels.runtime.setHeat(.now)
+        mirrorModels()
     }
 
     /// Jarvis must not be suspended before iOS has what is still to be fetched.
@@ -114,6 +126,7 @@ extension AppModel {
     /// Jarvis is in front again: the owner may have unlocked the phone, or switched Apple
     /// Intelligence on.
     func phoneModelsBecameActive() {
+        phoneModels.cameToFront()
         refreshAppleModel()
         mirrorModels()
         Task { [phoneModels] in await phoneModels.library.reloadIfBlocked() }
@@ -141,11 +154,13 @@ extension AppModel {
         let library = phoneModels.library
         var screen = modelScreen
         screen.items = library.items
+        screen.recommended = library.recommended
         screen.problem = library.problem ?? phoneModels.engineProblem
         screen.notice = library.notice
         screen.isImporting = library.isImporting
         screen.chosenName = phoneModels.name(for: settings)
         screen.refusal = phoneModels.refusal(for: settings)
+        screen.isTooHot = phoneModels.runtime.isTooHot
         // Only a change redraws the screens (a download reports many times a second), and the
         // name of the model only those that show no more than that.
         if screen != modelScreen { modelScreen = screen }
@@ -163,6 +178,9 @@ extension AppModel {
         if launch.playground, !launch.modelNeeded { return nil }
         return phoneModels.refusal(for: settings)
     }
+
+    /// What the page of a finished task offers when Apple's model left it unfinished.
+    func modelOffer(after summary: String) -> ModelOffer? { phoneModels.offer(after: summary, with: settings) }
 
     var modelIsOnThisPhone: Bool { !launch.playground && settings.modelBackend != .openAICompatible }
 

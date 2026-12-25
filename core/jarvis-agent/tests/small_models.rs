@@ -16,11 +16,12 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use common::*;
+use jarvis_agent::Session;
 use jarvis_memory::MemoryStore;
 use jarvis_proto::fixtures::{node, rect, screen, settings_screen, text, IPHONE_SIZE};
 use jarvis_proto::{
-    Action, OutcomeStatus, RiskCategory, Role, RunnerCommand, Screen, SessionConfig, SkillContext,
-    UiNode,
+    Action, Effect, Event, Observation, OutcomeStatus, RiskCategory, Role, RunnerCommand, Screen,
+    SessionConfig, SkillContext, TaskSpec, TimedEvent, UiNode,
 };
 
 fn root(label: &str, children: Vec<UiNode>) -> UiNode {
@@ -226,7 +227,9 @@ fn an_unknown_icon_asks_first_with_its_label() {
     assert_eq!(declined.confirms.len(), 1);
     let c = &declined.confirms[0];
     assert_eq!(c.category, RiskCategory::FirstUse);
-    assert!(c.summary.contains("'Weather'"), "{}", c.summary);
+    // Review pass 41 (F4): the label stands in the question's own quotes (was `'Weather'`:
+    // the whole line was cleaned after it was written, quotes included).
+    assert!(c.summary.contains("open \"Weather\" from"), "{}", c.summary);
     assert!(c.summary.contains("home screen"), "{}", c.summary);
     assert!(declined.acts.is_empty());
 
@@ -938,4 +941,473 @@ fn the_question_itself_is_no_answer() {
     assert_eq!(r.outcome.summary, "He wants to borrow the drill");
     assert_eq!(ends(&[&answer]).infers(), 1);
     assert_eq!(ends(&[&echo, &echo]).infers(), 2);
+}
+
+// ---- 6. the second evaluation: the last lines, the numbers, the refusals --------------------
+
+const LAST: &str = "is finished, use done; otherwise choose the next action.\nYour JSON reply:";
+
+/// Models went on after a finished task (Wi-Fi off, on, off): every request now ends with the
+/// task and the question whether it is done. What stands before the first changing part is the
+/// same at every step.
+#[test]
+fn every_request_ends_with_the_task_and_whether_it_is_done() {
+    let count = Rc::new(Cell::new(0));
+    let add = tap("Add to Cart", &product(0));
+    let run1 = run(
+        config(),
+        "Add the lamp",
+        MemoryStore::new(),
+        cart_phone(Rc::clone(&count)),
+        Script::model(&[&add, DONE]),
+    );
+    assert_eq!(run1.requests.len(), 2);
+    let end = format!("\nTask: Add the lamp\nIf the last step or the screen shows this {LAST}");
+    for r in &run1.requests {
+        assert!(r.user.starts_with("Task: Add the lamp\n"), "{}", r.user);
+        assert!(r.user.ends_with(&end), "{}", r.user);
+        assert_eq!(r.user.matches("Add the lamp").count(), 2, "{}", r.user);
+        assert_eq!(r.system, run1.requests[0].system);
+    }
+    // A long task is mostly a text to send; a part of it must not pass for the whole.
+    let long = format!(
+        "Send this to Mom: {}",
+        "we are all fine and warm. ".repeat(10)
+    );
+    let run2 = run(
+        config(),
+        &long,
+        MemoryStore::new(),
+        Phone::still(product(0)),
+        Script::model(&[DONE]),
+    );
+    let user = run2.last_user();
+    assert_eq!(user.matches("Send this to Mom").count(), 1, "{user}");
+    let end = format!("\nIf the last step or the screen shows the task {LAST}");
+    assert!(user.ends_with(&end), "{user}");
+}
+
+/// A chat list of a model that answered with the number of the prompt's example: element 4 was
+/// Dad. The prompt shows no element number to copy.
+#[test]
+fn the_fixed_prompt_shows_no_element_number_to_copy() {
+    for vision in [false, true] {
+        let s = jarvis_agent::system_prompt(vision);
+        assert!(s.contains("{\"action\":\"tap\",\"element\":N}"), "{s}");
+        for digit in '0'..='9' {
+            assert!(!s.contains(&format!("\"element\":{digit}")), "{s}");
+        }
+    }
+}
+
+fn note() -> Screen {
+    screen(
+        "com.apple.mobilenotes",
+        "Notes",
+        root(
+            "Notes",
+            vec![
+                node(Role::Button, "Delete", rect(300.0, 60.0, 80.0, 44.0)),
+                text("Old receipts", rect(16.0, 120.0, 300.0, 44.0)),
+            ],
+        ),
+        false,
+    )
+}
+
+/// The note under the alert its Delete button brings up.
+fn note_alert() -> Screen {
+    let mut s = note();
+    s.root.children.push(
+        UiNode::new(Role::Window, IPHONE_SIZE.to_rect()).with_children(vec![UiNode::new(
+            Role::Alert,
+            rect(40.0, 300.0, 313.0, 200.0),
+        )
+        .with_children(vec![
+            text("Delete Note?", rect(60.0, 320.0, 273.0, 30.0)),
+            node(Role::Button, "Cancel", rect(40.0, 440.0, 156.0, 60.0)),
+            node(Role::Button, "Delete", rect(196.0, 440.0, 156.0, 60.0)),
+        ])]),
+    );
+    s
+}
+
+fn note_phone(start: Screen) -> Phone {
+    Phone::new(start, |cmd, s: &Screen| {
+        let asked = index_of_or_none(s, "Delete Note?").is_some();
+        if asked && taps(cmd, s, "Cancel") {
+            return Transition::Go(note());
+        }
+        if taps(cmd, s, "Delete") {
+            return Transition::Go(if asked {
+                screen(
+                    "com.apple.mobilenotes",
+                    "Notes",
+                    root(
+                        "Notes",
+                        vec![text("No Notes", rect(16.0, 120.0, 300.0, 44.0))],
+                    ),
+                    false,
+                )
+            } else {
+                note_alert()
+            });
+        }
+        Transition::Stay
+    })
+}
+
+fn index_of_or_none(s: &Screen, label: &str) -> Option<u32> {
+    let c = jarvis_observe::compact(s);
+    let found = c.elements.iter().find(|e| e.label == label);
+    found.map(|e| e.index)
+}
+
+/// Models said "deleted" while "Delete Note?" was still open. A `done` over an alert that was
+/// not there before the last step is refused once.
+#[test]
+fn done_over_an_alert_the_last_step_brought_up_is_refused_once() {
+    let delete = tap("Delete", &note());
+    let confirm = tap("Delete", &note_alert());
+    let run1 = run(
+        config(),
+        "Delete the note Old receipts",
+        MemoryStore::new(),
+        note_phone(note()),
+        Script::model(&[&delete, DONE, &confirm, DONE]).decisions(&[true, true]),
+    );
+    assert_eq!(run1.outcome.status, OutcomeStatus::Success);
+    assert_eq!(run1.requests.len(), 4, "{}", run1.outcome.summary);
+    let told = "2. done \"All done\" -> not done yet: the alert \"Delete Note?\" is still open. Answer it if the task needs that, then use done";
+    assert!(
+        run1.requests[2].user.contains(told),
+        "{}",
+        run1.requests[2].user
+    );
+    assert_eq!(index_of_or_none(&run1.screen, "No Notes"), Some(1));
+
+    // The second one counts, and so does one over an alert that was there from the start.
+    let run2 = run(
+        config(),
+        "Open the question whether to delete it",
+        MemoryStore::new(),
+        note_phone(note()),
+        Script::model(&[&delete, DONE, DONE]).decisions(&[true]),
+    );
+    assert_eq!(run2.outcome.status, OutcomeStatus::Success);
+    assert_eq!(run2.requests.len(), 3);
+    let run3 = run(
+        config(),
+        "What does it say?",
+        MemoryStore::new(),
+        note_phone(note_alert()),
+        Script::model(&[DONE]),
+    );
+    assert_eq!(run3.outcome.status, OutcomeStatus::Success);
+    assert_eq!(run3.requests.len(), 1);
+}
+
+/// "Deny list" alone sent a model through links, a search and Settings to the same app. A
+/// skill's own limit is something else: its apps are still open to it.
+#[test]
+fn a_denied_app_is_nothing_to_look_for_another_way_into() {
+    let advice = "The owner does not want it used: do not look for another way in. If the task needs it, use fail";
+    let fail = "{\"action\":\"fail\",\"reason\":\"not allowed\"}";
+    let run1 = run(
+        config(),
+        "Open Passwords",
+        MemoryStore::new(),
+        home_phone(),
+        Script::model(&[&tap("Passwords", &home()), fail]),
+    );
+    let user = run1.last_user();
+    assert!(
+        user.contains(&format!(
+            "not allowed: Passwords is on the deny list. {advice}"
+        )),
+        "{user}"
+    );
+    assert_eq!(run1.outcome.status, OutcomeStatus::Failed);
+    // What only the model is told does not reach the owner's last words.
+    let run1 = run(
+        config(),
+        "Open Passwords",
+        MemoryStore::new(),
+        home_phone(),
+        Script::model(&[&tap("Passwords", &home()), DONE]),
+    );
+    let summary = &run1.outcome.summary;
+    assert!(
+        summary.contains("deny list") && !summary.contains("another way"),
+        "{summary}"
+    );
+
+    let mut c: SessionConfig = config();
+    c.skill = Some(SkillContext {
+        id: "s".into(),
+        name: "Settings helper".into(),
+        apps: vec!["com.apple.Preferences".into()],
+        confine_to_apps: true,
+        ..SkillContext::default()
+    });
+    let run2 = run(
+        c,
+        "Open Settings",
+        MemoryStore::new(),
+        home_phone(),
+        Script::model(&[&tap("Settings", &home()), fail]),
+    );
+    let user = run2.last_user();
+    assert!(user.contains("not allowed: the skill"), "{user}");
+    assert!(!user.contains("another way in"), "{user}");
+}
+
+/// An answer without words reads like a question that was not asked: a model asked it again.
+#[test]
+fn an_empty_answer_is_said_in_words() {
+    let ask = r#"{"action":"ask_user","question":"Which lamp?"}"#;
+    let r = run(
+        config(),
+        "Add the lamp",
+        MemoryStore::new(),
+        Phone::still(product(0)),
+        Script::model(&[ask, DONE]).answers(&[" "]),
+    );
+    let user = r.last_user();
+    assert!(
+        user.contains("The owner answered \"Which lamp?\": (no answer)\n"),
+        "{user}"
+    );
+}
+
+/// iOS asks "Delete Contact?" in a sheet with a name. A step on the question itself does not
+/// settle it, the last allowed step is not taken away, and a saved routine that ends over such
+/// a question hands over to the model.
+#[test]
+fn an_open_question_is_told_whatever_shape_it_has_and_never_costs_the_last_step() {
+    let sheet = |label: Option<&str>| {
+        let mut s = note_alert();
+        let asked = &mut s.root.children[1].children[0];
+        asked.role = Role::Sheet;
+        asked.label = label.map(str::to_owned);
+        s
+    };
+    let ask = |after: Screen, outputs: &[&str], steps: u32| {
+        let mut c = config();
+        c.policy.max_steps = steps;
+        let phone = Phone::new(note(), move |cmd, s: &Screen| {
+            if index_of_or_none(s, "Delete Note?").is_none() && taps(cmd, s, "Delete") {
+                return Transition::Go(after.clone());
+            }
+            Transition::Stay
+        });
+        run(
+            c,
+            "Delete the note",
+            MemoryStore::new(),
+            phone,
+            Script::model(outputs).decisions(&[true]),
+        )
+    };
+    let delete = tap("Delete", &note());
+    let r = ask(sheet(Some("Delete Note")), &[&delete, DONE, DONE], 9);
+    let user = &r.requests[2].user;
+    assert!(
+        user.contains("the alert \"Delete Note\" is still open"),
+        "{user}"
+    );
+    // A sheet without a name is a page or a picker.
+    let r = ask(sheet(None), &[&delete, DONE], 9);
+    assert_eq!(r.requests.len(), 2, "{}", r.last_user());
+    // A step on the question that does nothing does not make it part of the page.
+    let title = tap("Delete Note?", &note_alert());
+    let r = ask(note_alert(), &[&delete, &title, &title, DONE], 9);
+    assert!(
+        !r.all_prompt_text().contains("is still open"),
+        "a failed step says it already"
+    );
+    // A notice with one button asks nothing.
+    let mut notice = note_alert();
+    notice.root.children[1].children[0].children.remove(1);
+    let r = ask(notice, &[&delete, DONE], 9);
+    assert_eq!(r.requests.len(), 2, "{}", r.last_user());
+    // No step left to say it again: the first one counts.
+    let r = ask(note_alert(), &[&delete, DONE], 2);
+    assert_eq!(
+        r.outcome.status,
+        OutcomeStatus::Success,
+        "{}",
+        r.outcome.summary
+    );
+
+    // The routine learned from "delete, done, done" meets the question again.
+    let learned = run(
+        config(),
+        "Open the question",
+        MemoryStore::new(),
+        note_phone(note()),
+        Script::model(&[&delete, DONE, DONE]).decisions(&[true]),
+    );
+    let again = run(
+        config(),
+        "Open the question",
+        learned.memory,
+        note_phone(note()),
+        Script::model(&[DONE, DONE]).decisions(&[true]),
+    );
+    assert!(
+        !again.requests.is_empty(),
+        "the model decides over an open question"
+    );
+}
+
+/// A declined risk is as unwanted another way; a declined harmless step is not. And the last
+/// lines name `fail` after a refusal: told only "choose the next action", models went on.
+#[test]
+fn a_declined_risk_and_a_declined_step_say_different_things() {
+    let buy = tap("Buy now", &product_screen());
+    let fail = "{\"action\":\"fail\",\"reason\":\"declined\"}";
+    let risk = run(
+        config(),
+        "Buy the headphones",
+        MemoryStore::new(),
+        buy_phone(),
+        Script::model(&[&buy, fail]).decisions(&[false]),
+    );
+    let user = risk.last_user();
+    assert!(
+        user.contains("Do not try this again or do it another way; use fail"),
+        "{user}"
+    );
+    assert!(
+        user.ends_with("this is finished, use done; if it cannot be done without that, use fail; otherwise choose the next action.\nYour JSON reply:"),
+        "{user}"
+    );
+    let mut c = config();
+    c.policy.mode = jarvis_proto::PolicyMode::StepByStep;
+    let wish = tap("Add to wishlist", &product_screen());
+    let step = run(
+        c,
+        "Save the headphones",
+        MemoryStore::new(),
+        buy_phone(),
+        Script::model(&[&wish, fail]).decisions(&[false]),
+    );
+    let user = step.last_user();
+    assert!(
+        user.contains("Do not try this again; find another way or use fail"),
+        "{user}"
+    );
+}
+
+/// "Typed" is not "sent", but only where something waits to be sent, and only until the next
+/// step: left in the list after Send, the words made a model send the text once more.
+#[test]
+fn a_typed_text_waits_only_until_the_next_step() {
+    let chat = |text: Option<&str>, sent: bool| {
+        let mut field = node(Role::TextView, "Message", rect(16.0, 700.0, 250.0, 44.0));
+        field.value = text.map(str::to_owned);
+        field.focused = text.is_some();
+        let mut all = vec![field];
+        if text.is_some() {
+            all.push(node(Role::Button, "Send", rect(280.0, 700.0, 60.0, 44.0)));
+        }
+        if sent {
+            all.push(node(Role::Cell, "late", rect(16.0, 300.0, 300.0, 44.0)));
+        }
+        screen(
+            "com.apple.MobileSMS",
+            "Messages",
+            root("Mom", all),
+            text.is_some(),
+        )
+    };
+    let (empty, typed, sent) = (
+        chat(None, false),
+        chat(Some("late"), false),
+        chat(None, true),
+    );
+    let after = (typed.clone(), sent.clone());
+    let phone = Phone::new(empty.clone(), move |cmd, s: &Screen| match cmd {
+        RunnerCommand::TypeText { .. } => Transition::Go(after.0.clone()),
+        _ if taps(cmd, s, "Send") => Transition::Go(after.1.clone()),
+        _ if taps(cmd, s, "Message") => {
+            let mut s = s.clone();
+            s.root.children[0].children[0].focused = true;
+            s.keyboard_visible = true;
+            Transition::Go(s)
+        }
+        _ => Transition::Stay,
+    });
+    let type_it = format!(
+        "{{\"action\":\"type\",\"element\":{},\"text\":\"late\"}}",
+        index_of(&empty, "Message")
+    );
+    let r = run(
+        config(),
+        "Tell Mom: late",
+        MemoryStore::new(),
+        phone,
+        Script::model(&[&type_it, &tap("Send", &typed), DONE]).decisions(&[true, true]),
+    );
+    let waits = "not sent or submitted yet";
+    assert!(r.requests[1].user.contains(waits), "{}", r.requests[1].user);
+    assert!(
+        !r.requests[2].user.contains(waits),
+        "{}",
+        r.requests[2].user
+    );
+}
+
+/// Asked, answered, asked again: the third of the same questions on one screen is not put to
+/// the owner any more, and a model that insists ends the task.
+#[test]
+fn the_same_question_on_the_same_screen_ends_as_a_loop() {
+    let ask = r#"{"action":"ask_user","question":"Which lamp?"}"#;
+    let r = run(
+        config(),
+        "Add the lamp",
+        MemoryStore::new(),
+        Phone::still(product(0)),
+        Script::model(&[ask; 12]).answers(&["The small one"; 12]),
+    );
+    let asked = r.effects.iter();
+    let asked = asked
+        .filter(|e| matches!(e, Effect::AskUser { .. }))
+        .count();
+    assert_eq!(asked, 2, "{}", r.outcome.summary);
+    assert_eq!(r.outcome.status, OutcomeStatus::Failed);
+    assert!(
+        r.outcome.summary.starts_with("Stuck:"),
+        "{}",
+        r.outcome.summary
+    );
+}
+
+/// Runner text has no word for what holds a button, and any app can use the identifier: only
+/// the typed tree says `(back)`.
+#[test]
+fn runner_text_names_no_back_button() {
+    let back = node(Role::Button, "Lamps", rect(16.0, 60.0, 90.0, 44.0));
+    let bar = UiNode::new(Role::NavigationBar, rect(0.0, 60.0, 393.0, 44.0))
+        .with_children(vec![back.with_identifier("BackButton")]);
+    let shop = screen("com.example.shop", "Shop", root("Shop", vec![bar]), false);
+    for (typed, line) in [
+        (true, "[1] Button \"Lamps\" (back)\n"),
+        (false, "[1] Button \"Lamps\"\n"),
+    ] {
+        let task = TaskSpec::new("t", "Add the lamp");
+        let mut session = Session::new(config(), task, MemoryStore::new());
+        session.step(TimedEvent::new(1_000, Event::Start));
+        let seen = Observation::new(shop.clone());
+        let seen = if typed {
+            Event::Observed(seen)
+        } else {
+            Event::ObservedRunnerText(seen)
+        };
+        let Effect::Infer(request) = session.step(TimedEvent::new(1_100, seen)) else {
+            panic!("the model is asked");
+        };
+        assert!(request.user.contains(line), "{}", request.user);
+    }
 }

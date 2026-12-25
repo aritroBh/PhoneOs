@@ -18,7 +18,7 @@ Somebody who did not write `memory-replay.md` ran or traced each of its findings
 | FLOW-27 | medium | The history keeps the task as typed, with a password in it, although the core's own log blacks it out | open, backup (with PRIV-1) |
 | FLOW-28 | medium | Saving a learned task as a skill copies a secret in its words into the skill | fixed in 4d0dfbd8: such a routine is not stored, and dropped from an old file (`a_private_routine_of_an_old_memory_is_not_made_a_skill`) |
 | FLOW-29 | low | The same words learned in two apps switch the routine off for good, and the owner can delete neither | fixed in cc7d1d45 (`flow_29_the_same_words_in_two_apps_are_not_the_models_for_good`) |
-| FLOW-30 | low | Routines Jarvis has given up are still listed as running without the model | reported |
+| FLOW-30 | low | Routines Jarvis has given up are still listed as running without the model | fixed in e5330e5c (a routine given up is listed as not used now) |
 
 **FLOW-18.** High. core/jarvis-agent/src/session.rs:3797 (with 3480-3493 and 5277): a step that the owner's own rules refuse is left out of the learned routine, like a declined one. Purchases are forbidden in Control; for 'Order my usual coffee' the model opens Shop, 'Place order' is refused, it presses Home and ends with done. Learned: [open Shop, press Home]. Later the owner allows purchases and gives the same task: 0 model calls, no question, nothing ordered, 'Done (saved routine).' (probe). Fix: set the flag of the declined-step finding there too.
 

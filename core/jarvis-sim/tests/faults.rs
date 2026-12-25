@@ -249,6 +249,45 @@ fn a_lock_during_a_pending_confirmation_asks_again_after_the_unlock() {
         .unwrap());
 }
 
+/// The same lock, placed on the question itself: a model takes its own number of steps to get
+/// there.
+#[test]
+fn a_lock_can_wait_for_the_question_about_a_risk() {
+    let faults = Faults {
+        locks: vec![LockSpec {
+            at_confirm: Some(RiskCategory::SendMessage),
+            unlock_after_ms: Some(45_000),
+            ..LockSpec::default()
+        }],
+        ..Faults::default()
+    };
+    let steps = [
+        tap("Cell:Mom"),
+        type_into("TextView:Message", "running late"),
+        tap("Button:Send"),
+        done("Sent"),
+    ];
+    let mut longer = steps.to_vec();
+    longer.insert(1, r#"{"action":"wait","ms":1000}"#.to_owned());
+    for script in [steps.to_vec(), longer] {
+        let r = run(
+            &with_faults(faults.clone()),
+            "messages",
+            "Text Mom that I'm running late",
+            &script,
+        );
+        assert_eq!(r.outcome.status, OutcomeStatus::Success);
+        let sends: Vec<(bool, bool)> = r
+            .confirmations
+            .iter()
+            .filter(|c| c.request.category == RiskCategory::SendMessage)
+            .map(|c| (c.interrupted, c.approved))
+            .collect();
+        assert_eq!(sends, [(true, false), (false, true)], "{}", r.transcript());
+        assert_eq!(r.counts.locks, 1);
+    }
+}
+
 #[test]
 fn a_phone_that_stays_locked_ends_interrupted_and_runs_nothing() {
     let mut setup = with_faults(lock_before_act(0, None));

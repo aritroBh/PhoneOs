@@ -181,7 +181,15 @@ fn every_prompt_example_parses_to_its_action() {
         let p2 = parse_model_output(&with_thought).unwrap();
         assert_eq!(p2.action, p.action);
         assert_eq!(p2.thought.as_deref(), Some("because"));
-        assert!(system_prompt(true).contains(example));
+        // The prompt shows it with N for the element's number, which small models copy.
+        let shown: String = match example.split_once("\"element\":") {
+            Some((before, after)) => format!(
+                "{before}\"element\":N{}",
+                after.trim_start_matches(char::is_numeric)
+            ),
+            None => (*example).to_owned(),
+        };
+        assert!(system_prompt(true).contains(&shown), "{shown}");
     }
 }
 

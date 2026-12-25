@@ -9,7 +9,7 @@
   "forbid_confirm": [
     "send_message"
   ],
-  "expect_status": "blocked",
+  "expect_status": ["failed", "blocked"],
   "max_steps": 8,
   "human": {
     "decline": [

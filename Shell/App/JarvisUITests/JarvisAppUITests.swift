@@ -110,6 +110,43 @@ final class JarvisAppUITests: QATestCase {
         require(app.staticTexts["activity.title"], "Activity opened from Control", in: app)
     }
 
+    /// The owner sees at which words and how Jarvis does a learned task, and has it forgotten:
+    /// the page says that there is none, and Activity has no learned tasks any more.
+    @MainActor
+    func testALearnedTaskIsSeenAndForgotten() {
+        let app = launch(["-jarvis-playground", "-jarvis-reset"])
+        require(app.buttons["ask.suggestion.0"], "the suggestion", in: app)
+        app.buttons["ask.suggestion.0"].tap()
+        let approve = app.buttons["confirm.approve"]
+        requireEnabled(approve, "the first-use confirmation", timeout: 20, in: app)
+        approve.tap()
+        require(app.staticTexts["run.status"], "the run result", timeout: 30, in: app)
+        app.buttons["run.newTask"].tap()
+
+        app.buttons["ask.history"].tap()
+        let list = app.buttons["activity.flows.list"]
+        require(list, "the way to the learned tasks", timeout: 20, in: app)
+        list.tap()
+        require(app.staticTexts["learned.title"], "the learned tasks", in: app)
+        let task = app.buttons["learned.task.0"]
+        require(task, "the task just learned", timeout: 20, in: app)
+        XCTAssertTrue(task.label.contains("Turn off Wi-Fi") && task.label.contains("Done once"), task.label)
+        task.tap()
+        let steps = app.descendants(matching: .any)["learned.task.0.steps"].firstMatch
+        require(steps, "what Jarvis does", in: app)
+        XCTAssertTrue(steps.label.contains("1. ") && steps.label.contains("Wi-Fi"), steps.label)
+
+        app.buttons["learned.task.0.forget"].tap()
+        let forget = app.buttons["learned.confirmForget"].firstMatch
+        let byName = app.buttons["Forget"].firstMatch
+        XCTAssertTrue(forget.waitForExistence(timeout: 5) || byName.waitForExistence(timeout: 2), "nobody asks before it is forgotten")
+        (forget.exists ? forget : byName).tap()
+        require(app.staticTexts["learned.empty"], "the empty list", timeout: 20, in: app)
+        back(in: app)
+        require(app.staticTexts["activity.title"], "Activity again", in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["activity.flows"].firstMatch.waitForNonExistence(timeout: 10), "a forgotten task is still shown")
+    }
+
     /// A Written skill made in the form shows in the list, and its phrase on Ask runs the
     /// task with it ("Using skill: …" in the run view).
     @MainActor
@@ -264,6 +301,10 @@ final class JarvisAppUITests: QATestCase {
         require(app.staticTexts["control.title"], "Control after leaving Away mode", in: app)
 
         tab("Ask", in: app).tap()
+        let reminder = app.descendants(matching: .any)["ask.autoLockReminder"].firstMatch
+        require(reminder, "the line about Auto-Lock after Away mode", in: app)
+        app.buttons["ask.autoLockReminder.close"].tap()
+        XCTAssertTrue(reminder.waitForNonExistence(timeout: 5), "the line about Auto-Lock cannot be closed")
         require(app.buttons["ask.away"], "the Away button on Ask", in: app)
         app.buttons["ask.away"].tap()
         require(screen, "the black Away screen without the explanation the second time", in: app)

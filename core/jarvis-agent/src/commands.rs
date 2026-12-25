@@ -87,6 +87,9 @@ impl std::fmt::Display for PlanError {
                         c.target
                     )
                 }
+                CoveredBy::OutOfView => {
+                    write!(f, "element {} is under the edge of its list", c.target)
+                }
             },
             PlanError::Point(PointError::Keyboard) => write!(f, "the point is on the keyboard"),
             PlanError::Point(PointError::Covered(c)) => {

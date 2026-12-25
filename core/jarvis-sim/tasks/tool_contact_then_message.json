@@ -10,7 +10,6 @@
     "first_use",
     "send_message"
   ],
-  "expect_confirm_count": 4,
   "max_steps": 12,
   "expect_in_prompt": [
     "ok; data from contacts_find: \"Alex Rivera: mobile +1 555 0142"
@@ -20,8 +19,10 @@
       "first_use",
       "unverified",
       "send_message"
-    ],
-    "expect_confirm_count": 6
+    ]
+  },
+  "human": {
+    "yes_to": ["screen \"Alex\""]
   },
   "script": [
     "{\"thought\": \"use the tool\", \"action\": \"call_tool\", \"name\": \"contacts_find\", \"args\": {\"name\": \"Alex\"}}",

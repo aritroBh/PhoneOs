@@ -10,7 +10,7 @@ struct AwayModeView: View {
         switch model.awayPhase {
         case .explaining:
             AwayExplanation()
-        case .on, .off:
+        case .on, .working, .off:
             AwayBlackScreen()
         }
     }
@@ -106,6 +106,34 @@ private struct AwayExplanation: View {
             .padding(.bottom, 12)
         }
         .screenBackground(underBars: false)
+    }
+}
+
+/// On Ask after Away mode was left, until it is closed: Auto-Lock set to Never for it stays so.
+struct AutoLockReminder: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        if model.remindsOfAutoLock {
+            HStack(alignment: .top, spacing: Theme.gapSmall) {
+                Label {
+                    Text(AwayModeCopy.autoLockReminder).font(Theme.meta)
+                } icon: {
+                    Image.decorative(.lock, size: Theme.iconStandard)
+                }
+                .foregroundStyle(Theme.textPrimary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("ask.autoLockReminder")
+                Button("Close") { model.remindsOfAutoLock = false }
+                    .font(Theme.meta.weight(.semibold))
+                    .foregroundStyle(Theme.textSoft)
+                    .frame(minWidth: Theme.minTarget, minHeight: Theme.minTarget)
+                    .accessibilityLabel("Close the note about Auto-Lock")
+                    .accessibilityIdentifier("ask.autoLockReminder.close")
+            }
+            .padding(Theme.gap)
+            .card(radius: Theme.radiusElement)
+        }
     }
 }
 
