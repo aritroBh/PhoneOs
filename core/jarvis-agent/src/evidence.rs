@@ -248,9 +248,15 @@ impl Evidence {
         self.opened(Some(Doubt::Unknown(doubt)), None, Before::of(on), 0);
     }
 
-    /// A step failed: `what` it was and how.
-    pub(crate) fn failed(&mut self, what: String) {
-        self.failed = Some(what);
+    /// A step failed: `what` it was and how, and how to recognise it.
+    ///
+    /// A second try of a step that was done on the screen in front, without any effect so far,
+    /// says nothing new: whether the first one worked is still what is not known, and a later
+    /// look may show that it did.
+    pub(crate) fn failed(&mut self, what: String, step: &Tried) {
+        if !self.may_show_late(step) {
+            self.failed = Some(what);
+        }
     }
 
     /// A step was sent and what became of it is not known (`why`): `what` it was, the screen
@@ -515,11 +521,20 @@ mod tests {
         }
     }
 
+    /// A step that is none of the others.
+    fn other() -> Tried {
+        Tried {
+            key: Some("type#9".into()),
+            risk: RiskCategory::None,
+            app: "a.b".into(),
+        }
+    }
+
     #[test]
     fn a_step_that_changes_nothing_shows_nothing() {
         let mut e = Evidence::default();
         e.declined("Buy".into(), Weight::Did);
-        e.failed("tap -> failed".into());
+        e.failed("tap -> failed".into(), &other());
         for weight in [Weight::Nothing, Weight::Moved, Weight::Reached] {
             // Moving about shows that the phone answers, not that something was done.
             e.worked(weight);
@@ -533,7 +548,7 @@ mod tests {
         assert_eq!(e.doubt(), Some(Doubt::Declined("Mail".into())));
         e.worked(Weight::Reached);
         assert_eq!(e.doubt(), None);
-        e.failed("tap -> failed".into());
+        e.failed("tap -> failed".into(), &other());
         e.worked(Weight::Moved);
         assert_eq!(e.doubt(), None);
     }
@@ -543,7 +558,7 @@ mod tests {
     fn an_older_failure_does_not_outlive_a_step_that_worked_after_all() {
         let mut e = Evidence::default();
         let before = Arc::new(page("a.b", "Send"));
-        e.failed("type -> failed".into());
+        e.failed("type -> failed".into(), &other());
         e.unknown(
             "tap Send",
             Silence::Runner,
@@ -555,9 +570,22 @@ mod tests {
         assert_eq!(e.doubt(), None);
         // One that fails after it still counts.
         e.unknown("tap Send", Silence::Runner, Before::of(before), send("a.b"));
-        e.failed("tap -> failed".into());
+        e.failed("tap -> failed".into(), &other());
         e.seen(&page("a.b", "Sent"));
         assert_eq!(e.doubt(), Some(Doubt::Failed("tap -> failed".into())));
+    }
+
+    /// The second try of a step whose effect may still come was refused, and then the effect of
+    /// the first one shows.
+    #[test]
+    fn a_second_try_that_did_nothing_is_no_failure_of_its_own() {
+        let mut e = Evidence::default();
+        let before = Before::of(Arc::new(page("a.b", "Send")));
+        e.unknown("tap Send", Silence::Runner, before, send("a.b"));
+        e.failed("tap Send -> failed".into(), &send("a.b"));
+        assert!(matches!(e.doubt(), Some(Doubt::Unknown(_))));
+        e.seen(&page("a.b", "Sent"));
+        assert_eq!(e.doubt(), None);
     }
 
     #[test]

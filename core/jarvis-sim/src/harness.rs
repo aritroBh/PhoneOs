@@ -3,8 +3,8 @@
 use jarvis_agent::Session;
 use jarvis_memory::MemoryStore;
 use jarvis_proto::{
-    AppRule, CatalogApp, ModelProfile, Policy, PolicyMode, RiskCategory, SessionConfig, TaskSpec,
-    TrustLevel,
+    AppRule, CatalogApp, ModelProfile, Policy, PolicyMode, RiskCategory, SessionConfig,
+    SkillContext, TaskSpec, TrustLevel,
 };
 use serde::{Deserialize, Serialize};
 
@@ -88,6 +88,8 @@ pub struct RunSetup {
     pub tools: Vec<String>,
     /// Categories refused outright, added to the policy's own.
     pub deny_categories: Vec<RiskCategory>,
+    /// The skill the tasks run under.
+    pub skill: Option<SkillContext>,
 }
 
 impl Default for RunSetup {
@@ -114,6 +116,7 @@ impl Default for RunSetup {
             faults: Faults::default(),
             tools: Vec::new(),
             deny_categories: Vec::new(),
+            skill: None,
         }
     }
 }
@@ -161,7 +164,7 @@ impl RunSetup {
             known_apps: phone.known_apps(),
             agent_bundle_ids: Vec::new(),
             drive_own_app: false,
-            skill: None,
+            skill: self.skill.clone(),
             catalog: self.catalog.clone(),
         }
     }

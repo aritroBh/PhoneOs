@@ -162,6 +162,57 @@ struct SkillLibraryTests {
         }
     }
 
+    @Test("a library that never held anything gets Jarvis's own skills, once: what the owner removed stays away")
+    func builtIn() throws {
+        let dir = tempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("skills.json")
+        // The next launch: the file is read again, and Jarvis's skills are offered to it again.
+        func launch(_ files: any FileLayer = DiskFiles()) -> SkillLibrary {
+            let library = SkillLibrary(fileURL: url, files: files, now: { Date(timeIntervalSince1970: 5) })
+            library.addBuiltInIfNew()
+            return library
+        }
+        // No room on the disk: nothing is shown that is not saved, and it is tried again.
+        #expect(launch(FaultyFiles { _, _ in .full }).skills.isEmpty)
+
+        let all = try builtInSkills().map(\.id).sorted()
+        let first = launch()
+        #expect(first.skills.map(\.id) == all && all.contains("jarvis--dark-mode"))
+        #expect(first.skills.allSatisfy { $0.kind == .builtIn && $0.enabled && $0.createdMs == 5_000 })
+        guard case .run(let found, let context) = try first.route("Turn on Dark Mode") else {
+            Issue.record("its phrase does not run it")
+            return
+        }
+        #expect(found.id == "jarvis--dark-mode" && context.confineToApps && context.apps == ["com.apple.Preferences"])
+        #expect(context.notOwnersWords, "Jarvis's words would count as the owner's")
+        // The owner's own with the same name and phrase has another id, and goes first.
+        let own = try first.save(SkillDraft(name: found.skill.name, triggers: found.skill.triggers))
+        guard case .run(let chosen, _) = try first.route("Turn on Dark Mode") else {
+            Issue.record("the owner is asked which one is meant")
+            return
+        }
+        #expect(chosen.id == own.id && own.id != found.id)
+        // A value it needs is asked for.
+        guard case .askArguments(let timer) = try first.route("Set a timer") else {
+            Issue.record("nobody asks how long")
+            return
+        }
+        #expect(timer.missingParams.map(\.name) == ["minutes"])
+
+        for id in [own.id, found.id] { try first.remove(id: id) }
+        #expect(launch().skills.map(\.id) == all.filter { $0 != found.id })
+        for id in all { _ = try first.remove(id: id) }
+        #expect(launch().skills.isEmpty)
+
+        // The owner's own skills, or a file that could not be read, are no new library either.
+        try first.save(SkillDraft(name: "Lights out", triggers: ["lights out"]))
+        #expect(launch().skills.map(\.id) == ["lights-out"])
+        try Data("not json at all".utf8).write(to: url)
+        #expect(launch().skills.isEmpty)
+        #expect(launch().skills.isEmpty, "with the damaged file set aside, the library passed for a new one")
+    }
+
     @Test("slots are read from triggers as typed")
     func slots() {
         #expect(SkillDraft.slots(in: "text {contact} {message}") == ["contact", "message"])
