@@ -50,24 +50,25 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `privacy.md` | 8 | 0 | 4 | 0 | 4 | 0 |
 | `product-gaps.md` | 23 | 3 | 6 | 0 | 17 | 3 |
 | `real-iphone.md` | 20 | 7 | 9 | 0 | 11 | 4 |
-| `real-tasks.md` | 10 | 3 | 0 | 0 | 10 | 3 |
+| `real-tasks.md` | 10 | 3 | 1 | 0 | 9 | 3 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
 | `restart.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `runner.md` | 12 | 2 | 9 | 1 | 2 | 0 |
 | `session.md` | 29 | 8 | 27 | 0 | 2 | 0 |
 | `skills-workflows.md` | 24 | 4 | 24 | 0 | 0 | 0 |
+| `small-model.md` | 11 | 3 | 0 | 0 | 11 | 3 |
 | `time-limits.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `together.md` | 18 | 0 | 6 | 0 | 12 | 0 |
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 479 | 59 | 415 | 2 | 62 | 10 |
+| **all** | 490 | 62 | 416 | 2 | 72 | 13 |
 
 ### High findings still open
 
 | Id | What | State |
 |---|---|---|
-| GAP-1 | The result never reaches the owner: no notification, no spoken answer, nothing brings Jarvis back | open, workflows: (c) the result in a Notify step; (a) the notification is in `9c8016f`; (b) Jarvis back in front: fixed (`AfterRunRuleTests`, `ComeBackTests`), not seen on a phone yet |
+| GAP-1 | The result never reaches the owner: no notification, no spoken answer, nothing brings Jarvis back | (c) the result in a Notify step: fixed in 0c7224f6 (`WorkflowResultTests`, `a_notification_says_what_came_out`); (a) the notification is in `9c8016f`; (b) Jarvis back in front: fixed (`AfterRunRuleTests`, `ComeBackTests`), not seen on a phone yet |
 | GAP-2 | A run that begins in another app stops with a needless question, or ends at once when that app is on "Never" | small half fixed in 21c99dea (`UnaskedRunTests`): schedules, automations, paired devices and all steps of a workflow begin on Jarvis's own page; open, core (medium half): spoken tasks |
 | GAP-4 | A workflow or a paired device takes the phone out of the owner's hand without a word | open, background: some seconds before it begins, with Stop. The run already asks for them before its first look, after an unlock and after a long wait (`TaskCenter.tellFirst`, 21c99dea), but nothing answers yet; it begins on Jarvis's own page (GAP-2), and a notification at the start is in `f355dc0a` |
 | IPH-3 | One read of the screen can hang for minutes and blocks the runner: read through the direct request, which keeps its time limit | built, its simulator test has not run yet: the direct request with a limit of 5 s (`DirectTree`), after 20 s without a tree the Home Screen, then Settings, then the owner (`HungApp`); before that one call at a time, "busy" with since when, and nothing lands after it was reported as not made (`RunnerCalls`) |
@@ -77,6 +78,9 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | REAL-1 | In Contacts the rows vanish from what the model sees as soon as their photos have loaded: "Tove Lindqvist" is then a text and a photo button, no row to open | reported |
 | REAL-2 | On a contact card "Back" and "Edit" count as covered by the poster behind them and every tap on them is refused: Jarvis cannot change or leave a contact | reported |
 | REAL-3 | `clear` never works in Safari's address field: the edit menu that the tap opens or closes makes the field look like another one, and the run gives up after four tries | reported |
+| SMA-1 | The grammar offers the same element numbers to every action: `type` can name a button, `tap` a greyed-out control, `clear` an empty field | open |
+| SMA-2 | A step that changed nothing stays on offer, is chosen again and ends the run as "Stuck" | open |
+| SMA-3 | What the pressed control did is lost when much else changed: "ok; screen changed: 0 new, 7 gone" after Wi-Fi went off, so it is switched on again | open |
 <!-- findings: end -->
 
 ## Installing on the phone
