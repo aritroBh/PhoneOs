@@ -285,7 +285,9 @@ public struct LiveRun: Sendable, Equatable {
         e.label.isEmpty ? "the \(OwnerText.control(e.role).lowercased())" : "\u{201C}\(e.label)\u{201D}"
     }
 
-    /// A short, value-free description of an action (typed text is never shown).
+    /// A short, value-free description of an action: typed text is a length, and of a link only
+    /// the site is said (the rest can hold a name or a code). These words are also kept
+    /// (`RunLog`).
     func describe(_ action: Action, source: Source) -> String {
         // A learned step names its control by position only, which says nothing to the owner.
         func target(_ index: UInt32?) -> String {
@@ -296,14 +298,15 @@ public struct LiveRun: Sendable, Equatable {
         switch action {
         case .tap(let e): return "Tap \(target(e))"
         case .longPress(let e, _): return "Press and hold \(target(e))"
-        case .type(let e, _, let submit): return "Type into \(target(e))" + (submit ? " and submit" : "")
+        case .type(let e, let text, let submit):
+            return "Type \(RunLog.length(of: text)) into \(target(e))" + (submit ? " and submit" : "")
         case .clear(let e): return "Clear \(target(e))"
         case .scroll(let d, _): return "Scroll \(Self.name(d))"
         case .swipe(let d, _): return "Swipe \(Self.name(d))"
         case .tapPoint: return "Tap a spot on the screen"
         case .pressHome: return "Go home"
-        case .openApp(let app): return "Open \(app)"
-        case .openUrl(let url): return "Open \(url)"
+        case .openApp(let app): return "Open \(KnownApps.name(of: app) ?? app)"
+        case .openUrl(let url): return "Open \(URL(string: url)?.host() ?? "a link")"
         case .wait: return "Wait a moment"
         case .callTool(let name, _): return Self.toolTitle(name)
         case .askUser: return "Ask you"

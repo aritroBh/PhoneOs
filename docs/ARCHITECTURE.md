@@ -1041,11 +1041,13 @@ The checks, the rules and all words are in `Shell/Sources/JarvisKit/Readiness` (
 | Check | Required for | What it reads |
 |---|---|---|
 | Runner | a task | whether the runner answers with the shared key, and whether its version fits |
-| Room for the model | a task | free storage against what the download still needs (the library's own rule), and the memory iOS allows Jarvis |
+| Room for the model | a task | free storage against what the download still needs (the library's own rule), and the memory iOS allows Jarvis; its line names that limit, because a renewal can lower it |
 | Model | a task | the chosen model: a file on this phone, Apple's model, or whether a connected server answers |
 | Installation | helps a task | the end date in the app's provisioning profile |
 | Notifications | helps a task | the permission |
 | Working in the background | helps a task | whether this build has the audio background mode |
+| Incoming calls | helps a task | what the owner said on its page: no app can read whether calls show as a banner |
+| Backup | helps a task | when the owner made one last |
 | Microphone and speech | voice | both permissions, and whether speech is recognised on the phone |
 | Connections | the tools behind it | iOS's permission for each group the owner switched on; one line for all of them, and a tool that is called says itself what it lacks |
 | Local network | Remote control | what the listener met, and what a model on the owner's network answers (iOS tells no app whether it may use the network) |
@@ -1068,7 +1070,7 @@ The checks, the rules and all words are in `Shell/Sources/JarvisKit/Readiness` (
 
 **The first task** (`TryIt`): open Settings, General, About, and say which version of iOS it is. It changes nothing, one question comes first (may Jarvis work in Settings), and the answer can be judged: it must contain this phone's own version, whatever the model says about itself. The result page never repeats the model's words.
 
-**The end of the installation** (`Installation`). An app signed with a free Apple ID stops after seven days. The date is read from `embedded.mobileprovision`. From two days before it stands on Ask with what to do, and two notifications are planned whenever Jarvis comes to the front: two days before and on the last day at 10:00, or the evening before when it ends in the morning. A renewal plans them anew. They need the permission for notifications and never ask for it.
+**The end of the installation** (`Installation`). An app signed with a free Apple ID stops after seven days. The date is read from `embedded.mobileprovision`. From three days before (of the seven the fourth) it stands on Ask with what to do, and two notifications are planned whenever Jarvis comes to the front: three and two days before, at 10:00. None waits for the last day, when it can be too late: Apple's sign-in, which a renewal needs, was out of order for days at a time. A renewal plans them anew. They need the permission for notifications and never ask for it.
 
 **What the pages say** (`SetupGuide`, `FirstRunCopy`). The steps are those of `docs/INSTALL.md`, one action per line, and a page begins with what helps in the state that led to it: before the very first start of the runner, what keeps one from starting is cleared away (Enable UI Automation on, iPhone Mirroring closed); a runner that is still open is closed first, because opening an app that runs only shows it; and before a renewal there is the button to the Backup page, because nothing can be taken out of a Jarvis that no longer opens. No line asks for a passcode or a password; where iOS asks for the passcode the line says that it is iOS. Developer Mode and Enable UI Automation, which lower the phone's protection, are explained with what they mean and how to switch them off. `SetupTextsTests` holds all of this, and that every command of a page stands in `docs/INSTALL.md`.
 
@@ -1109,7 +1111,7 @@ The format, the encryption, every check and the merge are the crate `jarvis-back
 | Addresses of a model or a runner, the chosen model, the runner's kind | They belong to one phone and one network. At another place another computer has the address, and everything on the screen would go there. |
 | Which connections (Calendar, Contacts, …) are on | iOS asks for each when it is switched on, on this phone. |
 | Away mode's acknowledgement, the place in the first run | Answers and states of one phone. |
-| The profile, the core's own task log, when schedules ran last, the remote control log, runs that were going on, statistics, the alarms Jarvis set | Private, of no use on another phone, or (alarms) held by iOS on the phone they were set on. |
+| The profile, the core's own task log, when schedules ran last, the remote control log, runs that were going on, statistics, the alarms Jarvis set, the steps of past tasks | Private, of no use on another phone, or (alarms) held by iOS on the phone they were set on. |
 | The model file, pictures | Too large and to be had again; never stored. |
 | A skill, workflow or routine that holds what looks like a password, a code, a card number or a key | It is named on the screen, and in the file neither it nor its name. |
 

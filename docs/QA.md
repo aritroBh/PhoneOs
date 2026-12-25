@@ -46,6 +46,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `native-tools.md` | 22 | 2 | 22 | 0 | 0 | 0 |
 | `observe.md` | 22 | 3 | 18 | 0 | 4 | 0 |
 | `phone-model.md` | 7 | 0 | 7 | 0 | 0 | 0 |
+| `pictures.md` | 32 | 3 | 32 | 0 | 0 | 0 |
 | `privacy.md` | 8 | 0 | 2 | 0 | 6 | 0 |
 | `product-gaps.md` | 23 | 3 | 4 | 0 | 19 | 3 |
 | `real-iphone.md` | 20 | 7 | 8 | 0 | 12 | 4 |
@@ -55,10 +56,11 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `session.md` | 29 | 8 | 26 | 0 | 3 | 0 |
 | `skills-workflows.md` | 24 | 4 | 21 | 0 | 3 | 1 |
 | `time-limits.md` | 12 | 0 | 8 | 0 | 4 | 0 |
+| `together.md` | 18 | 0 | 0 | 0 | 18 | 0 |
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 419 | 53 | 348 | 2 | 69 | 12 |
+| **all** | 469 | 56 | 380 | 2 | 87 | 12 |
 
 ### High findings still open
 
@@ -163,7 +165,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 |---|---|---|
 | S1 | Pass 42 on the fixes of pass 41 | open |
 | S2 | Risk words in the languages the owner may meet: German, French, Spanish, Italian, Portuguese, Dutch, and more | pass: risk words of 26 other languages (`b31d423b`; `core` run 51688085775 on `4ba1df5`) |
-| S3 | The new surfaces attacked together: tools, links into the app, the model file, the runner that serves by itself | running: installer and runner attacked (I9) and twelve areas reviewed; tools, links and the model file not yet shown as attacked together |
+| S3 | The new surfaces attacked together: tools, links into the app, files, paired devices, the runner that serves by itself, a person next to the phone, the order of events | done on `1502b094`: 137 attacks stopped, 18 findings (none high, 10 medium, 8 low) in `docs/reviews/2026-12-24/together.md`; the fixes are being built |
 | S4 | The independent flow checker with the new actions in its alphabet | open |
 | S5 | Number of questions in the scripted tasks before and after every change | pass: tests pin every question of the scripted tasks, so a change shows (`core` green on `17b0ed9`) |
 

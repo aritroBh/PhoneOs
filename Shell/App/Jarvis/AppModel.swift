@@ -1003,6 +1003,17 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// What Jarvis did in the run that ended, for the task's page in Activity.
+    private func keepLog(of task: String) {
+        let lines = run.log(appName: name(ofApp:))
+        Task.detached(priority: .utility) { [coordinator] in coordinator.keepLog(lines, of: task) }
+    }
+
+    /// What Jarvis did in a past task; `nil` when it is not kept (any more).
+    func log(of record: TaskRecord) async -> [RunLog.Line]? {
+        await Task.detached(priority: .userInitiated) { [coordinator] in coordinator.log(of: record.id) }.value
+    }
+
     // MARK: - Approval preview
 
     /// The approval sheet's screenshot (one, memory only, held only while asked).
@@ -1064,6 +1075,7 @@ final class AppModel: ObservableObject {
             showRun(runEvent)
         case .sessionFinished(let session, let outcome):
             if case .notStarted(let why) = outcome { standingProblem = StandingProblem(why) }
+            if case .finished(let task, _) = outcome { keepLog(of: task.id) }
             if let end = outcome.endOfNoRun { showRun(end) }
             let ran: String? = if case .finished = outcome { session.skill?.id } else { nil }
             Task {

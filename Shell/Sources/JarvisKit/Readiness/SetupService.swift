@@ -120,6 +120,18 @@ public final class SetupService {
         change { $0.leavesNotificationsOff = true }
     }
 
+    /// The button under the page about incoming calls.
+    public func callsAreBanners() async {
+        change { $0.callsAreBanners = true }
+        await list.look(at: [.calls])
+    }
+
+    /// The owner made a backup.
+    public func backupMade(at date: Date = Date()) async {
+        change { $0.lastBackup = Int64(date.timeIntervalSince1970) }
+        await list.look(at: [.backup])
+    }
+
     // MARK: - Looking
 
     /// How often states are read while a screen shows them: soon after the owner has started the

@@ -261,9 +261,7 @@ private struct ShortcutEditorView: View {
     @State private var draft: ListedShortcut
     /// What the form opened with: as long as nothing was changed, a swipe closes it.
     @State private var initial: ListedShortcut
-    @State private var refusal: ListedShortcut.Problem?
-    /// What Save refused: the message goes with the first change.
-    @State private var refused: ListedShortcut?
+    @State private var problem: ListedShortcut.Problem?
     /// How often Save was refused: each time the form shows where.
     @State private var refusals = 0
     @State private var testText = ""
@@ -275,8 +273,6 @@ private struct ShortcutEditorView: View {
         _draft = State(initialValue: initial)
         _initial = State(initialValue: initial)
     }
-
-    private var problem: ListedShortcut.Problem? { draft == refused ? refusal : nil }
 
     private var isListed: Bool { model.settings.connections.shortcuts.contains { $0.id == draft.id } }
 
@@ -408,8 +404,7 @@ private struct ShortcutEditorView: View {
     }
 
     private func save() {
-        refusal = model.saveShortcut(draft)
-        refused = draft
-        if refusal == nil { dismiss() } else { refusals += 1 }
+        problem = model.saveShortcut(draft)
+        if problem == nil { dismiss() } else { refusals += 1 }
     }
 }

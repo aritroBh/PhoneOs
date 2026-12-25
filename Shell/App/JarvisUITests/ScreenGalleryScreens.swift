@@ -89,6 +89,8 @@ enum GalleryScreens {
         .start("apps", pages: true, .tab("Apps"), .wait("apps.title")),
         .start("apps-details", .tab("Apps"), .tap("apps.row.com.apple.MobileSMS"), .wait("apps.trust.com.apple.MobileSMS")),
         .then("apps-denied", .tap("apps.row.com.apple.Passbook"), .wait("apps.waysDetail.com.apple.Passbook")),
+        .start("apps-search", .tab("Apps"), .type("mail", into: "apps.search"), .show("apps.searchResult.com.google.Gmail")),
+        .then("apps-search-nothing", .type("xyz", into: "apps.search"), .show("apps.searchNothing")),
         .start("apps-endpoints", .tab("Apps"), .tap("apps.endpointsToggle"), .wait("apps.runnerURL")),
     ]
 
@@ -175,7 +177,8 @@ enum GalleryScreens {
     static let activityAndAway: [GalleryScreen] = [
         .start("activity-none", .tap("ask.history"), .wait("activity.empty")),
         .start("activity", with: [examples], pages: true, .tap("ask.history"), .wait("activity.title")),
-        .then("activity-answer", .tap("activity.row.example-7"), .wait("activity.record.answer")),
+        .then("activity-answer", .tap("activity.row.example-7"), .wait("activity.record.line.0")),
+        .then("activity-steps", pages: true, .back, .tap("activity.row.example-3"), .wait("activity.record.line.0")),
         .start("activity-learned", .tap("ask.suggestion.0"), .tap("confirm.approve"), .wait("run.status"), .tap("run.newTask"), .tap("ask.history"), .wait("activity.flows")),
         .then("activity-save-as-skill", .tapFirst("activity.promote."), .waitName("Save as a skill")),
         .start("away-explained", pages: true, .tap("ask.away"), .wait("away.explain.title")),
@@ -207,7 +210,8 @@ enum GalleryScreens {
         .start("setup-runner", with: setup("states-1"), pages: true, .tab("Control"), .tap("control.setup"), .tap("setup.fix.runner"), .wait("setup.guide.title")),
         .then("setup-room", pages: true, .tap("setup.page.done"), .gone("setup.guide.title"), .tap("setup.fix.room"), .wait("setup.guide.title")),
         .then("setup-model", .tap("setup.page.done"), .gone("setup.guide.title"), .tap("setup.fix.model"), .wait("model.title")),
-        .then("setup-away", pages: true, .tap("setup.page.done"), .gone("model.title"), .tap("setup.fix.away"), .wait("setup.away.title")),
+        .then("setup-calls", .tap("setup.page.done"), .gone("model.title"), .tap("setup.fix.calls"), .wait("setup.guide.title")),
+        .then("setup-away", pages: true, .tap("setup.page.done"), .gone("setup.guide.title"), .tap("setup.fix.away"), .wait("setup.away.title")),
         .start("setup-runner-again", with: setup("states-3"), pages: true, .tab("Control"), .tap("control.setup"), .tap("setup.fix.runner"), .wait("setup.guide.title")),
     ]
 
