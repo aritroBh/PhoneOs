@@ -35,6 +35,17 @@ public enum TaskOrigin: Sendable, Equatable {
     public var isRemote: Bool { remoteTaskId != nil }
     public var isVoice: Bool { self == .voice }
 
+    /// Whether such a task runs on the owner's own words (the core's
+    /// `TaskOrigin::is_owner_words`): typed or confirmed by touch here, or written by them as a
+    /// workflow's step. Nobody can tell from a voice, or from a paired device, that it is the
+    /// owner. A full match, so that a new origin has to choose.
+    public var isOwnersWords: Bool {
+        switch self {
+        case .owner, .workflow: true
+        case .remote, .voice: false
+        }
+    }
+
     public var workflow: WorkflowRunTag? {
         if case .workflow(let tag) = self { return tag }
         return nil

@@ -19,7 +19,7 @@ Type it on **Ask**, or tap the microphone, speak, check the words, tap **Start**
 
 It works better when you name the app and the person, put exact words in quotation marks, and ask for one thing. For several things in a row make a workflow.
 
-Other ways in: Siri ("Ask Jarvis"), the Action Button, a Lock Screen widget, a button in Control Centre, the Shortcuts app, another device you paired. "Hey Jarvis" is off until you switch it on (Control > Voice). It then listens while Jarvis is open; a second switch, "Listen while I use other apps", costs battery, shows the orange dot all the time and ends when the phone locks. Others can say it too, so a task started that way asks before it types anything.
+Other ways in: Siri ("Ask Jarvis"), the Action Button, a Lock Screen widget, a button in Control Centre, the Shortcuts app, another device you paired. "Hey Jarvis" is off until you switch it on (Control > Voice). It then listens while Jarvis is open; a second switch, "Listen while I use other apps", costs battery, shows the orange dot all the time and ends when the phone locks. Others can say it too, and nobody can tell from a voice whose it is: a task started that way asks before it types anything, before every Shortcut, and also where you have switched a question off.
 
 ## While it works
 
@@ -61,7 +61,7 @@ Control > **Connections**: Calendar, Reminders, Contacts, alarms, and Shortcuts 
 
 ## From another device
 
-Control > **Remote control**, same Wi-Fi, while Jarvis is open on this iPhone. Pair with a code, compare the six digits on both. You decide per device whether it may start tasks, read what Jarvis writes, or watch a drawing of the screen; never pictures, passwords or the lock screen. Paying, buying, deleting, sign-ins and account changes are always approved on this iPhone.
+Control > **Remote control**, same Wi-Fi, while Jarvis is open on this iPhone. Pair with a code, compare the six digits on both. You decide per device whether it may start tasks, read what Jarvis writes, or watch a drawing of the screen; never pictures, passwords or the lock screen. Paying, buying, deleting, sign-ins and account changes are always approved on this iPhone. A task from another device asks before every Shortcut, and also where you have switched a question off.
 
 ## What is kept
 
