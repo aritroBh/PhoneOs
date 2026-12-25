@@ -39,19 +39,22 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `entrances.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `ffi-scripts.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `first-hour.md` | 12 | 0 | 12 | 0 | 0 | 0 |
+| `flow-checker.md` | 3 | 0 | 2 | 0 | 1 | 0 |
 | `install.md` | 21 | 0 | 21 | 0 | 0 | 0 |
 | `ios27-tests.md` | 15 | 1 | 14 | 1 | 0 | 0 |
-| `memory-replay.md` | 30 | 12 | 29 | 0 | 1 | 0 |
+| `memory-replay.md` | 30 | 12 | 30 | 0 | 0 | 0 |
 | `model-io.md` | 17 | 2 | 17 | 0 | 0 | 0 |
 | `native-tools.md` | 22 | 2 | 22 | 0 | 0 | 0 |
 | `observe.md` | 22 | 3 | 20 | 0 | 2 | 0 |
+| `pass42-controls.md` | 15 | 3 | 0 | 0 | 15 | 3 |
+| `pass42-question.md` | 16 | 6 | 0 | 0 | 16 | 6 |
 | `pass42-unasked.md` | 6 | 0 | 0 | 0 | 6 | 0 |
 | `phone-model.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `pictures.md` | 32 | 3 | 32 | 0 | 0 | 0 |
-| `privacy.md` | 8 | 0 | 4 | 0 | 4 | 0 |
-| `product-gaps.md` | 23 | 3 | 6 | 0 | 17 | 3 |
+| `privacy.md` | 8 | 0 | 5 | 0 | 3 | 0 |
+| `product-gaps.md` | 23 | 3 | 7 | 0 | 16 | 2 |
 | `real-iphone.md` | 20 | 7 | 9 | 0 | 11 | 4 |
-| `real-tasks.md` | 10 | 3 | 2 | 0 | 8 | 2 |
+| `real-tasks.md` | 10 | 3 | 4 | 0 | 6 | 2 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
 | `restart.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `runner.md` | 12 | 2 | 9 | 1 | 2 | 0 |
@@ -59,11 +62,11 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `skills-workflows.md` | 24 | 4 | 24 | 0 | 0 | 0 |
 | `small-model.md` | 11 | 3 | 0 | 0 | 11 | 3 |
 | `time-limits.md` | 12 | 0 | 12 | 0 | 0 | 0 |
-| `together.md` | 18 | 0 | 7 | 0 | 11 | 0 |
+| `together.md` | 18 | 0 | 8 | 0 | 10 | 0 |
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 496 | 62 | 418 | 2 | 76 | 12 |
+| **all** | 530 | 71 | 426 | 2 | 102 | 20 |
 
 ### High findings still open
 
@@ -71,11 +74,19 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 |---|---|---|
 | GAP-1 | The result never reaches the owner: no notification, no spoken answer, nothing brings Jarvis back | (c) the result in a Notify step: fixed in 0c7224f6 (`WorkflowResultTests`, `a_notification_says_what_came_out`); (a) the notification is in `9c8016f`; (b) Jarvis back in front: fixed (`AfterRunRuleTests`, `ComeBackTests`), not seen on a phone yet |
 | GAP-2 | A run that begins in another app stops with a needless question, or ends at once when that app is on "Never" | small half fixed in 21c99dea (`UnaskedRunTests`): schedules, automations, paired devices and all steps of a workflow begin on Jarvis's own page; open, core (medium half): spoken tasks |
-| GAP-4 | A workflow or a paired device takes the phone out of the owner's hand without a word | open, background: some seconds before it begins, with Stop. The run already asks for them before its first look, after an unlock and after a long wait (`TaskCenter.tellFirst`, 21c99dea), but nothing answers yet; it begins on Jarvis's own page (GAP-2), and a notification at the start is in `f355dc0a` |
 | IPH-3 | One read of the screen can hang for minutes and blocks the runner: read through the direct request, which keeps its time limit | built, its simulator test has not run yet: the direct request with a limit of 5 s (`DirectTree`), after 20 s without a tree the Home Screen, then Settings, then the owner (`HungApp`); before that one call at a time, "busy" with since when, and nothing lands after it was reported as not made (`RunnerCalls`) |
 | IPH-4 | XCTest answers alerts by itself: one that appears between the check and the touch is answered without the owner | built, its simulator test has not run yet: the switch is set on every application object of the runner (`XCTestHabits`) |
 | IPH-5 | Waiting for "idle" can cost 26 seconds per tap, and a tap that was given up still lands | built, its simulator test has not run yet: no idle wait in the runner's own calls, an own check for a still screen before the next look (`StillScreen`) |
 | IPH-7 | Deeply nested pages cannot be read at all: read to depth 56, then on from where it was cut | built, its simulator test has not run yet (`BoundedReader`) |
+| P42A-1 | An amount with a space between its thousands is shown by its last group: a transfer of `12 345,67 EUR` is asked about as `345,67 EUR` | reported |
+| P42A-2 | Amounts the gate itself reads as money are missing from the question (`R$ 5.000,00`, `5 000 zł`, `CHF 12’345.67`, `Day pass: $25.00`); beside any other amount, and in every purchase, without a word | reported |
+| P42A-3 | A question about an alert shows its title and never its message ("Are you sure?", not "Your account will be deleted"), and calls an app's own alert "a system alert" that "may grant a permission" | reported |
+| P42A-4 | The value of the control that is pressed is left out without a word: `Tap "Pay"`, when the button says "$5,000.00 to Mallory" | reported |
+| P42A-5 | Characters that are never drawn are typed and sent; the question shows the text without them and does not say so | reported |
+| P42A-6 | Of the lines above a control the two farthest are shown, the nearest are dropped without a count, and nothing says why the question is asked as Delete | reported |
+| P42B-1 | A list row that lies over a control does not count as covering it: the tap for "Back" goes to the row "Delete all" | reported |
+| P42B-2 | The words drawn on a button that has a name of its own are read by nobody: "Continue" that shows "Delete account" is pressed unasked | reported |
+| P42B-3 | A narrow space inside a word reaches the gate as a wide one, so the fix of pass 37 for "De lete" with a hair space never applies to a real screen | reported |
 | REAL-1 | In Contacts the rows vanish from what the model sees as soon as their photos have loaded: "Tove Lindqvist" is then a text and a photo button, no row to open | reported |
 | REAL-2 | On a contact card "Back" and "Edit" count as covered by the poster behind them and every tap on them is refused: Jarvis cannot change or leave a contact | reported |
 | SMA-1 | The grammar offers the same element numbers to every action: `type` can name a button, `tap` a greyed-out control, `clear` an empty field | open |
