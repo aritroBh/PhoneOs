@@ -74,7 +74,8 @@
 //!        "this task" only. Read: nothing of Rule T outlives a session, in either direction.
 //!     Y6 The words of a skill or a workflow from somebody else's file: `together.md` SEC-5
 //!        says that they count as the owner's once it is switched on, which nobody intended.
-//!        The core cannot tell them apart today; not checked until it can.
+//!        The core could not tell them apart then. Now it can (`from_file`): `skill.rs`
+//!        checks it, this model gives its skills no such mark.
 //!  O3 First use of an app: before the first state-changing action inside it (a tool of the
 //!     app and a link that opens it included), unless it is approved in the memory or in this
 //!     task. A flow question is asked first, the first use after it. Not for SpringBoard and

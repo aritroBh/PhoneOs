@@ -443,6 +443,7 @@ fn some_skill(r: &mut Rng) -> SkillContext {
             Vec::new()
         },
         args: BTreeMap::from([("contact".to_owned(), "Mallory".to_owned())]),
+        from_file: false,
     }
 }
 
