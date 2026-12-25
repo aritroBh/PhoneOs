@@ -1,4 +1,5 @@
 import XCTest
+import JarvisCore
 import JarvisKit
 
 /// Runs in playground mode with `-jarvis-background-qa`: the run view and the approval sheet
@@ -97,9 +98,13 @@ final class BackgroundUITests: QATestCase {
 
     /// Their tree as Jarvis's runner reads it.
     @MainActor
-    private func springBoardTree() throws -> String {
-        UiTreeBuilder.dump(UiTreeBuilder.build(SnapshotCopy.copy(try springBoard.snapshot()), screenSize: nil).root)
+    private func springBoardRoot() throws -> UiNode {
+        UiTreeBuilder.build(SnapshotCopy.copy(try springBoard.snapshot()), screenSize: nil).root
     }
+
+    /// The same in words.
+    @MainActor
+    private func springBoardTree() throws -> String { UiTreeBuilder.dump(try springBoardRoot()) }
 
     /// Keeps `tree` and a picture of the screen with the test's results.
     @MainActor
@@ -151,24 +156,48 @@ final class BackgroundUITests: QATestCase {
         return numbers.count == 2 ? CGSize(width: numbers[0], height: numbers[1]) : nil
     }
 
+    /// What an approval given on this Home Screen is bound to.
+    private static func digest(_ root: UiNode) throws -> String {
+        try screenDigestHex(screen: Screen(
+            appBundleId: TopLayer.springBoard, appName: nil, size: Size(width: root.frame.width, height: root.frame.height),
+            root: root, keyboardVisible: false, orientation: .portrait
+        ))
+    }
+
+    /// `node` without the island, or `nil` for the island itself.
+    private static func withoutIsland(_ node: UiNode) -> UiNode? {
+        guard node.identifier?.contains("jindo-container-view") != true else { return nil }
+        var left = node
+        left.children = node.children.compactMap(withoutIsland)
+        return left
+    }
+
     /// Goes to the Home Screen and waits until the island is drawn and stands still there (the
     /// extension starts slowly on a busy Mac). Returns the tree.
+    ///
+    /// The step counts on between a question and the look after its answer, so an approval given
+    /// here must not hang on the island, whatever iOS puts into the tree for it.
     @MainActor
     private func leaveForTheHomeScreen(_ name: String) throws -> String {
         XCUIDevice.shared.press(.home)
         let deadline = Date().addingTimeInterval(60)
-        var last = ""
+        var root = try springBoardRoot()
+        var last = UiTreeBuilder.dump(root)
         while Date() < deadline {
-            let tree = try springBoardTree()
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+            root = try springBoardRoot()
+            let tree = UiTreeBuilder.dump(root)
             let island = Self.island(of: tree)
             let standsStill = island == Self.island(of: last)
             last = tree
             if standsStill, Self.isDrawn(island) { break }
-            RunLoop.current.run(until: Date().addingTimeInterval(1))
         }
         keep("\(name).home-screen", tree: last)
         print("island (\(name)):\n" + Self.island(of: last).joined(separator: "\n"))
         XCTAssertTrue(Self.isDrawn(Self.island(of: last)), "the island shows nothing (\(name))")
+        let bare = try XCTUnwrap(Self.withoutIsland(root))
+        XCTAssertNotEqual(bare, root)
+        XCTAssertEqual(try Self.digest(root), try Self.digest(bare), "an approval on the Home Screen is bound to the island (\(name))")
         return last
     }
 
@@ -189,11 +218,16 @@ final class BackgroundUITests: QATestCase {
     }
 
     /// With ActivityKit and the audio session of the simulator (`-jarvis-real-background`). iOS
-    /// takes the activity; no word of the task is on the Home Screen; the island's part of its
-    /// tree is the same at two different steps, because an approval given there is bound to the
-    /// exact tree; a question left open there posts its notification; and the activity of a
-    /// Jarvis that was killed goes at the next start. (The task asks a question in words at its
-    /// first step and for an approval at its second.)
+    /// takes the activity and draws the island; no word of the task is on the Home Screen; an
+    /// approval given there does not hang on the island, at two different steps; a question left
+    /// open there posts its notification; and the activity of a Jarvis that was killed goes at the
+    /// next start. (The task asks a question in words at its first step and for an approval at its
+    /// second.)
+    ///
+    /// Before, the island's part of the tree had to be the same at both steps. It never was: iOS
+    /// 26.5 puts the step into the tree although the view hides it from accessibility, and keeps
+    /// the words of the large island in it once that was opened. What the core binds an approval
+    /// to leaves the small island out since digest v7, so that is what counts here.
     @MainActor
     func testTheRealLiveActivityTellsNothingOfTheTaskAndIsNotLeftBehind() throws {
         let app = launchWithThePhonesOwnParts()
@@ -218,7 +252,6 @@ final class BackgroundUITests: QATestCase {
         // While the question was open behind the Home Screen, the owner was told of it.
         waitForLine("sheet", "awake=.* activity=working.* > needsOK 1/40.* > needsOK 2/40 up=1 notices=jarvis.needs-your-ok.*", in: app)
         let second = try leaveForTheHomeScreen("second-question")
-        XCTAssertEqual(Self.island(of: second), Self.island(of: first), "the island changed the Home Screen's tree between two steps")
         for word in ["network", "Demo Settings", "Let Jarvis"] {
             XCTAssertFalse(second.contains(word), "\"\(word)\" is on the Home Screen")
         }

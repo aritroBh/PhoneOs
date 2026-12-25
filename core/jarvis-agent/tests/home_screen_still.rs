@@ -119,6 +119,27 @@ fn two_looks_at_a_home_screen_nobody_touched_are_one_screen() {
     assert_eq!(va.screen.cues.page, Some((1, 2)));
 }
 
+/// Jarvis's own Live Activity, as iOS 26.5 has it in the Home Screen's tree at two steps of one
+/// run. Its step is there although the view hides it from accessibility, and once the large
+/// island was opened its words stay with the small one. Whoever approves something on the first
+/// look has approved it on the second, and nothing of it reaches the model.
+#[test]
+fn jarviss_own_island_that_counts_on_changes_nothing() {
+    let recorded = |n: u8| ios::capture(&format!("ios26_home_island/step-{n}"));
+    let (a, b) = (recorded(1), recorded(2));
+    let in_island = |s: &Screen, text: &str| format!("{:?}", s.root).contains(text);
+    assert!(in_island(&a, "Test 1") && in_island(&b, "Test 2"));
+    assert_eq!(screen_digest(&a), screen_digest(&b));
+    let (va, vb) = (view(&a), view(&b));
+    assert_eq!(va.screen, vb.screen);
+    assert_eq!(va.sources, vb.sources);
+    assert_eq!(va.nodes, vb.nodes);
+    let shown = compact_text(&vb.screen);
+    for word in ["Test 2", "Waiting for your OK", "Stop Jarvis"] {
+        assert!(!shown.contains(word), "{word}: {shown}");
+    }
+}
+
 /// Each of the four differences on its own, and others of the same kind: no other screen.
 #[test]
 fn what_changes_by_itself_does_not_count() {
