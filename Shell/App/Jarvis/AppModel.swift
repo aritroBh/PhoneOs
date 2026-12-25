@@ -162,6 +162,8 @@ final class AppModel: ObservableObject {
                 try settingsGate.save(settings)
             } catch {
                 setupError = SettingsGate.unsavedMessage(error)
+                // Rules that were never read are not the owner's: theirs, if they can be read now.
+                if case .unreadable? = settingsGate.problem { Task { [weak self] in self?.reloadSettings() } }
             }
             update(\.rulesUnsaved, to: settingsGate.unsavedMessage)
             refreshAppDirectory()
@@ -342,6 +344,8 @@ final class AppModel: ObservableObject {
     /// iOS kept Jarvis out of the local network at the last look at a model there.
     @ObservationIgnored var modelNetworkIsRefused = false
     var unstartedText: String?
+    /// The words of a task that did not work out, for Ask's field: the owner wants to change them.
+    var wordsToChange: String?
 
     // Away mode
     private(set) var awayPhase: AwayModeController.Phase = .off {
@@ -801,6 +805,15 @@ final class AppModel: ObservableObject {
         if startRun(text, skill: skill) == nil { dismissRun() }
     }
 
+    /// "Change the words" under a task that did not work out: they stand in Ask's field, ready to
+    /// be changed. Nothing starts before the owner sends them.
+    func changeWords() {
+        let words = live.task
+        showAsk()
+        wordsToChange = words
+        askWantsKeyboard = true
+    }
+
     // MARK: - Siri and Shortcuts
 
     /// Takes what the two App Intents ask for (`ExternalDesk`).
@@ -1232,9 +1245,20 @@ final class AppModel: ObservableObject {
         schedulerLoop = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 self?.checkSchedules()
+                await self?.saveAgain()
                 try? await Task.sleep(for: .seconds(20))
             }
         }
+    }
+
+    /// What could not be saved when it should have been (a full disk) is tried again, whatever is
+    /// on the screen: Jarvis may be ended before the owner comes back.
+    private func saveAgain() async {
+        settingsGate.saveAgain()
+        update(\.rulesUnsaved, to: settingsGate.unsavedMessage)
+        guard coordinator.ledger.problem != nil else { return }
+        await Task.detached { [ledger = coordinator.ledger] in ledger.saveAgain() }.value
+        refreshStorage()
     }
 
     func checkSchedules() {

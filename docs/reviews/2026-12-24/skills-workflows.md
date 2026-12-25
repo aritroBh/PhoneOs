@@ -6,7 +6,7 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 |---|---|---|---|
 | WF-1 | high | The run view cannot be left when a workflow without a task starts while a finished task's result is still on screen | fixed in dea7dee |
 | WF-2 | high | Looking for learned flows parses the whole memory once per finished task and per flow on the main thread: the app freezes longer the more it has learned | fixed in c6d4917 |
-| WF-3 | high | A replayed flow types a number without its sign: the second "Text +491701234567 saying hello" goes to 491701234567, and "20C" replays the flow learned for "-20C" | reported |
+| WF-3 | high | A replayed flow types a number without its sign: the second "Text +491701234567 saying hello" goes to 491701234567, and "20C" replays the flow learned for "-20C" | fixed in 4d0dfbd |
 | WF-4 | medium | A scheduled workflow runs twice when something other than the scheduler started it at that time (the Shortcuts automation the app itself recommends, or Run now) | fixed in dea7dee |
 | WF-5 | medium | Renaming or removing a {slot} in a skill's phrase leaves the old value required for ever: the skill asks for it on every use and no screen can remove it | fixed in dea7dee |
 | WF-6 | medium | An "Ask you" step waits for ever: everything else is refused meanwhile, and after one hour even a Yes ends the run as failed | fixed in 01928c0 (core) and dea7dee (app) |

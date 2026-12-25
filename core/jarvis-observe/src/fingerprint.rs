@@ -79,11 +79,20 @@ pub(crate) struct FingerprintAssigner {
 }
 
 impl FingerprintAssigner {
-    pub(crate) fn assign(&mut self, role: &Role, key: &str, ancestors: &[&Role]) -> u64 {
-        let base = base_state(role, key, ancestors);
-        let slot = self.seen.entry(base.finish()).or_insert(0);
+    /// The fingerprint, and the identity it was built from without the order (`base`, for
+    /// [`Self::is_twin`]).
+    pub(crate) fn assign(&mut self, role: &Role, key: &str, ancestors: &[&Role]) -> (u64, u64) {
+        let state = base_state(role, key, ancestors);
+        let base = state.finish();
+        let slot = self.seen.entry(base).or_insert(0);
         let ordinal = *slot;
         *slot = slot.saturating_add(1);
-        with_ordinal(base, ordinal)
+        (with_ordinal(state, ordinal), base)
+    }
+
+    /// Whether more than one element was given this identity: then only the order on the
+    /// screen tells their fingerprints apart, and another order gives them to other controls.
+    pub(crate) fn is_twin(&self, base: u64) -> bool {
+        self.seen.get(&base).is_some_and(|n| *n > 1)
     }
 }

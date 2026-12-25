@@ -298,13 +298,13 @@ final class GalleryWalk {
             if screen.pages { _ = try ask(.top) } else if look != looks[0] { try keepInPicture(screen.steps.compactMap(\.subject).last) }
             for page in 1...maxPages {
                 let title = String(format: "%03d.%02d--", order, page) + screen.name + "--" + look.name
-                let shot = XCTAttachment(data: settledPicture(), uniformTypeIdentifier: "public.png")
-                keep(shot, "gallery--" + title)
+                let shot = settledPicture()
+                keep(XCTAttachment(data: shot, uniformTypeIdentifier: "public.png"), "gallery--" + title)
                 let snapshot = try app.snapshot()
                 var found = ScreenChecks.run(on: snapshot)
                 // Once is enough: what it looks at is the same in every look, or tested on the
                 // colours themselves (PaletteTests).
-                if look == looks[0] { found += ScreenChecks.audit(app, seen: snapshot) }
+                if look == looks[0] { found += ScreenChecks.audit(app, seen: snapshot, in: shot) }
                 note(ScreenChecks.reading(of: snapshot), "reading--" + title)
                 let atEnd = !screen.pages ? false : try ask(.next) == .end
                 if atEnd { found += ScreenChecks.behindTabBar(in: snapshot) }

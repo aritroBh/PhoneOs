@@ -9,7 +9,8 @@ mkdir -p "$out"
 file="$(python3 "$here/../engine-bench/fetch.py" "$model" "$weights" models)"
 for tasks in builtin everyday; do
   name="$out/${model}__${way}__${run}__${tasks}"
-  # shellcheck disable=SC2086 -- FLAGS are words
+  # FLAGS are words.
+  # shellcheck disable=SC2086
   /usr/bin/time -o "$name.cpu" -f '%U %S' \
     "$BIN/jarvis-sim" eval "$tasks" --json $flags --model-file "$file" --template "$template" --threads 4 \
     --context-tokens 4096 --temperature "$temperature" --seed "$seed" > "$name.jsonl"

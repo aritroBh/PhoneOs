@@ -253,9 +253,18 @@ fn a2_waits_between_unasked_scrolls_are_leveled() {
 
 // ---- learned flows ------------------------------------------------------------------------
 
+/// Settings whose Wi-Fi page shows its switch only after a wait of three seconds.
 fn wifi_phone() -> Phone {
     Phone::new(settings_screen(), |cmd, s: &Screen| {
         if taps(cmd, s, "Wi-Fi, HomeNet") {
+            let loading = vec![
+                UiNode::new(Role::NavigationBar, rect(0.0, 59.0, 393.0, 81.0))
+                    .with_children(vec![text("Wi-Fi", rect(150.0, 80.0, 93.0, 30.0))]),
+                text("Loading…", rect(150.0, 400.0, 93.0, 30.0)),
+            ];
+            return Transition::Go(scr("com.apple.Preferences", "Settings", loading));
+        }
+        if matches!(cmd, RunnerCommand::Wait { ms } if *ms >= 3_000) {
             return Transition::Go(wifi_screen(true));
         }
         if s.app_bundle_id == "com.apple.Preferences" && taps(cmd, s, "Wi-Fi") {
@@ -292,6 +301,9 @@ fn recorded_waits(store: &FlowStore) -> Vec<u64> {
 
 /// A learned flow records a model's wait at the level sent (1 500 → 3 000), and a flow
 /// stored before this rule with a raw duration replays at its level (1 337 → 3 000).
+///
+/// The page now needs the wait. Before, it was there at once, and since learned flows leave
+/// out a wait whose next step is on the screen already, the replay sent none.
 #[test]
 fn learned_flows_store_and_replay_waits_at_their_level() {
     let script = [

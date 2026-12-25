@@ -46,7 +46,8 @@ pub fn inbox() -> CompactScreen {
     )
 }
 
-/// Messages: a conversation with Mom.
+/// Messages: a conversation with Mom, as its heading says (a page nothing tells from
+/// another one is not typed into again).
 pub fn thread() -> CompactScreen {
     let mut field = el(2, Role::TextField, "iMessage", 201);
     field.focused = true;
@@ -56,6 +57,7 @@ pub fn thread() -> CompactScreen {
             el(1, Role::Button, "Back", 200),
             field,
             el(3, Role::Button, "Send", 202),
+            el(4, Role::StaticText, "Mom", 203),
         ],
     );
     s.keyboard_visible = true;
@@ -71,8 +73,9 @@ pub fn home() -> CompactScreen {
 
 pub const BUNDLE_HOME: &str = "com.apple.springboard";
 
-/// Records the canonical 4-step "text mom" flow for `task` typing `typed`.
-pub fn record_text_flow(task: &str, typed: &str) -> Option<Flow> {
+/// Records a flow for `task`: Messages, Mom, what `third` does in her thread, Send. It ends
+/// on the thread.
+fn record_in_thread(task: &str, third: Action) -> Option<Flow> {
     let (h, i, t) = (home(), inbox(), thread());
     let mut rec = Recorder::new(task);
     rec.record(RecordedStep {
@@ -88,11 +91,7 @@ pub fn record_text_flow(task: &str, typed: &str) -> Option<Flow> {
         screen: &i,
     });
     rec.record(RecordedStep {
-        action: Action::Type {
-            element: Some(2),
-            text: typed.to_owned(),
-            submit: false,
-        },
+        action: third,
         element: t.get(2),
         screen: &t,
     });
@@ -101,7 +100,25 @@ pub fn record_text_flow(task: &str, typed: &str) -> Option<Flow> {
         element: t.get(3),
         screen: &t,
     });
+    rec.ended_on(&Look::plain(&t), "Sent");
     rec.finish(true, 1_000)
+}
+
+/// Records the canonical 4-step "text mom" flow for `task` typing `typed`.
+pub fn record_text_flow(task: &str, typed: &str) -> Option<Flow> {
+    record_in_thread(
+        task,
+        Action::Type {
+            element: Some(2),
+            text: typed.to_owned(),
+            submit: false,
+        },
+    )
+}
+
+/// Records a 4-step flow for `task` that types nothing, so its key is the whole request.
+pub fn record_tap_flow(task: &str) -> Option<Flow> {
+    record_in_thread(task, Action::Tap { element: 2 })
 }
 
 /// Replays `flow` against the canonical screens; returns the emitted actions.
@@ -114,7 +131,7 @@ pub fn replay_all(flow: Flow, bindings: Bindings) -> Vec<Action> {
             Next::Action(a) => out.push(a),
             other => panic!("unexpected {other:?}"),
         }
-        rp.advance();
+        rp.done_on(&Look::plain(s));
     }
     assert_eq!(rp.next(&thread()), Next::Complete);
     out
