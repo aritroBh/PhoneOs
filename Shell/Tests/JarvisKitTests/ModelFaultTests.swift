@@ -59,7 +59,7 @@ private enum ModelFault: String, CaseIterable, Sendable {
 
 /// Reads the screen like `wifiOffScript`, but says "done" only when it sees the switch off.
 private func honestAnswer(_ request: ModelRequest) async throws -> String {
-    let screen = PromptScreen(prompt: request.user)
+    let screen = PromptScreen(request: request)
     let off = ElementQuery("Wi-Fi", match: .exact, roles: ["Switch"], isOn: false).find(in: screen) != nil
     let reply = try await wifiOffScript(request, 1)
     return reply == doneJSON && !off ? #"{"thought":"not there yet","action":"wait","ms":10}"# : reply
@@ -193,6 +193,6 @@ struct ModelFaultTests {
         #expect(result.modelCalls == 3)
         #expect(order.withLock { $0 } == Array(repeating: ["asked", "prompt", "reply", "answered"], count: 3).flatMap(\.self))
         // The labels come from the screen the step was chosen on.
-        #expect(live.withLock { $0.steps.map(\.label) } == [#"Tap "Wi-Fi""#, #"Tap "Wi-Fi""#])
+        #expect(live.withLock { $0.steps.map(\.label) } == ["Tap \u{201C}Wi-Fi\u{201D}", "Tap \u{201C}Wi-Fi\u{201D}"])
     }
 }

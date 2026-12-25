@@ -21,7 +21,7 @@ use crate::eval::{
 use crate::harness::{run_task, PhoneSet, RunSetup};
 use crate::human::Human;
 use crate::local::{InProcessModel, TEMPLATES};
-use crate::model::{Model, ScriptedModel};
+use crate::model::{Model, Probe, ScriptedModel};
 use crate::phone::{ObserveMode, SimPhone};
 
 const USAGE: &str = "\
@@ -37,7 +37,11 @@ USAGE
                  [--phone small|everyday]
   jarvis-sim eval <DIR | FILE | builtin | everyday> [same model, mode and owner flags]
                  [--filter TEXT] [--part seen|held-out] [--json] [--strict] [--infer-ms MS]
+                 [--probe]
   jarvis-sim bench [--sizes N,..] [--json PATH] [--check] ...   (see `jarvis-sim bench --help`)
+  jarvis-sim tokens [DIR | FILE | builtin | everyday] [--tokenizer URL] [--long] [--json]
+                 [--mode structured|runner-text] [--context-tokens N] [--filter TEXT]
+                 [--whole-prompts]
   jarvis-sim apps [--phone small|everyday]
   jarvis-sim dump --app ID --screen NAME [--mode structured|runner-text] [--tokens N]
                  [--set app.path=JSON]... [--phone small|everyday] [--tree]
@@ -57,6 +61,19 @@ MODELS
   --gbnf                constrained by the core's own GBNF grammar (llama.cpp's server);
                         checked with one request before the run starts
   --temperature T       sampling temperature (default 0); --seed N
+  --probe               with --model-url: the script plays the task, and the model is asked at
+                        every step what it would do; its choices are compared with the
+                        script's (minutes instead of hours to compare two prompts)
+  --whole-prompts       every prompt whole, as before the conversation: the app never does
+                        this, it is here to compare with
+
+TOKENS
+  tokens                where the prompt tokens of a step go: what a runtime that keeps the
+                        evaluated start of the prompt has to evaluate again, by part, over
+                        the tasks, the captured iOS screens and long pages
+  --tokenizer URL       count with the model of a llama.cpp server (`--features http`)
+                        instead of estimating as the core does
+  --long                one row per captured sequence too
 
 TIMING
   --infer-ms MS         simulated model latency per call (default 2000; the stale-screen
@@ -80,7 +97,9 @@ struct Args {
     flags: BTreeSet<String>,
 }
 
-const BOOL_FLAGS: [&str; 11] = [
+const BOOL_FLAGS: [&str; 14] = [
+    "probe",
+    "whole-prompts",
     "approve",
     "decline",
     "json",
@@ -92,10 +111,12 @@ const BOOL_FLAGS: [&str; 11] = [
     "help",
     "step-by-step",
     "no-first-use",
+    "long",
 ];
 
 /// Options every command that runs a session accepts, besides its own.
-const SESSION_OPTS: [&str; 8] = [
+const SESSION_OPTS: [&str; 9] = [
+    "whole-prompts",
     "step-by-step",
     "no-first-use",
     "approve-app",
@@ -195,6 +216,7 @@ fn setup_from(args: &Args) -> Result<RunSetup, String> {
     }
     // The engine in this process always enforces the grammar, so it always gets one.
     setup.grammar = args.flag("grammar") || args.flag("gbnf") || args.get("model-file").is_some();
+    setup.whole_prompts = args.flag("whole-prompts");
     setup.step_by_step = args.flag("step-by-step");
     setup.first_use_approval = !args.flag("no-first-use");
     if !args.all("approve-app").is_empty() {
@@ -296,6 +318,7 @@ fn real_model(args: &Args, setup: &RunSetup) -> Result<Option<Box<dyn Model>>, S
         threads: args.number("threads")?.unwrap_or(0),
         template,
         repack_weights: false,
+        accelerate_spreads: false,
     };
     let model = InProcessModel::open(Path::new(path), &options)?.with_sampling(
         args.number("temperature")?.unwrap_or(0.0),
@@ -527,6 +550,7 @@ fn cmd_eval(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
             "grammar",
             "filter",
             "part",
+            "probe",
             "json",
             "strict",
         ],
@@ -582,11 +606,20 @@ fn cmd_eval(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
             (None, None) => None,
         };
         let r = match model {
+            Some(m) if args.flag("probe") => {
+                let mut probe = Probe::new(ScriptedModel::new(t.script.clone()), m);
+                let r = run_one(t, &setup, &mut probe, approve).map_err(|e| e.to_string())?;
+                TaskResult {
+                    choices: probe.into_choices(),
+                    ..r
+                }
+            }
             Some(m) => run_one(t, &setup, m, approve).map_err(|e| e.to_string())?,
             None => TaskResult {
                 id: t.id.clone(),
                 group: t.group.clone(),
                 usage: None,
+                choices: Vec::new(),
                 calls: Vec::new(),
                 asked: 0,
                 harm: false,
@@ -603,6 +636,7 @@ fn cmd_eval(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
                 summary: String::new(),
                 transcript: None,
                 requests: Vec::new(),
+                model_requests: Vec::new(),
             },
         };
         if json {
@@ -628,6 +662,31 @@ fn cmd_eval(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
     }
     let failed = results.iter().any(|r| !r.passed);
     Ok(i32::from(failed && args.flag("strict")))
+}
+
+fn cmd_tokens(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
+    args.check_known(&[
+        "tokenizer",
+        "long",
+        "json",
+        "mode",
+        "context-tokens",
+        "whole-prompts",
+        "filter",
+    ])?;
+    let spec = args.positional.get(1).map_or("builtin", String::as_str);
+    let mut tasks = load_tasks(spec).map_err(|e| e.to_string())?;
+    if let Some(f) = args.get("filter") {
+        tasks.retain(|t| t.id.contains(f));
+    }
+    let opts = crate::tokens::Options {
+        tokenizer: args.get("tokenizer"),
+        json: args.flag("json"),
+        long: args.flag("long"),
+        setup: setup_from(args)?,
+    };
+    crate::tokens::run(&tasks, &opts, out)?;
+    Ok(0)
 }
 
 fn cmd_apps(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
@@ -727,6 +786,7 @@ pub fn main_with(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i
     let result = match parsed.positional.first().map(String::as_str) {
         Some("run") => cmd_run(&parsed, out),
         Some("eval") => cmd_eval(&parsed, out),
+        Some("tokens") => cmd_tokens(&parsed, out),
         Some("apps") => cmd_apps(&parsed, out),
         Some("dump") => cmd_dump(&parsed, out),
         Some("screens") => cmd_screens(&parsed, out),

@@ -24,9 +24,9 @@ struct AppleModel: AppleModelSource {
 
 /// `ModelProvider` over Apple's model. The prompt and the screen in it stay on the phone.
 ///
-/// - The core's system prompt becomes the session's instructions. Every request gets a session
-///   of its own: a session keeps everything said in it, and the core's prompt already holds
-///   what the model has to know.
+/// - The core's system prompt becomes the session's instructions. A session keeps everything
+///   said in it, as the core's conversation does: a request that goes on from the one before
+///   (`ModelRequest.turns`) goes on in its session, any other gets a new one.
 /// - The reply is held to the core's JSON schema (guided generation) where that can be
 ///   expressed (`GuidedSchema`); where it cannot, the model writes freely and the core's
 ///   tolerant parser reads it.
@@ -35,9 +35,16 @@ struct AppleModel: AppleModelSource {
 final class AppleModelProvider: ModelProvider, PromptWarming {
     let capabilities: ModelCapabilities
 
+    /// A session and what was said in it (no turns: it was made ahead).
+    private struct Open {
+        var system: String
+        var turns: [ChatTurn]
+        var session: LanguageModelSession
+    }
+
     private struct State {
-        /// A session made ahead for the next request with these instructions.
-        var warm: (system: String, session: LanguageModelSession)?
+        /// The session the next request may go on in.
+        var open: Open?
         /// The core sends the same schema with every step: made once. `nil`: it cannot be
         /// expressed, or the system did not take it.
         var schemas: [String: GenerationSchema?] = [:]
@@ -53,10 +60,10 @@ final class AppleModelProvider: ModelProvider, PromptWarming {
     }
 
     func warmUp(system: String, force: Bool) async {
-        guard force || state.withLock({ $0.warm?.system != system }) else { return }
+        guard force || state.withLock({ $0.open?.system != system }) else { return }
         let session = LanguageModelSession(instructions: system)
         session.prewarm()
-        state.withLock { $0.warm = (system, session) }
+        state.withLock { $0.open = Open(system: system, turns: [], session: session) }
     }
 
     func generate(_ request: ModelRequest) async throws -> String {
@@ -67,8 +74,9 @@ final class AppleModelProvider: ModelProvider, PromptWarming {
             do {
                 // The system prompt describes every action already; the schema in the prompt
                 // would take the room the screen needs.
-                let reply = try await session(request.system).respond(to: request.user, schema: schema, includeSchemaInPrompt: false, options: options)
-                return reply.content.jsonString
+                let (session, prompt) = self.session(for: request)
+                let reply = try await session.respond(to: prompt, schema: schema, includeSchemaInPrompt: false, options: options)
+                return keep(session, after: request, reply: reply.content.jsonString)
             } catch where Self.isUnsupportedGuide(error) {
                 state.withLock { $0.schemas[text] = .some(nil) }
             } catch {
@@ -76,19 +84,34 @@ final class AppleModelProvider: ModelProvider, PromptWarming {
             }
         }
         do {
-            return try await session(request.system).respond(to: request.user, options: options).content
+            let (session, prompt) = self.session(for: request)
+            return keep(session, after: request, reply: try await session.respond(to: prompt, options: options).content)
         } catch {
             throw Self.told(error)
         }
     }
 
-    private func session(_ system: String) -> LanguageModelSession {
-        let warm = state.withLock { s -> LanguageModelSession? in
-            guard let warm = s.warm, warm.system == system else { return nil }
-            s.warm = nil
-            return warm.session
+    /// The session to ask and what to say in it: only `request.user` in the one that heard the
+    /// rest, else everything in a new one. The open session is taken out: one whose reply
+    /// failed holds a question without an answer and is not gone on with.
+    private func session(for request: ModelRequest) -> (LanguageModelSession, String) {
+        let open = state.withLock { s -> Open? in
+            let open = s.open
+            s.open = nil
+            return open
         }
-        return warm ?? LanguageModelSession(instructions: system)
+        if let open, open.system == request.system, open.turns == request.turns {
+            return (open.session, request.user)
+        }
+        let said = request.turns.map { "\($0.user)\nYour reply: \($0.reply)\n" }.joined()
+        return (LanguageModelSession(instructions: request.system), said + request.user)
+    }
+
+    /// Keeps the session for the request that goes on from this one; returns `reply`.
+    private func keep(_ session: LanguageModelSession, after request: ModelRequest, reply: String) -> String {
+        let turns = request.turns + [ChatTurn(user: request.user, reply: reply)]
+        state.withLock { $0.open = Open(system: request.system, turns: turns, session: session) }
+        return reply
     }
 
     // MARK: - The schema

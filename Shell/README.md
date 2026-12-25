@@ -118,6 +118,11 @@ with the code before the crashing call. It also refuses one source pattern befor
   (`freed pointer was not the last allocation`). Linux (Swift 6.4) does not show it. Take an
   optional and do the default in the body, as `WorkflowRunner`'s `sleep` does.
 
+`scripts/sanitize.py thread` and `scripts/sanitize.py address` run the same tests on Linux
+under a sanitizer (ten minutes; `fuzz.yml` does it once a week). Every report is a bug: a data
+race, or memory used after it was freed. The script says why it builds a copy of the package
+for the thread sanitizer.
+
 ## Bootstrap and test on a Mac
 
 ```sh
@@ -297,7 +302,9 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   `SkillLibrary` (atomic, protected, damaged entries kept, a refused file set aside), sharing
   the live `JarvisSkills` for warnings and runs (lock order: workflows, then skills).
   `save(WorkflowDraft)`, `setEnabled`, `remove`, `recordRun`, `warnings(for:)`,
-  `forExternal(key:)`, `find(key)` (key, name, then id; only workflows that are on),
+  `forExternal(key:)`, `find(key)` (what "Run Jarvis workflow" may start: key, name, then id;
+  only workflows that are on, and by name or id only those with a schedule or a key: one that
+  starts by hand or with a phrase is not started by whoever says its name to Siri),
   `due(at:windowMinutes:)`,
   `minutesUntilNextRun(of:at:)`, `catalog`, and `resolve(text) -> AskRoute` over
   `resolveUtterance` (Ask no longer calls `matchTask` directly). `WorkflowField` routes a core
@@ -316,15 +323,17 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   `workflow-schedule.json`, so a relaunch catches up once); per workflow the latest fired UTC
   minute and the latest fired local slot (local date + minute, `LocalTime.localDay`) are kept,
   never pruned by age (only workflows that no longer exist are dropped): a fire whose local
-  slot already fired is refused (01:30 on the night the clocks go back, flying west), and a
-  clock that ran ahead and was set back cannot re-fire a minute. The window is real time: when
+  slot already fired is refused (01:30 on the night the clocks go back, flying west), and an
+  ordinary correction of the clock cannot re-fire a minute. A recorded minute more than an hour
+  ahead of now comes from a clock that was set wrong: it counts as fired up to now, and the
+  next run is not lost. The window is real time: when
   the clocks go forward inside it, it is widened on the wall clock by the skipped minutes, so a
   02:30 schedule on the spring-forward night fires once at the first check after the gap
   (03:00…03:14), never twice; minutes that ended before the
   workflow was saved are skipped; while something runs it waits for the next check. A workflow
   that something else starts in its minute (`heard` gets every start: an automation, a
   phrase, Run now, a paired device) has had that minute's run, and an automation that comes
-  just after the schedule started it is told so (`externalRefusal`). iOS does
+  within two minutes after the schedule started it is told so (`externalRefusal`). iOS does
   not wake the app: schedules run while Jarvis is open (the UI says so); exact times come from
   a Shortcuts automation calling `RunJarvisWorkflowIntent`.
 - **`RemoteControlService`** (main actor) over `JarvisRemoteHub`: every hub call goes through
@@ -506,14 +515,14 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   Cancel; the code is read from the model each second and gone when the offer ends), devices
   with per-device permissions (Start and stop tasks, See what Jarvis sees, Approve for you,
   and "Watch the screen layout": off by default, stored with the device in the hub's
-  Keychain JSON, footnote "Shows this device what Jarvis is doing: outlines of the screen,
-  where it taps, and step captions. Never pictures of the screen, passwords or the lock
+  Keychain JSON, footnote "Shows this device your screen as a drawing, with the words on it
+  (shortened), where Jarvis taps and what it types. Never pictures, and never the lock
   screen.", a "Watching now" line while it watches), the core's never-remote list, rename,
   remove, lockout, audit log (watch start/stop/refusal and the permission's changes in
   words). App Intents: `AskJarvisIntent`, `RunJarvisWorkflowIntent` (`openAppWhenRun = false`);
-  both wait up to 25 s for the outcome with `value(of:within:)` (JarvisKit, tested: returns
-  `nil` at the limit without cancelling the task) and otherwise answer that it is still
-  running; an automation is answered with the rules problem or "cannot read its workflows
+  both go through `ExternalDesk` (JarvisKit, tested), wait up to 25 s for the outcome with
+  `value(of:within:)` (returns `nil` at the limit without cancelling the task) and otherwise
+  answer that it is still running; an automation is answered with the rules problem or "cannot read its workflows
   until the phone has been unlocked once" (`WorkflowLibrary.externalUnavailable`) rather than
   "there is no workflow". Adapters in `Platform/`: `KeychainSecretStore`
   (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, not synchronizable),
@@ -549,6 +558,8 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   `-jarvis-seed-damaged-skills` / `-jarvis-seed-ambiguous-skills` (write `SkillSeeds.damaged`
   / `.ambiguous` as the skills file, for the banner and chooser tests),
   `-jarvis-seed-scheduled-workflow` (saves `WorkflowSeeds.scheduled`),
+  `-jarvis-voice-scripted-phrase` (playground: the microphone button hears the phrase of
+  `WorkflowSeeds.spoken`, which is saved),
   `-jarvis-workflow-when <moment>` (playground, with a seeded workflow: it starts by itself a second
   after a task ended, Away mode came on, a field was filled in or a "Delete?" question opened, as a
   schedule may at any time),
@@ -624,7 +635,8 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   What is on each picture is checked: Xcode's accessibility audit and the rules in
   `ScreenChecks` (a name, 44 points, nothing past the edge, on something else or behind the tab
   bar). A finding fails the test; `ScreenChecks.accepted` lists the few that are right as they
-  are, with the reason.
+  are, with the reason. The audit only estimates contrast: what it reports is measured in the
+  picture (`PictureContrast`) and counts below 4.5:1.
   The `ios27` workflow runs it on a large iPhone with iOS 27 (artifact `gallery-<run>-large`), the
   `gallery` workflow a short list (`onSmallPhone`) on an iPhone SE with iOS 26
   (`gallery-<run>-small`). Each artifact holds `contact-sheet.html` (all pictures on one page,

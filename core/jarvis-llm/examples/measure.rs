@@ -3,7 +3,7 @@
 //! ```text
 //! RUSTFLAGS="-C target-cpu=native" cargo run --release --features llama --example measure -- \
 //!     MODEL.gguf [--threads N] [--context N] [--steps N] [--system FILE] [--user FILE] [--grammar FILE] \
-//!     [--cancels N] [--repack] [--background]
+//!     [--cancels N] [--repack] [--spread] [--background]
 //! ```
 //!
 //! `--background` keeps the limit on processor time that holds while Jarvis is not in front.
@@ -51,6 +51,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         threads: number("--threads", 0)?,
         template: Template::FromFile,
         repack_weights: flag("--repack"),
+        accelerate_spreads: flag("--spread"),
     };
     let started = Instant::now();
     let need = LocalModel::memory_need(Path::new(model), &options)?;
@@ -82,6 +83,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     for step in 1..=number("--steps", 3)? {
         let reply = model.generate(&Request {
+            turns: Vec::new(),
             system: system.clone(),
             user: format!("Step {step}\n{user}"),
             grammar: grammar.clone(),
@@ -103,6 +105,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if reply.waited_ms > 0 {
             println!("  waited {:.1} s", seconds(reply.waited_ms));
         }
+        if reply.page_reads > 0 {
+            println!("  waited {} times for storage", reply.page_reads);
+        }
     }
     memory("done");
     cancels(&model, &system, number("--cancels", 0)?);
@@ -114,6 +119,7 @@ fn cancels(model: &LocalModel, system: &str, times: u32) {
     for i in 0..times {
         // Another text each time, so that all of it has to be evaluated.
         let request = Request {
+            turns: Vec::new(),
             system: system.to_owned(),
             user: format!(
                 "{i} {}",

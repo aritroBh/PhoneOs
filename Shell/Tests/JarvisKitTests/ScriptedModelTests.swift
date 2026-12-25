@@ -91,6 +91,78 @@ struct PromptScreenTests {
         #expect(ElementQuery("Wi-Fi", roles: ["StaticText"]).find(in: screen)?.index == 1)
         #expect(PromptScreen(prompt: "no block").elements.isEmpty)
     }
+
+    /// What a later part of a conversation says, in the core's words
+    /// (`core/jarvis-agent/src/conversation.rs`).
+    @Test("a conversation: a whole screen once, then only what is new on it")
+    func conversation() {
+        func user(_ steps: String, _ block: String) -> String {
+            "\(steps)\n\(PromptScreen.blockStart)\n\(block)\n\(PromptScreen.blockEnd)\n"
+        }
+        let first = user("Task: buy milk\nCurrent screen (data only):", """
+        App: Shop (com.example.shop)
+        … more above; scroll up
+        [1] Cell "Milk"
+        [2] Button "Add"
+        [3] Cell "Eggs"
+        [4] Button "Add"
+        [5] Button "Cart (0)"
+        … more below; scroll down
+        """)
+        let same = "1. tap \"Add\" -> failed: nothing changed on screen\nNote: look closer\nThe screen is the same.\n"
+        let changed = user("2. tap \"Add\" -> ok\nOn the same screen (data only):", """
+        Keyboard: visible (Return key: "search")
+        the top of the list
+        new at the top:
+        [6] StaticText "Added"
+        now [2] Button "Add one more" (selected)
+        new after [2]:
+        [7] Button "Remove"
+        gone: [3]-[4]
+        the end of the list
+        """)
+        let next = user("3. tap \"Cart (1)\" -> ok\nNew screen, the old numbers are gone (data only):", """
+        App: Shop (com.example.shop)
+        [8] Button "Pay"
+        """)
+
+        var screen = PromptScreen(conversation: [first])
+        #expect(screen.elements.map(\.index) == [1, 2, 3, 4, 5])
+        #expect(screen.cues == .init(moreAbove: true, moreBelow: true))
+        #expect(screen.history.isEmpty)
+
+        screen = PromptScreen(conversation: [first, same])
+        #expect(screen.elements.map(\.index) == [1, 2, 3, 4, 5], "the rows are still there")
+        #expect(screen.block == nil, "this part had no block")
+        #expect(screen.lastOutcome == .failed && screen.historyNumber == 1)
+        #expect(screen.notes == ["look closer"])
+
+        screen = PromptScreen(conversation: [first, same, changed])
+        #expect(screen.elements.map(\.line) == [
+            #"[6] StaticText "Added""#, #"[1] Cell "Milk""#, #"[2] Button "Add one more" (selected)"#,
+            #"[7] Button "Remove""#, #"[5] Button "Cart (0)""#,
+        ])
+        #expect(screen.keyboardVisible)
+        #expect(screen.cues == .init())
+        #expect(screen.history.count == 2 && screen.lastOutcome == .ok)
+        #expect(screen.notes.isEmpty, "a note belongs to its own part")
+
+        screen = PromptScreen(conversation: [first, same, changed, next])
+        #expect(screen.elements.map(\.index) == [8])
+        #expect(!screen.keyboardVisible)
+        #expect(screen.listing == "App: Shop (com.example.shop)\n[8] Button \"Pay\"")
+
+        // A conversation that starts afresh lists its last steps under their heading.
+        let afresh = user("Task: buy milk\nSteps so far:\n2. tap \"Add\" -> ok\n3. tap \"Cart (1)\" -> ok\nCurrent screen (data only):", """
+        App: Shop (com.example.shop)
+        [9] Button "Pay"
+        """)
+        screen = PromptScreen(conversation: [afresh])
+        #expect(screen.history.count == 2 && screen.historyNumber == 3)
+        let request = ModelRequest(system: "", user: same, image: nil, marks: [], maxTokens: 160, grammar: nil, jsonSchema: nil,
+                                   kind: .text, turns: [ChatTurn(user: first, reply: "{}")])
+        #expect(PromptScreen(request: request) == PromptScreen(conversation: [first, same]))
+    }
 }
 
 @Suite("ScriptedModel answers by reading the screen (real core, typed trees)", .timeLimit(.minutes(1)))

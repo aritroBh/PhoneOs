@@ -40,6 +40,7 @@ struct RemoteControlView: View {
                 }
                 .card()
 
+                if model.remoteDevicesRefused { refusedSection }
                 if model.remoteUnsaved {
                     InlineError(text: RemoteControlService.unsavedMessage, identifier: "remote.unsaved")
                 }
@@ -83,6 +84,20 @@ struct RemoteControlView: View {
                 .runBehindSheet()
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
+        }
+    }
+
+    /// The saved list of devices cannot be used (damaged, or from a newer Jarvis). Only the owner
+    /// goes on without it.
+    private var refusedSection: some View {
+        VStack(alignment: .leading, spacing: Theme.gapSmall) {
+            Text("No device can connect, because the list of your paired devices cannot be used. You can start again without it and pair your devices once more. The old list is kept.")
+                .font(Theme.meta)
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Start again without devices") { error = model.startRemoteAgainWithoutDevices() }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("remote.startAgain")
         }
     }
 
@@ -283,6 +298,9 @@ private struct DeviceCard: View {
             permissionRow("See what Jarvis sees", isOn: device.permissions.seeScreenText, id: "seeScreen") { p, on in
                 p.seeScreenText = on
             }
+            note("Sends this device the text on the screen, what Jarvis asks you, and the result. With this and Watch the screen layout off, it only learns that a task runs, waits for you or is over.")
+                .padding(.bottom, Theme.gap)
+                .accessibilityIdentifier("\(prefix).seeScreenNote")
             Divider().overlay(Theme.bezel)
             permissionRow("Approve for you", isOn: device.permissions.approve, id: "approve") { p, on in
                 p.approve = on
@@ -313,7 +331,7 @@ private struct DeviceCard: View {
             Button("Cancel", role: .cancel) {}
             Button("Save") { error = model.renameDevice(device.id, to: newName) }
         }
-        .confirmationDialog("Remove \(device.name)?", isPresented: $confirmingRemove, titleVisibility: .visible) {
+        .alert("Remove \(device.name)?", isPresented: $confirmingRemove) {
             Button("Remove", role: .destructive) { error = model.removeDevice(device.id) }
                 .accessibilityIdentifier("\(prefix).confirmRemove")
             Button("Cancel", role: .cancel) {}
@@ -338,11 +356,7 @@ private struct DeviceCard: View {
             .padding(.horizontal, Theme.gutter)
             .frame(minHeight: 52)
             .accessibilityIdentifier("\(prefix).watchScreen")
-            Text("Shows this device what Jarvis is doing: outlines of the screen, where it taps, and step captions. Never pictures of the screen, passwords or the lock screen.")
-                .font(Theme.meta)
-                .foregroundStyle(Theme.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, Theme.gutter)
+            note("Shows this device your screen as a drawing, with the words on it (shortened), where Jarvis taps and what it types. Never pictures, and never the lock screen.")
                 .padding(.bottom, Theme.gap)
                 .accessibilityIdentifier("\(prefix).watchScreenNote")
             if watching {
@@ -356,6 +370,15 @@ private struct DeviceCard: View {
                 .accessibilityIdentifier("\(prefix).watchingNow")
             }
         }
+    }
+
+    /// What a switch gives to the device, under it.
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(Theme.meta)
+            .foregroundStyle(Theme.textTertiary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, Theme.gutter)
     }
 
     private func permissionRow(_ title: String, isOn: Bool, id: String,

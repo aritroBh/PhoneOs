@@ -318,8 +318,8 @@ struct LoopCtrlRunnerTests {
             phone.page.withLock { $0 = ordered ? [] : TurnedPhone.checkout }
         }))
         let model = FakeModel { request, _ in
-            if let order = elementIndex(request.user, role: "Button", label: "Place order") { return tapJSON(order) }
-            if let checkout = elementIndex(request.user, role: "Button", label: "Checkout") { return tapJSON(checkout) }
+            if let order = elementIndex(request, role: "Button", label: "Place order") { return tapJSON(order) }
+            if let checkout = elementIndex(request, role: "Button", label: "Checkout") { return tapJSON(checkout) }
             return #"{"thought":"nothing to tap","action":"fail","reason":"no button"}"#
         }
         let gate = FakeGate()

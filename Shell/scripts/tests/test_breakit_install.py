@@ -187,7 +187,7 @@ class WhatItSays(Mac):
         self.says_nothing_like("has opened Jarvis.")
 
     def test_a_settings_file_it_cannot_read_is_said_like_everything_else(self):
-        """"When it stops, it says why and what to do" (docs/INSTALL.md): not for a Local.xcconfig
+        """"When it stops, do what it says" (docs/INSTALL.md): it said nothing for a Local.xcconfig
         that another editor saved in another encoding; there it ends with a line of Python's."""
         with open(self.local, "wb") as f:
             f.write("// für mich\nDEVELOPMENT_TEAM = A1B2C3D4E5\n".encode("latin-1"))
@@ -248,6 +248,13 @@ class HostileText(Mac):
             self.scenario(frameworks=["XCTest.framework"])
             self.run_script(*arguments)
             self.assertEqual(self.code, 0, self.said)
+            # The next command the owner is told to type, typed: it is that very script.
+            typed = [l.split(" run ", 1)[1] for l in self.said.splitlines() if l.endswith("--start") and " run " in l]
+            for line in typed:
+                words = subprocess.run(["/bin/bash", "-c", "printf '%s\\n' " + line], cwd=self.root, env={"HOME": self.home, "PATH": "/usr/bin:/bin"},
+                                       stdout=subprocess.PIPE, check=True).stdout.decode("utf-8").splitlines()
+                self.assertEqual(words, [os.path.join(self.shell, "scripts", "install-on-iphone.sh"), "--start"], line)
+            self.assertTrue(typed or arguments == ("--dry-run",), self.said)
         self.assertEqual(self.pwned(), [])
         self.assertIn("DEVELOPMENT_TEAM = " + TEAM, self.config())
 

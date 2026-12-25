@@ -58,7 +58,7 @@ final class SetupUITests: QATestCase {
 
         app.buttons["firstRun.next"].tap()
         expect("setup.state.runner", says: "has not been started", in: app)
-        XCTAssertTrue(element("setup.guide.0.0", in: app).label.contains(RunnerReadiness.appName), "no word on what to open")
+        XCTAssertTrue(element("setup.guide.1.0", in: app).label.contains(RunnerReadiness.appName), "no word on what to open")
 
         // Closed in the middle: Ask says what is missing and leads back to the same page.
         app.buttons["firstRun.later"].tap()
@@ -293,10 +293,24 @@ final class SetupUITests: QATestCase {
         expect("ask.setup.text", says: "Jarvis stops tomorrow at 18:40", in: app)
         app.buttons["ask.setup.fix"].tap()
         expect("setup.guide.title", says: SetupGuide.installation.title.text, in: app)
+        // The backup comes first, and its page opens on top with the way back.
+        reach("setup.guide.0.0.action", in: app)
+        require(app.staticTexts["backup.title"], "the Backup page", in: app)
         app.buttons["setup.page.done"].tap()
         // It is a notice, not a wall: a task still starts.
         app.buttons["ask.suggestion.0"].tap()
         require(app.buttons["confirm.approve"], "the task that was started", timeout: 20, in: app)
+    }
+
+    /// Without notifications a question behind another app goes unseen: Ask says so, and the owner
+    /// may leave it at that.
+    @MainActor
+    func testRefusedNotificationsAreSaidOnAskAndCanBeLeftOff() {
+        let app = launch(SetupFixture.quiet)
+        expect("ask.setup.text", says: "nothing tells you when Jarvis has a question", in: app)
+        XCTAssertEqual(app.buttons["ask.setup.fix"].label, "Open Settings")
+        reach("ask.setup.putAway", in: app)
+        XCTAssertTrue(element("ask.setup.text", in: app).waitForNonExistence(timeout: 10), "the card stayed")
     }
 
     // MARK: - Permissions (F2)

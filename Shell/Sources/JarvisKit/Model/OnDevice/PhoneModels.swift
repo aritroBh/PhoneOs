@@ -64,11 +64,11 @@ public enum AppleModelProblem: Error, Sendable, Equatable, CaseIterable {
         }
     }
 
-    /// The window the core plans with for a model that holds `size` tokens. The core counts a
-    /// token for every 4 bytes, and lists of numbers take up to 1.63 times that (measured with
-    /// other models, see `LocalModelEntry.windowTokens`; Apple publishes no tokenizer), so it
-    /// is told of 16/25 of the room.
-    public static func plannedTokens(of size: Int) -> UInt32 { UInt32(clamping: size / 25 * 16) }
+    /// The window the core plans with for a model that holds `size` tokens. The core estimates
+    /// tokens, and a text took up to 1.09 times its estimate with other models
+    /// (`LocalModelEntry.windowTokens`). Apple publishes no tokenizer, so more is kept free
+    /// here: the core is told of four fifths of the room.
+    public static func plannedTokens(of size: Int) -> UInt32 { UInt32(clamping: size / 5 * 4) }
 }
 
 /// A model that is ready for one task.

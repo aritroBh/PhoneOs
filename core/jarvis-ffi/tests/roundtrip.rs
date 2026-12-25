@@ -511,7 +511,11 @@ fn model_requests() -> Vec<p::ModelRequest> {
         p::ModelRequest::default(),
         p::ModelRequest {
             system: jarvis_agent::system_prompt(false),
-            user: "Task: …\n[1] Button \"OK\"".to_owned(),
+            turns: vec![p::ChatTurn {
+                user: "Task: …\n[1] Button \"Next\"".to_owned(),
+                reply: "{\"thought\":\"\",\"action\":\"tap\",\"element\":1}".to_owned(),
+            }],
+            user: "Step 1: tap [1] \"Next\" -> ok\n[2] Button \"OK\"".to_owned(),
             image: Some(image()),
             marks: vec![
                 p::Mark {
@@ -1030,6 +1034,7 @@ fn a_structured_question_round_trips_with_every_kind_stage_and_verb() {
         q.target = (i % 2 == 0).then(|| {
             Box::new(p::ConfirmTarget {
                 element: Some(3),
+                row: Some(17),
                 node: Some(9),
                 frame: Some(p::Rect::new(1.0, 2.0, 3.0, 4.0)),
                 point: Some(p::Point::new(2.5, 4.0)),

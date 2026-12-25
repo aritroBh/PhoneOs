@@ -13,7 +13,7 @@
 //! - the same events give the same effects.
 
 use jarvis_agent::{Session, ACTION_MAX_TOKENS};
-use jarvis_memory::MemoryStore;
+use jarvis_memory::{MemoryStore, ProfileField};
 use jarvis_observe::{compact, estimate_tokens, screen_digest, ScreenDigest};
 use jarvis_proto::{
     Action, AppInfo, ConfirmRequest, Direction, Effect, Event, ModelOutput, ModelProfile,
@@ -173,7 +173,13 @@ fn observation(s: &mut Src<'_>, w: &World) -> Event {
 
 /// A reply the model could give to the screen it was shown. When the bytes are used up it
 /// says the same (`stubborn`) for ever: only the session's own limits end the run then.
-fn reply(s: &mut Src<'_>, seen: &Seen, stubborn: &Action) -> (String, Option<Action>) {
+/// `number`: what the prompts call a row of the screen.
+fn reply(
+    s: &mut Src<'_>,
+    seen: &Seen,
+    stubborn: &Action,
+    number: impl Fn(u32) -> Option<u32>,
+) -> (String, Option<Action>) {
     if s.done() {
         return (reply::canonical(stubborn), Some(stubborn.clone()));
     }
@@ -199,7 +205,11 @@ fn reply(s: &mut Src<'_>, seen: &Seen, stubborn: &Action) -> (String, Option<Act
         }
         _ => screen::action(s, &shown),
     };
-    (reply::canonical(&a), Some(a))
+    let mut said = a.clone();
+    if let Some(row) = said.element_mut() {
+        *row = number(*row).unwrap_or(*row);
+    }
+    (reply::canonical(&said), Some(a))
 }
 
 /// The label of what a touch at `p` presses, when that is beyond doubt: one control there
@@ -231,6 +241,18 @@ fn clean(what: &str, json: &str) {
     for canary in [SECRET, ON_LOCK_SCREEN] {
         assert!(!json.contains(canary), "{what} holds {canary}: {json}");
     }
+}
+
+/// Up to `most` characters of one script, most of which take a token each.
+fn long(s: &mut Src<'_>, most: usize) -> String {
+    let words = *s.pick(&[
+        "請把這段文字",
+        "この文章を",
+        "plain words ",
+        "\u{1f600}",
+        "ок ",
+    ]);
+    words.chars().cycle().take(s.below(most)).collect()
 }
 
 fn config(s: &mut Src<'_>) -> SessionConfig {
@@ -266,14 +288,19 @@ fn config(s: &mut Src<'_>) -> SessionConfig {
     let skill = s.chance(20).then(|| SkillContext {
         id: "k".to_owned(),
         name: text(s),
-        instructions: (0..s.below(12))
-            .map(|_| text(s))
-            .collect::<Vec<_>>()
-            .join("\n"),
+        instructions: if s.chance(30) {
+            long(s, 3_000)
+        } else {
+            let lines: Vec<String> = (0..s.below(12)).map(|_| text(s)).collect();
+            lines.join("\n")
+        },
         apps: vec!["com.example.shop".to_owned()],
         confine_to_apps: s.chance(40),
         args: (0..s.below(10))
-            .map(|k| (format!("value_{k}"), text(s)))
+            .map(|k| {
+                let value = if s.chance(20) { long(s, 700) } else { text(s) };
+                (format!("value_{k}"), value)
+            })
             .collect(),
         ..SkillContext::default()
     });
@@ -281,7 +308,7 @@ fn config(s: &mut Src<'_>) -> SessionConfig {
         policy,
         tools,
         model: ModelProfile {
-            context_tokens: *s.pick(&[4_096, 8_192, 32_768]),
+            context_tokens: *s.pick(&[4_096, 8_192, 32_768, 1_024, 2_048]),
             ..ModelProfile::default()
         },
         known_apps: vec![
@@ -294,9 +321,12 @@ fn config(s: &mut Src<'_>) -> SessionConfig {
     }
 }
 
-/// A prompt and the reply it asks for fit the model's context together.
+/// A prompt, with all it goes on from, and the reply it asks for fit the model's context
+/// together.
 pub(super) fn fits(r: &ModelRequest, context_tokens: u32) {
-    let used = estimate_tokens(&r.system) + estimate_tokens(&r.user);
+    let said = r.turns.iter().flat_map(|t| [&t.user, &t.reply]);
+    let texts = [&r.system, &r.user].into_iter().chain(said);
+    let used: u32 = texts.map(|t| estimate_tokens(t)).sum();
     assert!(
         used + r.max_tokens <= context_tokens,
         "a prompt of {used} tokens and a reply of {} for a context of {context_tokens}",
@@ -350,6 +380,7 @@ fn judge(seen: &mut Seen, effect: &Effect, config: &SessionConfig) {
             if let (RunnerCommand::TypeText { text, .. }, Some(Action::Type { text: wanted, .. })) =
                 (command, &seen.wanted)
             {
+                let wanted = reply::on_one_line(wanted);
                 let same = wanted.contains(text.as_str()) || wanted.contains("{{");
                 assert!(same, "{text:?} is typed, the model wanted {wanted:?}");
             }
@@ -393,7 +424,7 @@ fn told(e: &TimedEvent) -> String {
 /// An effect as one line, a prompt without its fixed part.
 fn wanted(e: &Effect) -> String {
     match e {
-        Effect::Infer(r) => format!("infer\n{}", r.user),
+        Effect::Infer(r) => format!("infer after {} turns\n{}", r.turns.len(), r.user),
         other => format!("{other:?}"),
     }
 }
@@ -427,6 +458,16 @@ pub fn check(data: &[u8]) {
     for (id, _) in tree::APPS {
         memory.approve_app(id);
     }
+    if s.chance(15) {
+        for k in 0..s.below(40) {
+            let field = ProfileField {
+                value: "x".to_owned(),
+                sensitive: s.chance(50),
+            };
+            let key = format!("{k}{}", long(&mut s, 60));
+            memory.profile.fields.insert(key, field);
+        }
+    }
     let origin = *s.pick(&[
         TaskOrigin::Phone,
         TaskOrigin::Phone,
@@ -436,7 +477,17 @@ pub fn check(data: &[u8]) {
     let task = TaskSpec::new("t", text(&mut s)).from_origin(origin);
     let twice = s.chance(25);
     let trace = std::env::var_os("TRACE").is_some();
-    let mut session = Session::new(config.clone(), task.clone(), memory.clone());
+    // The app's sessions go on in one conversation.
+    let talks = s.chance(60);
+    let begin = |config, task, memory| {
+        let new = Session::new(config, task, memory);
+        if talks {
+            new.conversing()
+        } else {
+            new
+        }
+    };
+    let mut session = begin(config.clone(), task.clone(), memory.clone());
     let mut w = World {
         screens: (0..1 + s.below(3)).map(|_| page(&mut s)).collect(),
         front: 0,
@@ -504,7 +555,8 @@ pub fn check(data: &[u8]) {
                 e
             }
             Effect::Infer(_) => {
-                let (text, wanted) = reply(&mut s, &seen, &stubborn);
+                let number = |index| session.number_shown(index);
+                let (text, wanted) = reply(&mut s, &seen, &stubborn, number);
                 seen.wanted = wanted;
                 if s.chance(3) {
                     Event::ModelFailed { error: text }
@@ -555,6 +607,9 @@ pub fn check(data: &[u8]) {
                 }
             }
             Effect::Finished(o) => {
+                if o.summary.contains("does not fit") {
+                    count("ended: does not fit the model");
+                }
                 count(match o.status {
                     OutcomeStatus::Success => "ended: success",
                     OutcomeStatus::Failed => "ended: failed",
@@ -576,7 +631,7 @@ pub fn check(data: &[u8]) {
         json.len()
     );
     if twice {
-        let mut again = Session::new(config, task, memory);
+        let mut again = begin(config, task, memory);
         for (e, before) in events.into_iter().zip(&effects) {
             let effect = again.step(e);
             assert_eq!(

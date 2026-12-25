@@ -19,8 +19,33 @@ pub(crate) struct Entry {
     pub action: String,
     /// How it went, e.g. `ok` or `failed: no visible change`.
     pub result: String,
+    /// What visibly changed (see `crate::changes`), when the step worked.
+    pub change: Option<String>,
+    /// What else there is to say, after the change (`(done 3 times in a row)`).
+    pub remark: String,
     /// The step came from a learned flow, not the model.
     pub replayed: bool,
+}
+
+impl Entry {
+    /// Whether the step scrolled or swiped, as [`describe`] words it.
+    pub(crate) fn moves_content(&self) -> bool {
+        ["scroll ", "swipe "]
+            .iter()
+            .any(|verb| self.action.starts_with(verb))
+    }
+
+    /// How it went, as the model is told. `changes`: with what changed on the screen; a turn
+    /// that shows the changed rows themselves goes without.
+    pub(crate) fn outcome(&self, changes: bool) -> String {
+        let mut out = self.result.clone();
+        if let Some(change) = self.change.as_ref().filter(|_| changes) {
+            out.push_str("; ");
+            out.push_str(change);
+        }
+        out.push_str(&self.remark);
+        out
+    }
 }
 
 /// Steps so far, oldest first.
@@ -32,11 +57,23 @@ pub(crate) struct History {
 impl History {
     /// Appends a step.
     pub(crate) fn push(&mut self, action: String, result: impl Into<String>, replayed: bool) {
-        self.entries.push(Entry {
+        self.add(Entry {
             action,
             result: result.into(),
+            change: None,
+            remark: String::new(),
             replayed,
         });
+    }
+
+    /// Appends a step with all that is known of it.
+    pub(crate) fn add(&mut self, step: Entry) {
+        self.entries.push(step);
+    }
+
+    /// Every step, oldest first.
+    pub(crate) fn all(&self) -> &[Entry] {
+        &self.entries
     }
 
     /// The most recent `n` steps with their 1-based step numbers.
@@ -60,8 +97,15 @@ fn quoted(text: &str) -> String {
     format!("\"{}\"", clean(text, QUOTE_CHARS))
 }
 
-/// `[3] "Wi-Fi"` using the (sanitised) screen the action was chosen on.
+/// `[3] "Wi-Fi"` using the (sanitised) screen the action was chosen on, with the name of its row
+/// when another control there reads the same (`[5] "Mark as completed" for "Pay rent"`).
 fn element_ref(index: u32, screen: &CompactScreen) -> String {
+    let row = screen.cues.row_name_of(index).and_then(|i| screen.get(i));
+    let row = row.map_or_else(String::new, |r| format!(" for {}", quoted(&r.label)));
+    format!("{}{row}", element_words(index, screen))
+}
+
+fn element_words(index: u32, screen: &CompactScreen) -> String {
     match screen.get(index) {
         Some(e) if !e.label.trim().is_empty() => format!("[{index}] {}", quoted(&e.label)),
         Some(e) => format!("[{index}] {}", e.role.as_str()),

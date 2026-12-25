@@ -68,6 +68,8 @@ public final class PhoneTestRunner: Sendable {
     struct Look: Sendable, Equatable {
         var place: Place
         var milliseconds: Double
+        /// Counts the looks.
+        var number = 0
         var elements = 0
         var depth = 0
         /// Of every label, value and placeholder.
@@ -88,8 +90,20 @@ public final class PhoneTestRunner: Sendable {
         var typed: Typed?
         /// The highest number of the test's Live Activity on the screen.
         var activityNumber: Int?
+        /// The deepest level of the test's own deep page that was read.
+        var level: Int?
+        /// The requests the tree came in, when one was not enough, and the levels of each.
+        var requests: Int?
+        var levels: Int?
         /// What the runner says about itself.
         var facts: RunnerFacts?
+
+        /// The milliseconds of processor time one look has cost the runner since `earlier`, with
+        /// what it did in between. iOS limits them like Jarvis's.
+        func cost(since earlier: Look) -> Double? {
+            guard number > earlier.number, let before = earlier.facts?.processorMs, let after = facts?.processorMs, after >= before else { return nil }
+            return Double(after - before) / Double(number - earlier.number)
+        }
     }
 
     /// The two signals the runner judges the lock by (`LockSignals`).
@@ -131,8 +145,32 @@ public final class PhoneTestRunner: Sendable {
         case heldBack(milliseconds: Double)
     }
 
+    /// What Apple's test framework does not have on this iPhone, of the private ways the runner
+    /// uses it. The runner says each once (App/RunnerXCUITest: `XCTestHabits`,
+    /// `XCUITestPhoneRunner`), in a sentence that begins like this.
+    enum Lack: String, Sendable, CaseIterable {
+        /// It may answer an alert.
+        case alertSwitch = "XCTest may answer an alert by itself"
+        /// It waits until nothing moves.
+        case idleSwitch = "XCTest waits for apps to be idle"
+        /// A question about an element is not given up after ten seconds.
+        case answerLimit = "a question about an element can take 30 s"
+        /// A tree is asked for as a whole, and without a time limit.
+        case directTree = "the direct request for a tree is not used"
+
+        var word: PhoneTestWord {
+            switch self {
+            case .alertSwitch: "lacks_alert_switch"
+            case .idleSwitch: "lacks_idle_switch"
+            case .answerLimit: "lacks_answer_limit"
+            case .directTree: "lacks_direct_tree"
+            }
+        }
+    }
+
     /// How the connection did so far.
     struct Contact: Sendable, Equatable {
+        var lacks: Set<Lack> = []
         var losses = 0
         var firstMs: UInt64?
         var lastMs: UInt64?
@@ -149,6 +187,7 @@ public final class PhoneTestRunner: Sendable {
 
     private struct State {
         var contact = Contact()
+        var looks = 0
         var answersNow = false
         /// Where the search field of Settings was in the last look.
         var searchField: Rect?
@@ -217,10 +256,16 @@ public final class PhoneTestRunner: Sendable {
 
     func look() async throws(PhoneTestProblem) -> Look {
         let (seen, milliseconds) = try await timed { try await $0.snapshot(includeScreenshot: false) }
-        state.withLock { $0.contact.permissionGone = false }
+        let lacks = Lack.allCases.filter { lack in seen.notes.contains { $0.hasPrefix(lack.rawValue) } }
+        let number = state.withLock { s in
+            s.contact.permissionGone = false
+            s.contact.lacks.formUnion(lacks)
+            s.looks += 1
+            return s.looks
+        }
         guard let root = seen.root else { throw .failed }
         let place = place(of: seen, root)
-        var look = Look(place: place, milliseconds: milliseconds)
+        var look = Look(place: place, milliseconds: milliseconds, number: number)
         look.width = seen.screenSize.width
         look.height = seen.screenSize.height
         look.keyboard = seen.keyboardVisible
@@ -236,6 +281,9 @@ public final class PhoneTestRunner: Sendable {
             for text in [node.label, node.value, node.placeholder] { look.characters += text?.count ?? 0 }
             if case .searchField = node.role { fields.append(node) }
             if case .webView = node.role { pages.append(node.frame) }
+            if place == .jarvis, let level = PhoneTestPad.namedLevels.last(where: { PhoneTestPad.levelText($0) == node.label }) {
+                look.level = max(look.level ?? level, level)
+            }
             if place == .home, let number = Self.activityNumber(in: node.label) ?? Self.activityNumber(in: node.value) {
                 look.activityNumber = max(look.activityNumber ?? number, number)
             }
@@ -425,10 +473,22 @@ public final class PhoneTestRunner: Sendable {
             if let signals = Self.signals(note) { look.signals = signals }
             if note.hasPrefix(Self.bannerNote) { look.banner = true }
             if let facts = RunnerFacts(note: note) { look.facts = facts }
+            if let (requests, levels) = Self.requests(note) { (look.requests, look.levels) = (requests, levels) }
         }
     }
 
-    private static let bannerNote = "a notification banner (SpringBoard's) is up"
+    static let requestsNote = ("the tree came in ", " requests of ", " levels")
+
+    static func requests(_ note: String) -> (requests: Int, levels: Int)? {
+        let (start, middle, end) = requestsNote
+        guard note.hasPrefix(start), note.hasSuffix(end), let between = note.range(of: middle) else { return nil }
+        let from = note.index(note.startIndex, offsetBy: start.count), to = note.index(note.endIndex, offsetBy: -end.count)
+        guard from <= between.lowerBound, between.upperBound <= to, let requests = Int(note[from..<between.lowerBound]),
+              let levels = Int(note[between.upperBound..<to]), (1...9_999).contains(requests), (1...9_999).contains(levels) else { return nil }
+        return (requests, levels)
+    }
+
+    static let bannerNote = "a notification banner (SpringBoard's) is up"
 
     static func namedBy(_ note: String) -> NamedBy? {
         let start = "front app: "

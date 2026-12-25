@@ -73,26 +73,56 @@ struct SetupTextsTests {
                 #expect(!step.text.text.dropLast().contains(". "), "two actions on one line: \(step.text)")
             }
         }
-        let screens: Set<SetupPage> = [.setup, .firstRun, .model, .away, .connections, .remoteControl]
-        for state in SetupFixture.states.values.joined() {
-            guard case .page(let page)? = state.action?.kind else { continue }
-            #expect(SetupGuide.on(page) != nil || screens.contains(page), "the button \(state.action!.label) opens nothing")
+        let screens: Set<SetupPage> = [.setup, .firstRun, .model, .away, .connections, .backup, .remoteControl]
+        let actions = SetupFixture.states.values.joined().compactMap(\.action) + SetupGuide.all.flatMap(\.parts).flatMap(\.steps).compactMap(\.action)
+        for action in actions {
+            guard case .page(let page) = action.kind else { continue }
+            #expect(SetupGuide.on(page) != nil || screens.contains(page), "the button \(action.label) opens nothing")
         }
+        // The reminder two days before the end leads there, while a backup can still be made.
+        #expect(SetupGuide.installation.parts.first?.steps.first?.action?.kind == .page(.backup))
     }
 
     /// Opening an app that still runs only shows it: iOS starts it anew only after it was closed.
-    @Test("a runner that is still open is closed first; one that is not there is opened")
+    @Test("a runner that is still open is closed first; one that is not there is opened; before the very first start its way is cleared")
     func runnerPages() {
-        func firstStep(_ runner: RunnerReadiness) -> String {
+        func firstStep(_ runner: RunnerReadiness, part: Int = 0) -> String {
             guard case .page(let page)? = RunnerCheck.state(runner).action?.kind, page.check == .runner else { return "no page about the runner" }
-            return SetupGuide.on(page)?.parts.first?.steps.first?.text.text ?? "no steps"
+            return SetupGuide.on(page)?.parts[part].steps.first?.text.text ?? "no steps"
         }
-        for runner in [RunnerReadiness.neverStarted, .notRunning] {
-            #expect(firstStep(runner).hasPrefix("Open the app \(RunnerReadiness.appName)"), "\(runner)")
+        #expect(firstStep(.neverStarted).contains("Enable UI Automation"))
+        for step in [firstStep(.neverStarted, part: 1), firstStep(.notRunning)] {
+            #expect(step.hasPrefix("Open the app \(RunnerReadiness.appName)"))
         }
-        for runner in [RunnerReadiness.silent, .wrongKey, .notAllowed, .failing("")] {
+        for runner in [RunnerReadiness.silent, .stuck, .wrongKey, .notAllowed, .failing(""), .busy] {
             #expect(firstStep(runner) == "Open the app switcher.", "\(runner)")
         }
+    }
+
+    /// An owner without a Mac installed with iloader, and what ends a start most easily is a
+    /// passcode nobody entered.
+    @Test("a runner that closes again, and a renewal: the passcode first, then the steps for both ways of installing")
+    func bothWays() throws {
+        for guide in [SetupGuide.runnerFirst, .runner] {
+            let steps = try #require(guide.parts.first { $0.title == "If it opens and closes again" }).steps
+            let commands = steps.compactMap { $0.command?.text }.joined(separator: "\n")
+            let lines = guide.parts.flatMap(\.steps).map(\.text.text).joined(separator: "\n")
+            #expect(steps[1].text.text.contains("passcode"))
+            for command in ["install-on-iphone.sh --start", "pymobiledevice3 mounter auto-mount"] { #expect(commands.contains(command)) }
+            for line in ["Enable UI Automation", "iPhone Mirroring"] { #expect(lines.contains(line)) }
+        }
+        #expect(SetupGuide.installation.parts.contains { $0.title == "If you installed it with iloader" })
+    }
+
+    /// iOS's question about the local network shows this text, and nothing else, whatever brought
+    /// the question up.
+    @Test("iOS's question about the local network names every use of it")
+    func localNetworkQuestion() throws {
+        let project = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("project.yml")
+        let line = try #require(String(contentsOf: project, encoding: .utf8).split(separator: "\n").first { $0.contains("NSLocalNetworkUsageDescription:") })
+        #expect(line.contains("a model you connected there") && line.contains("Remote control"))
+        #expect(!line.contains("only for"))
     }
 
     /// The guides and the document say the same, so the one is not changed without the other.
@@ -144,6 +174,9 @@ struct SetupTextsTests {
         settings.localNetworkAsked = true
         let kept = try JSONDecoder().decode(JarvisSettings.self, from: JSONEncoder().encode(settings))
         #expect(kept == settings)
+        // A file from before the card about notifications could be put away.
+        let older = try JSONDecoder().decode(JarvisSettings.self, from: Data(#"{"policy_mode":"step_by_step","setup_progress":{"phase":"left","step":"model"}}"#.utf8))
+        #expect(older.setupProgress == SetupProgress(phase: .left, step: .model))
         for file in [#"{"policy_mode":"step_by_step"}"#, #"{"policy_mode":"step_by_step","setup_progress":{"phase":"on the moon","step":"model"},"local_network_asked":"yes"}"#] {
             let read = try JSONDecoder().decode(JarvisSettings.self, from: Data(file.utf8))
             #expect(read.setupProgress == SetupProgress())

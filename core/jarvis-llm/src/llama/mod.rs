@@ -11,7 +11,9 @@
 //!   many fit in the context, that every token exists, that a grammar is not empty and never
 //!   sees a token that ends the turn.
 //!
-//! A damaged model file can still end the process (`LocalModel::open` says how).
+//! What it asserts about a file cannot be checked first. While a file is opened, `shim.cpp`
+//! turns a failed assertion into an exception, and so into an error. A damaged file can still
+//! end the process later, with the first prompt (`LocalModel::open` says how).
 
 #![allow(unsafe_code)]
 
@@ -24,14 +26,14 @@ mod tests;
 
 use std::ffi::{c_void, CStr};
 use std::ptr;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use llama_cpp_sys_2 as sys;
 
 use crate::backend::{Backend, EvalError, Token, Vocabulary};
 use crate::types::{LlmError, MemoryNeed, PrefixReuse};
 pub(crate) use file::{Facts, ModelFile, Purpose};
-use grammar::LlamaGrammar;
+pub(crate) use grammar::LlamaGrammar;
 use shim::Message;
 
 /// Tokens evaluated in one go with llama.cpp's own matrix code. Larger pieces were no faster
@@ -81,6 +83,14 @@ fn accelerated() -> bool {
     unsafe { !sys::ggml_backend_dev_by_type(sys::GGML_BACKEND_DEVICE_TYPE_ACCEL).is_null() }
 }
 
+/// Lets Accelerate use other threads for the matrix products asked for on this thread, or keeps
+/// them on it. llama.cpp calls it on the thread that evaluates, and tells other such libraries
+/// how many threads they may use, but not this one. Returns whether there was something to set.
+pub(crate) fn accelerate_spreads(spreads: bool) -> bool {
+    // SAFETY: changes a setting of this thread and nothing else.
+    unsafe { shim::jarvis_llm_accelerate_spreads(spreads) }
+}
+
 /// A model with one context.
 pub(crate) struct Llama {
     context: Context,
@@ -92,8 +102,8 @@ pub(crate) struct Llama {
     file: ModelFile,
 }
 
-/// Owns a context.
-struct Context(*mut sys::llama_context);
+/// Owns a context, and says to its model that there is one.
+struct Context(*mut sys::llama_context, #[allow(dead_code)] Arc<()>);
 
 impl Drop for Context {
     fn drop(&mut self) {
@@ -150,7 +160,7 @@ impl Llama {
             });
         }
         Ok(Self {
-            context: Context(context),
+            context: Context(context, file.in_use.clone()),
             // SAFETY: allocates arrays for that many tokens with one sequence id each.
             batch: Batch(unsafe { sys::llama_batch_init(batch_tokens as i32, 0, 1) }),
             batch_tokens: batch_tokens as usize,
@@ -176,11 +186,19 @@ impl Llama {
             // state, a window. It is as large in a longer context, so twice the length shows
             // how large the part is that does grow.
             let double = context_tokens.saturating_mul(2);
-            let double = Self::new(model.file, double, threads)?.memory()?;
+            let double = Self::new(model.into_file(), double, threads)?.memory()?;
             let growing = double.context_bytes.saturating_sub(need.context_bytes);
             need.context_bytes += need.context_bytes.saturating_sub(growing);
         }
         Ok(need)
+    }
+
+    /// The model without its context, which is gone by then: it reads the model once more
+    /// while it goes.
+    fn into_file(self) -> ModelFile {
+        let Self { context, file, .. } = self;
+        drop(context);
+        file
     }
 
     /// What the model and its context take of the memory.

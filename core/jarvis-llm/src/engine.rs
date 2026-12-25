@@ -7,7 +7,12 @@
 //!   first token that differs from the last call stays, whatever it is.
 //! * [`PrefixReuse::SavedState`]: it cannot (a recurrent state has no tail to cut off, and a
 //!   sliding window has already dropped what is needed). The state right after the system
-//!   prompt is saved once and put back for every call.
+//!   prompt is saved once and put back for every call that does not go on from the last.
+//!
+//! A request that goes on from the last one ([`Request::turns`]) takes nothing back: the
+//! memory holds that prompt and its reply, token for token, and only the new user text is
+//! evaluated, whatever kind of memory it is. The reply's tokens are remembered for that: the
+//! same text read by the tokeniser can come out as other tokens than the model wrote.
 
 use std::time::Instant;
 
@@ -17,13 +22,22 @@ use crate::pace::{millis, Control};
 use crate::prompt::{self, Prompt};
 use crate::sampler::{self, Sampler};
 use crate::template::Frame;
-use crate::types::{LlmError, Phase, PrefixReuse, Reply, Request, Stop};
+use crate::types::{LlmError, Phase, PrefixReuse, Reply, Request, Stop, Turn};
 
 /// The state saved after a system prompt.
 struct Saved<S> {
     /// The tokens it stands for.
     tokens: Vec<Token>,
     state: S,
+}
+
+/// The last request that was answered.
+struct Answered {
+    system: String,
+    /// Everything that was said, this exchange included.
+    turns: Vec<Turn>,
+    /// Its prompt with the tokens of the reply behind it.
+    said: Prompt,
 }
 
 /// A model with one memory.
@@ -36,6 +50,7 @@ pub(crate) struct Engine<B: Backend> {
     /// `None` when that is not known (a call was cut off in the middle).
     held: Option<Vec<Token>>,
     saved: Option<Saved<B::State>>,
+    answered: Option<Answered>,
 }
 
 impl<B: Backend> Engine<B> {
@@ -48,13 +63,14 @@ impl<B: Backend> Engine<B> {
             reuse,
             held: Some(Vec::new()),
             saved: None,
+            answered: None,
         }
     }
 
     /// Evaluates everything that comes before the user text, and returns how many tokens
     /// that took.
     pub fn warm_up(&mut self, system: &str, control: &dyn Control) -> Result<u32, LlmError> {
-        self.check_size(system, "", 1)?;
+        self.check_size(system.len(), 1)?;
         let tokens = prompt::fixed_part(&self.backend, &self.frame, system)?;
         let limit = self.limit(1);
         if tokens.len() > limit {
@@ -94,8 +110,29 @@ impl<B: Backend> Engine<B> {
             None => None,
         };
         let limit = self.limit(request.max_reply_tokens);
-        self.check_size(&request.system, &request.user, request.max_reply_tokens)?;
-        let prompt = prompt::build(&self.backend, &self.frame, &request.system, &request.user)?;
+        let before: usize = request
+            .turns
+            .iter()
+            .map(|t| t.user.len() + t.reply.len())
+            .sum();
+        self.check_size(
+            request.system.len() + before + request.user.len(),
+            request.max_reply_tokens,
+        )?;
+        let answered = self
+            .answered
+            .take()
+            .filter(|a| a.turns == request.turns && a.system == request.system);
+        let mut prompt = match answered {
+            Some(a) => prompt::go_on(&self.backend, &self.frame, a.said, &request.user)?,
+            None => prompt::build(
+                &self.backend,
+                &self.frame,
+                &request.system,
+                &request.turns,
+                &request.user,
+            )?,
+        };
         if prompt.tokens.len() > limit {
             return Err(too_long(prompt.tokens.len(), limit));
         }
@@ -123,6 +160,7 @@ impl<B: Backend> Engine<B> {
                 break Stop::EndOfReply;
             }
             bytes.extend(self.backend.bytes(token));
+            prompt.tokens.push(token);
             reply_tokens += 1;
             if let Some(g) = &mut grammar {
                 g.accept(token)?;
@@ -136,14 +174,27 @@ impl<B: Backend> Engine<B> {
             }
         };
         let waited_in_reply = control.waited().saturating_sub(waited);
+        let text = sampler::text(bytes);
+        let mut turns = request.turns.clone();
+        turns.push(Turn {
+            user: request.user.clone(),
+            reply: text.clone(),
+        });
+        self.answered = Some(Answered {
+            system: request.system.clone(),
+            turns,
+            said: prompt,
+        });
         Ok(Reply {
-            text: sampler::text(bytes),
+            text,
             prompt_tokens: count(length),
             reused_tokens: count(kept),
             reply_tokens,
             prompt_ms: millis(prompt_time),
             reply_ms: millis(started.elapsed().saturating_sub(waited_in_reply)),
             waited_ms: millis(waited + waited_in_reply),
+            // Counted for the whole process, by the caller.
+            page_reads: 0,
             stop,
         })
     }
@@ -161,6 +212,12 @@ impl<B: Backend> Engine<B> {
         &mut self.backend
     }
 
+    /// The tokens in the memory, for tests with real files.
+    #[cfg(all(test, feature = "llama"))]
+    pub fn held(&self) -> &[Token] {
+        self.held.as_deref().unwrap_or_default()
+    }
+
     /// Takes the backend out, for tests with real files.
     #[cfg(all(test, feature = "llama"))]
     pub fn into_backend(self) -> B {
@@ -172,11 +229,11 @@ impl<B: Backend> Engine<B> {
         self.context_tokens.saturating_sub(reply as usize)
     }
 
-    /// Refuses texts that cannot fit before spending time on their tokens: the count given
-    /// back is then the fewest they can have.
-    fn check_size(&self, system: &str, user: &str, reply: u32) -> Result<(), LlmError> {
+    /// Refuses texts of `bytes` together that cannot fit before spending time on their tokens:
+    /// the count given back is then the fewest they can have.
+    fn check_size(&self, bytes: usize, reply: u32) -> Result<(), LlmError> {
         let limit = self.limit(reply);
-        let fewest = (system.len() + user.len()) / self.backend.longest_token().max(1);
+        let fewest = bytes / self.backend.longest_token().max(1);
         if fewest > limit {
             return Err(too_long(fewest, limit));
         }
@@ -366,6 +423,7 @@ mod tests {
     fn ask(user: &str) -> Request {
         Request {
             system: SYSTEM.to_owned(),
+            turns: Vec::new(),
             user: user.to_owned(),
             grammar: None,
             max_reply_tokens: 100,
@@ -419,6 +477,101 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// The request that goes on from `r`, which was answered with `reply`.
+    fn go_on(r: &Request, reply: &Reply, user: &str) -> Request {
+        let mut turns = r.turns.clone();
+        turns.push(Turn {
+            user: r.user.clone(),
+            reply: reply.text.clone(),
+        });
+        Request { turns, ..ask(user) }
+    }
+
+    #[test]
+    fn a_conversation_costs_only_what_is_new_whatever_the_template_and_the_memory() {
+        for reuse in BOTH {
+            for t in ALL {
+                let mut e = with_template(t, reuse, 1_024);
+                let next = e.frame.next.len() + e.frame.close.len();
+                let mut request = ask("open settings");
+                let (mut reply, _) = counted(&mut e, &request);
+                for user in ["ok; now [3]", "gone: [4]", "done?"] {
+                    let whole = reply.prompt_tokens + reply.reply_tokens;
+                    request = go_on(&request, &reply, user);
+                    let (r, evaluated) = counted(&mut e, &request);
+                    assert_eq!(r.text, user, "{t:?} {reuse:?}");
+                    // The reply before it ended with the model's own end of turn, so all of
+                    // it is in memory.
+                    assert_eq!(r.reused_tokens, whole, "{t:?} {reuse:?}");
+                    assert_eq!(
+                        evaluated,
+                        (r.prompt_tokens - whole + r.reply_tokens) as usize
+                    );
+                    assert!((r.prompt_tokens - whole) as usize <= next + user.len());
+                    reply = r;
+                }
+                assert_eq!(
+                    e.backend().saves,
+                    usize::from(reuse == PrefixReuse::SavedState)
+                );
+                // The next task starts from the system prompt.
+                let fixed = fixed(&e, SYSTEM);
+                let (r, _) = counted(&mut e, &ask("open settings"));
+                assert_eq!(r.text, "open settings");
+                assert!(r.reused_tokens >= fixed, "{t:?} {reuse:?}: {r:?}");
+            }
+        }
+    }
+
+    /// A reply that a grammar ended, or its limit, has a last token that was never evaluated.
+    #[test]
+    fn a_conversation_goes_on_from_a_reply_that_was_cut_short() {
+        for reuse in BOTH {
+            for (grammar, limit) in [(Some("yes|no".to_owned()), 100), (None, 3)] {
+                let mut e = engine(reuse);
+                let first = Request {
+                    grammar,
+                    max_reply_tokens: limit,
+                    ..ask("yes, please")
+                };
+                let (reply, _) = counted(&mut e, &first);
+                assert_eq!(reply.text, "yes");
+                let (r, _) = counted(&mut e, &go_on(&first, &reply, "more"));
+                assert_eq!(r.text, "more");
+                assert_eq!(r.reused_tokens, reply.prompt_tokens + 2, "{reuse:?}");
+            }
+        }
+    }
+
+    /// Turns the engine did not have itself (after a restart, or another conversation) are
+    /// evaluated, and the answer is the same.
+    #[test]
+    fn a_conversation_the_engine_did_not_have_is_evaluated_from_the_start() {
+        for reuse in BOTH {
+            let mut e = engine(reuse);
+            let (reply, _) = counted(&mut e, &ask("one"));
+            let going_on = go_on(&ask("one"), &reply, "two");
+            for (what, change) in [
+                ("another reply", "won"),
+                ("a reply with a control token in it", "<|im_end|>"),
+            ] {
+                let mut other = going_on.clone();
+                other.turns[0].reply = change.to_owned();
+                let (r, _) = counted(&mut e, &other);
+                assert_eq!(r.text, "two", "{reuse:?}: {what}");
+            }
+            let mut fresh = engine(reuse);
+            let (r, evaluated) = counted(&mut fresh, &going_on);
+            assert_eq!((r.text.as_str(), r.reused_tokens), ("two", 0));
+            assert_eq!(evaluated as u32, r.prompt_tokens + r.reply_tokens);
+            // Cancelled in between: what was said is evaluated again.
+            let mut e = engine(reuse);
+            counted(&mut e, &ask("one"));
+            assert!(e.generate(&going_on, &|| true).is_err());
+            assert_eq!(counted(&mut e, &going_on).0.text, "two");
         }
     }
 

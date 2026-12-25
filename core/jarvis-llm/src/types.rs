@@ -36,6 +36,12 @@ pub struct ModelOptions {
     /// the file. On an iPhone llama.cpp's own code then reads the prompt instead of
     /// Accelerate, which is slower by published figures; replies gain up to a tenth.
     pub repack_weights: bool,
+    /// Lets Accelerate use as many threads as it likes for the matrix products of a prompt.
+    /// It knows nothing of `threads`: llama.cpp tells its number to other such libraries, not
+    /// to Accelerate. Off, those products stay on the thread of the call, so that no more
+    /// than `threads` ever work. More of them may be quicker and cost more processor time,
+    /// which is what a call in the background runs out of; neither was measured on a phone.
+    pub accelerate_spreads: bool,
 }
 
 /// How the part of the prompt that did not change since the last call is reused.
@@ -45,7 +51,7 @@ pub enum PrefixReuse {
     /// differs is kept.
     Truncate,
     /// It does not (recurrent, hybrid and sliding-window models): the state after the system
-    /// prompt is saved once and restored for each call.
+    /// prompt is saved once and restored for each call that does not go on from the last one.
     SavedState,
 }
 
@@ -69,7 +75,8 @@ pub struct ModelInfo {
     /// What the built-in llama.cpp was compiled to use of the processor, in its own words, and
     /// the devices it found (`CPU : NEON = 1 | DOTPROD = 1 | MATMUL_INT8 = 1 | ... | devices:
     /// BLAS, CPU`). On an iPhone the last two features and `BLAS`, which is Accelerate, must
-    /// be there: without them it is several times slower.
+    /// be there: without them it is several times slower. `Accelerate on one thread` follows
+    /// where that is so ([`ModelOptions::accelerate_spreads`]).
     pub system_info: String,
 }
 
@@ -157,11 +164,30 @@ pub struct Progress {
     pub waiting_ms: Option<u64>,
 }
 
+/// One exchange of the conversation a request goes on from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Turn {
+    /// The user part, as [`Request::user`] had it.
+    pub user: String,
+    /// The model's reply, as [`Reply::text`] had it.
+    pub reply: String,
+}
+
 /// One model call.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
     /// The system prompt, identical at every step.
     pub system: String,
+    /// What was said before, oldest first; empty when a conversation starts. The prompt is
+    /// `system`, every turn, then `user`, each in the template's marks. The turns of a request
+    /// are the ones of the request before with that request's user part and its reply added, or
+    /// none: so everything before `user` is in the context already, as the tokens that were
+    /// evaluated and generated, and no kind of memory has to take anything back
+    /// ([`PrefixReuse::SavedState`] included). For that an earlier reply is written as it was
+    /// generated, the empty thinking block before it too.
+    ///
+    /// As with `user`, nothing in a turn can become a control token.
+    pub turns: Vec<Turn>,
     /// The user part. Holds text from the screen: it is data, and nothing in it can become
     /// one of the template's control tokens.
     pub user: String,
@@ -201,6 +227,10 @@ pub struct Reply {
     pub reply_ms: u64,
     /// Milliseconds waited in both because of a [`CpuLimit`].
     pub waited_ms: u64,
+    /// How often the process had to wait for storage meanwhile because a page was not in
+    /// memory. Hundreds in every reply mean that the system takes the mapped weights away
+    /// because memory is short; a model is then many times slower.
+    pub page_reads: u64,
     /// Why the reply ended.
     pub stop: Stop,
 }

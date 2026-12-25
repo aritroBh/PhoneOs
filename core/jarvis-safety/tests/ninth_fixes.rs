@@ -253,6 +253,30 @@ fn a_huge_listed_value_is_summarised_quickly_and_counted() {
     assert!(shown > len - 200 && shown < len, "{shown} of {len}: {sum}");
 }
 
+/// iOS gives back the first 512 characters of a field: the question does not say that this is
+/// all that is sent.
+#[test]
+fn a_text_cut_by_ios_is_counted_as_at_least_so_long() {
+    for units in 510..=513 {
+        let text = "a".repeat(units);
+        let els = vec![tf(1, "Message", &text), button(2, "Send")];
+        let sum = summary_with(
+            &tap(2),
+            &app_screen(els),
+            RiskCategory::SendMessage,
+            ScreenSource::Typed,
+            None,
+            &[],
+        );
+        assert!(sum.contains(" more characters not shown"), "{sum}");
+        assert_eq!(
+            sum.contains("(at least "),
+            units == 511 || units == 512,
+            "{units}: {sum}"
+        );
+    }
+}
+
 // ---- Narrowing (a): a login form ----------------------------------------------------------
 
 fn login(extra: Option<Element>) -> jarvis_proto::CompactScreen {

@@ -57,17 +57,18 @@ fn the_real_home_screen_loses_its_widgets_and_keeps_its_launch_targets() {
     let settings = c.elements.iter().find(|e| e.label == "Settings").unwrap();
     assert_eq!(settings.role, Role::Button);
     assert!(jarvis_observe::resolve(&c, settings.index).is_ok());
-    // The digest is of the raw tree (an approval is pinned to what the phone showed).
-    assert_eq!(screen_digest(&raw), screen_digest(&raw.clone()));
-    assert_ne!(screen_digest(&raw), screen_digest(&shown));
+    // A yes is bound to what the owner can see or touch (digest v7), not to what the widgets
+    // say; `jarvis-agent/tests/home_screen_still.rs` holds what still counts.
+    assert_eq!(screen_digest(&raw), screen_digest(&shown));
     // No home screen without an alert or banner is a read, whatever its widgets.
     let view = compact_view(&shown);
     assert!(observed_context(&shown, &view.screen, ScreenSource::Typed).is_none());
 }
 
-/// Token ceiling of the real home screen as the model gets it: 93 tokens now, ceiling 100.
-/// With its widgets it measures 101 tokens (ceiling 131 in
-/// `jarvis-observe/tests/ios26.rs`, measured on the raw tree); the model's view is smaller.
+/// Token ceiling of the real home screen as the model gets it: 138 tokens now, ceiling 145.
+/// With its widgets it measures 149 (ceiling in `jarvis-observe/tests/ios26.rs`, measured on
+/// the raw tree); the model's view is smaller. (93 and 101 of the same rows while four bytes
+/// counted as one token.)
 #[test]
 fn the_models_view_of_the_real_home_screen_is_smaller() {
     let raw = home();
@@ -75,5 +76,5 @@ fn the_models_view_of_the_real_home_screen_is_smaller() {
     let after = estimate_tokens(&render(&compact(&home_view(&raw).unwrap()), 100_000));
     println!("springboard_home: {before} -> {after} tokens");
     assert!(after < before, "{after} vs {before}");
-    assert!(after <= 100, "{after}");
+    assert!(after <= 145, "{after}");
 }

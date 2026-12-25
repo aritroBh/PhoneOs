@@ -20,7 +20,8 @@
 //! * no other node that takes taps and is not T or T's ancestor contains p (T's own refined
 //!   inner control — the same role, holding T's frame — excepted), and no labelled content
 //!   drawn after T does, and nothing of the keyboard does;
-//! * no system bar contains p unless T is inside it;
+//! * no system bar contains p unless T is inside it, and p is not within 32 points above
+//!   one that floats (iOS 27) when T is page content that scrolls under it;
 //! * the only exception: when T is inside a system bar B containing p, page content
 //!   scrolled under B (a page-sized scrollable ancestor; no modal ancestor; not in a later
 //!   window than B; for a bottom bar, the scroller before B in the tree).
@@ -309,6 +310,18 @@ fn bar(r: &mut Rng, role: Role, f: Rect, base: usize) -> UiNode {
     UiNode::new(role, f).with_children(kids)
 }
 
+/// iOS 27's bottom tool bar: a container the size of the screen whose items float at the
+/// bottom edge (Settings' search field, Reminders' "New Reminder").
+fn floating_bar(r: &mut Rng, base: usize) -> UiNode {
+    let full = Rect::new(0.0, 0.0, sw(), sh());
+    let h = *r.pick(&[38.0, 48.0, 90.0, 180.0]);
+    let up = *r.pick(&[28.0, 28.0, 0.0, 300.0]);
+    let glass = Rect::new(28.0, sh() - up - h, sw() - 56.0, h);
+    let items = bar(r, Role::Other("Other".into()), glass, base);
+    let wrap = |n: UiNode| UiNode::new(Role::Other("Other".into()), full).with_children(vec![n]);
+    UiNode::new(Role::Toolbar, full).with_children(vec![wrap(wrap(items))])
+}
+
 fn random_screen(seed: u64) -> Screen {
     let r = &mut Rng::new(seed);
     // Tenth review: landscape and iPad-sized screens too.
@@ -372,7 +385,11 @@ fn random_screen(seed: u64) -> Screen {
         } else {
             Rect::new(0.0, sh() - h, w, h)
         };
-        bar(r, role, f, 200)
+        if h >= sh() && r.chance(70) {
+            floating_bar(r, 200)
+        } else {
+            bar(r, role, f, 200)
+        }
     });
     let nav_first = r.chance(50);
     let bottom_first = r.chance(15);
@@ -599,6 +616,8 @@ struct World<'a> {
     keyboard: Vec<Option<Rect>>,
     /// System bars: (raw index, shown frame, bottom edge).
     bars: Vec<(usize, Rect, bool)>,
+    /// Those of them that float in a container as tall as the screen (iOS 27).
+    floating: Vec<(usize, Rect)>,
 }
 
 fn world(s: &Screen) -> World<'_> {
@@ -663,6 +682,7 @@ fn world(s: &Screen) -> World<'_> {
         (!v.is_empty() && (frac >= 0.3 || (v.width >= 24.0 && v.height >= 24.0))).then_some(v)
     };
     let mut bars = Vec::new();
+    let mut floating = Vec::new();
     if alert.is_none() {
         for i in 0..n {
             let role = &flat[i].node.role;
@@ -683,6 +703,29 @@ fn world(s: &Screen) -> World<'_> {
             if f.width >= 0.9 * sw() && (top || bottom) {
                 let is_bottom = !top || (bottom && f.center().y >= sh() / 2.0);
                 bars.push((i, f, is_bottom));
+            } else if *role == Role::Toolbar && f.width >= 0.9 * sw() && f.max_y() >= 0.9 * sh() {
+                // iOS 27: a tool bar as tall as the screen is a bar only where its items are:
+                // from the highest of them down, when that is no taller than a bar.
+                let tallest = (0.15 * sh()).max(100.0);
+                let items: Vec<Rect> = (i + 1..flat[i].end)
+                    .filter(|&k| drawn[k])
+                    .filter_map(|k| clip(flat[k].node.frame).map(|c| (k, c)))
+                    .filter(|(k, c)| {
+                        c.height <= tallest
+                            || takes_taps(flat[*k].node)
+                            || flat[*k].node.label.is_some()
+                    })
+                    .map(|(_, c)| c)
+                    .collect();
+                let top = items.iter().map(|c| c.y).fold(f64::INFINITY, f64::min);
+                let end = items.iter().map(Rect::max_y).fold(0.0, f64::max);
+                if top.is_finite() && f.max_y() - top <= tallest && end <= f.max_y() {
+                    let strip = Rect::new(f.x, top, f.width, f.max_y() - top);
+                    bars.push((i, strip, true));
+                    if top > f.y {
+                        floating.push((i, strip));
+                    }
+                }
             }
         }
     }
@@ -691,7 +734,25 @@ fn world(s: &Screen) -> World<'_> {
         drawn,
         keyboard,
         bars,
+        floating,
     }
+}
+
+/// Whether a touch at `p` meant for raw node `t` is lost to a floating bar below it: the
+/// phone gives such a bar what the page gets up to 32 points above it.
+fn lost_to_floating(w: &World<'_>, t: usize, p: jarvis_proto::Point) -> Option<usize> {
+    w.floating
+        .iter()
+        .find(|(bi, f)| {
+            let up = f.y - p.y;
+            up > 0.0
+                && up <= 32.0
+                && p.x >= f.x
+                && p.x < f.max_x()
+                && !inside(&w.flat, t, *bi)
+                && !scrolled_under(w, t, (*bi, *f, true)).is_empty()
+        })
+        .map(|(bi, _)| *bi)
 }
 
 /// The top-level window (a child of the root) holding raw node `i`.
@@ -789,6 +850,9 @@ fn violation(
         if f.contains(p) && !inside(&w.flat, t, *bi) {
             return Some(format!("{p:?} is inside bar #{bi} {f:?}"));
         }
+    }
+    if let Some(bi) = lost_to_floating(w, t, p) {
+        return Some(format!("{p:?} is lost to the floating bar #{bi} below it"));
     }
     let tnode = w.flat[t].node;
     for (i, fl) in w.flat.iter().enumerate() {
@@ -895,6 +959,10 @@ struct Tally {
     gap_screens: usize,
     /// Screens of other sizes than iPhone portrait.
     other_sizes: usize,
+    /// Points inside iOS 27's floating bars.
+    in_floating: usize,
+    /// Controls of the page whose centre a floating bar below takes, tapped higher up.
+    kept_clear: usize,
 }
 
 fn check(seed: u64, tally: &mut Tally) {
@@ -923,12 +991,16 @@ fn check(seed: u64, tally: &mut Tally) {
         match spot(e, &view.screen, &tree) {
             Ok(p) => {
                 tally.points += 1;
-                if w.bars
+                if let Some((bi, _, _)) = w
+                    .bars
                     .iter()
-                    .any(|(bi, f, _)| f.contains(p) && inside(&w.flat, t, *bi))
+                    .find(|(bi, f, _)| f.contains(p) && inside(&w.flat, t, *bi))
                 {
                     tally.in_bars += 1;
+                    tally.in_floating += usize::from(w.flat[*bi].node.frame.height >= sh());
                 }
+                tally.kept_clear +=
+                    usize::from(lost_to_floating(&w, t, e.frame.center()).is_some());
                 if let Some(v) = violation(&w, t, e.frame, p, &mut tally.known_gap) {
                     panic!(
                         "seed {seed}: [{}] {:?} {:?} at {:?} (raw #{t} in {:?}): {v}\nthe rule's \
@@ -978,18 +1050,22 @@ fn every_tap_point_lands_on_its_control_alone() {
     }
     println!(
         "{screens} screens ({} landscape or iPad): {} controls, {} points ({} inside their \
-         bar), {} refused; the known gap (an overlay's page-sized scroller under a bar) let \
-         {} nodes through on {} screens",
+         bar, {} of them iOS 27's floating ones; {} moved up, clear of such a bar), {} refused; \
+         the known gap (an overlay's page-sized scroller under a bar) let {} nodes through on \
+         {} screens",
         tally.other_sizes,
         tally.controls,
         tally.points,
         tally.in_bars,
+        tally.in_floating,
+        tally.kept_clear,
         tally.refused,
         tally.known_gap,
         tally.gap_screens
     );
     assert!(tally.points > tally.refused && tally.in_bars > 0 && tally.refused > 0);
-    assert!(tally.other_sizes > 0 && tally.known_gap > 0);
+    assert!(tally.other_sizes > 0 && tally.known_gap > 0 && tally.in_floating > 0);
+    assert!(tally.kept_clear > 0);
 }
 
 /// The converse: where nothing overlaps (a grid of controls, no bars, no keyboard, no

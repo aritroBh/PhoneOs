@@ -7,13 +7,13 @@ Somebody who did not write `observe.md` ran or traced each of its findings and l
 | Id | Severity | Finding | State |
 |---|---|---|---|
 | OBS-14 | medium | Nothing after the first 500 characters of a text can ever be read, however far Jarvis scrolls | reported |
-| OBS-15 | medium | Scrolling through a text taller than the screen counts as "nothing changed" and ends the task as stuck | reported |
-| OBS-16 | medium | A tap that only moves the focus to another field is reported as failed | reported |
+| OBS-15 | medium | Scrolling through a text taller than the screen counts as "nothing changed" and ends the task as stuck | fixed in `317ccc84` |
+| OBS-16 | medium | A tap that only moves the focus to another field is reported as failed | fixed in `317ccc84` |
 | OBS-17 | medium | Rows scrolled out of their list still cover what lies beside the list | reported |
 | OBS-18 | medium | A row that holds a horizontal list becomes one element, and its tap always opens the middle card | reported |
 | OBS-19 | low | A labelled row that holds a button loses its own words: "Buy again", but of which order? | fixed in `76e0f58` |
-| OBS-20 | low | The address field of Safari in landscape is refused as covered by its own inner field | reported |
-| OBS-21 | low | Controls inside an image or a sentence are never listed | reported |
+| OBS-20 | low | The address field of Safari in landscape is refused as covered by its own inner field | fixed in `f252fe78` |
+| OBS-21 | low | Controls inside an image or a sentence are never listed | fixed in `f252fe78` |
 | OBS-22 | low | The words of a labelled group are lost when nothing below repeats them ("Total $49.99") | reported |
 
 **OBS-14.** core/jarvis-agent/src/session.rs:735 (cap in core/jarvis-safety/src/sanitize.rs:12, MAX_SCREEN_TEXT_CHARS = 500). Medium. Nothing after the first 500 characters of a text can ever be read. Ran: a note as a TextView whose value is 3,000 characters long and ends with "Dentist on Tuesday at 10:30."; the task is "When is the dentist?". Every scroll shows the same first 500 characters, the prompt never holds the fact, and the task ends as Stuck. With 300 characters the fact is there. No action reads more of a text, and the cost is not in Known gaps (ARCHITECTURE 289 says only "cap length"). Fix: for a text over the cap, show the part that is on screen (from the frame for a tall text, from the indicator's percent for a text view), with an ellipsis on both sides. Scrolling then brings new text.

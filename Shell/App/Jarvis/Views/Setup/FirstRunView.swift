@@ -133,7 +133,7 @@ private struct FirstRunRunner: View {
     /// The steps the runner's button would open, or how to start it while nothing is known yet;
     /// `nil` where the button leads elsewhere.
     private func guide(for action: SetupAction?) -> SetupGuide? {
-        guard let action else { return .runner }
+        guard let action else { return .runnerFirst }
         guard case .page(let page) = action.kind, page.check == .runner else { return nil }
         return SetupGuide.on(page)
     }

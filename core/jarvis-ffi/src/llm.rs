@@ -27,6 +27,7 @@ use jarvis_llm as l;
 
 use crate::error::JarvisError;
 use crate::guard::guarded;
+use crate::types::ChatTurn;
 
 /// How the system and user texts are wrapped into the prompt the model was trained on.
 // New cases go last: UniFFI encodes variants by position.
@@ -61,6 +62,11 @@ pub struct LocalModelOptions {
     /// memory limit, unlike the mapped file (`localModelMemory` says how much).
     #[uniffi(default = false)]
     pub repack_weights: bool,
+    /// Let Accelerate use as many threads as it likes for a prompt, whatever `threads` says.
+    /// Off, its work stays on the thread of the call. Which is better on a phone is not known
+    /// yet: more threads may be quicker and cost more processor time.
+    #[uniffi(default = false)]
+    pub accelerate_spreads: bool,
 }
 
 /// What a model takes of the memory, in bytes (`localModelMemory`).
@@ -84,8 +90,8 @@ pub struct LocalModelMemory {
 pub enum PrefixReuse {
     /// Everything up to the first token that differs is kept.
     Truncate,
-    /// The state after the system prompt is saved once and restored for each call
-    /// (recurrent, hybrid and sliding-window models).
+    /// The state after the system prompt is saved once and restored for each call that does not
+    /// go on from the last one (recurrent, hybrid and sliding-window models).
     SavedState,
 }
 
@@ -110,6 +116,7 @@ pub struct LocalModelInfo {
     /// What the built-in llama.cpp was compiled to use of the processor, in its own words, and
     /// the devices it found. On an iPhone `DOTPROD = 1`, `MATMUL_INT8 = 1` and the device
     /// `BLAS` (Accelerate) must be in it: without them it is several times slower.
+    /// `Accelerate on one thread` follows where that is so (`accelerateSpreads`).
     #[uniffi(default = "")]
     pub system_info: String,
 }
@@ -178,6 +185,10 @@ pub struct LocalRequest {
     pub temperature: f32,
     /// Seed of the sampler, used when the temperature is above 0.
     pub seed: u64,
+    /// What was said before in this conversation, oldest first (`ModelRequest.turns`): it is
+    /// not evaluated again.
+    #[uniffi(default = [])]
+    pub turns: Vec<ChatTurn>,
 }
 
 /// Why the reply ended.
@@ -209,6 +220,11 @@ pub struct LocalReply {
     /// Milliseconds waited in both because of a limit on processor time.
     #[uniffi(default = 0)]
     pub waited_ms: u64,
+    /// How often the app had to wait for storage meanwhile because a page was not in memory.
+    /// Hundreds in every reply mean that iOS takes the mapped weights away because memory is
+    /// short; a model is then many times slower.
+    #[uniffi(default = 0)]
+    pub page_reads: u64,
 }
 
 /// Every error a `LocalModel` call can throw.
@@ -395,6 +411,7 @@ impl From<LocalModelOptions> for l::ModelOptions {
             threads: o.threads,
             template: o.template.into(),
             repack_weights: o.repack_weights,
+            accelerate_spreads: o.accelerate_spreads,
         }
     }
 }
@@ -480,8 +497,13 @@ impl From<l::ModelInfo> for LocalModelInfo {
 
 impl From<LocalRequest> for l::Request {
     fn from(r: LocalRequest) -> Self {
+        let turn = |t: ChatTurn| l::Turn {
+            user: t.user,
+            reply: t.reply,
+        };
         Self {
             system: r.system,
+            turns: r.turns.into_iter().map(turn).collect(),
             user: r.user,
             grammar: r.grammar,
             max_reply_tokens: r.max_reply_tokens,
@@ -511,6 +533,7 @@ impl From<l::Reply> for LocalReply {
             reply_ms: r.reply_ms,
             stop: r.stop.into(),
             waited_ms: r.waited_ms,
+            page_reads: r.page_reads,
         }
     }
 }
@@ -547,6 +570,7 @@ mod tests {
             threads: 0,
             template: LocalModelTemplate::FromFile,
             repack_weights: false,
+            accelerate_spreads: false,
         };
         let path = "/nonexistent.gguf".to_owned();
         let need = local_model_memory(path.clone(), options);

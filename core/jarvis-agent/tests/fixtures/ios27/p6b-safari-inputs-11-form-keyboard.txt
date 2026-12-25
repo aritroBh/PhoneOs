@@ -1,0 +1,193 @@
+# Real XCUITest capture (iPhone 17 Pro Max simulator, iOS 27.2, Xcode 27.2), 24 December 2026, the typed tree only.
+Q: Safari: the keyboard for a web form field: the Return key's label and identifier
+capture 11 (form-keyboard): the raw tree of com.apple.mobilesafari by XCUITest's snapshot (this probe's own capture, not the runner's choice of process)
+
+observation 11: com.apple.mobilesafari
+screen 440x956 pt, keyboard visible
+nodes 181, XCUITest snapshot 190 ms
+types without a core role: Other×100
+note: probe round 3 p6b-safari-inputs, capture 11: form-keyboard
+note: app state 4, device orientation 1
+
+== typed tree (what the core receives) ==
+Application "Safari" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) id=SafariWindow?View=Narrow&BarsKeptMinimized=false&UUID=0D635FBC-E15D-486B-AB21-1E65ACCC1215&UsingLoweredBar=true&IsSecure=false&IsTabBarAvailable=true {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 49}}
+                Other(Other) {{0, 0}, {440, 49}}
+                Other(Other) {{0, 0}, {440, 49}}
+              Other(Other) {{0, 0}, {440, 62}}
+              ScrollView {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 102}}
+                Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) id=TabDocument?IsLoadedUsingDesktopUserAgent=false&InReaderMode=false&UUID=6A355259-9836-4D28-BF17-6BEE0131FD66&IsPrivate=false&IsPageLoaded=true&WebViewProcessID=32079 {{0, 0}, {440, 956}}
+                  WebView id=WebView {{0, 0}, {440, 956}}
+                    WebView {{0, 0}, {440, 956.0}}
+                      Other(Other) {{0, -0.0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 89}}
+                        Other(Other) {{0, 496.0}, {440, 80.0}}
+                      Other(Other) {{0, -0.0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 89}}
+                      WebView {{0, 0}, {440, 956.0}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                          Other(Other) {{0, 0}, {440, 956}}
+                            Other(Other) {{0, -164}, {440, 956}}
+                              Other(Other) "Probe3 web" {{0, -164}, {440, 796.8}}
+                                Other(Other) "Web probe" value="1" {{10, -154.0}, {420, 27.0}} [hidden]
+                                  StaticText "Web probe" value="Web probe" {{10, -154.0}, {111, 27.0}} [hidden]
+                                Other(Other) {{10, -122.0}, {420, 35.0}} [hidden]
+                                  Button "Probe tap target" {{10, -119.0}, {152, 29.0}} [hidden]
+                                  StaticText "taps:0" value="taps:0" {{166, -115.0}, {46, 21.0}} [hidden]
+                                Other(Other) {{10, -81.9}, {420, 37.0}} [hidden]
+                                  TextField "Probe mirror" placeholder="Probe mirror" {{10, -78.9}, {216, 31.0}} [hidden]
+                                  StaticText "typed:" value="typed:" {{229, -73.9}, {47, 21.0}} [hidden]
+                                Other(Other) {{10, -40.9}, {420, 21.0}} [hidden]
+                                  Link "Probe plain link" {{10, -40.9}, {111, 21.0}} [hidden]
+                                    StaticText "Probe plain link" value="Probe plain link" {{10, -40.9}, {111, 21.0}} [hidden]
+                                  StaticText "and" value=" and " {{120, -40.9}, {36, 21.0}} [hidden]
+                                  Link "Probe external link" {{155, -40.9}, {135, 21.0}} [hidden]
+                                    StaticText "Probe external link" value="Probe external link" {{155, -40.9}, {135, 21.0}} [hidden]
+                                Other(Other) "Probe frame" {{10, -15.9}, {302, 113.1}}
+                                  Other(Other) {{11, -15}, {300, 110}}
+                                    Other(Other) "Probe frame" {{11, -15}, {300, 119.2}}
+                                      Other(Other) {{17, 0.0}, {288, 19.0}}
+                                        StaticText "Probe frame text" value="Probe frame text" {{17, 0.0}, {115, 19.0}}
+                                      Button "Probe frame button" {{17, 35.1}, {126, 20.0}}
+                                      TextField "Probe frame field" placeholder="Probe frame field" {{147, 35.1}, {154, 20.0}}
+                                      Other(Other) {{17, 70.2}, {288, 19.0}}
+                                        StaticText "frame idle" value="frame idle" {{17, 70.2}, {69, 19.0}}
+                                Other(Other) {{10, 105.3}, {420, 71.1}}
+                                  Button "Probe alert" {{10, 108.3}, {114, 30.0}}
+                                  Button "Probe confirm" {{127, 108.3}, {138, 30.0}}
+                                  Button "Probe prompt" {{268, 108.3}, {135, 30.0}}
+                                  Button "Probe dialog" {{10, 143.3}, {125, 30.0}}
+                                Other(Other) {{10, 180.3}, {420, 21.0}}
+                                  StaticText "result:none" value="result:none" {{10, 180.3}, {82, 21.0}}
+                                Other(Other) {{10, 205.4}, {420, 38.0}}
+                                  Other(Other) "Probe select" value="Beta" {{10, 209.4}, {91, 30.0}}
+                                    Other(Other) {{0, 0}, {0, 0}} [hidden]
+                                  Other(Other) "Probe date" value="Nov 25, 2026" {{105, 208.4}, {121, 32.0}}
+                                    Other(Other) {{114, 213.4}, {103, 21.0}}
+                                      StaticText "Nov 25, 2026" value="Nov 25, 2026" {{116, 213.4}, {99, 21.0}}
+                                Other(Other) {{10, 247.4}, {420, 29.0}}
+                                  Button "Probe file" value="no file selected" {{10, 250.4}, {372, 23.0}}
+                                Other(Other) "form" {{10, 280.4}, {420, 37.0}}
+                                  TextField "Probe name" placeholder="Probe name" {{10, 283.4}, {216, 31.0}} [focused]
+                                  Button "Probe submit" {{229, 283.4}, {131, 30.0}}
+                      Other(Other) "Vertical scroll bar, 1 page" value="54%" {{407, 62}, {30, 474}}
+                        Other(Other) {{434, 142.0}, {3, 325.0}}
+                      Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 503}, {316, 30}}
+                        Other(Other) {{65, 530}, {310, 3}}
+                      Other(Other) "Vertical scroll bar, 1 page" value="54%" {{407, 62}, {30, 474}}
+                        Other(Other) {{434, 142.0}, {3, 325.0}}
+                      Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 503}, {316, 30}}
+                        Other(Other) {{65, 530}, {310, 3}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 923}, {316, 30}}
+                  Other(Other) {{372.3, 950}, {7, 3}}
+                Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 923}, {316, 30}}
+                  Other(Other) {{372.3, 950}, {7, 3}}
+          Other(Other) id=CapsuleViewController {{0, 0}, {440, 956}}
+            Other(Other) {{0, 536}, {440, 420}}
+              Other(Other) {{0, 536}, {440, 420}}
+                Other(Other) {{0, 536}, {440, 420}}
+                  Other(Other) {{0, 536}, {440, 420}}
+                    Other(Other) {{0, 536}, {440, 420}}
+                      Other(Other) {{0, 536}, {440, 420}}
+                        Other(Other) {{0, 536}, {440, 98}}
+                    Other(Other) {{0, 536}, {440, 420}}
+                      Other(Other) {{0, 536}, {440, 98}}
+              Other(Other) {{177.3, 536}, {85.3, 32}}
+                Other(Other) {{177.3, 536}, {85.3, 32}}
+                  Other(Other) {{177.3, 536}, {85.3, 32}}
+                    Other(Other) id=CapsuleNavigationBar?isSelected=true&isDistractionControlOverlayUp=false {{177.3, 536}, {85.3, 32}} [selected]
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 536}, {440, 420}}
+        Other(Other) {{0, 536}, {440, 100}}
+          Other(Other) {{0, 568}, {440, 68}}
+            Other(Other) {{0, 568}, {440, 68}}
+              Toolbar "Toolbar" id=Toolbar {{0, 578}, {440, 48}}
+                Other(Other) {{0, 578}, {440, 48}}
+                  Other(Other) {{20, 578}, {400, 48}}
+                    Other(Other) {{20, 578}, {400, 48}}
+                      Other(Other) {{20, 578}, {0, 0}} [hidden]
+                        Other(Other) {{20, 578}, {400, 48}}
+                          Other(Other) {{20, 578}, {50, 48}}
+                            Other(Other) {{25, 583}, {40, 38}}
+                              Other(Other) {{25, 583}, {40, 38}}
+                                Button "Previous" {{25, 583}, {40, 38}}
+                          Other(Other) {{74, 578}, {50, 48}}
+                            Other(Other) {{79, 583}, {40, 38}}
+                              Other(Other) {{79, 583}, {40, 38}}
+                                Button "Next" {{79, 583}, {40, 38}} [disabled]
+                          Other(Other) {{134, 578}, {120, 48}}
+                            Other(Other) {{139, 587}, {110, 30}}
+                              Other(Other) {{139, 587}, {110, 30}}
+                                Button "AutoFill Contact" {{139, 587}, {110, 30}}
+                                  StaticText "AutoFill Contact" {{139, 593}, {110, 18}}
+                          Other(Other) {{370, 578}, {50, 48}}
+                            Other(Other) {{375, 583}, {40, 38}}
+                              Other(Other) {{375, 583}, {40, 38}}
+                                Button "Done" {{375, 583}, {40, 38}}
+        Other(Other) id=inputView {{0, 636}, {440, 320}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 536}, {440, 420}}
+        Other(Other) {{0, 536}, {440, 100}}
+        Other(Other) {{0, 636}, {440, 321}}
+          Other(Other) {{0, 636}, {440, 321}}
+            Other(Other) {{0, 636}, {440, 321}}
+        Other(Other) {{0, 653}, {440, 245}}
+          Keyboard {{0, 653}, {440, 245}}
+            Other(Other) {{0, 653}, {440, 245}}
+              Other(Other) id=UIKeyboardLayoutStar Preview {{0, 653}, {440, 245}}
+                Key "Padding-Left" {{0, 653}, {0, 0}} [hidden]
+                Key "Padding-Right" {{0, 653}, {0, 0}} [hidden]
+                Key "Padding-Left" {{0, 653}, {0, 0}} [hidden]
+                Key "Padding-Right" {{0, 653}, {0, 0}} [hidden]
+                Key "Padding-Left" {{0, 653}, {0, 0}} [hidden]
+                Key "Padding-Right" {{0, 653}, {0, 0}} [hidden]
+                Key "q" {{4.7, 660}, {43, 56}}
+                Key "w" {{47.7, 660}, {43.3, 56}}
+                Key "e" {{91.0, 660}, {43.3, 56}}
+                Key "r" {{134.3, 660}, {43.3, 56}}
+                Key "t" {{177.7, 660}, {43.3, 56}}
+                Key "y" {{221, 660}, {43.3, 56}}
+                Key "u" {{264.3, 660}, {43.3, 56}}
+                Key "i" {{307.7, 660}, {43.3, 56}}
+                Key "o" {{351, 660}, {43.3, 56}}
+                Key "p" {{394.3, 660}, {43.3, 56}}
+                Key "a" {{26.0, 716}, {43.3, 56}}
+                Key "s" {{69.3, 716}, {43.3, 56}}
+                Key "d" {{112.7, 716}, {43.3, 56}}
+                Key "f" {{156, 716}, {43.3, 56}}
+                Key "g" {{199.3, 716}, {43.3, 56}}
+                Key "h" {{242.7, 716}, {43.3, 56}}
+                Key "j" {{286, 716}, {43.3, 56}}
+                Key "k" {{329.3, 716}, {43.3, 56}}
+                Key "l" {{372.7, 716}, {43.3, 56}}
+                Button "shift" id=shift {{4.7, 772}, {56, 56}}
+                Key "z" {{69.3, 772}, {43.3, 56}}
+                Key "x" {{112.7, 772}, {43.3, 56}}
+                Key "c" {{156, 772}, {43.3, 56}}
+                Key "v" {{199.3, 772}, {43.3, 56}}
+                Key "b" {{242.7, 772}, {43.3, 56}}
+                Key "n" {{286, 772}, {43.3, 56}}
+                Key "m" {{329.3, 772}, {43.3, 56}}
+                Key "delete" id=delete {{381.3, 772}, {56.3, 56}}
+                Key "numbers" id=more {{4.7, 828}, {108, 56}}
+                Key "space" id=space {{112.7, 828}, {216.7, 56}}
+                Button "go" id=Go {{329.3, 828}, {108.3, 56}}
+        Other(Other) {{0, 653}, {440, 303}}
+          Button "Emoji" {{2.5, 887.7}, {80.1, 68.7}}
+            StaticText {{2.5, 887.7}, {0, 0}} [hidden]
+          Button "Dictate" id=dictation {{357.4, 887.4}, {80.1, 68.7}}
+            StaticText {{357.4, 887.4}, {0, 0}} [hidden]
+          Button "Dictate" id=dictation {{357.4, 887.4}, {80.1, 68.7}}
+            StaticText {{357.4, 887.4}, {0, 0}} [hidden]

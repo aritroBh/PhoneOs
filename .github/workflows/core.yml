@@ -48,7 +48,7 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - name: Test
-        run: cargo test --workspace --all-features
+        run: cargo test --workspace --all-features --no-fail-fast
       - name: Licence list of the app
         run: python3 ../tools/open-source.py --check
       - name: Check iOS target

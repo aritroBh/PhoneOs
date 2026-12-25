@@ -5,14 +5,74 @@ use jarvis_proto::{CompactScreen, CoverKind, Element, Role};
 /// Label caps (in characters) tried in order when the full text is over budget.
 const LABEL_CAPS: [usize; 4] = [48, 32, 20, 12];
 
-/// Estimated tokens of `text`: ceil(UTF-8 bytes / 4).
-pub fn estimate_tokens(text: &str) -> u32 {
-    tokens_of_len(text.len())
+/// Hundredths of a token for each piece of a text, as [`estimate_tokens`] counts them.
+///
+/// Fitted on the 142 captured iOS screens and the scripted tasks' prompts with the tokenizers
+/// of Gemma 4 and Qwen3.5: the estimate is 0.89 to 1.23 times the real count there, 1.01 on
+/// average (four bytes per token, the estimate before, was 0.53 to 0.98 times it: digits,
+/// brackets, quotes and line breaks are a token each, and a screen is full of them). Other
+/// scripts come out high, never low: Russian 1.7 times, Japanese 2.3 times.
+mod weight {
+    /// The start of a word, or of a hump in `StaticText`.
+    pub(super) const WORD: usize = 105;
+    /// Each letter of a word after the sixth.
+    pub(super) const LONG: usize = 25;
+    /// Letters of a word that come with its first token.
+    pub(super) const SHORT: usize = 6;
+    /// Digits and line breaks.
+    pub(super) const DIGIT: usize = 100;
+    /// Any other ASCII character but a space, which belongs to the word after it.
+    pub(super) const SIGN: usize = 90;
+    /// Characters of two bytes (accents, Greek, Cyrillic, Arabic, Hebrew).
+    pub(super) const TWO_BYTES: usize = 45;
+    /// Characters of three bytes (Chinese, Japanese, Korean, typographic signs).
+    pub(super) const THREE_BYTES: usize = 90;
+    /// Characters of four bytes (emoji).
+    pub(super) const FOUR_BYTES: usize = 250;
 }
 
-/// [`estimate_tokens`] of a text of `len` UTF-8 bytes.
-fn tokens_of_len(len: usize) -> u32 {
-    u32::try_from(len.div_ceil(4)).unwrap_or(u32::MAX)
+/// The weight of `text` in hundredths of a token. Texts joined at a line break add up.
+fn weigh(text: &str) -> usize {
+    let mut sum = 0usize;
+    // Letters of the current word so far, and whether the last one was a small letter.
+    let mut run = 0usize;
+    let mut small = false;
+    for b in text.bytes() {
+        if b.is_ascii_alphabetic() {
+            if run == 0 || (small && b.is_ascii_uppercase()) {
+                sum += weight::WORD;
+                run = 1;
+            } else {
+                run += 1;
+                if run > weight::SHORT {
+                    sum += weight::LONG;
+                }
+            }
+            small = b.is_ascii_lowercase();
+            continue;
+        }
+        run = 0;
+        sum += match b {
+            // The later bytes of a character: its first one counted for all.
+            b' ' | 0x80..=0xBF => 0,
+            b'\n' | b'0'..=b'9' => weight::DIGIT,
+            0x00..=0x7F => weight::SIGN,
+            0xC0..=0xDF => weight::TWO_BYTES,
+            0xE0..=0xEF => weight::THREE_BYTES,
+            0xF0..=0xFF => weight::FOUR_BYTES,
+        };
+    }
+    sum
+}
+
+/// Tokens `text` takes, estimated (see [`weight`]); never 0 for a text that has any.
+pub fn estimate_tokens(text: &str) -> u32 {
+    tokens_of_weight(weigh(text)).max(u32::from(!text.is_empty()))
+}
+
+/// [`estimate_tokens`] of a text of this weight.
+fn tokens_of_weight(hundredths: usize) -> u32 {
+    u32::try_from(hundredths.div_ceil(100)).unwrap_or(u32::MAX)
 }
 
 /// The role as the rendered screen names it (`Button`, `Cell`, ...).
@@ -118,13 +178,30 @@ pub fn cover_marker(by: CoverKind) -> &'static str {
 /// (`jarvis_safety::unplaced_target`, the same cue). Fixed text.
 pub const UNPLACED_MARKER: &str = " (position not known: cannot be tapped)";
 
-/// `e`'s line, with the cover marker when the screen's cues say a tap on it is refused, or
-/// the position marker when its position is not known.
+/// Longest name of a row after a control that reads like another one, in characters.
+const ROW_NAME_CHARS: usize = 40;
+
+/// `e`'s line. With the name of its row when another control reads the same (`[5] Button "Mark
+/// as completed" for "Pay rent"`); with the cover marker when the screen's cues say a tap on it
+/// is refused, or the position marker when its position is not known. A focused input needs no
+/// tap: iOS keeps it clear of the keyboard, over the rows of the list (Spotlight's field in
+/// probe run 134), and typing goes into it as it is.
 fn line_of(screen: &CompactScreen, e: &Element, cap: Option<usize>) -> String {
     let mut line = element_line(e, cap);
+    if let Some(row) = screen.cues.row_name_of(e.index).and_then(|i| screen.get(i)) {
+        let cap = cap.map_or(ROW_NAME_CHARS, |c| c.min(ROW_NAME_CHARS));
+        line.push_str(&format!(
+            " for \"{}\"",
+            escape(&truncate(&row.label, Some(cap)))
+        ));
+    }
     if screen.cues.is_unplaced(e.index) {
         line.push_str(UNPLACED_MARKER);
-    } else if let Some(by) = screen.cues.cover_of(e.index) {
+    } else if let Some(by) = screen
+        .cues
+        .cover_of(e.index)
+        .filter(|_| !(e.focused && e.role.is_text_input()))
+    {
         line.push_str(cover_marker(by));
     }
     line
@@ -184,8 +261,8 @@ fn header(screen: &CompactScreen) -> String {
     if let Some((page, count)) = screen.cues.page {
         out.push_str(&format!("\nPage {page} of {count}"));
         out.push_str(match (page > 1, page < count) {
-            (_, true) => " (swipe left for the next page)",
-            (true, false) => " (swipe right for the previous page)",
+            (_, true) => " (scroll right for the next page)",
+            (true, false) => " (scroll left for the previous page)",
             (false, false) => "",
         });
     }
@@ -216,39 +293,38 @@ fn footer(screen: &CompactScreen, omitted: usize, cut: usize) -> String {
     out
 }
 
-/// One rendering: the header, each of `lines` on a line of its own, then `footer`.
-fn assemble<'s>(header: &str, lines: impl Iterator<Item = &'s str>, footer: &str) -> String {
-    let mut out = header.to_owned();
-    for line in lines {
-        out.push('\n');
-        out.push_str(line);
-    }
-    out.push_str(footer);
-    out
+/// A screen as text that fits a budget, still in pieces.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Rows {
+    /// The lines above the elements: the app, the keyboard, the page.
+    pub header: String,
+    /// The elements that fit, top to bottom: their index on the screen and what is said about
+    /// each (`Button "Sign in"`), without a number.
+    pub rows: Vec<(u32, String)>,
+    /// The lines below the elements; empty when there is nothing to say.
+    pub footer: String,
 }
 
-/// The header, every element's line at `cap` and `footer`, or `None` as soon as the text
-/// is over budget (`fits` of its length is false).
-fn text_within(
+/// The header and every element's line at `cap`, or `None` as soon as they and `footer`
+/// are over budget (`fits` of their weight is false).
+fn lines_within(
     screen: &CompactScreen,
-    header: &str,
+    fixed: usize,
     cap: Option<usize>,
-    footer: &str,
+    wider: impl Fn(&Element) -> usize,
     fits: impl Fn(usize) -> bool,
-) -> Option<String> {
-    let mut out = header.to_owned();
+) -> Option<Vec<(u32, String)>> {
+    let mut out = Vec::with_capacity(screen.elements.len());
+    let mut weight = fixed;
     for e in &screen.elements {
-        out.push('\n');
-        out.push_str(&line_of(screen, e, cap));
-        if !fits(out.len() + footer.len()) {
+        let line = line_of(screen, e, cap);
+        weight += weight::DIGIT + weigh(&line) + wider(e);
+        if !fits(weight) {
             return None;
         }
+        out.push((e.index, line));
     }
-    if !fits(out.len() + footer.len()) {
-        return None;
-    }
-    out.push_str(footer);
-    Some(out)
+    fits(weight).then_some(out)
 }
 
 /// Smallest `n` in `0..=max` with `fits(n)`, assuming `fits` is monotone; `None` if even `max` fails.
@@ -316,57 +392,111 @@ fn static_text_omission_order(screen: &CompactScreen) -> Vec<usize> {
 /// the next page)` and `… more above; scroll up` after the header, `… more below; scroll
 /// down` at the end (the budget-cut line says the same when elements were dropped).
 pub fn render(screen: &CompactScreen, budget_tokens: u32) -> String {
+    let fitted = fit(screen, budget_tokens, |_| 0);
+    let size = fitted.rows.iter().map(|(_, l)| l.len() + 1).sum::<usize>();
+    let mut out = String::with_capacity(fitted.header.len() + size + fitted.footer.len());
+    out.push_str(&fitted.header);
+    for (_, line) in &fitted.rows {
+        out.push('\n');
+        out.push_str(line);
+    }
+    out.push_str(&fitted.footer);
+    out
+}
+
+/// The same choice of rows as [`render`]'s, in pieces, for a caller that numbers the rows
+/// itself. The budget leaves room for numbers up to `last_number`.
+pub fn render_rows(screen: &CompactScreen, budget_tokens: u32, last_number: u32) -> Rows {
+    let digits = |n: u32| n.max(1).ilog10() as usize;
+    let widest = digits(last_number);
+    let fitted = fit(screen, budget_tokens, |e| {
+        widest.saturating_sub(digits(e.index)) * weight::DIGIT
+    });
+    Rows {
+        rows: fitted
+            .rows
+            .into_iter()
+            .map(|(index, line)| {
+                let text = line.split_once("] ").map_or("", |(_, text)| text);
+                (index, text.to_owned())
+            })
+            .collect(),
+        footer: fitted.footer.trim_start_matches('\n').to_owned(),
+        header: fitted.header,
+    }
+}
+
+/// The rows (with their numbers) that fit. `wider`: weight a row takes besides its line.
+fn fit(screen: &CompactScreen, budget_tokens: u32, wider: impl Fn(&Element) -> usize) -> Rows {
     // Each candidate rendering is the header, element lines and footer lines; its size is
-    // the sum of their lengths. Candidates are measured, and only the one returned is built.
-    let fits = |len: usize| tokens_of_len(len) <= budget_tokens;
-    let head = header(screen);
+    // the sum of their weights. Candidates are weighed, and only the one returned is built.
+    let fits = |weight: usize| tokens_of_weight(weight) <= budget_tokens;
+    let header = header(screen);
+    let head_weight = weigh(&header);
     let texts = screen
         .elements
         .iter()
         .filter(|e| e.role == Role::StaticText)
         .count();
     let remaining = screen.elements.len() - texts;
-    if !fits(head.len()) {
+    if !fits(head_weight) {
         // Every candidate starts with the header, so none fits, and the search ends where
         // it always does then: every static text omitted, every other element cut.
-        return assemble(&head, std::iter::empty(), &footer(screen, texts, remaining));
+        return Rows {
+            header,
+            rows: Vec::new(),
+            footer: footer(screen, texts, remaining),
+        };
     }
 
     // The full text, then label caps, as long as everything fits.
     let plain = footer(screen, 0, 0);
-    let fixed = head.len() + plain.len();
+    let fixed = head_weight + weigh(&plain);
     let (last_cap, caps) = LABEL_CAPS
         .split_last()
         .map_or((None, &[][..]), |(l, c)| (Some(*l), c));
     for cap in std::iter::once(None).chain(caps.iter().copied().map(Some)) {
-        if let Some(text) = text_within(screen, &head, cap, &plain, fits) {
-            return text;
+        if let Some(rows) = lines_within(screen, fixed, cap, &wider, fits) {
+            return Rows {
+                header,
+                rows,
+                footer: plain,
+            };
         }
     }
-    let lines: Vec<String> = screen
+    let lines: Vec<(u32, String)> = screen
         .elements
         .iter()
-        .map(|e| line_of(screen, e, last_cap))
+        .map(|e| (e.index, line_of(screen, e, last_cap)))
         .collect();
-    let line_len = |i: usize| lines.get(i).map_or(0, |l| l.len() + 1);
-    let all: usize = (0..lines.len()).map(line_len).sum();
+    let weights: Vec<usize> = lines
+        .iter()
+        .zip(&screen.elements)
+        .map(|((_, l), e)| weigh(l) + weight::DIGIT + wider(e))
+        .collect();
+    let line_weight = |i: usize| weights.get(i).copied().unwrap_or(0);
+    let all: usize = weights.iter().sum();
     if fits(fixed + all) {
-        return assemble(&head, lines.iter().map(String::as_str), &plain);
+        return Rows {
+            header,
+            rows: lines,
+            footer: plain,
+        };
     }
 
     // Omit static texts, farthest from a control first: the fewest that fit.
     let order = static_text_omission_order(screen);
-    // Bytes of the lines left once the first k texts of `order` are omitted, by k.
+    // Weight of the lines left once the first k texts of `order` are omitted, by k.
     let mut left_after = Vec::with_capacity(order.len() + 1);
     let mut left = all;
     left_after.push(left);
     for &i in &order {
-        left -= line_len(i);
+        left -= line_weight(i);
         left_after.push(left);
     }
     let omitted_fits = |k: usize| {
         let lines = left_after.get(k).copied().unwrap_or(0);
-        fits(head.len() + lines + footer(screen, k, 0).len())
+        fits(head_weight + lines + weigh(&footer(screen, k, 0)))
     };
     let mut omitted = vec![false; screen.elements.len()];
     let omit = |omitted: &mut Vec<bool>, k: usize| {
@@ -376,45 +506,48 @@ pub fn render(screen: &CompactScreen, budget_tokens: u32) -> String {
             }
         }
     };
+    // The first `most` lines that are not omitted.
+    let shown = |lines: Vec<(u32, String)>, omitted: &[bool], most: usize| {
+        lines
+            .into_iter()
+            .zip(omitted)
+            .filter(|(_, o)| !**o)
+            .map(|(l, _)| l)
+            .take(most)
+            .collect()
+    };
     if let Some(k) = smallest_fitting(order.len(), omitted_fits) {
         omit(&mut omitted, k);
-        let shown = lines
-            .iter()
-            .zip(&omitted)
-            .filter(|(_, o)| !**o)
-            .map(|(l, _)| l.as_str());
-        return assemble(&head, shown, &footer(screen, k, 0));
+        return Rows {
+            header,
+            rows: shown(lines, &omitted, usize::MAX),
+            footer: footer(screen, k, 0),
+        };
     }
 
     // Every static text omitted: cut the fewest elements from the bottom that fit.
     omit(&mut omitted, order.len());
-    // Bytes of the first j shown lines, by j.
+    // Weight of the first j shown lines, by j.
     let mut shown_upto = vec![0usize];
     let mut sum = 0usize;
     for (i, o) in omitted.iter().enumerate() {
         if !o {
-            sum += line_len(i);
+            sum += line_weight(i);
             shown_upto.push(sum);
         }
     }
-    let shown = shown_upto.len() - 1;
-    let kept = |cut: usize| shown.saturating_sub(cut);
+    let left = shown_upto.len() - 1;
+    let kept = |cut: usize| left.saturating_sub(cut);
     let cut_fits = |cut: usize| {
         let lines = shown_upto.get(kept(cut)).copied().unwrap_or(0);
-        fits(head.len() + lines + footer(screen, order.len(), shown - kept(cut)).len())
+        fits(head_weight + lines + weigh(&footer(screen, order.len(), left - kept(cut))))
     };
     let cut = smallest_fitting(remaining, cut_fits).unwrap_or(remaining);
-    let lines_shown = lines
-        .iter()
-        .zip(&omitted)
-        .filter(|(_, o)| !**o)
-        .map(|(l, _)| l.as_str())
-        .take(kept(cut));
-    assemble(
-        &head,
-        lines_shown,
-        &footer(screen, order.len(), shown - kept(cut)),
-    )
+    Rows {
+        header,
+        rows: shown(lines, &omitted, kept(cut)),
+        footer: footer(screen, order.len(), left - kept(cut)),
+    }
 }
 
 /// The rendering as it was before candidates were measured instead of built: the

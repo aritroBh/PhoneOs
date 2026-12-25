@@ -60,6 +60,9 @@ public enum ExampleData {
         return [
             TaskRecord(id: "example-1", task: "Turn off Wi-Fi", status: .success, summary: "Wi-Fi is off", steps: 2, modelCalls: 0,
                        durationMs: 4_000, apps: [settings], finishedAt: at(0.1), skillId: "turn-off-wi-fi", skillName: "Turn off Wi-Fi"),
+            TaskRecord(id: "example-7", task: "What is on my calendar today?", status: .success,
+                       summary: "Three things: the team call at 9:30, lunch with Sam at 12:15 in the canteen, and the dentist at 17:00. Nothing overlaps. Tomorrow starts later, with the first call at 11:00.",
+                       steps: 2, modelCalls: 2, durationMs: 9_000, finishedAt: at(0.15)),
             TaskRecord(id: "example-2-run", task: "Goodnight", status: .success, summary: "Every step ran.", steps: 4, modelCalls: 0,
                        durationMs: 41_000, finishedAt: at(0.2), isWorkflow: true, workflowRunId: "example-2-run", workflowName: "Goodnight",
                        sessionIds: ["example-2-a"]),

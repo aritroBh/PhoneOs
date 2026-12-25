@@ -52,6 +52,9 @@ pub struct RunSetup {
     pub context_tokens: u32,
     /// Whether the model supports schema-constrained output.
     pub grammar: bool,
+    /// Every prompt is a whole one, as before the conversation (`Session::conversing`), to
+    /// compare with. The app has no such choice.
+    pub whole_prompts: bool,
     /// Overrides the policy's step budget.
     pub max_steps: Option<u32>,
     /// Overrides the policy's time budget (simulated milliseconds).
@@ -87,6 +90,7 @@ impl Default for RunSetup {
             mode: ObserveMode::Structured,
             context_tokens: ModelProfile::default().context_tokens,
             grammar: false,
+            whole_prompts: false,
             max_steps: None,
             max_duration_ms: None,
             costs: ClockCosts::default(),
@@ -163,6 +167,15 @@ impl RunSetup {
         Ok(phone)
     }
 
+    /// `session` with the prompts this setup asks for: the app's, unless told otherwise.
+    pub fn talk(&self, session: Session) -> Session {
+        if self.whole_prompts {
+            session
+        } else {
+            session.conversing()
+        }
+    }
+
     /// A session for `task` with `memory`, plus this setup's pre-approved apps.
     pub fn session(
         &self,
@@ -174,7 +187,11 @@ impl RunSetup {
         for app in &self.approved_apps {
             memory.approve_app(app);
         }
-        Session::new(self.session_config(phone), TaskSpec::new(id, task), memory)
+        self.talk(Session::new(
+            self.session_config(phone),
+            TaskSpec::new(id, task),
+            memory,
+        ))
     }
 }
 

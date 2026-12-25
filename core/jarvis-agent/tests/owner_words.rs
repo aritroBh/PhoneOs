@@ -203,11 +203,12 @@ fn every_line_of_a_skill_reaches_the_model() {
 #[test]
 fn a_skill_and_a_request_that_do_not_fit_together_are_refused() {
     let line = "Take the cheapest one that is in stock and has at least four stars.".to_owned();
-    let skill = skill(&vec![line; 28]);
+    // About 400 and 220 tokens; a window of 2,304 has 540 for them.
+    let skill = skill(&vec![line; 22]);
     let task = "Order the things on this list. ".repeat(30);
-    assert_eq!(refusal(&task, None, 2_048), None);
-    assert_eq!(refusal("Shop", Some(skill.clone()), 2_048), None);
-    let why = refusal(&task, Some(skill), 2_048).unwrap();
+    assert_eq!(refusal(&task, None, 2_304), None);
+    assert_eq!(refusal("Shop", Some(skill.clone()), 2_304), None);
+    let why = refusal(&task, Some(skill), 2_304).unwrap();
     assert!(why.contains("too long for the model in use"), "{why}");
 }
 
@@ -302,12 +303,14 @@ fn a_reply_has_room_for_the_text_of_the_request() {
         ACTION_MAX_TOKENS
     );
     // At most a quarter of the window, less when the request needs the place; the screen stays.
+    // (The fixed part of the prompt has 909 tokens by the estimate and 755 by Gemma's own
+    // tokenizer.)
     let hindi = "कृपया माँ को संदेश भेजें कि मैं कल शाम सात बजे घर आऊँगा। ";
     for (context, task, first, after_a_cut_off) in [
         (4_096, "Turn on dark mode".to_owned(), 256..257, 768..769),
-        (2_048, "Turn on dark mode".to_owned(), 256..257, 512..513),
+        (2_560, "Turn on dark mode".to_owned(), 256..257, 640..641),
         (4_096, hindi.repeat(20), 1_024..1_025, 1_024..1_025),
-        (3_072, hindi.repeat(20), 600..768, 600..768),
+        (3_072, hindi.repeat(20), 300..500, 300..500),
     ] {
         let run = common::run(
             with_context(context),
@@ -504,4 +507,39 @@ fn the_part_before_the_steps_stays_the_same() {
         assert_eq!(fixed(r), first);
     }
     assert!(run.requests[0].user.starts_with(&first.1), "{}", first.1);
+}
+
+/// Found by the fuzzer: a request can fill the model's window so that no answer fits beside
+/// it, not even "Yes". The same question then came back for every answer, for ever.
+#[test]
+fn a_question_that_no_answer_fits_does_not_come_back_for_ever() {
+    let fill = |n: usize| "\u{5bb6}".repeat(n);
+    // As long as a request may be in this window.
+    let most = (1..2_000)
+        .rev()
+        .find(|n| refusal(&fill(*n), None, 2_048).is_none())
+        .unwrap();
+    let ask = r#"{"thought":"which","action":"ask_user","question":"Which door is it?"}"#;
+    let run = run(
+        with_context(2_048),
+        &fill(most),
+        MemoryStore::new(),
+        composer_phone(),
+        Script::model(&[ask, DONE]).answers(&["Yes"; 20]),
+    );
+    let asked = run
+        .effects
+        .iter()
+        .filter(|e| matches!(e, Effect::AskUser { .. }))
+        .count();
+    assert_eq!(asked, 3);
+    assert_eq!(run.outcome.status, OutcomeStatus::Failed);
+    assert!(
+        run.outcome
+            .summary
+            .contains("too long for the model in use")
+            && run.outcome.summary.contains("larger window"),
+        "{}",
+        run.outcome.summary
+    );
 }

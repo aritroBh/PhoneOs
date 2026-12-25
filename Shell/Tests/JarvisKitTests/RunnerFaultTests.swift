@@ -318,7 +318,7 @@ struct LockAfterCommandTests {
     func onceOnly() async throws {
         let phone = WaterPhone()
         let (result, _) = try await run(memory: "", phone: phone) { request, call in
-            if call == 1 { return tapJSON(try #require(elementIndex(request.user, role: "Button", label: "Add a glass"))) }
+            if call == 1 { return tapJSON(try #require(elementIndex(request, role: "Button", label: "Add a glass"))) }
             // It is told that the tap ran and could not be checked, not that it was not done.
             #expect(!request.user.contains("not done"), "\(request.user)")
             #expect(request.user.contains("4 glasses"))
@@ -485,7 +485,7 @@ struct TextRunnerFaultTests {
         let limit: Duration = fault == .hangs || fault == .answersLate ? .milliseconds(150) : .seconds(20)
         // Says "done" only when it sees the switch off; otherwise it waits for a better screen.
         let model = FakeModel { request, call in
-            let screen = PromptScreen(prompt: request.user)
+            let screen = PromptScreen(request: request)
             let off = ElementQuery("Wi-Fi", match: .exact, roles: ["Switch"], isOn: false).find(in: screen) != nil
             let reply = try await wifiOffScript(request, call)
             return reply == doneJSON && !off ? #"{"thought":"not there yet","action":"wait","ms":10}"# : reply

@@ -54,9 +54,10 @@ extension JarvisWake: WakeEngine {
 ///   is written, logged or sent.
 /// - The engine runs on its own queue, never on the microphone's: a slow moment never holds
 ///   the sound up. Should it fall `maxPieces` behind, the oldest sound is given up.
-/// - On a detection the core disarms it and starts the recogniser, which is given the sound
-///   from shortly before the phrase on (`WakeMicrophone.stopWake`). When the core lets one pass
-///   (Jarvis is covered, an answer still echoes) it goes on listening.
+/// - On a detection the core disarms it and starts the recogniser, which is given what was said
+///   after the phrase; when the engine was not sure, from shortly before the phrase on
+///   (`WakeMicrophone.stopWake`). When the core lets one pass (Jarvis is covered, an answer
+///   still echoes) it goes on listening.
 /// - Where the engine cannot run (it caught an internal error), `fallback` listens instead:
 ///   the recogniser as the wake word, as before the engine existed.
 public final class KeywordWakeWord: WakeWordDetecting {
@@ -67,8 +68,8 @@ public final class KeywordWakeWord: WakeWordDetecting {
         var armed: UInt64?
         /// Seconds of sound given to the engine in this arming.
         var sound = 0.0
-        /// Where the phrase was last heard in it.
-        var heardAt: Double?
+        /// The phrase last heard in it.
+        var heard: HeardPhrase?
         /// The fallback listens for the current arming.
         var fellBack = false
         var engineWorks = true
@@ -76,11 +77,10 @@ public final class KeywordWakeWord: WakeWordDetecting {
         var behind = 0
     }
 
-    /// The recogniser hears from this long before the end of the phrase, so the phrase is in its
-    /// sound. The core looks for it there when the engine is not sure, and the words after it
-    /// are recognised better than without it (91 % of the requests word for word, against 81 %
-    /// from the end of the phrase on; core/jarvis-wake/measure/README.md). People take half a
-    /// second to a second for it.
+    /// When the engine is not sure, the recogniser hears from this long before the end of the
+    /// phrase on: the core looks for the name in its text. People take half a second to a second
+    /// for the phrase. When the engine is sure, it hears from the end of the phrase on, because
+    /// then it gets the request right more often (core/jarvis-wake/measure/README.md).
     static let lead = 1.6
     /// The core answers a detection within milliseconds; a phrase longer ago than this is not
     /// why the wake word was disarmed.
@@ -124,7 +124,7 @@ public final class KeywordWakeWord: WakeWordDetecting {
         let works = state.withLock { s in
             s.armed = id
             s.sound = 0
-            s.heardAt = nil
+            s.heard = nil
             s.fellBack = false
             return s.engineWorks
         }
@@ -163,17 +163,17 @@ public final class KeywordWakeWord: WakeWordDetecting {
     }
 
     public func disarm(id: UInt64) async {
-        let (mine, heardAt, fellBack) = state.withLock { s in
-            guard s.armed == id else { return (false, Double?.none, false) }
+        let (mine, heard, fellBack) = state.withLock { s in
+            guard s.armed == id else { return (false, HeardPhrase?.none, false) }
             s.armed = nil
-            let heardAt = s.heardAt.flatMap { s.sound - $0 <= Self.fresh ? $0 : nil }
-            return (true, heardAt, s.fellBack)
+            let heard = s.heard.flatMap { s.sound - $0.at <= Self.fresh ? $0 : nil }
+            return (true, heard, s.fellBack)
         }
         guard mine else { return }
         if fellBack {
             await fallback?.disarm(id: id)
         } else {
-            microphone.stopWake(id: id, hearFrom: heardAt.map { max(0, $0 - Self.lead) })
+            microphone.stopWake(id: id, hearFrom: heard.map { $0.sure ? $0.at : max(0, $0.at - Self.lead) })
         }
     }
 
@@ -211,7 +211,7 @@ public final class KeywordWakeWord: WakeWordDetecting {
             guard let heard = try engine.hear(sound).last else { return }
             let mine = state.withLock { s in
                 guard s.armed == id else { return false }
-                s.heardAt = heard.at
+                s.heard = heard
                 return true
             }
             if mine { sink.yield(.detected(id: id, sure: heard.sure)) }

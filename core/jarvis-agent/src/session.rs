@@ -108,9 +108,10 @@
 //! is covered by …"), and so is a `tap_point` on the keyboard.
 //!
 //! Small models need more than "ok": every step that worked says what visibly changed
-//! (`crate::changes`), the same action repeated on the same control on a changing screen is
-//! warned about and finally stopped ([`RepeatRun`]), and `done` is not taken as a success
-//! right after the owner declined something or a step failed, with nothing working since.
+//! (`crate::changes`), a step or a round of steps that comes again and again without bringing
+//! anything new is warned about and finally stopped (`crate::rounds`), and `done` is not taken
+//! as a success right after the owner declined something or a step failed, with nothing
+//! working since.
 //! A tap on the home screen launches what it hits, so the icon gets `open_app`'s checks
 //! before the tap is sent (`crate::commands::home_launch`); a tap Jarvis cannot name (no
 //! listed element, or the keyboard) is always asked, and no launch-by-Return happens while
@@ -123,16 +124,16 @@ use std::sync::Arc;
 
 use jarvis_memory::{LogEntry, LogStep, MemoryStore, Next, RecordedStep, Recorder, Replayer};
 use jarvis_observe::{
-    compact_view, diff, marks, screen_digest, screen_hash, InputText, ScreenDigest,
+    compact_view, diff, estimate_tokens, marks, screen_digest, screen_hash, InputText, ScreenDigest,
 };
 use std::collections::VecDeque;
 
 use jarvis_proto::{
     render_rows, Action, Answerer, AppInfo, BarNode, CompactScreen, ConfirmRequest, ConfirmStage,
     ConfirmTarget, Effect, Element, Event, ImageRef, Key, ModelRequest, Observation, Outcome,
-    OutcomeStatus, ParamKind, Point, Progress, QuestionRow, QuestionRowKind, RawInput, RawNode,
-    RequestKind, RiskCategory, RunnerCommand, SessionConfig, Size, TaskSpec, TimedEvent, ToolCall,
-    ToolResult, ToolSpec,
+    OutcomeStatus, Point, Progress, QuestionRow, QuestionRowKind, RawInput, RawNode, RequestKind,
+    RiskCategory, RunnerCommand, SessionConfig, Size, TaskSpec, TimedEvent, ToolCall, ToolResult,
+    ToolSpec,
 };
 use jarvis_safety::gestures::denormalize;
 use jarvis_safety::{
@@ -152,21 +153,22 @@ use jarvis_safety::{
 };
 
 use crate::act::{Out, TypedState};
-use crate::changes::describe_change;
+use crate::changes::{describe_change, describe_return, place};
 use crate::commands::{
     home_launch, is_widget, launcher_launch, launches, plan, resolve_app, should_change,
     spotlight_launch, type_commands, AppTarget, HomeLaunch, PlanError, MAX_CLEAR_DELETES,
 };
+use crate::conversation::Conversation;
 use crate::evidence::{weight, Doubt, Evidence, Silence, Tried, Weight};
-use crate::history::{clean, describe, History, MAX_SHOWN};
+use crate::history::{clean, describe, Entry, History, MAX_SHOWN};
 use crate::owner::OwnerWords;
 use crate::parser::{open_text, parse_model_output, ParseError, DEFAULT_LONG_PRESS_MS};
 use crate::profile::{
     mask, owner_values, sanitize_keys, sensitive_keys_in, sensitive_texts, substitute,
 };
 use crate::prompt::{self, PromptParts};
-use crate::rounds::step_key;
-use crate::schema::{action_gbnf_for, action_json_schema_for, Offer, MIN_LONG_PRESS_MS};
+use crate::rounds::{asked_times, step_key, Rounds, Step, Tries};
+use crate::schema::{action_gbnf_for, action_json_schema_for, Numbers, Offer, MIN_LONG_PRESS_MS};
 use crate::state::{
     ApprovalLook, Came, Chosen, ClearCheck, Exec, FlowAsk, FlowGrant, FocusCheck, InField, Keep,
     Late, ObservePurpose, Owed, Pending, PlanBasis, Resume, Settle, Source, Stage, State,
@@ -195,20 +197,23 @@ const STUCK_REPEATS: u32 = 3;
 /// changed yet (a page still loading, a sheet still animating), so it gets more room; the
 /// step and time budgets still bound it.
 const STUCK_WAIT_REPEATS: u32 = 8;
-/// The same action on the same control, working each time, this many times in a row on a
-/// changing screen draws the first warning ([`RepeatRun`]).
-const REPEAT_WARN: u32 = 3;
+/// A step, or a round of steps, that works and brings nothing new, this many times in a row,
+/// draws the first warning (`crate::rounds`).
+const REPEAT_WARN: usize = 3;
 /// ... and this many the second, last warning; one more proposal finishes `Failed`.
-const REPEAT_FINAL: u32 = 5;
-/// Two screens share a layout when at least this share of the smaller one's element
-/// fingerprints is in the other (a counter or a typed value changing keeps the layout; a
-/// new page of a wizard does not).
-const SAME_LAYOUT: f64 = 0.75;
+const REPEAT_FINAL: usize = 5;
 /// App deny-list hits after which the session is blocked.
 const MAX_APP_DENIALS: u32 = 2;
 /// Commands in a row that may be refused by a lock and count as "nothing happened" (decided
 /// again after the unlock, at no cost). One: the phone locks by itself when nobody touches it.
 const MAX_LOCK_REFUSALS: u32 = 1;
+/// Times in a row a question is asked again because its answer was too long. Not without end:
+/// the request, the skill and earlier answers can fill the model's window so that no answer
+/// fits beside them, not even "Yes".
+const MAX_REFUSED_ANSWERS: u32 = 2;
+/// The way out when none of them fitted, after the reason.
+const ANSWERS_DO_NOT_FIT: &str =
+    "Start again with a shorter request, or choose a model with a larger window.";
 /// Approved actions not carried out because the screen changed after the approval, after
 /// which the session ends `Failed`: a screen that keeps changing must not keep the owner
 /// answering prompts until the step budget runs out (a harmless step between prompts
@@ -298,6 +303,8 @@ pub(crate) struct Current {
     /// What those inputs hold, character for character (unmasked, like `screen`): for reading
     /// back what was typed.
     texts: Vec<InputText>,
+    /// Where the content of what scrolls stands (`jarvis_observe::CompactView::position`).
+    position: u64,
     /// Where the tree came from: a typed tree, or runner text (unverified, see
     /// `jarvis_safety::ScreenSource`).
     source: ScreenSource,
@@ -317,6 +324,34 @@ pub(crate) struct Current {
 }
 
 impl Current {
+    /// For an element (by its index), the raw node of the largest group of the tree that holds
+    /// it and at most `most` listed elements (a cell, a card); the element's own node when even
+    /// its closest group holds more.
+    fn groups(&self, most: usize) -> impl Fn(u32) -> u32 + '_ {
+        let of = |list: &[u32], node: u32| {
+            usize::try_from(node)
+                .ok()
+                .and_then(|n| list.get(n).copied())
+        };
+        let mut listed = self.sources.clone();
+        listed.sort_unstable();
+        move |index| {
+            let Some(mut group) = index.checked_sub(1).and_then(|i| of(&self.sources, i)) else {
+                return u32::MAX;
+            };
+            while let Some(parent) = of(&self.parents, group).filter(|p| *p < group) {
+                let end = of(&self.ends, parent).unwrap_or(parent);
+                let before = listed.partition_point(|s| *s < parent);
+                let held = listed.partition_point(|s| *s < end).saturating_sub(before);
+                if held > most {
+                    break;
+                }
+                group = parent;
+            }
+            group
+        }
+    }
+
     /// Whether `self` and `other` are the same observation (by its records, not its text).
     pub(crate) fn same_observation(&self, other: &Current) -> bool {
         self.at_ms == other.at_ms && self.hash == other.hash && self.digest == other.digest
@@ -344,6 +379,7 @@ impl Default for Current {
             nodes: Vec::new(),
             inputs: Vec::new(),
             texts: Vec::new(),
+            position: 0,
             source: ScreenSource::Typed,
             hash: 0,
             digest: ScreenDigest::default(),
@@ -352,109 +388,6 @@ impl Default for Current {
             at_ms: 0,
         }
     }
-}
-
-/// A run of the same action on the same control, each one carried out and changing the
-/// screen ("Add to Cart" tapped again and again, the same text typed into the same field).
-///
-/// The unchanged-screen stuck rule cannot see these loops because every step changes
-/// something. The rule: an action counts when it is a tap, long press, clear, tap_point or
-/// type (same text) chosen by the model, on the control with the same fingerprint, on a
-/// screen with the same layout as the previous one ([`SAME_LAYOUT`]), and it worked.
-/// Anything else in between (another action, a failure, a decline) ends the run. Scrolls
-/// and swipes never count (scrolling a list is repetition by design; the end of a list
-/// shows as "nothing changed"), and neither do adjusters: sliders, pickers, controls named
-/// like a stepper or pager (`+`, `Increment`, `Next`, `Show more`...) and controls whose
-/// own value changed (a stepper reaching a value). Typing different text, or into another
-/// field, is a different action. A tool call counts with its name and arguments, whatever is
-/// on the screen; one that only picks from a closed set (`music_control` next) is the tools'
-/// adjuster and does not. At [`REPEAT_WARN`] the model is told what happened since
-/// the first time, at [`REPEAT_FINAL`] it is warned that one more ends the task, and the
-/// next proposal of it finishes `Failed` as stuck.
-#[derive(Debug, Clone)]
-struct RepeatRun {
-    /// The action and its control (see [`repeat_key`]).
-    key: String,
-    /// Element fingerprints of the screen the last repetition was chosen on.
-    layout: BTreeSet<u64>,
-    /// The prompt-safe screen the first repetition was chosen on.
-    first: CompactScreen,
-    /// Repetitions carried out so far.
-    count: u32,
-    /// Warnings given (0, 1 or 2).
-    warnings: u32,
-}
-
-/// Labels of controls that step a value or a page; pressing them repeatedly is their use.
-const ADJUSTER_LABELS: &[&str] = &[
-    "+",
-    "-",
-    "\u{2212}",
-    "plus",
-    "minus",
-    "increment",
-    "decrement",
-    "increase",
-    "decrease",
-    "add one",
-    "remove one",
-    "next",
-    "previous",
-    "next page",
-    "previous page",
-    "page down",
-    "page up",
-    "more",
-    "show more",
-    "load more",
-    "see more",
-    "zoom in",
-    "zoom out",
-    "volume up",
-    "volume down",
-];
-
-/// The run key of `action` on `screen`: action name, the target control's fingerprint and,
-/// for `type`, the text and submit flag; for a tool call its name and arguments. `None` for
-/// actions that never count.
-fn repeat_key(action: &Action, screen: &CompactScreen, tools: &[ToolSpec]) -> Option<String> {
-    let target = |i: u32| screen.get(i).filter(|e| !is_adjuster(e));
-    match action {
-        Action::Tap { element } | Action::LongPress { element, .. } | Action::Clear { element } => {
-            target(*element).map(|e| format!("{}#{}", action.name(), e.fingerprint))
-        }
-        Action::Type {
-            element,
-            text,
-            submit,
-        } => {
-            let field = match element {
-                Some(i) => target(*i),
-                None => screen.elements.iter().find(|e| e.focused),
-            };
-            field.map(|e| format!("type#{}#{submit}#{text}", e.fingerprint))
-        }
-        Action::TapPoint { x, y } => Some(format!("tap_point#{x:.3}#{y:.3}")),
-        Action::CallTool { name, args } => {
-            (!only_chooses(name, args, tools)).then(|| format!("call_tool#{name}#{args}"))
-        }
-        _ => None,
-    }
-}
-
-/// Whether a call hands its tool nothing but values of closed sets (`ParamKind::Choice`), at
-/// least one: "next song", said four times, is four songs.
-fn only_chooses(name: &str, args: &serde_json::Value, tools: &[ToolSpec]) -> bool {
-    let Some(spec) = tools.iter().find(|t| t.name == name) else {
-        return false;
-    };
-    let given = args.as_object().filter(|m| !m.is_empty());
-    given.is_some_and(|m| {
-        m.keys().all(|key| {
-            let param = spec.params.iter().find(|p| p.name == *key);
-            param.is_some_and(|p| matches!(p.kind, ParamKind::Choice(_)))
-        })
-    })
 }
 
 /// Run 146: whether an action that showed no change on its verifying look gets one more look
@@ -471,38 +404,40 @@ fn settles(pending: &Pending) -> bool {
         )
 }
 
-/// Sliders, pickers and controls labelled like a stepper or pager.
-fn is_adjuster(e: &jarvis_proto::Element) -> bool {
-    if matches!(
-        e.role,
-        jarvis_proto::Role::Slider | jarvis_proto::Role::Picker
-    ) {
-        return true;
-    }
-    let label: String = e
-        .label
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase();
-    ADJUSTER_LABELS.contains(&label.as_str())
+/// Whether `summary` only says the question `task` asks once more.
+fn is_echo(task: &str, summary: &str) -> bool {
+    let words = |t: &str| -> Vec<String> {
+        t.split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    };
+    task.trim_end().ends_with('?') && words(task) == words(summary)
 }
 
-fn layout(screen: &CompactScreen) -> BTreeSet<u64> {
-    screen.elements.iter().map(|e| e.fingerprint).collect()
+/// The number of the field a `type` or `clear` names.
+fn typed_into(action: &Action) -> Option<u32> {
+    match action {
+        Action::Type { element, .. } => *element,
+        Action::Clear { element } => Some(*element),
+        _ => None,
+    }
 }
 
-/// Whether two element sets share a layout (see [`SAME_LAYOUT`]).
-fn same_layout(a: &BTreeSet<u64>, b: &BTreeSet<u64>) -> bool {
-    let smaller = a.len().min(b.len());
-    if smaller == 0 {
-        return a.is_empty() && b.is_empty();
-    }
-    let shared = a.intersection(b).count();
-    // Element counts are far below 2^52, so the conversions are exact.
-    #[allow(clippy::cast_precision_loss)]
-    let share = shared as f64 / smaller as f64;
-    share >= SAME_LAYOUT
+/// Whether the field a `type` goes into already holds its text and nothing else.
+fn holds_exactly(screen: &CompactScreen, action: &Action) -> bool {
+    let Action::Type { element, text, .. } = action else {
+        return false;
+    };
+    let field = match element {
+        Some(i) => screen.get(*i),
+        None => screen.elements.iter().find(|e| e.focused),
+    };
+    !text.trim().is_empty()
+        && field
+            .filter(|e| e.role.is_text_input() && !e.secure)
+            .and_then(|e| e.value.as_deref())
+            .is_some_and(|v| v.trim() == text.trim())
 }
 
 /// Twenty-third review (R23): one destination of a model-chosen step under Rule T — the
@@ -574,6 +509,9 @@ pub struct Session {
     started: bool,
     started_ms: u64,
     history: History,
+    /// The conversation later prompts go on with ([`Self::conversing`]); `None`: every prompt
+    /// is a whole one.
+    conversation: Option<Conversation>,
     notes: Vec<String>,
     correction: Option<String>,
     current: Current,
@@ -583,7 +521,16 @@ pub struct Session {
     replay_diverged: bool,
     declined: BTreeSet<RiskCategory>,
     app_denials: u32,
-    repeats: BTreeMap<(u64, String), u32>,
+    /// How often each action was chosen on each exact screen.
+    tries: BTreeMap<(u64, String), Tries>,
+    /// What the model did on each screen it has left since (by [`screen_hash`]), told when it
+    /// is back on one ([`prompt::back_note`]).
+    left: BTreeMap<u64, Vec<String>>,
+    /// The screens the model has read, the last one of each place (`Settings > Wi-Fi`): a step
+    /// that leads back to one says what is different there ([`describe_return`]).
+    read: BTreeMap<String, Arc<CompactScreen>>,
+    /// The model was told that the question it gave back as its summary is no answer.
+    echo_told: bool,
     stuck_hinted: bool,
     vision_hash: Option<u64>,
     last_request_vision: bool,
@@ -600,11 +547,15 @@ pub struct Session {
     task_uses: BTreeSet<FirstUse>,
     declined_uses: BTreeSet<FirstUse>,
     last_action: Option<Action>,
+    /// The number the model named the row of `last_action` by, when it chose that action.
+    named: Option<u32>,
     log_steps: Vec<LogStep>,
     /// The owner's guidance block when the session runs a skill (built once).
     guidance: Option<String>,
     /// The owner's answers to the model's questions, oldest first.
     answers: Vec<prompt::Answer>,
+    /// Answers in a row that were too long to be used.
+    refused_answers: u32,
     /// The last field whose text is longer than iOS gives back, by its fingerprint, and what
     /// it holds as far as the session knows: what it held before and what was typed.
     long_field: Option<(u64, String)>,
@@ -612,11 +563,14 @@ pub struct Session {
     /// whose display names the session can resolve (icons, `open_app`, deny checks).
     apps: Vec<AppInfo>,
     /// Stuck-detection key of the most recently proposed action (to undo on a refund).
-    last_repeat_key: Option<(u64, String)>,
+    last_try: Option<(u64, String)>,
     /// Observations in a row that failed (`Event::ObserveFailed`).
     observe_failures: u32,
-    /// The current run of one repeated action on a changing screen.
-    repeat: Option<RepeatRun>,
+    /// The steps that worked and what the task has been shown: whether it goes on or round in
+    /// circles.
+    rounds: Rounds,
+    /// How often the request may ask for the same thing.
+    asked_times: usize,
     /// What speaks against taking a `done` as a success now, and the steps of this task
     /// whose result was never known.
     evidence: Evidence,
@@ -858,6 +812,7 @@ impl Session {
         recorder.set_sensitive_values(sensitive_texts(&memory.profile));
         let budget = Budget::new(&config.policy, 0);
         let apps = named_apps(&config);
+        let asked_times = asked_times(&task.text);
         let guidance = config
             .skill
             .as_ref()
@@ -871,6 +826,7 @@ impl Session {
             started: false,
             started_ms: 0,
             history: History::default(),
+            conversation: None,
             notes: Vec::new(),
             correction: None,
             current: Current::default(),
@@ -880,7 +836,10 @@ impl Session {
             replay_diverged: false,
             declined: BTreeSet::new(),
             app_denials: 0,
-            repeats: BTreeMap::new(),
+            tries: BTreeMap::new(),
+            left: BTreeMap::new(),
+            read: BTreeMap::new(),
+            echo_told: false,
             stuck_hinted: false,
             vision_hash: None,
             last_request_vision: false,
@@ -893,14 +852,17 @@ impl Session {
             task_uses: BTreeSet::new(),
             declined_uses: BTreeSet::new(),
             last_action: None,
+            named: None,
             log_steps: Vec::new(),
             guidance,
             answers: Vec::new(),
+            refused_answers: 0,
             long_field: None,
             apps,
-            last_repeat_key: None,
+            last_try: None,
             observe_failures: 0,
-            repeat: None,
+            rounds: Rounds::default(),
+            asked_times,
             evidence: Evidence::default(),
             in_field: None,
             truncation_retried: false,
@@ -1066,8 +1028,9 @@ impl Session {
 
     /// The category under which `decided` is asked although nothing else asks: it was sent
     /// before in this task, nobody knows what became of it, and doing it twice matters — a
-    /// step of a risk category, a tool call, text typed into a field that does not show it.
-    /// A harmless press is not asked: the screens since show that nothing came of it.
+    /// step of a risk category, a tool call, a switch (the second press undoes the first), text
+    /// typed into a field that does not show it. A harmless press is not asked: the screens
+    /// since show that nothing came of it.
     fn asked_as_tried(&self, decided: &Action, tool: Option<&ToolSpec>) -> Option<RiskCategory> {
         if !self.evidence.any_tried() {
             return None;
@@ -1081,11 +1044,16 @@ impl Session {
             return None;
         }
         // Text is asked about only while the field does not show whether it is there.
-        let unseen = || action_target(decided, screen).is_some_and(|e| e.value.is_none());
+        let target = action_target(decided, screen);
         match decided {
             _ if risk != RiskCategory::None => Some(risk),
             Action::CallTool { .. } => Some(RiskCategory::Unverified),
-            Action::Type { .. } if unseen() => Some(RiskCategory::Unverified),
+            Action::Type { .. } if target.is_some_and(|e| e.value.is_none()) => {
+                Some(RiskCategory::Unverified)
+            }
+            Action::Tap { .. } | Action::LongPress { .. } if target.is_some_and(toggles) => {
+                Some(RiskCategory::Unverified)
+            }
             _ => None,
         }
     }
@@ -1221,7 +1189,7 @@ impl Session {
         Progress {
             step: self.budget.steps(),
             phase: self.state.phase(),
-            last_action: self.last_action.clone(),
+            last_action: self.action_shown(),
             app: self
                 .current
                 .seen
@@ -1312,7 +1280,7 @@ impl Session {
         }
         match purpose {
             ObservePurpose::Decide => self.decide(now),
-            ObservePurpose::Vision => self.infer(RequestKind::Vision),
+            ObservePurpose::Vision => self.infer(now, RequestKind::Vision),
             ObservePurpose::Verify(pending) => self.verify(now, *pending),
             ObservePurpose::Reconsider(pending) => self.reconsider(now, *pending),
             ObservePurpose::Approved(look) => self.act_approved(now, *look),
@@ -1342,13 +1310,28 @@ impl Session {
 
     fn on_model(&mut self, now: u64, kind: RequestKind, event: Event, state: &str) -> Out {
         match event {
-            Event::ModelOutput(out) => match self.read_reply(&out.text) {
-                Ok(action) => {
+            Event::ModelOutput(out) => match parse_model_output(&out.text) {
+                Ok(parsed) => {
                     self.model_failures = 0;
                     self.parse_retries = 0;
                     self.truncation_retried = false;
                     self.correction = None;
                     self.notes.clear();
+                    // The model names rows by the numbers it was shown.
+                    self.named = parsed.action.element();
+                    let action = match &mut self.conversation {
+                        Some(talk) => {
+                            talk.replied(&out.text);
+                            match talk.resolve(parsed.action.clone()) {
+                                Ok(action) => action,
+                                Err(number) => {
+                                    return self.no_such_row(now, &parsed.action, number)
+                                }
+                            }
+                        }
+                        None => parsed.action,
+                    };
+                    let action = self.in_owners_words(action);
                     self.act_on_reply(now, action, Source::Model)
                 }
                 Err(e) => self.unusable_reply(now, kind, &out.text, &e),
@@ -1364,6 +1347,16 @@ impl Session {
                     .filter(|_| self.model_failures <= MAX_MODEL_RETRIES)
                     .filter(|_| self.budget.check(now) == BudgetVerdict::Ok);
                 match retry {
+                    // The last try of one that goes on from a conversation is a whole prompt:
+                    // the conversation may be too long for the model (the core only
+                    // estimates its tokens).
+                    Some(request)
+                        if !request.turns.is_empty()
+                            && self.model_failures == MAX_MODEL_RETRIES =>
+                    {
+                        self.start_afresh();
+                        self.infer(now, kind)
+                    }
                     Some(request) => {
                         self.model_calls = self.model_calls.saturating_add(1);
                         self.state = State::AwaitingModel { kind };
@@ -1379,11 +1372,38 @@ impl Session {
         }
     }
 
-    /// The action a reply asks for. A text that copies the owner's words holds their own
-    /// characters from here on (`crate::owner`): the gate, the question, the typing and its
-    /// check see the real text.
-    fn read_reply(&self, reply: &str) -> Result<Action, ParseError> {
-        let mut action = parse_model_output(reply)?.action;
+    /// The next prompt is a whole one: what was said before is not gone on with.
+    fn start_afresh(&mut self) {
+        if let Some(talk) = &mut self.conversation {
+            talk.start_afresh();
+        }
+    }
+
+    /// The model named a row that is not on the screen in front (it never was, or it is gone):
+    /// a failed step, nothing sent.
+    fn no_such_row(&mut self, now: u64, action: &Action, number: u32) -> Out {
+        self.action_allowed.clear();
+        self.budget.record_step(now);
+        self.last_action = Some(action.clone());
+        // Named by its number alone: the row it is on this screen is not the one meant.
+        let nowhere = CompactScreen {
+            elements: Vec::new(),
+            ..(*self.current.safe).clone()
+        };
+        let described = describe(action, &nowhere);
+        self.rejected(
+            now,
+            action,
+            described,
+            Source::Model,
+            &prompt::no_such_row(number),
+        )
+    }
+
+    /// `action` as the reply asks for it, its rows on the screen in front. A text that copies
+    /// the owner's words holds their own characters from here on (`crate::owner`): the gate, the
+    /// question, the typing and its check see the real text.
+    fn in_owners_words(&self, mut action: Action) -> Action {
         let words = || OwnerWords::new(self.texts_of_owner());
         match &mut action {
             Action::Type { element, text, .. } => {
@@ -1407,7 +1427,7 @@ impl Session {
             }
             _ => {}
         }
-        Ok(action)
+        action
     }
 
     /// Every text of the owner that the prompt shows, whole: the request, the skill's
@@ -1426,7 +1446,8 @@ impl Session {
     }
 
     /// A reply that is no action: the model is asked again, with what was wrong, a bounded
-    /// number of times.
+    /// number of times. The next prompt is a whole one: a reply that could not be used is no
+    /// example to go on from.
     ///
     /// The first cut-off of a decision has a retry of its own, with more room for the reply
     /// ([`prompt::reply_tokens`]): a long text is not a mistake in the format.
@@ -1442,16 +1463,23 @@ impl Session {
         }
         self.model_failures = 0;
         self.total_parse_retries = self.total_parse_retries.saturating_add(1);
-        let last = self
-            .last_request
-            .as_ref()
-            .map_or(0, |r| prompt::last_element(&r.user));
+        // The numbers the elements have in the prompt this goes into.
+        let rows = match &mut self.conversation {
+            Some(talk) => {
+                talk.start_afresh();
+                talk.next_numbers()
+            }
+            None => {
+                let user = self.last_request.as_ref().map(|r| r.user.as_str());
+                Numbers::up_to(user.map_or(0, prompt::last_element)).ends()
+            }
+        };
         self.correction = Some(if cut_off {
-            prompt::truncated_note(open_text(reply), last)
+            prompt::truncated_note(open_text(reply), rows)
         } else {
-            prompt::correction(e, last)
+            prompt::correction(e, rows)
         });
-        self.infer(kind)
+        self.infer(now, kind)
     }
 
     fn on_act(
@@ -1590,14 +1618,12 @@ impl Session {
             (!text.is_empty()).then(|| prompt::tool_data(&clean(&name, 60), &text))
         };
         if result.ok {
-            let mut line = match said(&result.output) {
+            let line = match said(&result.output) {
                 Some(data) => format!("{}; {data}", prompt::RESULT_OK),
                 None => prompt::RESULT_OK.to_owned(),
             };
-            if let Some(times) = self.count_repeat(pending) {
-                line.push_str(&format!(" (done {times} times in a row)"));
-            }
-            self.record_success(pending, &line);
+            let went = self.went_round(pending);
+            self.record_success(pending, &line, None, went);
         } else {
             let error = result
                 .error
@@ -1788,7 +1814,6 @@ impl Session {
         stage: Stage,
         flow: Option<&FlowAsk>,
     ) {
-        self.repeat = None;
         let weight = match action {
             _ if approves.is_some() => Weight::Reached,
             Action::CallTool { .. } => Weight::Did,
@@ -1851,6 +1876,11 @@ impl Session {
             return self.protocol_error(now, &event, state);
         };
         if let Some(problem) = self.answer_problem(&text) {
+            self.refused_answers = self.refused_answers.saturating_add(1);
+            if self.refused_answers > MAX_REFUSED_ANSWERS {
+                let summary = format!("{problem} {ANSWERS_DO_NOT_FIT}");
+                return self.finish(now, OutcomeStatus::Failed, &summary);
+            }
             let again = format!("{problem} {question}");
             self.state = State::AwaitingAnswer {
                 question,
@@ -1873,6 +1903,7 @@ impl Session {
 
     /// Records the owner's answer to a question.
     fn record_answer(&mut self, question: String, described: String, text: String) {
+        self.refused_answers = 0;
         self.answers.push(prompt::Answer { question, text });
         self.history.push(described, prompt::RESULT_ANSWERED, false);
         self.budget.record_success();
@@ -2387,6 +2418,7 @@ impl Session {
             fresh.bound = screen.clone();
             fresh.bound_safe = self.current.safe.clone();
             fresh.before_digest = self.current.digest;
+            fresh.position = self.current.position;
             fresh.before_target_source = None;
             return Some(fresh);
         }
@@ -2489,6 +2521,7 @@ impl Session {
         fresh.bound = screen.clone();
         fresh.bound_safe = self.current.safe.clone();
         fresh.before_digest = self.current.digest;
+        fresh.position = self.current.position;
         fresh.before_target_source = self.target_source(&gate);
         fresh.exec = Exec::Runner(queue);
         fresh.check = check;
@@ -2507,10 +2540,8 @@ impl Session {
     /// step is spent, but nothing of the text is in the field, so it may be chosen (or
     /// replayed) again like a new one.
     fn put_off(&mut self, pending: &Pending, msg: &str) {
-        if let Some(key) = self.last_repeat_key.take() {
-            if let Some(count) = self.repeats.get_mut(&key) {
-                *count = count.saturating_sub(1);
-            }
+        if let Some(tries) = self.last_try.take().and_then(|k| self.tries.get_mut(&k)) {
+            tries.times = tries.times.saturating_sub(1);
         }
         if pending.source == Source::Model {
             self.tell(pending, msg);
@@ -2536,7 +2567,6 @@ impl Session {
     /// blindly, and a `done` right after it is not a success; a flow step ends the replay
     /// (`why`).
     fn unknown_result(&mut self, pending: &Pending, msg: &str, why: Silence) {
-        self.repeat = None;
         self.not_submitted(pending);
         let shows = self.shows(pending, pending.expect_change);
         if shows != Weight::Nothing {
@@ -2605,7 +2635,6 @@ impl Session {
         };
         let change = describe_change(&pending.action, base, &self.current.safe);
         self.replans = 0;
-        self.repeat = None;
         self.evidence.worked(self.shows(pending, true));
         self.history.push(
             pending.described.clone(),
@@ -2699,7 +2728,6 @@ impl Session {
     ) -> Out {
         self.budget.record_step(now);
         self.last_action = Some(action.clone());
-        self.repeat = None;
         self.evidence
             .failed(format!("{described} -> {}", clean(&result, 120)));
         self.history
@@ -2854,10 +2882,11 @@ impl Session {
     fn after_focus_tap(&mut self, now: u64, check: FocusCheck) -> Out {
         let FocusCheck {
             queue,
-            pending,
+            mut pending,
             settled,
             retapped,
         } = check;
+        self.follow_field(&mut pending);
         // Review pass 30 (M3): the text (or Deletes, or Return) of a step goes only to the
         // place it was decided and approved on: the field's places on this look must be the
         // step's (`Pending::places`: app, host, frame or page place, picker, top layer).
@@ -2931,6 +2960,40 @@ impl Session {
             self.record_failure(&pending, prompt::RESULT_FOCUS_MOVED);
         }
         self.decide(now)
+    }
+
+    /// The focusing tap brings up the keyboard: the rows under it leave the list, and a field
+    /// below them (a search field or a message composer at the bottom of the screen, where
+    /// iOS 26 has them) is listed under another number. The number is only the line it stands
+    /// on: when exactly one input is the planned one (its fingerprint, from the same raw node),
+    /// `gate` names it by its number on this screen. Anything else stays as it is, for
+    /// [`Self::focus_holds`] to refuse.
+    fn follow_field(&self, pending: &mut Pending) {
+        let Some(planned) = typed_into(&pending.action).and_then(|i| pending.before.get(i)) else {
+            return;
+        };
+        let mut same = self
+            .current
+            .screen
+            .elements
+            .iter()
+            .filter(|e| e.role.is_text_input() && e.fingerprint == planned.fingerprint);
+        let (Some(field), None) = (same.next(), same.next()) else {
+            return;
+        };
+        let mut gate = pending.gate.clone();
+        match &mut gate {
+            Action::Type {
+                element: Some(number),
+                ..
+            }
+            | Action::Clear { element: number } => *number = field.index,
+            Action::Tap { element: number } if pending.only_return => *number = field.index,
+            _ => return,
+        }
+        if self.target_source(&gate) == pending.before_target_source {
+            pending.gate = gate;
+        }
     }
 
     /// Run 147: the typing's field did not take focus: a failed step, nothing typed.
@@ -3035,9 +3098,9 @@ impl Session {
 
     /// Whether the typing of `pending` may go to the focused field of the current screen:
     /// its target (a `type`'s or `clear`'s element) is the same control as planned (the same
-    /// number, identity and raw node), and no other text input has focus. A screen that
-    /// shows no focused input at all (focus not readable) does not refuse: the runner's own
-    /// typing check and the typed-text check after typing stay.
+    /// identity and raw node, see [`Self::follow_field`]), and no other text input has focus.
+    /// A screen that shows no focused input at all (focus not readable) does not refuse: the
+    /// runner's own typing check and the typed-text check after typing stay.
     fn focus_holds(&self, pending: &Pending) -> bool {
         let Some(i) = focus_target(pending) else {
             return true;
@@ -3046,9 +3109,9 @@ impl Session {
         let Some(field) = screen.get(i) else {
             return false;
         };
-        let same = pending
-            .before
-            .get(i)
+        // `action` numbers the field as it was planned, `gate` as this screen lists it.
+        let same = typed_into(&pending.action)
+            .and_then(|planned| pending.before.get(planned))
             .is_some_and(|e| e.fingerprint == field.fingerprint)
             && self.target_source(&pending.gate) == pending.before_target_source;
         same && focus_is(screen, field.fingerprint)
@@ -3146,13 +3209,14 @@ impl Session {
         if is_unidentified_app(&obs.screen.app_bundle_id) {
             obs.screen.app_name = Some(UNIDENTIFIED_APP.to_owned());
         }
-        // The digest is taken from the raw tree before compaction cuts or drops anything.
+        // The digest is taken from the raw tree before compaction cuts or drops anything (on
+        // the Home Screen from `jarvis_safety::home_bound`: without what changes there by
+        // itself).
         let digest = screen_digest(&obs.screen);
         // Sixteenth review (home screen rule): what a widget shows never reaches the model,
         // a prompt, a history line, a note or the Live view. On a SpringBoard screen
-        // everything below works on the tree without widget content (`home_view`; the
-        // digest above is of the raw tree), and no screenshot is kept (a screenshot shows
-        // the widgets).
+        // everything below works on the tree without widget content (`home_view`), and no
+        // screenshot is kept (a screenshot shows the widgets).
         // Probe run 135: the edit menu's expanded list has no `MenuItem` (plain buttons in
         // cells, the shape of any list). It is the edit menu while the menu's first page was
         // seen in this app and every look since shows such a list (sticky, like the share
@@ -3247,6 +3311,7 @@ impl Session {
             view.nodes.clear();
             view.inputs.clear();
             view.texts.clear();
+            view.position = 0;
             view.bars.clear();
         }
         let screen = view.screen;
@@ -3265,8 +3330,10 @@ impl Session {
         } else {
             self.incoming_source
         };
+        let hash = screen_hash(&screen);
+        self.rounds.saw(&screen, hash ^ view.position);
         self.current = Current {
-            hash: screen_hash(&screen),
+            hash,
             digest,
             safe: Arc::new(prompt_safe(&self.with_long_field(&screen), &self.memory)),
             masked: profile_masked(&screen, &self.memory),
@@ -3277,6 +3344,7 @@ impl Session {
             nodes: view.nodes,
             inputs: masked_inputs(view.inputs, &self.memory),
             texts: view.texts,
+            position: view.position,
             source,
             screen: Arc::new(screen),
             screenshot: obs.screenshot.filter(|_| !at_home),
@@ -3465,6 +3533,7 @@ impl Session {
             | Action::Scroll { .. }
             | Action::Swipe { .. } => action_target(gate, screen).map(|e| ConfirmTarget {
                 element: Some(e.index),
+                row: self.named,
                 node: self.target_source(gate),
                 frame: Some(e.frame),
                 point: if stage == Stage::Return {
@@ -3536,7 +3605,7 @@ impl Session {
                 return out;
             }
         }
-        self.infer(RequestKind::Text)
+        self.infer(now, RequestKind::Text)
     }
 
     /// The tree is too thin to act on, the model can see, and this screen has not had a
@@ -3559,7 +3628,8 @@ impl Session {
         }
     }
 
-    fn infer(&mut self, kind: RequestKind) -> Out {
+    /// Asks the model for the next action; ends the task when the question does not fit it.
+    fn infer(&mut self, now: u64, kind: RequestKind) -> Out {
         // Sixteenth review (Rule T): everything this prompt carries — the screen, history
         // lines and notes derived from earlier screens, tool results — is now read.
         // Seventeenth review: the places of the screen in front are read last (a question
@@ -3568,7 +3638,7 @@ impl Session {
         // first), after the embedded content it shows.
         let front = self.places.read_places();
         let exposed = std::mem::take(&mut self.exposed);
-        let (now, earlier): (Vec<FlowContext>, Vec<FlowContext>) =
+        let (in_front, earlier): (Vec<FlowContext>, Vec<FlowContext>) =
             exposed.into_iter().partition(|c| front.contains(c));
         for context in earlier {
             self.confine.read(context);
@@ -3594,15 +3664,42 @@ impl Session {
         if vision {
             self.confine.read(FlowContext::ScreenPicture);
         }
-        for context in front.iter().rev().filter(|c| now.contains(c)) {
+        for context in front.iter().rev().filter(|c| in_front.contains(c)) {
             self.confine.read(context.clone());
         }
-        let request = self.build_request(screenshot);
+        let longest = prompt::reply_tokens(
+            &self.config.model,
+            self.truncation_retried,
+            self.texts_of_owner(),
+        );
+        let before = (longest > prompt::ACTION_MAX_TOKENS).then(|| self.conversation.clone());
+        let mut request = self.build_request(screenshot.clone(), longest);
+        if let Some(before) = before.filter(|_| self.does_not_fit(&request).is_some()) {
+            // No room for the longer reply: the usual one then.
+            self.conversation = before;
+            request = self.build_request(screenshot, prompt::ACTION_MAX_TOKENS);
+        }
+        if let Some(why) = self.does_not_fit(&request) {
+            return self.finish(now, OutcomeStatus::Failed, &why);
+        }
+        self.read
+            .insert(place(&self.current.safe), self.current.safe.clone());
         self.last_request_vision = vision;
         self.model_calls = self.model_calls.saturating_add(1);
         self.last_request = Some(request.clone());
         self.state = State::AwaitingModel { kind: request.kind };
         Out::infer(request)
+    }
+
+    /// Why the request just built cannot be sent ([`prompt::does_not_fit`]).
+    fn does_not_fit(&self, request: &ModelRequest) -> Option<String> {
+        let shows_a_row = match &self.conversation {
+            Some(talk) => talk.numbers().next().is_some(),
+            None => prompt::last_element(&request.user) > 0,
+        };
+        let blind =
+            request.image.is_none() && !self.current.safe.elements.is_empty() && !shows_a_row;
+        prompt::does_not_fit(request, blind, self.config.model.context_tokens)
     }
 
     /// The tools this step's prompt lists.
@@ -3615,7 +3712,52 @@ impl Session {
         )
     }
 
-    fn build_request(&self, screenshot: Option<ImageRef>) -> ModelRequest {
+    /// Talks to the model in one conversation: a later prompt goes on from the one before and
+    /// says only what is new on the screen (`crate::conversation`), which is what a step then
+    /// costs. The app's sessions always do. Without it every prompt is a whole one, as before;
+    /// the evaluation keeps that to compare with.
+    pub fn conversing(mut self) -> Session {
+        self.conversation = Some(Conversation::default());
+        self
+    }
+
+    /// The last action as a reader of the prompts knows it. In a conversation its row has the
+    /// number the model named it by; a saved step names no row of a prompt, and gets the
+    /// number 0, which no row has.
+    fn action_shown(&self) -> Option<Action> {
+        let mut action = self.last_action.clone();
+        if self.conversation.is_some() {
+            if let Some(row) = action.as_mut().and_then(Action::element_mut) {
+                *row = self.named.unwrap_or(0);
+            }
+        }
+        action
+    }
+
+    /// The number the model knows row `index` of the current screen by: the index itself when
+    /// every prompt is a whole one, `None` for a row the model was not shown.
+    #[doc(hidden)]
+    pub fn number_shown(&self, index: u32) -> Option<u32> {
+        match &self.conversation {
+            Some(c) => c.number_of(index),
+            None => self.current.screen.get(index).map(|e| e.index),
+        }
+    }
+
+    /// The request for the current screen, with room for a reply of `max_tokens`.
+    fn build_request(&mut self, screenshot: Option<ImageRef>, max_tokens: u32) -> ModelRequest {
+        let mut conversation = self.conversation.take();
+        let request = self.request_in(screenshot, max_tokens, conversation.as_mut());
+        self.conversation = conversation;
+        request
+    }
+
+    fn request_in(
+        &self,
+        screenshot: Option<ImageRef>,
+        max_tokens: u32,
+        conversation: Option<&mut Conversation>,
+    ) -> ModelRequest {
         let cur = &self.current;
         let offered = self.offered_tools();
         let tools: Vec<String> = offered
@@ -3628,6 +3770,10 @@ impl Session {
         }
         if self.own_hidden {
             notes.push(prompt::OWN_APP_STUB.to_owned());
+        } else if jarvis_safety::is_unidentified_app(&cur.safe.app_bundle_id) {
+            notes.push(prompt::UNREADABLE_APP_NOTE.to_owned());
+        } else if let Some(did) = self.left.get(&cur.hash) {
+            notes.push(prompt::back_note(did));
         }
         let vision = screenshot.is_some();
         let parts = PromptParts {
@@ -3642,35 +3788,60 @@ impl Session {
             vision,
             guidance: self.guidance.as_deref(),
         };
-        let max_tokens = prompt::reply_tokens(
-            &self.config.model,
-            self.truncation_retried,
-            self.texts_of_owner(),
-        );
-        let (system, user) = prompt::build(&parts, &self.config.model, max_tokens);
-        let marks = if vision {
+        let mut marks = if vision {
             marks(&cur.screen)
         } else {
             Vec::new()
         };
-        // What this prompt shows: the elements in its list or marked in its picture, and a
-        // tool when there was room for one.
-        let marked = marks.iter().map(|m| m.index).max().unwrap_or(0);
+        // What this prompt shows: the elements in front of the model, by the numbers it knows
+        // them by, and a tool when there was room for one.
+        let (system, turns, user, elements) = match conversation {
+            None => {
+                let (system, user) = prompt::build(&parts, &self.config.model, max_tokens);
+                let marked = marks.iter().map(|m| m.index).max().unwrap_or(0);
+                let elements = Numbers::up_to(prompt::last_element(&user).max(marked));
+                (system, Vec::new(), user, elements)
+            }
+            Some(talk) => {
+                let system = prompt::system_prompt(self.config.model.supports_vision);
+                let available = self
+                    .config
+                    .model
+                    .context_tokens
+                    .saturating_sub(max_tokens)
+                    .saturating_sub(prompt::beyond_estimate(&parts))
+                    .saturating_sub(estimate_tokens(&system));
+                let group_of = cur.groups(crate::conversation::GROUP);
+                let (turns, user) = talk.next(&parts, self.history.all(), group_of, available);
+                // The labels on the picture are the numbers of the rows beside it.
+                marks.retain_mut(|m| {
+                    let number = talk.number_of(m.index);
+                    m.index = number.unwrap_or(m.index);
+                    number.is_some()
+                });
+                (system, turns, user, Numbers::of(talk.numbers()))
+            }
+        };
         let offer = Offer {
-            elements: prompt::last_element(&user).max(marked),
-            tools: prompt::lists_tools(&user),
+            elements,
+            tools: turns
+                .iter()
+                .map(|t| &t.user)
+                .chain([&user])
+                .any(|u| prompt::lists_tools(u)),
             vision: self.config.model.supports_vision && !self.own_hidden,
             picture: vision,
         };
         let grammar = self.config.model.supports_grammar;
         ModelRequest {
             system,
+            turns,
             user,
             marks,
             image: screenshot,
             max_tokens,
-            grammar: grammar.then(|| action_gbnf_for(offer)),
-            json_schema: grammar.then(|| action_json_schema_for(offer)),
+            grammar: grammar.then(|| action_gbnf_for(&offer)),
+            json_schema: grammar.then(|| action_json_schema_for(&offer)),
             kind: if vision {
                 RequestKind::Vision
             } else {
@@ -3682,6 +3853,9 @@ impl Session {
     /// Takes one decided action (model or flow) through budget, stuck detection, safety and
     /// into execution. Every action counts one step first.
     fn propose(&mut self, now: u64, action: Action, source: Source) -> Out {
+        if source == Source::Replay {
+            self.named = None;
+        }
         // Twenty-second review (R22-A): a wait the model (or a learned flow, whose recorded
         // waits were the model's) asks for is carried at its level from here on — the
         // history, notes, log, recorded flow and runner command all show the duration sent.
@@ -3710,6 +3884,19 @@ impl Session {
         self.budget.record_step(now);
         self.last_action = Some(action.clone());
         match &action {
+            // The question again is no answer: said once, then taken as it is.
+            Action::Done { summary } if !self.echo_told && is_echo(&self.task.text, summary) => {
+                self.echo_told = true;
+                let described = describe(&action, &self.current.safe);
+                self.history.push(
+                    described,
+                    prompt::RESULT_NO_ANSWER,
+                    source == Source::Replay,
+                );
+                self.budget.record_failure();
+                self.log_step(&action, false);
+                return self.decide(now);
+            }
             Action::Done { summary } => {
                 let s = if summary.trim().is_empty() {
                     "Done."
@@ -3748,7 +3935,7 @@ impl Session {
             }
             _ => {}
         }
-        if let Some(stop) = self.repeat_check(now, &action, source) {
+        if let Some(stop) = self.round_check(now, &action, source) {
             return stop;
         }
         // Sixteenth review (Rule T): a replayed typing's recorded text (from an earlier task)
@@ -3758,27 +3945,34 @@ impl Session {
         {
             self.exposed.insert(FlowContext::Memory);
         }
-        self.last_repeat_key = None;
+        self.last_try = None;
         // The owner's question counts too: a model that keeps asking the same thing on the same
         // screen had the owner answer it once per step, 40 times, until the budget ended it.
         if action.is_ui() || matches!(action, Action::Look | Action::AskUser { .. }) {
-            let key = (self.current.hash, asked);
-            self.last_repeat_key = Some(key.clone());
-            let count = self.repeats.entry(key).or_insert(0);
-            *count = count.saturating_add(1);
+            let key = (self.place_for(&action), asked);
+            self.last_try = Some(key.clone());
+            let tries = self.tries.entry(key).or_default();
+            tries.times = tries.times.saturating_add(1);
+            // What works and leads back here is a circle; what does nothing is a dead end.
+            let circle = tries.worked;
             let waiting = matches!(action, Action::Wait { .. });
             let limit = if waiting {
                 STUCK_WAIT_REPEATS
+            } else if circle {
+                // "Blink the light five times" comes back here five times.
+                let asked = u32::try_from(self.asked_times).unwrap_or(0);
+                STUCK_REPEATS.max(asked.saturating_add(1))
             } else {
                 STUCK_REPEATS
             };
-            if *count >= limit {
+            if tries.times >= limit {
                 if self.stuck_hinted {
-                    return self.finish(
-                        now,
-                        OutcomeStatus::Failed,
-                        "Stuck: the same action kept being chosen on an unchanged screen.",
-                    );
+                    let summary = if circle && !waiting {
+                        "Stuck: the same steps kept leading back to the same screen."
+                    } else {
+                        "Stuck: the same action kept being chosen on an unchanged screen."
+                    };
+                    return self.finish(now, OutcomeStatus::Failed, summary);
                 }
                 self.stuck_hinted = true;
                 let described = describe(&action, &self.current.safe);
@@ -3789,6 +3983,8 @@ impl Session {
                 self.notes.push(
                     if waiting {
                         prompt::STUCK_WAIT_HINT
+                    } else if circle {
+                        prompt::STUCK_CIRCLE_HINT
                     } else {
                         prompt::STUCK_HINT
                     }
@@ -3802,11 +3998,13 @@ impl Session {
                 return self.decide(now);
             }
         }
-        // The same text once more, without Return, after a Return that was not carried out: it
-        // is in the field, so typing it would double it.
+        // The same text once more, without Return, after a Return that was not carried out, or
+        // while the field holds exactly this text: typing it would double it. (A small model
+        // that did not notice that a text arrived typed "NadiaNadia", then a third time.)
         if source == Source::Model
             && !matches!(action, Action::Type { submit: true, .. })
-            && self.typed_already(&action).is_some_and(|f| f.unsent)
+            && (self.typed_already(&action).is_some_and(|f| f.unsent)
+                || holds_exactly(&self.current.screen, &action))
         {
             let described = describe(&action, &self.current.safe);
             self.history
@@ -3859,6 +4057,10 @@ impl Session {
                 question,
                 described,
             }) => {
+                if let Some(step) = self.chosen_step(action).filter(|_| source == Source::Model) {
+                    let before = self.current.safe.clone();
+                    self.next_round(step, &described, before, action);
+                }
                 self.state = State::AwaitingAnswer {
                     question: question.clone(),
                     described,
@@ -4053,8 +4255,19 @@ impl Session {
     /// failure, decide again on the same screen.
     fn reject(&mut self, now: u64, action: &Action, source: Source, result: &str) -> Out {
         let described = describe(action, &self.current.safe);
+        self.rejected(now, action, described, source, result)
+    }
+
+    /// [`Self::reject`] with the action already put into words.
+    fn rejected(
+        &mut self,
+        now: u64,
+        action: &Action,
+        described: String,
+        source: Source,
+        result: &str,
+    ) -> Out {
         let result = result.to_owned();
-        self.repeat = None;
         self.evidence
             .failed(format!("{described} -> {}", clean(&result, 120)));
         self.history
@@ -4488,6 +4701,7 @@ impl Session {
             bound: screen.clone(),
             bound_safe: self.current.safe.clone(),
             before_digest: self.current.digest,
+            position: self.current.position,
             described,
             exec,
             check,
@@ -5587,7 +5801,8 @@ impl Session {
     }
 
     /// The field of a `type … submit` of which only the Return is left: its text is empty, or
-    /// Jarvis typed it into this field before and all of it is still there.
+    /// Jarvis typed it into this field before and all of it is still there, or the field holds
+    /// this text and nothing else.
     fn return_alone(&self, action: &Action) -> Option<&Element> {
         let Action::Type {
             element,
@@ -5604,7 +5819,11 @@ impl Session {
         };
         field
             .filter(|e| e.role.is_text_input() && !e.secure)
-            .filter(|_| text.is_empty() || self.typed_already(action).is_some())
+            .filter(|_| {
+                text.is_empty()
+                    || self.typed_already(action).is_some()
+                    || holds_exactly(screen, action)
+            })
     }
 
     /// The text of `action` (a `type`) when it is what Jarvis typed last and its field still
@@ -6054,13 +6273,30 @@ impl Session {
             &pending.before
         };
         let mut changed = diff(base, &self.current.screen).changed;
-        let risky = is_return && self.tried_step(&pending).risk != RiskCategory::None;
+        // A search sends nothing that could be missing. Where the list follows the typing, its
+        // Return only puts the keyboard away.
+        let field = pending.gate.element().and_then(|i| pending.bound.get(i));
+        let searches = field.is_some_and(|e| e.role == jarvis_proto::Role::SearchField)
+            && pending.bound.cues.return_key_type.as_deref() == Some("search");
+        let risky = is_return && !searches && self.tried_step(&pending).risk != RiskCategory::None;
         let left = self.left_by_return(&pending);
         if risky && left == Some(Left::AsItWas) {
             // The whole text is still in its field: only something else on the screen (more
             // than the keyboard going away) says that it was sent.
             let field = pending.sends.as_ref().map(|(field, _)| *field);
             changed = changed_beside(base, &self.current.screen, field);
+        }
+        // A page that moved under a scroll, and a field that has the keyboard after a tap on
+        // it, may show nothing else that is different.
+        match &pending.action {
+            Action::Scroll { .. } | Action::Swipe { .. } => {
+                changed |= self.current.position != pending.position;
+            }
+            Action::Tap { element } if !changed && self.has_keyboard(&pending, *element) => {
+                changed = true;
+                pending.note = Some(prompt::FIELD_FOCUSED);
+            }
+            _ => {}
         }
         let must_show = !known && (pending.expect_change || pending.unanswered);
         let new_line = left == Some(Left::OneLineMore);
@@ -6093,20 +6329,30 @@ impl Session {
             self.record_failure(&pending, msg);
             return self.decide(now);
         }
-        let mut result = format!(
-            "{}; {}",
-            prompt::RESULT_OK,
-            describe_change(&pending.action, &pending.before_safe, &self.current.safe)
-        );
+        let is = &self.current.safe;
+        let change = describe_change(&pending.action, &pending.before_safe, is);
+        let mut remark = String::new();
+        let here = place(is);
+        if here != place(&pending.before_safe) && !is_launcher(&is.app_bundle_id) {
+            if let Some(last) = self.read.get(&here) {
+                remark.push_str(&describe_return(last, is));
+            }
+        }
         if let Some(note) = pending.note {
-            result.push_str("; ");
-            result.push_str(note);
+            remark.push_str("; ");
+            remark.push_str(note);
         }
-        if let Some(times) = self.count_repeat(&pending) {
-            result.push_str(&format!(" (done {times} times in a row)"));
-        }
-        self.record_success(&pending, &result);
+        remark.push_str(&self.went_round(&pending));
+        self.record_success(&pending, prompt::RESULT_OK, Some(change), remark);
         self.decide(now)
+    }
+
+    /// Whether the text input a step chose as element `i` has the keyboard now.
+    fn has_keyboard(&self, pending: &Pending, i: u32) -> bool {
+        let field = pending.before.get(i).filter(|e| e.role.is_text_input());
+        field
+            .and_then(|e| self.current.screen.find_by_fingerprint(e.fingerprint))
+            .is_some_and(|e| e.focused)
     }
 
     /// What Return left in the field it was pressed in (`None`: something else, or the step
@@ -6180,113 +6426,154 @@ impl Session {
         }
     }
 
-    /// Ends the session when the model proposes an action it was told, twice, it keeps
-    /// repeating; `None` otherwise. Any other action ends the run.
-    fn repeat_check(&mut self, now: u64, action: &Action, source: Source) -> Option<Out> {
-        let key = (source == Source::Model)
-            .then(|| repeat_key(action, &self.current.screen, &self.config.tools))
-            .flatten();
-        let run = self.repeat.as_ref()?;
-        let same = key.as_deref() == Some(run.key.as_str())
-            && (matches!(action, Action::CallTool { .. })
-                || same_layout(&run.layout, &layout(&self.current.screen)));
-        if !same {
-            self.repeat = None;
+    /// The exact screen an action is tried on. For a scroll that includes how far the page is
+    /// scrolled: in a text taller than the screen nothing else tells one place from another.
+    fn place_for(&self, action: &Action) -> u64 {
+        match action {
+            Action::Scroll { .. } | Action::Swipe { .. } => {
+                self.current.hash ^ self.current.position
+            }
+            _ => self.current.hash,
+        }
+    }
+
+    /// `action` on the current screen as the circle rule knows it.
+    fn chosen_step(&self, action: &Action) -> Option<Step> {
+        Step::of(action, &self.current.screen, &self.config.tools)
+    }
+
+    /// Ends the session when the model, warned twice that it goes round in circles
+    /// (`crate::rounds`), begins another round; `None` otherwise.
+    fn round_check(&mut self, now: u64, action: &Action, source: Source) -> Option<Out> {
+        if source != Source::Model || self.rounds.warnings() < 2 {
             return None;
         }
-        if run.warnings < 2 {
+        if !self.rounds.again(&self.chosen_step(action)?) {
             return None;
         }
-        let described = describe(action, &self.current.safe);
-        let summary = format!(
-            "Stuck: {described} was chosen again after {} repetitions and two warnings.",
-            run.count
-        );
+        let circle = self.rounds.circle()?;
+        let summary = match circle.steps.as_slice() {
+            [_] => format!(
+                "Stuck: {} was chosen again after {} repetitions and two warnings.",
+                describe(action, &self.current.safe),
+                circle.times
+            ),
+            steps => format!(
+                "Stuck: the same {} steps were chosen again after {} rounds and two warnings: {}.",
+                steps.len(),
+                circle.times,
+                prompt::steps_list(steps)
+            ),
+        };
         self.log_step(action, false);
         Some(self.finish(now, OutcomeStatus::Failed, &summary))
     }
 
-    /// Counts a repetition that worked (see [`RepeatRun`]) and leaves a warning note at
-    /// [`REPEAT_WARN`] and [`REPEAT_FINAL`]. Returns the run length when a warning was
-    /// given.
-    fn count_repeat(&mut self, pending: &Pending) -> Option<u32> {
-        let key = (pending.source == Source::Model)
-            .then(|| repeat_key(&pending.action, &pending.before, &self.config.tools))
-            .flatten();
-        let Some(key) = key else {
-            self.repeat = None;
-            return None;
-        };
-        // A control whose own value changed is an adjuster (a stepper reaching a value).
-        let own_value_changed = pending
-            .action
-            .element()
-            .and_then(|i| pending.before.get(i))
-            .filter(|e| !e.role.is_text_input())
-            .and_then(|e| {
-                self.current
-                    .screen
-                    .find_by_fingerprint(e.fingerprint)
-                    .map(|now| now.value != e.value)
-            })
-            .unwrap_or(false);
-        if own_value_changed {
-            self.repeat = None;
-            return None;
-        }
-        let here = layout(&pending.before);
-        let on_screen = !matches!(pending.action, Action::CallTool { .. });
-        let run = match self.repeat.take() {
-            Some(mut run) if run.key == key && !(on_screen && !same_layout(&run.layout, &here)) => {
-                run.count = run.count.saturating_add(1);
-                run.layout = here;
-                run
+    /// Notes a step that worked in the rounds of the task (`crate::rounds`): the words behind
+    /// its result when the task goes round in circles with it, else none.
+    fn went_round(&mut self, pending: &Pending) -> String {
+        let here = self.place_for(&pending.action);
+        if let Some(key) = self.last_try.as_ref().filter(|k| k.0 != here) {
+            if let Some(tries) = self.tries.get_mut(key) {
+                tries.worked = true;
             }
-            _ => RepeatRun {
-                key,
-                layout: here,
-                first: CompactScreen::clone(&pending.before_safe),
-                count: 1,
-                warnings: 0,
-            },
+        }
+        let step = Step::of(&pending.action, &pending.before, &self.config.tools);
+        let Some(mut step) = step.filter(|_| pending.source == Source::Model) else {
+            return String::new();
         };
-        let warn = match (run.count, run.warnings) {
-            (c, 0) if c >= REPEAT_WARN => Some(false),
-            (c, 1) if c >= REPEAT_FINAL => Some(true),
-            _ => None,
+        // A control whose own value changed is a stepper on its way to a value, or a switch.
+        // One that is only switched to and fro comes back to an equal screen: the tries there
+        // are counted.
+        let changed = |e: &Element| {
+            let now = self.current.screen.find_by_fingerprint(e.fingerprint);
+            !e.role.is_text_input() && now.is_some_and(|now| now.value != e.value)
         };
-        let count = run.count;
-        let mut run = run;
-        let given = warn.map(|last| {
-            run.warnings = run.warnings.saturating_add(1);
-            let since = describe_change(&pending.action, &run.first, &self.current.safe);
-            let note = if last {
-                prompt::repeat_final_note(&pending.described, count, &since)
-            } else {
-                prompt::repeat_note(&pending.described, count, &since)
-            };
-            self.notes.push(note);
-            count
-        });
-        self.repeat = Some(run);
-        given
+        let target = pending.action.element().and_then(|i| pending.before.get(i));
+        if target.is_some_and(changed) && self.rounds.knows(&step) {
+            return String::new();
+        }
+        // What deletes takes something away each time.
+        step.again |= self.tried_step(pending).risk == RiskCategory::Delete;
+        let before = pending.before_safe.clone();
+        self.next_round(step, &pending.described, before, &pending.action)
+            .unwrap_or_default()
     }
 
-    fn record_success(&mut self, pending: &Pending, result: &str) {
+    /// One more `step` was carried out, chosen on the screen `before`. A task that went on with
+    /// it starts counting anew; one that goes round in circles is warned at [`REPEAT_WARN`]
+    /// and, for the last time, at [`REPEAT_FINAL`] rounds (then the words for the result).
+    fn next_round(
+        &mut self,
+        step: Step,
+        described: &str,
+        before: Arc<CompactScreen>,
+        action: &Action,
+    ) -> Option<String> {
+        let what = described.to_owned();
+        if self.rounds.took(step, what, before, &self.current.screen) {
+            // What works on this screen may come again in the next round of a task that goes
+            // on. What did nothing here stays counted: it will do nothing again.
+            for tries in self.tries.values_mut().filter(|t| t.worked) {
+                tries.times = tries.times.min(1);
+            }
+            self.stuck_hinted = false;
+            return None;
+        }
+        let circle = self.rounds.circle()?;
+        let times = circle.times;
+        let last = match self.rounds.warnings() {
+            0 if times >= REPEAT_WARN => false,
+            1 if times >= REPEAT_FINAL.max(self.asked_times) => true,
+            _ => return None,
+        };
+        let (note, words) = match circle.steps.as_slice() {
+            [one] => {
+                let since = describe_change(action, circle.since, &self.current.safe);
+                let note = prompt::repeat_note(one, times, &since, last);
+                (note, format!(" (done {times} times in a row)"))
+            }
+            steps => {
+                let since = describe_change(&Action::Look, circle.since, &self.current.safe);
+                let note = prompt::round_note(steps, times, &since, last);
+                let n = steps.len();
+                (note, format!(" (round {times} of the same {n} steps)"))
+            }
+        };
+        self.notes.push(note);
+        self.rounds.warned();
+        Some(words)
+    }
+
+    fn record_success(
+        &mut self,
+        pending: &Pending,
+        result: &str,
+        change: Option<String>,
+        remark: String,
+    ) {
         self.replans = 0;
         // A step that had nothing to change shows nothing: it neither takes back a decline
         // or a failure nor ends a row of failures (`crate::evidence`).
         let weight = self.shows(pending, pending.expect_change);
         self.evidence.worked(weight);
-        self.history.push(
-            pending.described.clone(),
-            result,
-            pending.source == Source::Replay,
-        );
+        self.history.add(Entry {
+            action: pending.described.clone(),
+            result: result.to_owned(),
+            change,
+            remark,
+            replayed: pending.source == Source::Replay,
+        });
         if weight != Weight::Nothing {
             self.budget.record_success();
         }
         self.log_step(&pending.action, true);
+        let from = screen_hash(&pending.before);
+        if pending.source == Source::Model && from != self.current.hash {
+            let did = self.left.entry(from).or_default();
+            did.retain(|d| *d != pending.described);
+            did.push(pending.described.clone());
+        }
         let element = pending.action.element().and_then(|i| pending.before.get(i));
         let place = (!pending.places.is_empty()).then(|| place_key(&pending.places));
         self.recorder.record_at(
@@ -6306,7 +6593,6 @@ impl Session {
 
     fn record_failure(&mut self, pending: &Pending, result: &str) {
         self.replans = 0;
-        self.repeat = None;
         self.not_submitted(pending);
         // Reaching the end of a list is information, not a failed attempt.
         if result != prompt::RESULT_SCROLL_END {
@@ -6336,7 +6622,6 @@ impl Session {
     /// on, but a `done` right after it is not a success.
     fn record_partial(&mut self, pending: &Pending, result: &str) {
         self.replans = 0;
-        self.repeat = None;
         self.evidence
             .failed(format!("{} -> {}", pending.described, clean(result, 120)));
         self.tell(pending, result);
@@ -6574,6 +6859,19 @@ fn in_words_for<'a>(pending: &Pending, result: &'a str) -> Cow<'a, str> {
     }
 }
 
+/// Whether pressing `e` a second time puts it back where it was: a switch, or another control
+/// that shows on or off as its value (a checkbox).
+fn toggles(e: &Element) -> bool {
+    let on_or_off = |v: &str| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "0" | "1" | "on" | "off" | "true" | "false" | "checked" | "unchecked"
+        )
+    };
+    e.role == jarvis_proto::Role::Switch
+        || (!e.role.is_text_input() && e.value.as_deref().is_some_and(on_or_off))
+}
+
 /// The field a step taps before it types, deletes or presses Return in it.
 fn focus_target(pending: &Pending) -> Option<u32> {
     match &pending.gate {
@@ -6751,10 +7049,12 @@ fn next_repair(
     let typed = check.typed.chars().count();
     let type_text = |text: String| VecDeque::from(type_commands(&text));
     // Jarvis's own Deletes took more than they were to take: what was there comes back first.
-    if check.keeps.is_some() {
+    // Not when nothing at all is left, or more is gone than they can have taken: then the app
+    // took the text away, and the old words are not to be typed into whatever comes next.
+    if let (Some(_), Some((_, Reverse(sent)))) = (&check.keeps, check.came) {
         if let Some(lost) = prior
             .and_then(|p| p.strip_prefix(reading))
-            .filter(|l| !l.is_empty())
+            .filter(|l| !l.is_empty() && !reading.is_empty() && l.chars().count() <= sent)
         {
             return Some((
                 type_text(format!("{lost}{}", check.typed)),

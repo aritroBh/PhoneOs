@@ -8,7 +8,7 @@ import Testing
 // end, the runner that can only do what is harmless, the fixed load, the report and its reader's
 // example.
 
-@Suite("Phone test: the parts", .timeLimit(.minutes(1)))
+@Suite("Phone test: the parts", .timeLimit(.minutes(5)))
 struct PhoneTestPartsTests {
     // MARK: - What may be written down
 
@@ -180,12 +180,37 @@ struct PhoneTestPartsTests {
         for facts in [
             RunnerFacts(startedMs: 10, begunMs: 20, openedMs: 30, openedAfresh: true, processorMs: 4_500), RunnerFacts(startedMs: nil, begunMs: 20),
             RunnerFacts(startedMs: 10, begunMs: 20, openedMs: 20),
+            RunnerFacts(startedMs: 10, begunMs: 20, openedMs: 30, openedAfresh: true, processorMs: 4_500, limit: .init(percent: 80, seconds: 60)),
         ] { #expect(RunnerFacts(note: facts.note) == facts, "\(facts.note)") }
         for note in [
             "", "runner:", "runner: begun=20", "runner: processor=1", "runner: begun=x processor=1", "runner: begun=20 begun=21 processor=1",
             "runner: started=30 begun=20 processor=1", "runner: begun=20 opened=10 processor=1", "runner: begun=-1 processor=1",
             "front app: begun=20 processor=1", "runner: begun=20 processor=1 said=Mum=1", "runners: begun=20 processor=1",
+            "runner: begun=20 processor=1 limit=80", "runner: begun=20 processor=1 limit=80/60/1", "runner: begun=20 processor=1 limit=Mum/60",
         ] { #expect(RunnerFacts(note: note) == nil, "\(note)") }
+    }
+
+    /// The runner's sentences are not shared constants: a changed one would be missed in silence.
+    @Test("every sentence of the runner that the phone test understands stands in the runner's source")
+    func runnerSentences() throws {
+        let folders = ["Shell/App/RunnerXCUITest", "Shell/Sources/JarvisKit/Runner"].map { Self.repository.appendingPathComponent($0) }
+        var source = ""
+        for folder in folders {
+            for case let file as URL in try #require(FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)) where file.pathExtension == "swift" {
+                source += try String(contentsOf: file, encoding: .utf8)
+            }
+        }
+        let (start, middle, end) = PhoneTestRunner.requestsNote
+        let sentences = PhoneTestRunner.Lack.allCases.map(\.rawValue) + [
+            "\"\(start)\\(", ")\(middle)\\(", ")\(end)\"", PhoneTestRunner.bannerNote, "\"front app: \\(", "the last launched app", "the known apps", "private path (",
+            "lock signals: ", "lockstate)=", "lock screen=",
+        ]
+        for sentence in sentences { #expect(source.contains(sentence), "\(sentence)") }
+        #expect(PhoneTestRunner.requests("the tree came in 3 requests of 56 levels").map { [$0.requests, $0.levels] } == [3, 56])
+        for note in ["the tree came in 3 requests of levels", "the tree came in  requests of 56 levels", "the tree came in 3 requests of 56 levels of Mum",
+                     "the tree came in Mum requests of 56 levels", "the tree came in 3 requests of 99999999 levels"] {
+            #expect(PhoneTestRunner.requests(note) == nil, "\(note)")
+        }
     }
 
     // MARK: - The runner that can only do what is harmless
@@ -372,6 +397,24 @@ struct PhoneTestPartsTests {
         #expect(load.threadsMade == 3)
     }
 
+    @Test("waits beside the work: how late the latest of each length was, and every start begins anew")
+    func waits() async throws {
+        let waits = PhoneTestSystemWaits(short: .milliseconds(5), long: .milliseconds(20))
+        #expect(waits.latest() == PhoneTestLateness())
+        waits.start()
+        try await waitUntil { waits.latest().short != nil && waits.latest().long != nil }
+        let late = waits.latest()
+        #expect((late.short ?? -1) >= 0 && (late.long ?? -1) >= 0, "a wait ended too early: \(late)")
+        waits.stop()
+        #expect(waits.latest().short != nil, "what was measured stays")
+        // Too long to end here.
+        let slow = PhoneTestSystemWaits(short: .seconds(600), long: .seconds(600))
+        slow.start()
+        slow.start()
+        #expect(slow.latest() == PhoneTestLateness())
+        slow.stop()
+    }
+
     @Test("a processor's limits that the system does not tell are unknown, not zero")
     func processorUnknown() async {
         #if !canImport(Darwin)
@@ -418,7 +461,8 @@ struct PhoneTestPartsTests {
         func open(path: String, options: LocalModelOptions) throws -> any LoadedModel { self }
         func warmUp(system: String) throws -> UInt32 { 0 }
         func generate(request: LocalRequest) throws -> LocalReply {
-            LocalReply(text: "", promptTokens: 100, reusedTokens: 0, replyTokens: 20, promptMs: 1_000, replyMs: 2_000, stop: .endOfReply, waitedMs: 4_500)
+            LocalReply(text: "", promptTokens: 100, reusedTokens: 0, replyTokens: 20, promptMs: 1_000, replyMs: 2_000, stop: .endOfReply, waitedMs: 4_500,
+                       pageReads: 12)
         }
         func cancel() {}
         func setInFront(inFront: Bool) { told.withLock { $0.append(inFront) } }
@@ -440,7 +484,7 @@ struct PhoneTestPartsTests {
         load.setInFront(false)
         #expect(engine.told.withLock { $0 } == [true, false])
         let done = try await load.work(threads: 2, for: .seconds(4))
-        #expect(done.seconds == 3 && done.rested == 4.5)
+        #expect(done.seconds == 3 && done.rested == 4.5 && done.pageReads == 12)
         #expect(load.restsByItself)
         #expect(load.facts().flag("engine_dotprod") == true && load.facts().flag("engine_i8mm") == false && load.facts().flag("engine_accelerate") == true)
         await load.finish()

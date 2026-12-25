@@ -10,7 +10,7 @@ func mainScreens(_ m: AppModel) -> [Redraws.Screen] {
             _ = (m.skillChoice, m.covers, m.awayPhase, m.prompt)
         }),
         ("Ask", { _ = (m.settingsProblem, m.settingsNeedReview, m.setupError, m.suggestions, m.voiceTranscript, m.isRunning) }),
-        ("Ask's status", { _ = m.live.status }),
+        ("Ask's status", { _ = (m.live.status, m.isStarting) }),
         ("Ask's field", { _ = (m.voiceAvailable, m.voicePhase, m.isRunning, m.askWantsKeyboard, m.unstartedText) }),
         ("Ask's cards", { _ = (m.storageProblems, m.setAsideNotices, m.setup.notice) }),
         ("Skills", { _ = (m.skillList, m.skillIssues, m.appDirectory) }),

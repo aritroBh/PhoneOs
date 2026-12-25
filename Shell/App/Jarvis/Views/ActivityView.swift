@@ -9,6 +9,9 @@ struct ActivityView: View {
     @State private var skillName = ""
     @State private var promoteMessage: (text: String, failed: Bool)?
 
+    /// The past task whose page is open, by its id.
+    @State private var opened: TaskRecord.ID?
+
     /// Every learned task is shown, not only the first ones.
     @State private var showsAllFlows = false
     /// Learned tasks shown at first: a few lines, so the past tasks are not far below.
@@ -52,10 +55,9 @@ struct ActivityView: View {
                     .accessibilityIdentifier("activity.flows")
                 }
                 if model.history.isEmpty {
-                    Text("No tasks yet. Every task shows up here when it is over: what came of it, and how long it took.")
-                        .font(Theme.body)
-                        .foregroundStyle(Theme.textSecondary)
-                        .accessibilityIdentifier("activity.empty")
+                    EmptyCard(title: "No tasks yet",
+                              text: "Every task shows up here when it is over: what came of it, and how long it took.",
+                              identifier: "activity.empty")
                 }
                 // `ActivityList` was made when the history changed: nothing is looked up here.
                 LongList(count: model.history.count) {
@@ -67,12 +69,13 @@ struct ActivityView: View {
                                 ForEach(slice.rows) { row in
                                     if row.id != day.rows.first?.id { Divider().overlay(Theme.bezel).padding(.leading, 60) }
                                     ActivityRow(record: row.record,
-                                                canPromote: row.record.isWorkflow != true && promotable[row.record.task] != nil) {
+                                                canPromote: row.record.isWorkflow != true && promotable[row.record.task] != nil,
+                                                open: { opened = row.record.id }) {
                                         skillName = row.record.task
                                         promoting = row.record
                                     }
                                     ForEach(row.sessions) { session in
-                                        ActivityRow(record: session, canPromote: false, nested: true) {}
+                                        ActivityRow(record: session, canPromote: false, nested: true, open: { opened = session.id }) {}
                                     }
                                 }
                             }
@@ -87,6 +90,9 @@ struct ActivityView: View {
         }
         .screenBackground()
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $opened) { id in
+            if let record = model.history.first(where: { $0.id == id }) { TaskRecordView(record: record) }
+        }
         .alert("Save as a skill", isPresented: Binding(
             get: { promoting != nil },
             set: { if !$0 { promoting = nil } }
@@ -175,31 +181,34 @@ private struct ActivityRow: View {
     var record: TaskRecord
     var canPromote: Bool
     var nested = false
+    var open: () -> Void
     var promote: () -> Void
 
     /// "Failed · Safari · 9 steps", with who asked and the skill when there is one.
     private var meta: String {
         var parts = [record.closedText ?? record.status.title]
         if record.isWorkflow == true {
-            parts.append("Workflow, \(OwnerText.steps(record.steps)) ran")
+            parts.append("Workflow")
         } else {
             if let app = record.apps.first { parts.append(model.name(ofApp: app)) }
             if let skill = record.skillName { parts.append("skill \(skill)") }
-            parts.append(OwnerText.steps(record.steps))
-            if record.status == .success && record.modelCalls == 0 && record.steps > 0 { parts.append("learned") }
         }
+        if let steps = record.stepsText { parts.append(steps) }
         if let requester = record.requesterText { parts.append(requester) }
         if record.fromBackup == true { parts.append("from a backup") }
-        return parts.joined(separator: " · ")
+        return OwnerText.line(parts)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            summary
+            Button(action: open) { summary.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityHint("Shows all of it")
+                .accessibilityIdentifier("activity.row.\(record.id)")
             if canPromote {
                 Button(action: promote) {
                     Label {
-                        Text("Save as skill")
+                        Text("Save as a skill")
                     } icon: {
                         Image.decorative(.skills, size: Theme.iconCompact)
                     }
@@ -224,11 +233,12 @@ private struct ActivityRow: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(record.task).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
                     Text(meta).font(Theme.meta).foregroundStyle(Theme.textSecondary)
-                    // Why it did not work out; what a task did is in its words already.
-                    if record.status != .success, !record.summary.isEmpty {
-                        Text(model.outcomeText(record.summary)).font(Theme.meta).foregroundStyle(Theme.textSoft).lineLimit(4)
+                    // The answer, or why it did not work out. All of a long one is on its page.
+                    if record.hasAnswer {
+                        Text(model.outcomeText(record.summary)).font(Theme.meta).foregroundStyle(Theme.textSoft).lineLimit(3)
                     }
                 }
+                .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
             } trailing: {
                 Text(OwnerText.duration(ms: record.durationMs))
@@ -240,7 +250,64 @@ private struct ActivityRow: View {
         .padding(.trailing, Theme.gutter)
         .padding(.vertical, 12)
         .frame(minHeight: 64)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("activity.row.\(record.id)")
+    }
+}
+
+/// One past task, to read again: what was asked, how it ended, and all that Jarvis answered.
+private struct TaskRecordView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dynamicTypeSize) private var textSize
+    var record: TaskRecord
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.gutter) {
+                Text(record.task)
+                    .font(Theme.question)
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("activity.record.task")
+                VStack(alignment: .leading, spacing: Theme.gapSmall) {
+                    HStack(spacing: Theme.gapSmall) {
+                        Image.decorative(record.status.icon, size: Theme.iconProminent)
+                            .foregroundStyle(record.status == .cancelled ? Theme.textSoft : record.status.color)
+                        Text(record.closedText ?? record.status.title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
+                    }
+                    if record.hasAnswer {
+                        Text(model.outcomeText(record.summary))
+                            .font(Theme.body)
+                            .foregroundStyle(Theme.textSoft)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("activity.record.answer")
+                    }
+                }
+                .padding(Theme.gutter)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .card()
+                let facts = record.facts(appName: model.name(ofApp:))
+                VStack(spacing: 0) {
+                    ForEach(facts) { fact in
+                        if fact != facts.first { Divider().overlay(Theme.bezel) }
+                        TextAndTrailing {
+                            Text(fact.name).font(Theme.body).foregroundStyle(Theme.textSecondary)
+                        } trailing: {
+                            Text(fact.value).font(Theme.body).foregroundStyle(Theme.textPrimary)
+                                .multilineTextAlignment(textSize.isAccessibilitySize ? .leading : .trailing)
+                        }
+                        .padding(.horizontal, Theme.gutter)
+                        .padding(.vertical, 10)
+                        .frame(minHeight: Theme.minTarget)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .card()
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 24)
+        }
+        .screenBackground()
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

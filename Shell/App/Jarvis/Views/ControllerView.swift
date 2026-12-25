@@ -85,7 +85,7 @@ struct ControllerView: View {
             host = known
             port = String(knownPort)
         }
-        .confirmationDialog("Forget this phone?", isPresented: $confirmingForget, titleVisibility: .visible) {
+        .alert("Forget this phone?", isPresented: $confirmingForget) {
             Button("Forget", role: .destructive) { model.controllerForget() }
                 .accessibilityIdentifier("controller.confirmForget")
             Button("Cancel", role: .cancel) {}
@@ -445,7 +445,7 @@ struct ControllerView: View {
                 .padding(Theme.gutter)
                 .card()
             }
-            Text("You see outlines of the screen, where Jarvis taps, and what it does. Never pictures, passwords or the lock screen.")
+            Text("You see that phone\u{2019}s screen as a drawing, with the words on it (shortened), where Jarvis taps and what it types. Never pictures, and never the lock screen.")
                 .font(Theme.meta)
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)

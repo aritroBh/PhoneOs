@@ -32,11 +32,13 @@ fn options(template: Template) -> ModelOptions {
         threads: 1,
         template,
         repack_weights: false,
+        accelerate_spreads: false,
     }
 }
 
 fn ask(user: &str) -> Request {
     Request {
+        turns: Vec::new(),
         system: SYSTEM.to_owned(),
         user: user.to_owned(),
         grammar: None,

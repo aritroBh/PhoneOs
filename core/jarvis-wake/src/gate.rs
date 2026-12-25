@@ -4,8 +4,8 @@
 //! closes when it has been back near that for a while. What was heard just before it opened
 //! is kept ([`crate::Spotter`]), so the first sound of a word is not lost.
 //!
-//! All numbers here were set on the development half of the test set, so that the gate loses
-//! no phrase the network would have found (`measure/README.md`).
+//! All numbers here were set on the development half of the test set. On the other half, with
+//! the gate and without, the same share of the phrases is found (`measure/README.md`).
 
 use crate::mel::HOP;
 

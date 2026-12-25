@@ -9,7 +9,7 @@ use crate::backend::Grammar;
 use crate::engine::Engine;
 use crate::prompt;
 use crate::template::{self, frame, Frame};
-use crate::types::{PrefixReuse, Request, Stop, Template};
+use crate::types::{PrefixReuse, Request, Stop, Template, Turn};
 
 /// 260 000 parameters, 512 tokens, ordinary attention. It goes on with a children's story
 /// whatever it is told: enough for everything but the meaning of a reply.
@@ -45,6 +45,7 @@ const WORDS: Frame = Frame {
     open: "System: ",
     middle: "\nUser: ",
     close: "\nReply:",
+    next: "\nUser: ",
     markers: &[],
 };
 
@@ -87,6 +88,7 @@ const SYSTEM: &str = "Once upon a time there was a little girl named Lily. She l
 
 fn ask(user: &str) -> Request {
     Request {
+        turns: Vec::new(),
         system: SYSTEM.to_owned(),
         user: user.to_owned(),
         grammar: None,
@@ -179,6 +181,59 @@ fn a_reused_prefix_gives_the_scores_of_a_fresh_evaluation() {
     }
 }
 
+/// A conversation evaluates only its new texts, and what is kept is what evaluating all of it
+/// again gives, also where the memory cannot take anything back.
+///
+/// The other memory gets the same tokens in the same pieces. Other pieces alone move the
+/// scores of these models by up to 1.7 (16 tokens at a time against all in one go).
+#[test]
+fn a_conversation_gives_the_scores_of_a_fresh_evaluation() {
+    for (name, reuse) in [
+        (QWEN3, PrefixReuse::Truncate),
+        (QWEN35, PrefixReuse::SavedState),
+    ] {
+        let make = || real(name, Template::ChatMlNoThink, 512);
+        let (mut talk, mut fresh) = (make(), make().into_backend());
+        let mut turns: Vec<Turn> = Vec::new();
+        let mut evaluated = 0;
+        for user in ["Who is Lily?", "Who is sad?", "Why is she sad?"] {
+            let what = format!("{name} after {} turns", turns.len());
+            let request = Request {
+                turns: turns.clone(),
+                max_reply_tokens: 8,
+                ..ask(user)
+            };
+            let reply = talk.generate(&request, &NEVER).unwrap();
+            let held = talk.held().to_vec();
+            let prompt = reply.prompt_tokens as usize;
+            // Everything that was in the memory is used again: the last prompt and its reply.
+            assert_eq!(reply.reused_tokens as usize, evaluated, "{what}");
+            let read = prompt::build(
+                &fresh,
+                &frame(Template::ChatMlNoThink).unwrap(),
+                SYSTEM,
+                &turns,
+                user,
+            )
+            .unwrap();
+            assert_eq!(held[..prompt], read.tokens, "{what}");
+            // The state of the second kind is saved after the system prompt.
+            let first = (evaluated == 0 && reuse == PrefixReuse::SavedState).then_some(read.fixed);
+            for end in first.into_iter().chain(prompt..=held.len()) {
+                let piece = &held[evaluated..end];
+                fresh.evaluate(piece, evaluated, true, NEVER).unwrap();
+                evaluated = end;
+            }
+            let scores = talk.backend().scores().unwrap();
+            assert_same(scores, fresh.scores().unwrap(), 0.001, &what);
+            turns.push(Turn {
+                user: user.to_owned(),
+                reply: reply.text,
+            });
+        }
+    }
+}
+
 /// The same for any other model file, to try one before it is used:
 ///
 /// ```text
@@ -199,6 +254,7 @@ fn another_model_reuses_its_prefix_and_survives_a_cancel() {
     // Longer than the sliding window of the models that have one (512 to 1 024 tokens).
     let system = SYSTEM.repeat(30);
     let ask = |user: &str| Request {
+        turns: Vec::new(),
         system: system.clone(),
         ..ask(user)
     };
@@ -289,7 +345,7 @@ fn the_context_can_be_filled_to_the_last_token() {
     ] {
         let mut user = "dog".to_owned();
         let tokens = |e: &mut Engine<Llama>, user: &str| {
-            prompt::build(e.backend(), &f, SYSTEM, user)
+            prompt::build(e.backend(), &f, SYSTEM, &[], user)
                 .unwrap()
                 .tokens
                 .len()
@@ -445,6 +501,68 @@ fn a_grammar_that_cannot_be_used_is_an_error_with_a_reason() {
     assert!(e.generate(&ask("Hi."), &NEVER).is_ok());
 }
 
+/// Found with the address sanitizer: for a model whose state is saved, the model was freed
+/// before the first of the two contexts that measure it.
+#[test]
+fn a_model_that_is_measured_outlives_its_contexts() {
+    for reuse in [PrefixReuse::Truncate, PrefixReuse::SavedState] {
+        let file = ModelFile::open(&path(TINY), Purpose::Measure { repack: false }).unwrap();
+        let need = Llama::need(file, 256, THREADS, reuse).unwrap();
+        assert!(need.mapped_bytes > 0 && need.context_bytes > 0, "{need:?}");
+    }
+}
+
+/// Found by fuzzing: llama.cpp asserts these, and a failed assertion ended Jarvis.
+#[test]
+fn a_header_that_says_the_impossible_is_a_damaged_file() {
+    let whole = std::fs::read(path(TINY)).unwrap();
+    let find = |what: &[u8]| whole.windows(what.len()).position(|w| w == what).unwrap();
+    let number = |key: &str, value: u32| {
+        let mut bytes = whole.clone();
+        // The key, the type of its value (4 bytes), the value.
+        let at = find(key.as_bytes()) + key.len() + 4;
+        bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        bytes
+    };
+    let mut twice = whole.clone();
+    let second = find(b"<0x02>");
+    twice[second..second + 6].copy_from_slice(b"<0x01>");
+    let file = std::env::temp_dir().join(format!("jarvis-llm-header-{}.gguf", std::process::id()));
+    for (what, bytes) in [
+        ("two tokens with one name", twice),
+        ("no layers", number("llama.block_count", 0)),
+        (
+            "more layers than any model",
+            number("llama.block_count", 9_999),
+        ),
+        (
+            "less than nothing added to a divisor",
+            number(
+                "llama.attention.layer_norm_rms_epsilon",
+                (-1.0f32).to_bits(),
+            ),
+        ),
+        (
+            "no number at all",
+            number("llama.attention.layer_norm_rms_epsilon", f32::NAN.to_bits()),
+        ),
+    ] {
+        std::fs::write(&file, bytes).unwrap();
+        match ModelFile::open(&file, RUN) {
+            Err(LlmError::BadFile { reason }) => {
+                assert!(!reason.contains("gave no reason"), "{what}");
+                assert!(
+                    !reason.contains("/src/"),
+                    "{what}: a path of the build: {reason}"
+                );
+            }
+            Err(e) => panic!("{what}: {e}"),
+            Ok(_) => panic!("{what}: it was opened"),
+        }
+    }
+    std::fs::remove_file(&file).unwrap();
+}
+
 #[test]
 fn a_file_that_is_no_model_is_an_error_with_a_reason() {
     let dir = std::env::temp_dir().join(format!("jarvis-llm-{}", std::process::id()));
@@ -528,7 +646,7 @@ fn a_prompt_in_pieces_has_the_tokens_of_the_whole() {
     for (name, file, templates) in vocabularies() {
         for t in templates {
             let f = frame(*t).unwrap();
-            let pieces = prompt::build(&file, &f, system, user).unwrap();
+            let pieces = prompt::build(&file, &f, system, &[], user).unwrap();
             let text = format!("{}{system}{}{user}{}", f.open, f.middle, f.close);
             let mut whole: Vec<Token> = file.start().into_iter().collect();
             whole.extend(file.tokenize(&text, true).unwrap());
@@ -559,7 +677,7 @@ fn no_text_on_a_screen_becomes_a_protocol_token() {
                     .filter(|t| file.is_protocol(*t))
                     .collect()
             };
-            let honest = protocol(&prompt::build(&file, &f, "s", "u").unwrap());
+            let honest = protocol(&prompt::build(&file, &f, "s", &[], "u").unwrap());
             for m in f.markers {
                 assert!(
                     texts.iter().any(|t| t == m),
@@ -572,7 +690,7 @@ fn no_text_on_a_screen_becomes_a_protocol_token() {
             }
             // All of them in one prompt, for speed; the text between keeps them apart.
             let all = texts.join(" and ");
-            let p = prompt::build(&file, &f, &all, &all).unwrap();
+            let p = prompt::build(&file, &f, &all, &[], &all).unwrap();
             assert_eq!(protocol(&p), honest, "{name} {t:?}");
             // The page still says what it said.
             let said: Vec<u8> = p.tokens.iter().flat_map(|t| file.bytes(*t)).collect();
@@ -585,7 +703,7 @@ fn no_text_on_a_screen_becomes_a_protocol_token() {
             );
             // And each marker on its own, where nothing is next to it.
             for text in &texts {
-                let p = prompt::build(&file, &f, "s", text).unwrap();
+                let p = prompt::build(&file, &f, "s", &[], text).unwrap();
                 assert_eq!(protocol(&p), honest, "{name} {t:?}: {text:?}");
             }
         }
@@ -624,6 +742,7 @@ fn the_template_that_switches_thinking_off_does() {
     ];
     for (name, on) in [QWEN3, QWEN35].into_iter().zip(on) {
         let request = Request {
+            turns: Vec::new(),
             system: JSON_ONLY.to_owned(),
             max_reply_tokens: 40,
             ..ask("Task: open Wi-Fi.\n[1] Button \"Bluetooth\"\n[2] Button \"Wi-Fi\"\nYour JSON reply:")
@@ -652,6 +771,7 @@ fn a_real_model_answers_the_question_in_the_form_of_the_grammar() {
         ];
         for (step, (country, capital)) in questions.into_iter().enumerate() {
             let request = Request {
+                turns: Vec::new(),
                 system: "Answer with one JSON object: {\"city\":\"<name>\"}".to_owned(),
                 grammar: Some(
                     "root ::= \"{\\\"city\\\":\\\"\" [A-Z] [a-z]{1,20} \"\\\"}\"".to_owned(),
@@ -702,7 +822,7 @@ fn no_text_is_too_strange() {
     for (name, file, templates) in vocabularies() {
         let f = frame(templates[0]).unwrap();
         for text in &texts {
-            let p = prompt::build(&file, &f, text, text).unwrap();
+            let p = prompt::build(&file, &f, text, &[], text).unwrap();
             let shown: String = text.chars().take(8).collect();
             assert!(p.tokens.len() > p.fixed, "{name} {shown:?}");
             assert!(p.tokens.iter().all(|t| (*t as usize) < file.token_count()));

@@ -39,6 +39,11 @@ public protocol PhoneRunner: Sendable {
     /// cannot tell). Read from outside while that call hangs, so it must not wait for it.
     var waitsFor: String? { get }
 
+    /// Brings another app to the front because a call of this runner has been waiting for the one
+    /// there for too long. Called from outside while that call hangs, so it must not wait for it.
+    /// The default does nothing.
+    func leaveHungApp() async
+
     /// Whether the phone is locked now. `SessionDriver` polls it while the session waits for
     /// an unlock and while it waits for the model or the owner (a lock then interrupts the
     /// wait). Runners that cannot tell return `.unknown` (the default); the driver then
@@ -73,6 +78,9 @@ extension PhoneRunner {
 
     /// Default: the runner cannot tell.
     public var waitsFor: String? { nil }
+
+    /// Default: the runner has no way past its own calls.
+    public func leaveHungApp() async {}
 
     /// Default: the runner cannot tell.
     public func lockState() async throws -> DeviceLockState { .unknown }

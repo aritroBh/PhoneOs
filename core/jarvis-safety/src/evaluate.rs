@@ -3072,8 +3072,8 @@ fn alert_rows(
 /// The control a tap or long press names (a `tap_point`'s is resolved by the classifier and
 /// never narrowed) when it is a browser's "Forward" (ninth review, narrowing (b)): its
 /// label is only "Forward" ("Go Forward", "Forward Page") and it sits in a system bar that
-/// also holds a "Back" control. A "Forward" anywhere else (Mail's toolbar, a message's
-/// menu) stays a send phrase.
+/// also holds a "Back" control; or when it pages an edit menu ([`crate::flow::menu_pager`]).
+/// A "Forward" anywhere else (Mail's toolbar, a message's menu) stays a send phrase.
 fn browser_forward(
     action: &Action,
     screen: &CompactScreen,
@@ -3089,8 +3089,8 @@ fn browser_forward(
             .iter()
             .all(|w| matches!(w.as_str(), "forward" | "go" | "page"));
     // Probe run 134: the edit menu's own paging "Forward" (by its place in the menu) too.
-    (only_forward
-        && (crate::hit::in_bar_with_back(t, screen, tree) || crate::flow::menu_pager(t, tree)))
+    ((only_forward && crate::hit::in_bar_with_back(t, screen, tree))
+        || crate::flow::menu_pager(t, tree))
     .then_some(t.index)
 }
 
@@ -6245,6 +6245,9 @@ struct SentField {
     /// Characters of the value beyond what is kept of it at all (the first
     /// [`crate::sanitize::MAX_SCREEN_TEXT_CHARS`]): counted as not shown.
     beyond: usize,
+    /// The field may hold more than the screen gives ([`ValueLen`]): what is not shown is
+    /// "at least" so many characters.
+    open: bool,
     recipient: bool,
     /// Thirteenth review: named under a strong head ([`strong_recipient_field_name`]).
     strong: bool,
@@ -6413,14 +6416,14 @@ impl Form<'_, '_> {
 /// An unlisted raw text input as an element (for the field rules: names, credential-like
 /// names, redaction), with its value cut to [`MAX_READ_VALUE_CHARS`] before the label-aware
 /// redaction; also its value's whole length.
-fn raw_input_element(r: &RawInput) -> (Element, usize) {
+fn raw_input_element(r: &RawInput) -> (Element, ValueLen) {
     let label = r
         .label
         .clone()
         .or_else(|| r.placeholder.clone())
         .or_else(|| r.identifier.clone())
         .unwrap_or_default();
-    let len = r.value.as_deref().map_or(0, n_chars);
+    let len = ValueLen::of(r.value.as_deref());
     let el = Element {
         index: 0,
         role: r.role.clone(),
@@ -6497,10 +6500,29 @@ fn display_name(raw: &str) -> String {
     }
 }
 
+/// How long the value of a field is.
+#[derive(Clone, Copy)]
+struct ValueLen {
+    /// The characters the screen gives.
+    chars: usize,
+    /// Whether the field may hold more: iOS gives back only the beginning of a long text
+    /// ([`jarvis_proto::may_go_on`]).
+    open: bool,
+}
+
+impl ValueLen {
+    fn of(value: Option<&str>) -> Self {
+        Self {
+            chars: value.map_or(0, n_chars),
+            open: value.is_some_and(jarvis_proto::may_go_on),
+        }
+    }
+}
+
 /// `el` (values already cut to [`MAX_READ_VALUE_CHARS`]) as a field being sent; `len` is
 /// its value's whole length, `note` says where it is: hidden when secure or named as a
 /// credential.
-fn sent_field(el: &Element, note: &'static str, len: usize, typed: bool) -> SentField {
+fn sent_field(el: &Element, note: &'static str, len: ValueLen, typed: bool) -> SentField {
     let hidden = el.secure || credential_like_field(el);
     let cap = crate::sanitize::MAX_SCREEN_TEXT_CHARS;
     let value = if hidden {
@@ -6513,16 +6535,18 @@ fn sent_field(el: &Element, note: &'static str, len: usize, typed: bool) -> Sent
         )
     };
     let shown = value.as_deref().map_or(0, n_chars);
-    let beyond = if hidden || shown == 0 {
-        0
+    let quoted = !hidden && shown > 0;
+    let beyond = if quoted {
+        len.chars.saturating_sub(cap)
     } else {
-        len.saturating_sub(cap.min(len))
+        0
     };
     SentField {
         name: display_name(&field_name(el)),
         note,
         value,
         beyond,
+        open: quoted && len.open,
         recipient: !hidden && recipient_named(el),
         strong: !hidden && strong_recipient_field_name(&field_name(el)),
         amount: !hidden && amount_like_field(el),
@@ -6608,11 +6632,7 @@ fn what_is_sent<'a>(
         mode: SendMode::Tap,
         sends: false,
     };
-    let raw_len = |e: &Element| {
-        raw.get(e.index)
-            .and_then(|r| r.value.as_deref())
-            .map_or(0, n_chars)
-    };
+    let raw_len = |e: &Element| ValueLen::of(raw.get(e.index).and_then(|r| r.value.as_deref()));
     // Evidence that Jarvis typed in a field (its place in `Sends:` only, tenth review): the
     // fingerprint taken when typing, or its value being a text Jarvis typed.
     let typed_in = |e: &Element| {
@@ -6697,11 +6717,7 @@ fn sent_of<'a>(
     raw: &CompactScreen,
     typed: &[TypedText],
 ) -> Sent<'a> {
-    let raw_len = |e: &Element| {
-        raw.get(e.index)
-            .and_then(|r| r.value.as_deref())
-            .map_or(0, n_chars)
-    };
+    let raw_len = |e: &Element| ValueLen::of(raw.get(e.index).and_then(|r| r.value.as_deref()));
     let typed_in = |e: &Element| {
         raw.get(e.index).is_some_and(|r| {
             let v = r.value.as_deref().map(str::trim).unwrap_or_default();
@@ -6795,16 +6811,20 @@ fn sent_item(f: &SentField, cap: usize, above: bool) -> String {
         Some("") => " (empty)".to_owned(),
         Some(v) => {
             let n = n_chars(v);
-            if n <= cap && f.beyond == 0 {
+            let least = at_least(f.open);
+            if n <= cap && f.beyond == 0 && !f.open {
                 format!(": \"{v}\"")
             } else if cap == 0 {
                 let left = n.saturating_add(f.beyond);
-                format!(" (filled, {left} character{} not shown)", plural(left))
+                format!(
+                    " (filled, {least}{left} character{} not shown)",
+                    plural(left)
+                )
             } else {
                 let head: String = v.chars().take(cap).collect();
                 let left = n.saturating_sub(cap.min(n)).saturating_add(f.beyond);
                 format!(
-                    ": \"{}…\" ({left} more character{} not shown)",
+                    ": \"{}…\" ({least}{left} more character{} not shown)",
                     head.trim_end(),
                     plural(left)
                 )
@@ -6812,6 +6832,15 @@ fn sent_item(f: &SentField, cap: usize, above: bool) -> String {
         }
     };
     format!("{name}{value}{}", f.note)
+}
+
+/// Before a count that may be too small.
+fn at_least(open: bool) -> &'static str {
+    if open {
+        "at least "
+    } else {
+        ""
+    }
 }
 
 /// `"s"` unless `n` is 1.
@@ -6852,8 +6881,9 @@ fn return_alone_fallback(sent: &Sent<'_>) -> String {
             .map_or(0, n_chars)
             .saturating_add(f.beyond)
     });
+    let least = at_least(sent.fields.first().is_some_and(|f| f.open));
     format!(
-        ", which sends the field's whole content ({left} character{} not shown)",
+        ", which sends the field's whole content ({least}{left} character{} not shown)",
         plural(left)
     )
 }

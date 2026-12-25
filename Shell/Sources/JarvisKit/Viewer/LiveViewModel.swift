@@ -67,7 +67,7 @@ public final class LiveViewModel: Sendable {
     /// The core's form of `event` (one switch, no logic: the core decides what matters).
     static func update(for event: RunEvent) -> CoreViewerUpdate {
         switch event {
-        case .prompt(let text): .prompt(text: text)
+        case .prompt(let parts): .prompt(text: parts.joined(separator: "\n"))
         case .reply: .ignored
         case .update(let update):
             switch update {
