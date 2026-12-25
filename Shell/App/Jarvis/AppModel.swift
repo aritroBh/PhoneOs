@@ -1275,6 +1275,7 @@ final class AppModel: ObservableObject {
     /// What could not be saved when it should have been (a full disk) is tried again, whatever is
     /// on the screen: Jarvis may be ended before the owner comes back.
     private func saveAgain() async {
+        phoneModels.library.saveAgain()
         settingsGate.saveAgain()
         update(\.rulesUnsaved, to: settingsGate.unsavedMessage)
         guard coordinator.ledger.problem != nil else { return }
