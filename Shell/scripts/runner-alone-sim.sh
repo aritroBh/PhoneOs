@@ -39,7 +39,7 @@ mkdir -p "$out"
 udid="$(xcrun simctl list devices booted | sed -n 's/.*(\([0-9A-F-]\{36\}\)) (Booted).*/\1/p' | head -n 1)"
 [ -n "$udid" ] || die "no simulator is booted"
 
-id_of() { /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$products/$1/Info.plist"; }
+id_of() { plutil -extract CFBundleIdentifier raw -o - "$products/$1/Info.plist"; }
 jarvis="$(id_of Jarvis.app)"
 runner="$(id_of JarvisRunner-Runner.app)"
 pid_of() { pgrep -f "/$1( |\$)" | head -n 1 || true; }
@@ -47,6 +47,7 @@ jarvis_pid() { pid_of Jarvis.app/Jarvis; }
 runner_pid() { pid_of JarvisRunner-Runner.app/JarvisRunner-Runner; }
 
 started="$(date '+%Y-%m-%d %H:%M:%S')"
+touch "$out/started"
 # What the runner said since this script began (kinds of events only, by its own rule).
 said() {
   xcrun simctl spawn "$udid" log show --start "$started" --style compact \
@@ -54,20 +55,53 @@ said() {
 }
 proofs() { said | grep -c 'JarvisRunner: authenticated' || true; }
 
-start_runner() { SIMCTL_CHILD_JARVIS_RUNNER_SERVE=1 xcrun simctl launch "$udid" "$runner"; }
+# Why the runner ended: its crash report, which the system writes some seconds after a crash.
+crash() {
+  local report="" left
+  for ((left = 10; left > 0; left--)); do
+    report="$(find "$HOME/Library/Logs/DiagnosticReports" -name 'JarvisRunner-Runner*.ips' -newer "$out/started" 2>/dev/null | tail -n 1)"
+    [ -z "$report" ] || break
+    sleep 2
+  done
+  [ -n "$report" ] || { log "no crash report of the runner"; return 0; }
+  cp "$report" "$out/"
+  python3 -I - "$report" >&2 <<'PY' || true
+import json, sys
+report = json.loads(open(sys.argv[1], encoding="utf-8", errors="replace").read().split("\n", 1)[1])
+end = report.get("termination") or {}
+print("runner-alone-sim: crash report:", end.get("namespace"), end.get("indicator"), (report.get("exception") or {}).get("type"))
+for line in end.get("reasons", []) + end.get("details", []) + [str(report.get("asi") or "")]:
+    print("  " + line)
+PY
+}
 
-# wait_for WHAT SECONDS COMMAND...: until COMMAND succeeds, or the end with everything known.
+# failed WHAT: the end, with everything known.
+failed() {
+  said > "$out/runner-log.txt" || true
+  xcrun simctl io "$udid" screenshot "$out/failed.png" >/dev/null 2>&1 || true
+  tail -n 40 "$out/runner-log.txt" >&2
+  [ -n "$(runner_pid)" ] || crash
+  die "$1 (Jarvis: $(jarvis_pid), runner: $(runner_pid)); pictures and log in $out"
+}
+
+# Apple's test libraries: an iPhone has them from the developer disk image, in a simulator Xcode
+# names its own. Xcode 26 also copies them into the runner, Xcode 27 does not, and without them
+# the runner ends before its first line.
+libraries="$(xcrun --sdk iphonesimulator --show-sdk-platform-path)/Developer"
+start_runner() {
+  SIMCTL_CHILD_DYLD_FRAMEWORK_PATH="$libraries/Library/Frameworks:$libraries/Library/PrivateFrameworks" \
+    SIMCTL_CHILD_DYLD_LIBRARY_PATH="$libraries/usr/lib" \
+    SIMCTL_CHILD_JARVIS_RUNNER_SERVE=1 \
+    xcrun simctl launch "$udid" "$runner" || failed "the runner did not start"
+}
+
+# wait_for WHAT SECONDS COMMAND...: until COMMAND succeeds, or the end.
 wait_for() {
   local what="$1" left="$2"
   shift 2
   while ! "$@"; do
     left=$((left - 2))
-    if [ "$left" -le 0 ]; then
-      said > "$out/runner-log.txt" || true
-      xcrun simctl io "$udid" screenshot "$out/failed.png" >/dev/null 2>&1 || true
-      tail -n 40 "$out/runner-log.txt" >&2
-      die "did not happen: $what (Jarvis: $(jarvis_pid), runner: $(runner_pid)); pictures and log in $out"
-    fi
+    [ "$left" -gt 0 ] || failed "did not happen: $what"
     sleep 2
   done
   log "ok: $what"

@@ -34,6 +34,8 @@ public enum ModelReadiness: Sendable, Equatable {
     case connectedAnswers
     /// The same, and it does not answer.
     case connectedSilent
+    /// The same, and it is on the owner's network, which iOS keeps Jarvis out of.
+    case connectedRefused
     /// The same, and Jarvis has not tried to reach it: iOS asks about the local network at the
     /// first try, so that try waits for the owner's tap.
     case connectedNotTried
@@ -99,6 +101,8 @@ public struct ModelCheck: ReadinessCheck {
             .ready("The model you connected answers.")
         case .connectedSilent:
             .needsOwner("The model you connected does not answer.", SetupAction("Check its address", .page(.model)))
+        case .connectedRefused:
+            .needsOwner("This iPhone does not let Jarvis into your network, where the model you connected is.", .openSettings)
         case .connectedNotTried:
             .needsOwner("Jarvis has not looked for the model you connected yet.", SetupAction("Look for it", .systemQuestion))
         }
