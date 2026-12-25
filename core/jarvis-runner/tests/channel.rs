@@ -304,6 +304,7 @@ fn every_message_round_trips_through_the_channels() {
         (Request::LockState, Reply::LockState(LockState::Locked)),
         (Request::LockState, Reply::LockState(LockState::Unlocked)),
         (Request::LockState, Reply::LockState(LockState::Unknown)),
+        (Request::StayAwake, Reply::LockState(LockState::Unlocked)),
         (Request::ViewerScreenshot, Reply::ViewerScreenshot(None)),
         (
             Request::ViewerScreenshot,

@@ -519,8 +519,13 @@ public actor SessionDriver {
         } catch let error where isOurCancellation(error) {
             return stop(.cancelled)
         } catch {
+            let message = describe(error)
+            emit(.ioFailed(.confirm, message: message, willRetry: false))
+            // Nobody is there: the run ends, as after a question without an answer. Told as a
+            // decline the history said "the owner declined", and the model went on to its next
+            // question, which held the phone for another ten minutes.
+            if case DriverIOError.timedOut = error { return stop(.noAnswer(message)) }
             // No decision is a decline: a risky action never runs without a yes.
-            emit(.ioFailed(.confirm, message: describe(error), willRetry: false))
             return .userDecision(approved: false, byPhone: false)
         }
     }
@@ -858,10 +863,13 @@ public actor SessionDriver {
         if kind.isOldAfterSuspension { abandonInFlightIO = { race.fail(Suspended()) } }
         defer { (cancelInFlightIO, abandonInFlightIO) = (nil, nil) }
         let runner = deps.runner
+        // Only for Jarvis's own work: while the owner is waited for, the phone may lock itself.
+        let isWork = kind == .infer || kind == .tool
         let watcher = Task {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: interval) } catch { return }
-                if (try? await runner.lockState()) == .locked {
+                let state = isWork ? try? await runner.stayAwake() : try? await runner.lockState()
+                if state == .locked {
                     race.resolve(.locked)
                     return
                 }

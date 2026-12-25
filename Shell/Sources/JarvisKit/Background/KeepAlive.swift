@@ -288,17 +288,13 @@ public final class KeepAlive {
 
     private func startBeating() {
         guard beats, timer == nil else { return }
-        let onItsWay = Mutex(false)
+        let messenger = BeatMessenger()
         timer = StrictTimer("jarvis.keep-awake", every: watch.beat) { [weak self, watch] in
             // Here and not only in `beat`: a main thread that is busy for long is no suspension.
             watch.check()
-            let isFirst = onItsWay.withLock { onItsWay in
-                defer { onItsWay = true }
-                return !onItsWay
-            }
-            guard isFirst else { return }
+            guard messenger.leaves() else { return }
             Task { @MainActor in
-                onItsWay.withLock { $0 = false }
+                messenger.arrives()
                 self?.timerBeat()
             }
         }
@@ -362,4 +358,15 @@ public final class KeepAlive {
         posted = true
         notices.post(.interrupted, after: Self.noticeAfter)
     }
+}
+
+/// Lets one beat at a time go from the timer's thread to the main one: a main thread that is busy
+/// for long finds one waiting, not hundreds. (A class: Xcode 26's compiler refuses a `Mutex` that
+/// is a local of `startBeating`, "sending risks causing data races".)
+private final class BeatMessenger: Sendable {
+    private let underWay = Atomic(false)
+
+    /// Whether this one may go: none is under way.
+    func leaves() -> Bool { !underWay.exchange(true, ordering: .acquiringAndReleasing) }
+    func arrives() { underWay.store(false, ordering: .releasing) }
 }
