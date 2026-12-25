@@ -332,7 +332,7 @@ fn a_huge_tree_is_drawn_in_part_and_says_so() {
         let away = node(p::Role::Cell, None, rect(0.0, 2_000.0, 10.0, 10.0));
         let root = node(p::Role::Application, None, all).children(vec![away; nodes - 1]);
         let mut labels = jarvis_viewer::privacy::LabelCache::new();
-        jarvis_viewer::reducer::wireframe(&root.build(), size, &mut labels).1
+        jarvis_viewer::reducer::wireframe(&root.build(), size, &[], &mut labels).1
     };
     let most = jarvis_viewer::reducer::MAX_VISITED_NODES;
     assert!(!cut(most));

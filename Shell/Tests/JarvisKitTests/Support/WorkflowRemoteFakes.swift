@@ -88,6 +88,55 @@ final class StartGate {
     }
 }
 
+/// Stands in for whoever tells the owner that a run is about to take the phone
+/// (`TaskCenter.tellFirst`).
+@MainActor
+final class ToldFirst {
+    /// What comes of it, one answer per time, the last one again for every later time.
+    var answers: [Told]
+    /// What the owner was told, in order.
+    private(set) var asked: [UnaskedRun] = []
+    /// When set, telling hangs on it.
+    var hang: Latch?
+    /// Called at once, before anything hangs.
+    var onTell: (UnaskedRun) -> Void = { _ in }
+
+    init(_ answers: [Told] = [.told], hang: Latch? = nil) {
+        self.answers = answers
+        self.hang = hang
+    }
+
+    func tell(_ why: UnaskedRun) async -> Told {
+        asked.append(why)
+        onTell(why)
+        if let hang { await hang.hang() }
+        return answers.count > 1 ? answers.removeFirst() : answers[0]
+    }
+}
+
+/// A test's start is a touch unless it says otherwise. The app has no such default: a start
+/// there that does not say what began it does not compile.
+extension TaskCenter {
+    func start(_ text: String, skill: SkillContext? = nil, origin: TaskOrigin = .owner, voiceRequest: UInt64? = nil)
+        -> Result<Task<TaskRunOutcome, Never>, Refusal> {
+        start(text, skill: skill, origin: origin, voiceRequest: voiceRequest, unasked: origin.unasked)
+    }
+
+    func run(_ text: String, skill: SkillContext?, origin: TaskOrigin) async -> Result<TaskRunOutcome, Refusal> {
+        await run(text, skill: skill, origin: origin, unasked: origin.unasked)
+    }
+}
+
+extension WorkflowRunner {
+    func start(id: String, origin: TaskOrigin = .owner) -> Result<Task<WorkflowOutcome, Never>, StartRefusal> {
+        start(id: id, origin: origin, unasked: origin.unasked)
+    }
+
+    func run(id: String, origin: TaskOrigin = .owner) async -> Result<WorkflowOutcome, StartRefusal> {
+        await run(id: id, origin: origin, unasked: origin.unasked)
+    }
+}
+
 /// Everything a workflow or remote test needs, on the demo backend (DemoPhone + scripted
 /// model) and the real core.
 @MainActor
@@ -116,9 +165,10 @@ final class AppHarness {
          libraryNow: @escaping @Sendable () -> Date = Date.init,
          clock: any MonotonicClock = SystemMonotonicClock(),
          sleep: (@Sendable (Duration) async throws -> Void)? = nil,
+         settings: JarvisSettings = JarvisSettings(),
          settingsProblem: @escaping @MainActor () -> String? = { nil },
          modelProblem: @escaping @MainActor () -> String? = { nil },
-         gate: StartGate? = nil,
+         gate: StartGate? = nil, told: ToldFirst? = nil,
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
          demoModel: (@Sendable (String) -> any ModelProvider)? = nil,
          configuration: DriverConfiguration = DriverConfiguration(), maxLockedWaitMs: UInt64? = nil,
@@ -136,10 +186,11 @@ final class AppHarness {
             demoDelay: .zero, demoLockedPolls: 0, maxLockedWaitOverrideMs: maxLockedWaitMs, viewerFrames: ViewerFrameStore(),
             approvalFrames: ApprovalFrameStore(), demoRunner: demoRunner, demoModel: demoModel, files: self.files
         )
-        var missing: (@MainActor (TaskOrigin) async -> ReadinessBlock?)?
-        if let gate { missing = { await gate.look($0) } }
-        center = TaskCenter(coordinator: coordinator, broker: owner.broker, attention: attention, settings: { JarvisSettings() },
+        var missing: (@MainActor (TaskOrigin, UnaskedRun?) async -> ReadinessBlock?)?
+        if let gate { missing = { origin, _ in await gate.look(origin) } }
+        center = TaskCenter(coordinator: coordinator, broker: owner.broker, attention: attention, settings: { settings },
                             settingsProblem: settingsProblem, modelProblem: modelProblem, missing: missing)
+        if let told { center.tellFirst = { await told.tell($0) } }
         skills = SkillLibrary(fileURL: paths.skills, files: self.files)
         library = WorkflowLibrary(fileURL: paths.workflows, skills: skills, files: self.files, now: libraryNow)
         runner = WorkflowRunner(library: library, center: center, notifier: notifier, clock: clock, limits: limits, askTimeout: askTimeout,

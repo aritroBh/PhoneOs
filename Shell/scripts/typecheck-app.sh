@@ -12,7 +12,8 @@
 # The compiler runs up to its last diagnostics (canonical SIL), so a variable that is used before
 # it is set and a value that crosses actors are found as well. What stays for a real build
 # (scripts/device-build.sh): faults of the optimiser, linking, resources, packaging.
-# The settings are those of project.yml and Package.swift; a new one belongs here too.
+# The settings are those of project.yml and Package.swift; a new one belongs here too. A source
+# folder that only project.yml knows makes this check fail.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,8 +41,10 @@ swift=(xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -target "$target"
 # The package is Swift 6; the app's own targets are Swift 5 with every concurrency check on.
 package=(-swift-version 6 -parse-as-library)
 app=(-swift-version 5 -strict-concurrency=complete -parse-as-library)
+header="$(sed -n 's/^ *SWIFT_OBJC_BRIDGING_HEADER: *//p' project.yml | sort -u)"
+[ -f "$header" ] || die "project.yml should name one Objective-C header for the UI tests and the runner, it says: $header"
 xctest=(-F "$platform/Developer/Library/Frameworks" -I "$platform/Developer/usr/lib"
-  -import-objc-header App/RunnerXCUITest/JarvisCatch.h)
+  -import-objc-header "$header")
 
 files() { find "$@" -name '*.swift' -print | sort; }
 
@@ -50,7 +53,7 @@ module() {
   local name="$1"; shift
   local from=()
   while [ "$1" != "--" ]; do from+=("$1"); shift; done; shift
-  files "${from[@]}" > "$out/$name.files"
+  files ${from[@]+"${from[@]}"} > "$out/$name.files"
   "${swift[@]}" "${package[@]}" ${1+"$@"} -module-name "$name" -emit-module \
     -emit-module-path "$out/$name.swiftmodule" \
     -Xfrontend -experimental-skip-non-inlinable-function-bodies-without-types \
@@ -62,7 +65,7 @@ check() {
   local name="$1" module="$2" started="$SECONDS" rc=0; shift 2
   local from=()
   while [ "$1" != "--" ]; do from+=("$1"); shift; done; shift
-  files "${from[@]}" > "$out/$name.files"
+  files ${from[@]+"${from[@]}"} > "$out/$name.files"
   "${swift[@]}" ${1+"$@"} -module-name "$module" -enable-batch-mode -j 2 -emit-sil \
     "@$out/$name.files" > /dev/null 2> "$out/$name.log" || rc=$?
   echo "$rc $((SECONDS - started))" > "$out/$name.result"
@@ -72,10 +75,10 @@ check() {
 report() {
   local name="$1"
   grep -E '^[^ ].*: error: |^error: |^<unknown>:0: error|Stack dump|While running pass' "$out/$name.log" \
-    | sed "s|^$shell/||" | sort -u | head -n 60 > "$out/$name.errors" || true
+    | sed -E "s|^$shell/||; s|^([A-Za-z]+/[^:]*\.swift:)|Shell/\1|" | sort -u | head -n 60 > "$out/$name.errors" || true
   cat "$out/$name.errors"
   if [ -n "${GITHUB_ACTIONS:-}" ]; then
-    sed -nE 's|^([^:]+\.swift):([0-9]+):([0-9]+): error: (.*)$|::error file=Shell/\1,line=\2,col=\3::\4|p' "$out/$name.errors"
+    sed -nE 's|^([^:]+\.swift):([0-9]+):([0-9]+): error: (.*)$|::error file=\1,line=\2,col=\3::\4|p' "$out/$name.errors"
   fi
 }
 
@@ -87,7 +90,11 @@ module JarvisKit Sources/JarvisKit -- -enable-upcoming-feature ExistentialAny
 echo "modules made in $SECONDS s"
 
 running=()
-start() { local name="$1"; if wants "$name"; then running+=("$name"); check "$@" & fi; }
+start() {
+  local name="$1"
+  printf '%s\n' "$@" >> "$out/named"
+  if wants "$name"; then running+=("$name"); check "$@" & fi
+}
 
 start kit JarvisKit Sources/JarvisKit -- "${package[@]}" -enable-upcoming-feature ExistentialAny
 start app Jarvis App/Jarvis App/JarvisShared App/RemoteNetwork App/RunnerNetwork -- "${app[@]}" -D DEBUG
@@ -103,6 +110,9 @@ start runner JarvisRunner App/JarvisRunner App/RunnerXCUITest App/RunnerNetwork 
 wait
 
 failed=0
+while read -r path; do
+  grep -qxF -- "$path" "$out/named" || { echo "FAILED  project.yml compiles $path, and nothing here checks it"; failed=1; }
+done < <(sed -n 's/^ *- path: *//p' project.yml | sort -u)
 for name in "${running[@]}"; do
   read -r rc seconds < "$out/$name.result" || { rc=1; seconds="?"; }
   count="$(wc -l < "$out/$name.files" | tr -d ' ')"

@@ -200,6 +200,11 @@ fn drive(
                 before = Before::Unlocked;
                 Event::DeviceUnlocked
             }
+            Effect::AwaitOwner { .. } => {
+                now += 5_000;
+                before = Before::Unlocked;
+                Event::Tick
+            }
             Effect::Finished(o) => {
                 t.status = o.status;
                 return t;

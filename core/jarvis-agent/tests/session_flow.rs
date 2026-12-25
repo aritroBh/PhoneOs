@@ -565,24 +565,46 @@ fn ask_user_round_trip() {
     assert_eq!(u.matches(jarvis_safety::SCREEN_BLOCK_START).count(), 1);
 }
 
+/// Marks every secure field of the tree as holding something (`UiNode::filled`).
+fn fill_secure(n: &mut jarvis_proto::UiNode, mark: u32) {
+    if n.secure {
+        n.filled = Some(mark);
+    }
+    n.children.iter_mut().for_each(|c| fill_secure(c, mark));
+}
+
 #[test]
 fn password_field_is_handed_to_the_owner() {
     let pw = index_of(&login_screen(), "Password");
     let out = format!(r#"{{"action":"type","element":{pw},"text":"hunter2"}}"#);
+    // The owner fills the field in after a while: only that it is filled is ever told.
+    let mut waits = 0;
+    let phone = Phone::still(login_screen()).owner(move |_, s| {
+        waits += 1;
+        (waits == 2).then(|| {
+            let mut s = s.clone();
+            fill_secure(&mut s.root, 7);
+            s
+        })
+    });
     let run = run(
         config(),
         "Sign in to Acme",
         MemoryStore::new(),
-        Phone::still(login_screen()),
-        Script::model(&[&out, r#"{"action":"done","summary":"signed in"}"#]).answers(&["done"]),
+        phone,
+        Script::model(&[&out, r#"{"action":"done","summary":"signed in"}"#]).decisions(&[true]),
     );
+    // Before: one question the owner had to answer ("... then tell me to continue"). Now
+    // nothing is asked, and the session goes on by itself once the field is filled in.
     assert!(
         run.acts.is_empty(),
         "never types a password: {:?}",
         run.acts
     );
-    assert_eq!(run.questions.len(), 1);
-    assert!(run.questions[0].contains("password"));
+    assert!(run.questions.is_empty(), "{:?}", run.questions);
+    assert_eq!(run.owner_waits[0].0, jarvis_proto::OwnerNeed::Password);
+    assert_eq!(run.outcome.status, OutcomeStatus::Success);
+    assert_eq!(run.infers(), 2, "no model call while it waits");
     assert!(!run.all_prompt_text().contains("hunter2"));
 }
 

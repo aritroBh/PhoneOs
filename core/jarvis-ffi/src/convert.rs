@@ -226,6 +226,7 @@ fn ffi_node(v: p::UiNode) -> (UiNode, Vec<p::UiNode>) {
         focused,
         selected,
         secure,
+        filled,
         children,
     } = v;
     (
@@ -242,6 +243,7 @@ fn ffi_node(v: p::UiNode) -> (UiNode, Vec<p::UiNode>) {
             focused,
             selected,
             secure,
+            filled,
             children: Vec::new(),
         },
         children,
@@ -264,6 +266,7 @@ fn proto_node(v: UiNode) -> (p::UiNode, Vec<UiNode>) {
         focused,
         selected,
         secure,
+        filled,
         children,
     } = v;
     (
@@ -280,6 +283,7 @@ fn proto_node(v: UiNode) -> (p::UiNode, Vec<UiNode>) {
             focused,
             selected,
             secure,
+            filled,
             children: Vec::new(),
         },
         children,
@@ -1147,6 +1151,7 @@ impl From<p::Policy> for Policy {
             max_consecutive_failures,
             max_parse_retries,
             max_locked_wait_ms,
+            max_owner_wait_ms,
             max_plan_age_ms,
         } = v;
         Policy {
@@ -1161,6 +1166,7 @@ impl From<p::Policy> for Policy {
             max_consecutive_failures,
             max_parse_retries,
             max_locked_wait_ms,
+            max_owner_wait_ms,
             max_plan_age_ms,
         }
     }
@@ -1180,6 +1186,7 @@ impl From<Policy> for p::Policy {
             max_consecutive_failures,
             max_parse_retries,
             max_locked_wait_ms,
+            max_owner_wait_ms,
             max_plan_age_ms,
         } = v;
         p::Policy {
@@ -1194,6 +1201,7 @@ impl From<Policy> for p::Policy {
             max_consecutive_failures,
             max_parse_retries,
             max_locked_wait_ms,
+            max_owner_wait_ms,
             max_plan_age_ms,
         }
     }
@@ -1521,6 +1529,17 @@ impl From<p::Effect> for Effect {
             p::Effect::AwaitUnlock { reason, waited_ms } => {
                 Effect::AwaitUnlock { reason, waited_ms }
             }
+            p::Effect::AwaitOwner {
+                need,
+                place,
+                reason,
+                waited_ms,
+            } => Effect::AwaitOwner {
+                need: need.into(),
+                place,
+                reason,
+                waited_ms,
+            },
         }
     }
 }
@@ -1546,6 +1565,17 @@ impl TryFrom<Effect> for p::Effect {
             Effect::AwaitUnlock { reason, waited_ms } => {
                 p::Effect::AwaitUnlock { reason, waited_ms }
             }
+            Effect::AwaitOwner {
+                need,
+                place,
+                reason,
+                waited_ms,
+            } => p::Effect::AwaitOwner {
+                need: need.into(),
+                place,
+                reason,
+                waited_ms,
+            },
         })
     }
 }
@@ -1562,6 +1592,7 @@ impl From<p::Phase> for Phase {
             p::Phase::WaitingForUser => Phase::WaitingForUser,
             p::Phase::Finished => Phase::Finished,
             p::Phase::WaitingForUnlock => Phase::WaitingForUnlock,
+            p::Phase::WaitingForOwner => Phase::WaitingForOwner,
         }
     }
 }
@@ -1578,6 +1609,45 @@ impl From<Phase> for p::Phase {
             Phase::WaitingForUser => p::Phase::WaitingForUser,
             Phase::Finished => p::Phase::Finished,
             Phase::WaitingForUnlock => p::Phase::WaitingForUnlock,
+            Phase::WaitingForOwner => p::Phase::WaitingForOwner,
+        }
+    }
+}
+
+impl From<p::OwnerNeed> for OwnerNeed {
+    fn from(v: p::OwnerNeed) -> Self {
+        match v {
+            p::OwnerNeed::Identity => OwnerNeed::Identity,
+            p::OwnerNeed::Passkey => OwnerNeed::Passkey,
+            p::OwnerNeed::Account => OwnerNeed::Account,
+            p::OwnerNeed::Password => OwnerNeed::Password,
+            p::OwnerNeed::Code => OwnerNeed::Code,
+            p::OwnerNeed::NewPassword => OwnerNeed::NewPassword,
+            p::OwnerNeed::SavePassword => OwnerNeed::SavePassword,
+            p::OwnerNeed::AppleAccount => OwnerNeed::AppleAccount,
+            p::OwnerNeed::Purchase => OwnerNeed::Purchase,
+            p::OwnerNeed::ApplePay => OwnerNeed::ApplePay,
+            p::OwnerNeed::Captcha => OwnerNeed::Captcha,
+            p::OwnerNeed::SystemSheet => OwnerNeed::SystemSheet,
+        }
+    }
+}
+
+impl From<OwnerNeed> for p::OwnerNeed {
+    fn from(v: OwnerNeed) -> Self {
+        match v {
+            OwnerNeed::Identity => p::OwnerNeed::Identity,
+            OwnerNeed::Passkey => p::OwnerNeed::Passkey,
+            OwnerNeed::Account => p::OwnerNeed::Account,
+            OwnerNeed::Password => p::OwnerNeed::Password,
+            OwnerNeed::Code => p::OwnerNeed::Code,
+            OwnerNeed::NewPassword => p::OwnerNeed::NewPassword,
+            OwnerNeed::SavePassword => p::OwnerNeed::SavePassword,
+            OwnerNeed::AppleAccount => p::OwnerNeed::AppleAccount,
+            OwnerNeed::Purchase => p::OwnerNeed::Purchase,
+            OwnerNeed::ApplePay => p::OwnerNeed::ApplePay,
+            OwnerNeed::Captcha => p::OwnerNeed::Captcha,
+            OwnerNeed::SystemSheet => p::OwnerNeed::SystemSheet,
         }
     }
 }
@@ -1598,6 +1668,8 @@ impl From<p::Progress> for SessionProgress {
             stale_plans,
             screen_locked,
             screen_hidden,
+            owner_need,
+            owner_wait_ms,
         } = v;
         SessionProgress {
             step,
@@ -1613,6 +1685,8 @@ impl From<p::Progress> for SessionProgress {
             stale_plans,
             screen_locked,
             screen_hidden,
+            owner_need: owner_need.map(Into::into),
+            owner_wait_ms,
         }
     }
 }
@@ -1635,6 +1709,8 @@ impl TryFrom<SessionProgress> for p::Progress {
             stale_plans,
             screen_locked,
             screen_hidden,
+            owner_need,
+            owner_wait_ms,
         } = v;
         Ok(p::Progress {
             step,
@@ -1650,6 +1726,8 @@ impl TryFrom<SessionProgress> for p::Progress {
             stale_plans,
             screen_locked,
             screen_hidden,
+            owner_need: owner_need.map(Into::into),
+            owner_wait_ms,
         })
     }
 }
@@ -2083,11 +2161,16 @@ impl From<Condition> for sk::Condition {
 impl From<sk::Step> for Step {
     fn from(v: sk::Step) -> Self {
         match v {
-            sk::Step::RunSkill { skill_id, args } => Step::RunSkill {
+            sk::Step::RunSkill {
+                skill_id,
+                args,
+                on_screen,
+            } => Step::RunSkill {
                 skill_id,
                 args: args.into_iter().collect(),
+                on_screen,
             },
-            sk::Step::RunTask { text } => Step::RunTask { text },
+            sk::Step::RunTask { text, on_screen } => Step::RunTask { text, on_screen },
             sk::Step::AskOwner { question } => Step::AskOwner { question },
             sk::Step::Notify { text } => Step::Notify { text },
             sk::Step::Wait { ms } => Step::Wait { ms },
@@ -2101,11 +2184,16 @@ impl From<sk::Step> for Step {
 impl From<Step> for sk::Step {
     fn from(v: Step) -> Self {
         match v {
-            Step::RunSkill { skill_id, args } => sk::Step::RunSkill {
+            Step::RunSkill {
+                skill_id,
+                args,
+                on_screen,
+            } => sk::Step::RunSkill {
                 skill_id,
                 args: args.into_iter().collect(),
+                on_screen,
             },
-            Step::RunTask { text } => sk::Step::RunTask { text },
+            Step::RunTask { text, on_screen } => sk::Step::RunTask { text, on_screen },
             Step::AskOwner { question } => sk::Step::AskOwner { question },
             Step::Notify { text } => sk::Step::Notify { text },
             Step::Wait { ms } => sk::Step::Wait { ms },
@@ -2333,9 +2421,14 @@ impl From<WorkflowEvent> for sk::WorkflowEvent {
 impl From<sk::WorkflowEffect> for WorkflowEffect {
     fn from(v: sk::WorkflowEffect) -> Self {
         match v {
-            sk::WorkflowEffect::StartSession { task, skill } => WorkflowEffect::StartSession {
+            sk::WorkflowEffect::StartSession {
+                task,
+                skill,
+                on_screen,
+            } => WorkflowEffect::StartSession {
                 task,
                 skill: skill.map(Into::into),
+                on_screen,
             },
             sk::WorkflowEffect::AskOwner { question } => WorkflowEffect::AskOwner { question },
             sk::WorkflowEffect::Notify { text } => WorkflowEffect::Notify { text },
@@ -2350,9 +2443,14 @@ impl From<sk::WorkflowEffect> for WorkflowEffect {
 impl From<WorkflowEffect> for sk::WorkflowEffect {
     fn from(v: WorkflowEffect) -> Self {
         match v {
-            WorkflowEffect::StartSession { task, skill } => sk::WorkflowEffect::StartSession {
+            WorkflowEffect::StartSession {
+                task,
+                skill,
+                on_screen,
+            } => sk::WorkflowEffect::StartSession {
                 task,
                 skill: skill.map(Into::into),
+                on_screen,
             },
             WorkflowEffect::AskOwner { question } => sk::WorkflowEffect::AskOwner { question },
             WorkflowEffect::Notify { text } => sk::WorkflowEffect::Notify { text },
@@ -2977,9 +3075,11 @@ impl TryFrom<LocalEvent> for r::LocalEvent {
                 // (or the session waits for an unlock) is dropped here, and the hub drops
                 // the text again on the same flags.
                 // Seventeenth review: nor Jarvis's own app while the run does not drive it
-                // (the model saw a stub; a remote sees no more).
-                let locked =
-                    progress.screen_locked || progress.waiting_for_unlock || progress.screen_hidden;
+                // (the model saw a stub; a remote sees no more), nor a screen of a sign-in.
+                let locked = progress.screen_locked
+                    || progress.waiting_for_unlock
+                    || progress.screen_hidden
+                    || progress.owner_need.is_some();
                 r::LocalEvent::Progress {
                     progress: progress.try_into()?,
                     screen_text: screen

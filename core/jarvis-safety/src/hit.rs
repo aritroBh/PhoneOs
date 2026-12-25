@@ -34,7 +34,9 @@
 //!    outside the root's frame is ordinary content (ninth review) and contests by (1) or (3).
 //!    Audit of real trees (C4): the `Keyboard` node's drawn frame is the keyboard's whole
 //!    area (`jarvis_proto::RawNode::frame`: the input host and the strip to the screen's
-//!    bottom, where the Emoji and Dictate buttons sit), so every point there is the keyboard;
+//!    bottom, where the Emoji and Dictate buttons sit), so every point there is the keyboard.
+//!    One target lies in it: iOS's own suggestion for a sign-in (`ScreenCues::offers`), which
+//!    only the bar's other buttons and the keys contest;
 //! 3. it is **labelled content drawn later**: not a control, with a non-empty label or
 //!    value, after the target's subtree in document order, not inside the target, and not
 //!    a container role (window, application, scroll, table, collection and web views, bars,
@@ -49,6 +51,16 @@
 //!   popover, a scroll indicator takes no tap from what its scroll view shows, the text field
 //!   that fills a button is the button's title. For every other target it contests by the
 //!   rules above and below: what the popover hides stays covered.
+//! * **What floats over a page** (review of 2026-12-24, OBS-6). A node that scrolls in a page
+//!   never contests a control the tree lists after that page ([`RawNode::page_end`]): it
+//!   lies under it. A *page* is a scroll, table, collection or web view that is wide
+//!   ([`PAGE_MIN_WIDTH`]) and tall ([`PAGE_MIN_HEIGHT`]) enough to be the screen's content;
+//!   what lies inside a web view (a web page orders its layers as it likes) or a modal
+//!   container is none. Rows scroll under Spotlight's field, a web page under Safari's own
+//!   buttons, a list under an app's "Compose" button, and before this rule none of them
+//!   could be tapped wherever the list stood. The row under such a control is contested by
+//!   it as before, and so is a control listed before the page: what comes later may be a
+//!   sheet over it.
 //! * **Bar precedence** (ninth review). iOS draws navigation, tab and bottom tool bars
 //!   above the page content that scrolls under them, and that is the one thing a bar's
 //!   precedence is for. A *system bar* is a raw `NavigationBar`, `TabBar` or `Toolbar` node
@@ -168,6 +180,10 @@ pub const FLOATING_BAR_REACH: f64 = 32.0;
 pub const PAGE_MIN_WIDTH: f64 = 0.9;
 /// ...and at least this many times the bar's height tall.
 pub const PAGE_MIN_BAR_HEIGHTS: f64 = 2.0;
+/// What controls float over ([`RawNode::page_end`]) is at least this share of the screen's
+/// height tall: the page itself (956 of 956 points under Spotlight's field and under Safari's
+/// buttons), not a list of suggestions that opened over a form.
+pub const PAGE_MIN_HEIGHT: f64 = 0.5;
 
 /// Which screen edge a system bar is anchored to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -520,9 +536,11 @@ pub(crate) fn is_scroller(role: &Role) -> bool {
 
 /// Modal containers: alerts, sheets, action sheets, popovers, menus, dialogs (whatever the
 /// tree types have for them; `MenuItem`/`MenuButton` are controls, not containers).
-fn is_modal(role: &Role) -> bool {
+pub fn is_modal(role: &Role) -> bool {
     match role {
         Role::Alert | Role::Sheet => true,
+        // XCUITest's name of most nodes of a real tree.
+        Role::Other(name) if name == "Other" => false,
         _ => other_name(role).is_some_and(|n| {
             ["alert", "sheet", "popover", "menu", "dialog", "modal"]
                 .iter()
@@ -639,12 +657,17 @@ fn top_path(n: u32, tree: &ScreenTree<'_>) -> (Option<u32>, Option<u32>) {
 
 /// Whether raw node `n` contests a point for `target` (compact element, raw node `own`)
 /// under `rule` (see the module docs).
+///
+/// `offer`: the target is one of iOS's own suggestions in the bar above the keyboard
+/// (`ScreenCues::offers`). It is part of the keyboard, so the keyboard's surface under it does
+/// not contest it; another button of the bar, or a key, at the point still does.
 fn contests(
     n: &RawNode,
     target: &Element,
     own: Option<u32>,
     tree: &ScreenTree<'_>,
     rule: OccluderRule,
+    offer: bool,
 ) -> bool {
     // 1. A control, enabled or not, either order (an unlabelled cell is a container).
     let control = takes_taps(&n.role) && !(n.role == Role::Cell && !n.text);
@@ -658,6 +681,10 @@ fn contests(
         {
             return false;
         }
+        if n.page_end.is_some_and(|end| t >= end) {
+            // It scrolls in a page, and the target is listed after that page: it floats.
+            return false;
+        }
         if tree.node_inside(n.node, t) {
             // Inside the target: only a nested control contests (rule v3), never the
             // target's own refined inner control.
@@ -665,7 +692,7 @@ fn contests(
         }
     }
     // 2. The keyboard: its subtree and the prediction bar's, either order.
-    if control || n.keyboard {
+    if control || (n.keyboard && !offer) {
         return true;
     }
     if matches!(rule, OccluderRule::V0 | OccluderRule::Controls) {
@@ -824,9 +851,10 @@ fn blocker_among<'n>(
         drawn,
     ) {
         let own = t.source(target);
+        let offer = screen.cues.offer_of(target.index).is_some();
         let mut found = drawn
             .filter(|n| n.frame.contains(p))
-            .filter(|n| ask == Ask::Whether || contests(n, target, own, t, rule))
+            .filter(|n| ask == Ask::Whether || contests(n, target, own, t, rule, offer))
             .filter(|n| n.keyboard || yields(n.node, t));
         return match ask {
             Ask::Whether => found.next(),
@@ -970,8 +998,9 @@ fn spot_among<'n>(
     let rest: Vec<Point> = candidates.collect();
     let reach = drawn.zip(tree).map(|(d, t)| {
         let own = t.source(target);
+        let offer = screen.cues.offer_of(target.index).is_some();
         let mut reach = near(d, &rest);
-        reach.retain(|n| contests(n, target, own, t, rule));
+        reach.retain(|n| contests(n, target, own, t, rule, offer));
         reach
     });
     for p in rest {
@@ -1068,10 +1097,11 @@ pub mod reference {
         };
         if let Some(t) = tree.filter(|t| !t.nodes.is_empty() && rule != OccluderRule::V0) {
             let own = t.source(target);
+            let offer = screen.cues.offer_of(target.index).is_some();
             return t
                 .nodes
                 .iter()
-                .filter(|n| n.frame.contains(p) && contests(n, target, own, t, rule))
+                .filter(|n| n.frame.contains(p) && contests(n, target, own, t, rule, offer))
                 .filter(|n| n.keyboard || yields(n.node, t))
                 .min_by(|a, b| {
                     b.keyboard

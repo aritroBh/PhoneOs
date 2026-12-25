@@ -1,0 +1,78 @@
+name: runner-alone
+
+# Jarvis's runner, started in a simulator the way an iPhone starts it when its icon is tapped: an
+# app on its own, with no Xcode and no test run around it (Shell/scripts/runner-alone-sim.sh).
+# Without that Jarvis works only while a Mac is connected. ios.yml and ios27.yml look at it too,
+# after their UI tests, hours after a push; this one does nothing else, on an Intel Mac, which
+# GitHub has free sooner, and only when something of the runner's start has changed.
+on:
+  push:
+    paths:
+      - "Shell/App/JarvisRunner/**"
+      - "Shell/App/RunnerNetwork/**"
+      - "Shell/App/RunnerXCUITest/**"
+      - "Shell/project.yml"
+      - "Shell/scripts/runner-alone-sim.sh"
+      - ".github/workflows/runner-alone.yml"
+  workflow_dispatch:
+
+# A run in flight is finished, the newest push waits, older waiting ones are dropped.
+concurrency:
+  group: runner-alone-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  alone:
+    name: runner started by itself (iOS 26 simulator)
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    runs-on: macos-26-intel
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Select Xcode 26+
+        run: |
+          major="$(xcodebuild -version | sed -n 's/^Xcode \([0-9]*\).*/\1/p' | head -n 1)"
+          if [ "${major:-0}" -lt 26 ]; then
+            newest="$(printf '%s\n' /Applications/Xcode_*.app | sed -n 's|.*/Xcode_\([0-9][0-9.]*\)\.app$|\1 &|p' | sort -V | tail -n 1 | cut -d' ' -f2-)"
+            [ -n "$newest" ] || { echo "::error::no Xcode 26+ found under /Applications"; exit 1; }
+            echo "DEVELOPER_DIR=$newest/Contents/Developer" >> "$GITHUB_ENV"
+          fi
+
+      # Only this Mac's own simulator, and no language model: one Rust build instead of five.
+      - name: Bootstrap (Rust core for the simulator, bindings)
+        timeout-minutes: 20
+        env:
+          JARVIS_SIMULATOR_ONLY: "1"
+        run: |
+          (cd core && rustup show && rustup target add x86_64-apple-ios)
+          Shell/scripts/bootstrap.sh
+
+      - name: Install xcodegen
+        run: Shell/scripts/install-xcodegen.sh
+
+      - name: Build Jarvis and the runner
+        timeout-minutes: 45
+        run: Shell/scripts/sim-qa.sh --skip-bootstrap --build-only --out Shell/build/qa-build
+
+      - name: Start the runner by itself
+        timeout-minutes: 15
+        run: |
+          mkdir -p Shell/build/runner-alone
+          Shell/scripts/runner-alone-sim.sh --out Shell/build/runner-alone 2>&1 | tee Shell/build/runner-alone/said.txt
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: runner-alone-${{ github.run_number }}
+          path: |
+            Shell/build/runner-alone
+            Shell/build/qa-build/summary.md
+          if-no-files-found: warn
+          retention-days: 14

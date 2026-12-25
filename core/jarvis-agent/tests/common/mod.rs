@@ -19,8 +19,8 @@ use jarvis_observe::compact;
 use jarvis_proto::fixtures::{node, rect, screen, text, IPHONE_SIZE};
 use jarvis_proto::{
     AppInfo, ConfirmRequest, Effect, Event, ImageRef, Key, ModelOutput, ModelProfile, ModelRequest,
-    Observation, Outcome, Point, Policy, Role, RunnerCommand, RunnerResult, Screen, SessionConfig,
-    TaskSpec, TimedEvent, ToolCall, ToolResult, UiNode,
+    Observation, Outcome, OwnerNeed, Point, Policy, Role, RunnerCommand, RunnerResult, Screen,
+    SessionConfig, TaskSpec, TimedEvent, ToolCall, ToolResult, UiNode,
 };
 
 use serde_json::Value;
@@ -29,6 +29,8 @@ use serde_json::Value;
 pub const MAX_ITERATIONS: usize = 2_000;
 /// Clock advance per event.
 pub const TICK_MS: u64 = 50;
+/// How often the shell looks while the session waits for the owner.
+pub const OWNER_POLL_MS: u64 = 2_000;
 
 /// What a runner command does to the phone.
 pub enum Transition {
@@ -57,6 +59,9 @@ pub struct Phone {
     /// Run 147: a tap on a text input focuses it (`focus_tapped`), unless the test scripts
     /// focus itself (a tap that misses the field).
     pub auto_focus: bool,
+    /// What the owner does while the session waits for them (`Effect::AwaitOwner`, with the
+    /// screen as it is): the screen afterwards, or `None` for nothing yet.
+    pub owner: Box<dyn FnMut(&OwnerNeed, &Screen) -> Option<Screen>>,
 }
 
 impl Phone {
@@ -70,7 +75,14 @@ impl Phone {
             transition: Box::new(transition),
             can_screenshot: true,
             auto_focus: true,
+            owner: Box::new(|_, _| None),
         }
+    }
+
+    /// Sets what the owner does while the session waits for them.
+    pub fn owner(mut self, f: impl FnMut(&OwnerNeed, &Screen) -> Option<Screen> + 'static) -> Self {
+        self.owner = Box::new(f);
+        self
     }
 
     /// A phone whose screen never changes.
@@ -168,6 +180,8 @@ pub struct Run {
     pub tool_calls: Vec<ToolCall>,
     /// Every question asked.
     pub questions: Vec<String>,
+    /// Every `AwaitOwner`: what was needed and the sentence for the owner.
+    pub owner_waits: Vec<(OwnerNeed, String)>,
     /// The screenshot flag of every observe.
     pub observes: Vec<bool>,
     /// Memory after the session.
@@ -239,6 +253,7 @@ pub fn run_spec(
         confirms: Vec::new(),
         tool_calls: Vec::new(),
         questions: Vec::new(),
+        owner_waits: Vec::new(),
         observes: Vec::new(),
         memory: MemoryStore::new(),
         screen: phone.screen.clone(),
@@ -344,6 +359,15 @@ pub fn run_spec(
                 }
             }
             Effect::AwaitUnlock { .. } => Event::DeviceUnlocked,
+            // The owner's part of a sign-in: the shell's timer, and what they did meanwhile.
+            Effect::AwaitOwner { need, reason, .. } => {
+                out.owner_waits.push((need, reason));
+                if let Some(s) = (phone.owner)(&need, &phone.screen) {
+                    phone.screen = s;
+                }
+                now += OWNER_POLL_MS;
+                Event::Tick
+            }
             Effect::Finished(outcome) => {
                 // Finished is sticky.
                 let again = session.step(TimedEvent::new(now, Event::Start));

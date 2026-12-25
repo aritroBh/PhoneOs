@@ -36,7 +36,7 @@ struct FirstRunView: View {
         .setupPages(active: model.covers.shown == nil)
         .runCover(active: model.setup.isFirstRunOpen, above: 1)
         .ownerPrompts(active: model.covers.shown == nil)
-        .modifier(OpenedBackupScene(active: model.covers.shown == nil))
+        .modifier(OpenedBackupScene(above: 1, active: model.covers.shown == nil))
     }
 
     private var header: some View {

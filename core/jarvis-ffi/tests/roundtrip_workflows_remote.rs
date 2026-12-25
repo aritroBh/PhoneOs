@@ -154,9 +154,11 @@ fn steps() -> Vec<sk::Step> {
         sk::Step::RunSkill {
             skill_id: "text-someone".into(),
             args: args(),
+            on_screen: false,
         },
         sk::Step::RunTask {
             text: "Turn on Do Not Disturb".into(),
+            on_screen: false,
         },
         sk::Step::AskOwner {
             question: "Go on?".into(),
@@ -364,10 +366,12 @@ fn run_and_resolution_types_round_trip() {
                 tools: vec!["contacts.lookup".into()],
                 args: args(),
             }),
+            on_screen: false,
         },
         sk::WorkflowEffect::StartSession {
             task: "free".into(),
             skill: None,
+            on_screen: false,
         },
         sk::WorkflowEffect::AskOwner {
             question: "?".into(),

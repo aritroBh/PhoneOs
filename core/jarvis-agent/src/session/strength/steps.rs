@@ -312,9 +312,12 @@ fn return_is_judged_by_the_screen_it_was_pressed_on() {
 #[test]
 fn a_saved_step_is_told_as_one_and_ends_the_routine() {
     type End = fn(&mut Session, &Pending);
-    let ends: [(&str, Fit, End); 4] = [
+    let ends: [(&str, Fit, End); 5] = [
         ("not answered", Fit::Unknown, |s, step| {
             s.record_unanswered(step, true);
+        }),
+        ("done in part", Fit::Missed, |s, step| {
+            s.record_partial(step, "partly done");
         }),
         ("too old", Fit::Missed, |s, step| {
             let what = (step.action.clone(), step.source);
@@ -496,6 +499,8 @@ fn a_question_never_quotes_the_owners_data() {
         secure,
         on_screen: true,
         fingerprint: None,
+        filled: None,
+        frame: Default::default(),
     };
     let shown = |secure| {
         format!("{:?}", {

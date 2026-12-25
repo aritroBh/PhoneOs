@@ -24,6 +24,8 @@ pub const NOT_READY: &str = "I cannot start yet. The reason is on your phone.";
 pub const STOPPED: &str = "Stopped.";
 /// No request was heard.
 pub const NOT_CAUGHT: &str = "I did not catch that.";
+/// The recogniser cannot run; the phone shows the reason.
+pub const NOT_LISTENING: &str = "I cannot listen now. The reason is on your phone.";
 /// The request was over the length cap (it is refused, never cut).
 pub const TOO_LONG: &str = "That was too long.";
 /// A task started elsewhere runs.
@@ -41,6 +43,7 @@ pub const FIXED_PHRASES: &[&str] = &[
     NOT_READY,
     STOPPED,
     NOT_CAUGHT,
+    NOT_LISTENING,
     TOO_LONG,
     BUSY,
     REST_ON_PHONE,

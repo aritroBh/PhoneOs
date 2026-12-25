@@ -14,21 +14,23 @@ mod cover;
 mod diff;
 mod digest;
 mod fingerprint;
+mod indicator;
 mod layout;
 mod lookup;
 mod render;
 mod runner_text;
 mod yields;
 
-pub use compact::{compact, compact_view, CompactView, InputText};
+pub use compact::{compact, compact_view, compact_view_unverified, CompactView, InputText};
 pub use diff::{diff, screen_hash, ScreenDiff};
 #[doc(hidden)]
 pub use digest::order_free_census;
 pub use digest::{screen_digest, screen_digest_input, ScreenDigest};
 pub use fingerprint::{fingerprint, fnv1a64, identity_key};
+pub use layout::{is_input_assistant, offered};
 pub use lookup::{find_by_fingerprint, marks, resolve, ResolveError};
 pub use render::{
-    cover_marker, estimate_tokens, render, render_rows, role_name, switch_state, Rows, MORE_ABOVE,
-    MORE_BELOW, UNPLACED_MARKER,
+    cover_marker, estimate_tokens, render, render_rows, role_name, switch_state, Rows,
+    FILLED_MARKER, MORE_ABOVE, MORE_BELOW, OFFER_MARKER, UNPLACED_MARKER,
 };
 pub use runner_text::{parse_runner_text, ParseError, ParsedTree};
