@@ -43,8 +43,9 @@ public struct AskSuggestion: Sendable, Equatable {
 
 extension TaskRecord {
     /// Whether the task's words are the owner's own, typed or confirmed on this phone: not a
-    /// paired device's, not heard by the microphone, and not a workflow or one of its steps.
+    /// paired device's, not heard by the microphone, not from a backup file (anybody can make
+    /// one), and not a workflow or one of its steps.
     public var isOwnersOwnTask: Bool {
-        isWorkflow != true && !isWorkflowSession && requestedBy == nil && heardByVoice != true
+        isWorkflow != true && !isWorkflowSession && requestedBy == nil && heardByVoice != true && fromBackup != true
     }
 }
