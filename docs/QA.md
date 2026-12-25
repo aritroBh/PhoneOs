@@ -45,17 +45,18 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `install.md` | 21 | 0 | 21 | 0 | 0 | 0 |
 | `ios27-tests.md` | 19 | 1 | 18 | 1 | 0 | 0 |
 | `last-loop.md` | 7 | 0 | 7 | 0 | 0 | 0 |
+| `last-shell.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `memory-replay.md` | 30 | 12 | 30 | 0 | 0 | 0 |
 | `model-io.md` | 17 | 2 | 17 | 0 | 0 | 0 |
 | `native-tools.md` | 22 | 2 | 22 | 0 | 0 | 0 |
 | `observe.md` | 22 | 3 | 20 | 0 | 2 | 0 |
-| `pass42-controls.md` | 15 | 3 | 0 | 0 | 15 | 3 |
+| `pass42-controls.md` | 24 | 6 | 2 | 0 | 22 | 6 |
 | `pass42-question.md` | 27 | 7 | 0 | 0 | 27 | 7 |
 | `pass42-unasked.md` | 16 | 2 | 0 | 0 | 16 | 2 |
 | `phone-model.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `pictures.md` | 32 | 3 | 32 | 0 | 0 | 0 |
-| `privacy.md` | 8 | 0 | 6 | 0 | 2 | 0 |
-| `product-gaps.md` | 24 | 3 | 13 | 0 | 11 | 1 |
+| `privacy.md` | 8 | 0 | 8 | 0 | 0 | 0 |
+| `product-gaps.md` | 24 | 3 | 14 | 0 | 10 | 1 |
 | `real-iphone.md` | 20 | 7 | 13 | 0 | 7 | 2 |
 | `real-tasks.md` | 10 | 3 | 7 | 0 | 3 | 2 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
@@ -69,7 +70,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 576 | 76 | 477 | 2 | 97 | 18 |
+| **all** | 592 | 79 | 489 | 2 | 101 | 21 |
 
 ### High findings still open
 
@@ -86,7 +87,10 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | P42A-5 | Characters that are never drawn are typed and sent; the question shows the text without them and does not say so | reported |
 | P42A-6 | Of the lines above a control the two farthest are shown, the nearest are dropped without a count, and nothing says why the question is asked as Delete | reported |
 | P42B-1 | A list row that lies over a control does not count as covering it: the tap for "Back" goes to the row "Delete all" | reported |
+| P42B-16 | A text, a picture or a group that floats over a page is taken to receive the tap, and iOS gives it none: the tap for "Updated just now" presses the page's "Delete all". New since `710352f4` | reported |
+| P42B-17 | A price whose sign, number and cents are texts of their own ("$", "49", "99") is no price for the gate: the button that shows it, and "Continue" beside it, are pressed unasked | reported |
 | P42B-2 | The words drawn on a button that has a name of its own are read by nobody: "Continue" that shows "Delete account" is pressed unasked | reported |
+| P42B-24 | A row that holds a button escapes the rules for Shortcuts, Home, Phone and Contacts: only its texts are listed, and a tap on "Movie night", "Front Door" or "Anna Miller" is sent unasked | reported |
 | P42B-3 | A narrow space inside a word reaches the gate as a wide one, so the fix of pass 37 for "De lete" with a hair space never applies to a real screen | reported |
 | P42C-13 | A run that sent its text twice is learned like any other: from then on every "Tell Mom: …", whatever the text, goes out twice, without the model and, when that question is off, without any question | reported |
 | P42C-15 | One run in which the model wrote to the wrong person teaches a routine that does it again: "Tell Mom: …", asked for while Bob's chat is open, goes to Bob from then on, whatever the text, without the model and, when that question is off, without any question; the same for a call, sharing the location, blocking | reported |
