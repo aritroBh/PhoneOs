@@ -180,7 +180,7 @@ struct VoiceReviewFixTests {
         try await eventually("armed again") { h.wake.armed != nil }
     }
 
-    /// S4: who asked, in the record: voice is marked and shown as "Voice", a paired device by
+    /// S4: who asked, in the record: voice is marked and shown as "by voice", a paired device by
     /// its name, the owner by nothing; an old record without the field reads as unmarked.
     @Test func theRecordSaysWhoAsked() throws {
         let spec = TaskSpec(id: "t", text: "turn off Wi-Fi", remote: false, voice: true)

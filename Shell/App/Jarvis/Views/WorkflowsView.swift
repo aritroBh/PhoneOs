@@ -448,8 +448,9 @@ struct WorkflowDetailView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         SectionLabel(text: "Last run")
                         HStack(spacing: Theme.gapSmall) {
-                            Image.decorative(outcome.status.isGood ? .success : .error, size: Theme.iconStandard)
-                                .foregroundStyle(outcome.status.isGood ? Theme.connected : Theme.errorText)
+                            let status = TaskRecord.Status(outcome.status)
+                            Image.decorative(status.icon, size: Theme.iconStandard)
+                                .foregroundStyle(status == .cancelled ? Theme.textSoft : status.color)
                             Text(outcome.status.title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
                         }
                         Text(model.outcomeText(outcome.summary)).font(Theme.body).foregroundStyle(Theme.textSoft)

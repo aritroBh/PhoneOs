@@ -283,6 +283,9 @@ private struct DeviceCard: View {
             permissionRow("See what Jarvis sees", isOn: device.permissions.seeScreenText, id: "seeScreen") { p, on in
                 p.seeScreenText = on
             }
+            note("Sends this device the text on the screen, what Jarvis asks you, and the result. When it is off, the device only learns that a task runs, waits for you or is over.")
+                .padding(.bottom, Theme.gap)
+                .accessibilityIdentifier("\(prefix).seeScreenNote")
             Divider().overlay(Theme.bezel)
             permissionRow("Approve for you", isOn: device.permissions.approve, id: "approve") { p, on in
                 p.approve = on
@@ -338,11 +341,7 @@ private struct DeviceCard: View {
             .padding(.horizontal, Theme.gutter)
             .frame(minHeight: 52)
             .accessibilityIdentifier("\(prefix).watchScreen")
-            Text("Shows this device what Jarvis is doing: a drawing of the screen, where it taps, and each step in words. Never pictures of the screen, passwords or the lock screen.")
-                .font(Theme.meta)
-                .foregroundStyle(Theme.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, Theme.gutter)
+            note("Shows this device what Jarvis is doing: a drawing of the screen, where it taps, and each step in words. Never pictures of the screen, passwords or the lock screen.")
                 .padding(.bottom, Theme.gap)
                 .accessibilityIdentifier("\(prefix).watchScreenNote")
             if watching {
@@ -356,6 +355,15 @@ private struct DeviceCard: View {
                 .accessibilityIdentifier("\(prefix).watchingNow")
             }
         }
+    }
+
+    /// What a switch gives to the device, under it.
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(Theme.meta)
+            .foregroundStyle(Theme.textTertiary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, Theme.gutter)
     }
 
     private func permissionRow(_ title: String, isOn: Bool, id: String,
