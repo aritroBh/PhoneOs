@@ -54,8 +54,8 @@ struct CheckedYesTests {
         }
     }
 
-    private static let checked: Set<RiskCategory> = [.payment, .purchase, .accountChange]
-    private static let all = RiskCategoryOption.allCases.map(\.core) + [.none, .firstUse]
+    private nonisolated static let checked: Set<RiskCategory> = [.payment, .purchase, .accountChange]
+    private nonisolated static let all = RiskCategoryOption.allCases.map(\.core) + [.none, .firstUse]
 
     @Test("a payment, a purchase and an account change wait for iOS's yes; every other yes counts at once", arguments: all)
     func whichQuestions(category: RiskCategory) async throws {
