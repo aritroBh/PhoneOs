@@ -1234,6 +1234,21 @@ fn after_a_no_to_a_permission_the_alert_can_be_refused_and_the_task_goes_on() {
     assert!(outcome.summary.contains("the owner declined"));
 }
 
+/// A no to something else while the alert is up says what it always said.
+#[test]
+fn a_no_that_is_not_about_the_alert_does_not_speak_of_it() {
+    let alert = recorded("alert-calendar-location");
+    let mut p = Phone1::new(first_use_config(), "Put milk on my list");
+    assert!(matches!(p.shows(&alert), Effect::Infer(_)));
+    let question = p.model(r#"{"action":"open_url","url":"https://news.example/"}"#);
+    assert!(matches!(question, Effect::Confirm(_)), "{question:?}");
+    let Effect::Infer(told) = p.step(Event::phone_decision(false)) else {
+        panic!("the task goes on")
+    };
+    assert!(told.user.contains("not done: the owner"), "{}", told.user);
+    assert!(!told.user.contains("You may tap"), "{}", told.user);
+}
+
 /// What was read in the app behind it is no reason to ask about that button either; every
 /// other input into the alert is asked about as before, and a no to it holds.
 #[test]

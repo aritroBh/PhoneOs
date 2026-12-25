@@ -2197,11 +2197,13 @@ impl Session {
             }
         };
         // REAL-7: after a no to a button of a system alert the one that refuses is left.
-        let result = match self.refusing_button() {
-            Some(refuse) if !self.refuses_alert(action) => {
-                Cow::Owned(prompt::alert_declined(&refuse))
-            }
-            _ => Cow::Borrowed(result),
+        let press = matches!(
+            action,
+            Action::Tap { .. } | Action::LongPress { .. } | Action::TapPoint { .. }
+        ) && !self.refuses_alert(action);
+        let result = match self.refusing_button().filter(|_| press) {
+            Some(refuse) => Cow::Owned(prompt::alert_declined(&refuse)),
+            None => Cow::Borrowed(result),
         };
         self.history
             .push(described, result, source == Source::Replay);
