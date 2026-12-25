@@ -170,10 +170,18 @@ private actor EventStore: CalendarPort, RemindersPort {
         return found(from: start, to: end).map(Self.copy)
     }
 
+    func calendars() throws -> [String] {
+        try PhoneRefusal.unless(PhonePermissions.events, "Calendar")
+        return changeableCalendars.map(\.title)
+    }
+
+    private var changeableCalendars: [EKCalendar] { store.calendars(for: .event).filter(\.allowsContentModifications) }
+
     func add(_ event: NewCalendarEvent) throws -> CalendarEvent {
         try PhoneRefusal.unless(PhonePermissions.events, "Calendar")
-        guard let calendar = store.defaultCalendarForNewEvents else {
-            throw PhoneRefusal("this iPhone has no calendar for new events")
+        let into = event.calendar.map { name in changeableCalendars.first { $0.title == name } } ?? store.defaultCalendarForNewEvents
+        guard let calendar = into else {
+            throw PhoneRefusal(event.calendar.map { "there is no calendar “\($0)” that can be added to" } ?? "this iPhone has no calendar for new events")
         }
         let new = EKEvent(eventStore: store)
         new.calendar = calendar
@@ -218,7 +226,9 @@ private actor EventStore: CalendarPort, RemindersPort {
         return CalendarEvent(
             id: event.eventIdentifier ?? event.calendarItemIdentifier, title: event.title ?? "", start: start, end: end,
             allDay: event.isAllDay, place: event.location, notes: event.notes, calendar: event.calendar?.title ?? "",
-            repeats: event.hasRecurrenceRules, canChange: event.calendar?.allowsContentModifications ?? false
+            repeats: event.hasRecurrenceRules, canChange: event.calendar?.allowsContentModifications ?? false,
+            invited: event.hasAttendees ? (event.attendees ?? []).filter { !$0.isCurrentUser }.count : 0,
+            isOwners: event.organizer?.isCurrentUser ?? true
         )
     }
 
@@ -371,6 +381,8 @@ private struct PhoneAlarms: AlarmsPort {
             schedule = .fixed(Date(timeIntervalSinceNow: TimeInterval(seconds)))
         case .once(let moment):
             schedule = .fixed(moment)
+        case .next(let hour, let minute):
+            schedule = .relative(.init(time: .init(hour: hour, minute: minute), repeats: .never))
         case .weekly(let hour, let minute, let days):
             schedule = .relative(.init(time: .init(hour: hour, minute: minute), repeats: .weekly(days.sorted().map { weekdays[$0] })))
         }
