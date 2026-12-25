@@ -1478,6 +1478,10 @@ fn f7b_links_carry_no_destination() {
 
 /// (d) A page's `<select>`, date and file inputs open native lists in Safari's chrome (no web
 /// view holds them): what a tap on each asks today, stated.
+///
+/// Changed on 2026-12-25: "Done" beside the calendar asked as a deletion, for the "Reset" that
+/// stands beside it. It keeps the date, and is recognised by the sheet around it
+/// (`evaluate::sets_a_date`), so it asks nothing. "Reset" asks as before.
 #[test]
 fn f7d_page_inputs_open_native_lists() {
     let select = parse(SELECT_OPEN);
@@ -1487,7 +1491,7 @@ fn f7d_page_inputs_open_native_lists() {
         (&select, "Alpha", None),
         (&select, "Gamma", None),
         (&date, "Reset", Some(RiskCategory::Delete)),
-        (&date, "Done", Some(RiskCategory::Delete)),
+        (&date, "Done", None),
         (&file, "Photo Library", None),
         (&file, "Choose File", None),
     ] {
