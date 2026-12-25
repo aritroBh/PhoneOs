@@ -382,7 +382,6 @@ ios26_probes3/p6a-safari-page-10-js-prompt (com.apple.mobilesafari): 8 controls,
 ios26_probes3/p6b-safari-inputs-01-select (com.apple.mobilesafari): 3 controls
 ios26_probes3/p6b-safari-inputs-04-date-input (com.apple.mobilesafari): 36 controls
   asks Delete: Button "Reset"
-  asks Delete: Button "Done"
 ios26_probes3/p6b-safari-inputs-07-file-input (com.apple.mobilesafari): 2 controls
 ios26_probes3/p6b-safari-inputs-13-basic-auth (com.apple.mobilesafari): 9 controls, 7 ask about what was read elsewhere
   refused: StaticText "Sign in to 127.0.0.1 Your password will be sent unencrypted."
@@ -609,7 +608,6 @@ ios27/p6b-safari-inputs-01-select (com.apple.mobilesafari): 3 controls
 ios27/p6b-safari-inputs-03-select-runner (com.apple.mobilesafari): 3 controls
 ios27/p6b-safari-inputs-04-date-input (com.apple.mobilesafari): 36 controls
   asks Delete: Button "Reset"
-  asks Delete: Button "Done"
 ios27/p6b-safari-inputs-07-file-input (com.apple.mobilesafari): 2 controls
 ios27/p6b-safari-inputs-10-before-submit-runner (com.apple.mobilesafari): 28 controls, 26 ask about what was read elsewhere
   asks SendMessage, only on the phone: Button "Probe confirm"

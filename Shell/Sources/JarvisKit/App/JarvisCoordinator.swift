@@ -427,7 +427,11 @@ public final class JarvisCoordinator: Sendable {
         // Fifteenth review (R2): a task a paired device asked for is not the owner's words for
         // the typing gate (text Jarvis types for it asks on the phone). Voice: nor is one the
         // microphone started without a touch.
-        let task = TaskSpec(id: UUID().uuidString, text: text, remote: origin.isRemote, voice: origin.isVoice, wantsAnswer: wantsAnswer)
+        // When it was asked for, so that the core can tell what "No, the other Anna" means: its own
+        // clock starts at zero in every run. A workflow's step was not asked for just now.
+        let askedMs = origin.workflow == nil ? UInt64(max(0, Date().timeIntervalSince1970 * 1_000)) : 0
+        let task = TaskSpec(id: UUID().uuidString, text: text, remote: origin.isRemote, voice: origin.isVoice, wantsAnswer: wantsAnswer,
+                            askedMs: askedMs)
         let screenshots = ScreenshotStore()
         let runner: any PhoneRunner
         let baseModel: any ModelProvider

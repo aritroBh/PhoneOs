@@ -176,7 +176,7 @@ use crate::commands::{
 };
 use crate::conversation::Conversation;
 use crate::evidence::{changed_beside, weight, Before, Doubt, Evidence, Silence, Tried, Weight};
-use crate::history::{clean, describe, Entry, History, MAX_SHOWN, OPEN_URL};
+use crate::history::{clean, describe, Entry, History, ASK_USER, MAX_SHOWN, OPEN_URL};
 use crate::owner::OwnerWords;
 use crate::parser::{
     cut_off_answer, open_text, parse_model_output, ParseError, DEFAULT_LONG_PRESS_MS,
@@ -580,6 +580,11 @@ enum Reject {
 pub struct Session {
     config: SessionConfig,
     task: TaskSpec,
+    /// The prompt's line about the request before, when this one points back at it ("No, the
+    /// other Anna"). Only the model reads it: the gate, the questions and the log know the new
+    /// request alone. What such a request means changes with the one before it, so no routine is
+    /// used, learned or counted (`crate::follow_up`).
+    before: Option<String>,
     memory: MemoryStore,
     state: State,
     budget: Budget,
@@ -954,6 +959,7 @@ impl Session {
         let budget = Budget::new(&config.policy, 0);
         let apps = named_apps(&config);
         let asked_times = asked_times(&task.text);
+        let before = crate::follow_up::before(&task, &config, &memory.log);
         let guidance = config
             .skill
             .as_ref()
@@ -961,6 +967,7 @@ impl Session {
         Session {
             config,
             task,
+            before,
             memory,
             state: State::Idle,
             budget,
@@ -1070,7 +1077,8 @@ impl Session {
     /// Fifteenth review: the text every egress of model text is held to (R1,
     /// `jarvis_safety::egress_owned`). A task started by a paired remote device (R2) adds
     /// neither its text nor the skill arguments it supplied: only the skill's instructions
-    /// stored on the phone count. The profile values the owner did not mark sensitive count
+    /// stored on the phone count, unless the owner has not written them either
+    /// (`SkillContext::not_owners_words`). The profile values the owner did not mark sensitive count
     /// (the owner stored them to be typed; an exemption resting on the owner's own flag).
     /// Voice: a task the microphone started without a touch (`TaskOrigin::Voice`) takes the
     /// remote branch (`TaskOrigin::is_owner_words`).
@@ -1081,7 +1089,9 @@ impl Session {
             out.push(self.task.text.as_str());
         }
         if let Some(skill) = &self.config.skill {
-            out.push(skill.instructions.as_str());
+            if !skill.not_owners_words {
+                out.push(skill.instructions.as_str());
+            }
             if phone {
                 out.extend(skill.args.values().map(String::as_str));
             }
@@ -2118,6 +2128,7 @@ impl Session {
         flow: Option<&FlowAsk>,
     ) {
         self.recorder.spoil("the owner declined a step");
+        self.dead_ends.acted(action);
         self.left_app = None;
         // Doing it a second time was declined: that denies nothing that the first time did.
         let again = approves.is_none()
@@ -2233,6 +2244,9 @@ impl Session {
     /// Records the owner's answer to a question.
     fn record_answer(&mut self, question: String, described: String, text: String) {
         self.refused_answers = 0;
+        if described.starts_with(ASK_USER) {
+            self.dead_ends.answered(&text);
+        }
         self.answers.push(prompt::Answer { question, text });
         self.history.push(described, prompt::RESULT_ANSWERED, false);
         self.budget.record_success();
@@ -4475,6 +4489,7 @@ impl Session {
         let address = self.address_to_open();
         let parts = PromptParts {
             task: &self.task.text,
+            before: self.before.as_deref(),
             address: address.as_deref(),
             answers: &self.answers,
             tools,
@@ -6197,6 +6212,7 @@ impl Session {
 
     /// Sends the first command (or the tool call) of an approved action.
     fn execute(&mut self, now: u64, mut pending: Pending) -> Out {
+        self.dead_ends.acted(&pending.action);
         // Sent again after a try nobody knows the result of: the owner said yes to that, or
         // the screens since show that nothing came of it.
         if self.evidence.any_tried() {
@@ -7655,16 +7671,25 @@ impl Session {
                 FirstUse::UnreadableSite => false,
             };
         }
+        // Read before the recording is used up below.
+        let private = self.recorder.is_private();
         self.learn_from_run(outcome.status, &outcome.summary);
+        // The clock of the events measures this run and says nothing about another one.
+        let started_ms = match self.task.asked_ms {
+            0 => self.started_ms,
+            asked => asked,
+        };
         let entry = LogEntry {
             task: self.log_text(&self.task.text),
             steps: std::mem::take(&mut self.log_steps),
             outcome: outcome.status,
             summary: self.log_text(&outcome.summary),
-            started_ms: self.started_ms,
-            finished_ms: now.max(self.started_ms),
+            started_ms,
+            finished_ms: started_ms.saturating_add(now.saturating_sub(self.started_ms)),
             lock_waits: self.lock_waits,
             locked_ms: self.locked_total_ms,
+            origin: Some(self.task.origin),
+            plain: self.task.asked_ms > 0 && self.config.skill.is_none() && !private,
         };
         self.memory.log.push(entry);
     }
