@@ -29,6 +29,7 @@ final class JarvisRunnerStart: NSObject {
 
     override init() {
         super.init()
+        RunnerLog.say("its first code runs\(Self.serves ? "" : ", and it does not serve")")
         guard Self.serves else { return }
         Self.keepNoPictures()
         Task { @MainActor in Self.leaveTheFront() }
@@ -81,7 +82,7 @@ final class JarvisRunnerStart: NSObject {
     private static func leave() {
         let suspend = NSSelectorFromString("suspend")
         guard let app = UIApplication.ifThere, app.responds(to: suspend) else { return }
-        NSLog("JarvisRunner: leaving the front, so that XCTest can start")
+        RunnerLog.say("leaving the front, so that XCTest can start")
         // iOS stops an app a few seconds after it left the front. XCTest keeps its runner awake
         // in a way of its own, but may not have got there yet.
         if extraTime == .invalid {

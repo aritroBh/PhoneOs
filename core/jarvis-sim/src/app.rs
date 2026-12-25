@@ -58,6 +58,7 @@
 //! | `dismiss` | | close the alert |
 //! | `launch` | `app` | bring another app to the front |
 //! | `focus` | `id` | the keyboard goes to the input with this id (code boxes) |
+//! | `sheet` | `owner`, `confirmed`, `cancelled` | show a system process's sheet over the app |
 //! | `if` | `cond`, `then`, `else` | conditional effects |
 //! | `after` | `ms`, `then` | effects after a delay |
 //! | `banner` | `ms` | a notification banner over the app |
@@ -75,6 +76,14 @@
 //! Effects that take time: `after` runs its `then` once `ms` of simulated time passed (a
 //! slow page, a list that loads more), `banner` shows a notification banner over the app for
 //! `ms`.
+//!
+//! # What iOS offers above the keyboard
+//!
+//! `"offers"` lists the saved passwords, passkeys and codes iOS suggests while one of the
+//! `fields` (element ids) has the cursor and `when` is true: a button in the bar above the
+//! keyboard, built like the real one (`jarvis_safety::signin`). Tapping it shows the `sheet` of
+//! the system process named there (Face ID), if any, and then sets the variables of `fills` and
+//! runs `then`; a cancelled sheet does nothing. See [`OfferDef`].
 
 use std::collections::BTreeMap;
 
@@ -132,6 +141,35 @@ pub struct AppDef {
     /// Alerts by name.
     #[serde(default)]
     pub alerts: BTreeMap<String, AlertDef>,
+    /// What iOS offers to fill in above the keyboard.
+    #[serde(default)]
+    pub offers: Vec<OfferDef>,
+}
+
+/// One entry iOS offers in the bar above the keyboard (see the module docs).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OfferDef {
+    /// The button's label as iOS writes it (template): `alex@example.com for acme.example`.
+    pub label: String,
+    /// It carries the key symbol of saved passwords and passkeys.
+    #[serde(default)]
+    pub key: bool,
+    /// Ids of the text inputs that show it while they have the cursor.
+    pub fields: Vec<String>,
+    /// Offered when this expression is true (default: always).
+    #[serde(default)]
+    pub when: Option<String>,
+    /// The bundle id of the system process that asks the owner first (Face ID); none: the form
+    /// is filled in at once.
+    #[serde(default)]
+    pub sheet: Option<String>,
+    /// State variables set when the entry is used (values are templates).
+    #[serde(default)]
+    pub fills: BTreeMap<String, Value>,
+    /// Effects after the form is filled in (a passkey signs in by itself).
+    #[serde(default)]
+    pub then: Vec<Effect>,
 }
 
 /// One screen of an app.
@@ -374,6 +412,18 @@ pub enum Effect {
     Banner {
         /// How long it stays, in milliseconds.
         ms: u64,
+    },
+    /// Show the sheet of a system process over the app (a purchase, Face ID): until the owner
+    /// acts, that process is what the runner reports in front.
+    Sheet {
+        /// The process's bundle id.
+        owner: String,
+        /// Effects when the owner goes through with it.
+        #[serde(default)]
+        confirmed: Vec<Effect>,
+        /// Effects when they close it.
+        #[serde(default)]
+        cancelled: Vec<Effect>,
     },
     /// Conditional effects.
     If {

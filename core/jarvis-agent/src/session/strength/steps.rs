@@ -499,6 +499,8 @@ fn a_question_never_quotes_the_owners_data() {
         secure,
         on_screen: true,
         fingerprint: None,
+        filled: None,
+        frame: Default::default(),
     };
     let shown = |secure| {
         format!("{:?}", {

@@ -11,12 +11,12 @@ Somebody who did not write `voice.md` ran or traced each of its findings and loo
 | VOICE-17 | medium | A request said while another task runs starts when that task ends | fixed in `c0b927e` |
 | VOICE-18 | medium | A recogniser failure during push to talk throws away words already shown | fixed in `b19667b4` |
 | VOICE-19 | medium | Push to talk with a blank final result clears the whole request | fixed in `b19667b4` |
-| VOICE-20 | medium | Every lasting recogniser failure loops in silence, with 693 audio activations an hour | reported |
+| VOICE-20 | medium | Every lasting recogniser failure loops in silence, with 693 audio activations an hour | fixed in `3a30fbcd` |
 | VOICE-21 | low | A dictated or edited request is lost when its start is refused or another task starts | fixed in `b19667b4` |
 | VOICE-22 | low | "I am busy." is not said when a task started elsewhere runs | fixed in `b19667b4` |
-| VOICE-23 | low | The two permission dialogs count against the 20 seconds of the first press | reported |
-| VOICE-24 | low | Listening can be switched on although recognition is refused or has no model, and nothing says why it does not listen | reported |
-| VOICE-25 | low | Ask says nothing when the microphone button cannot start the audio session | reported |
+| VOICE-23 | low | The two permission dialogs count against the 20 seconds of the first press | fixed in `3a30fbcd` |
+| VOICE-24 | low | Listening can be switched on although recognition is refused or has no model, and nothing says why it does not listen | fixed in `3a30fbcd` |
+| VOICE-25 | low | Ask says nothing when the microphone button cannot start the audio session | fixed in `3a30fbcd` |
 
 **VOICE-15.** core/jarvis-voice/src/session.rs:440-453 (medium): a request said while Jarvis is covered starts when it is uncovered. Wake word on, Control Centre open, somebody or a video says "Hey Jarvis, order a pizza", and it is closed 0.5 or 1.5 s after the last word: StartTask comes (run on the unmodified core). With a recogniser that keeps everything it comes at the next words, any time later. Rule 10 (ARCHITECTURE.md:681) says nothing starts. The proposed fix for discarded requests does not cover it, because no exchange was open. Fix: in Idle, words heard while Jarvis is not active are marked read and that recognition is replaced; the reviewer's prototype does this, but no finding says so.
 

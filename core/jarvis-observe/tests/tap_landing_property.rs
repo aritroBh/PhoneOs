@@ -22,9 +22,12 @@
 //!   drawn after T does, and nothing of the keyboard does;
 //! * no system bar contains p unless T is inside it, and p is not within 32 points above
 //!   one that floats (iOS 27) when T is page content that scrolls under it;
-//! * the only exception: when T is inside a system bar B containing p, page content
+//! * the first exception: when T is inside a system bar B containing p, page content
 //!   scrolled under B (a page-sized scrollable ancestor; no modal ancestor; not in a later
-//!   window than B; for a bottom bar, the scroller before B in the tree).
+//!   window than B; for a bottom bar, the scroller before B in the tree);
+//! * the second one (OBS-6): what scrolls in a page that ends before T in the tree (a
+//!   scrollable ancestor at least half the screen high, not in a web view; no modal
+//!   ancestor): T floats over it.
 //!
 //! Tenth review: the generator adds overlays taller than 320 pt, nested scrollers (rows
 //! holding a carousel or an inner list, some page-sized), landscape and iPad-sized screens,
@@ -813,6 +816,24 @@ enum Excuse {
     OverlayScroller,
 }
 
+/// Whether `n` scrolls in a page that ends before `t` in the tree: `t` is drawn over it. The
+/// generator draws in tree order, so that holds for an overlay's scroller as for the page.
+fn floats_over(w: &World<'_>, t: usize, n: usize) -> bool {
+    let anc = ancestors(&w.flat, n);
+    let role = |i: usize| &w.flat[i].node.role;
+    let page = |i: usize| {
+        let on_screen = clip(w.flat[i].node.frame);
+        let web = ancestors(&w.flat, i)
+            .into_iter()
+            .any(|a| name(role(a)) == "webview");
+        scroller(role(i))
+            && w.drawn[i]
+            && !web
+            && on_screen.is_some_and(|f| f.width >= 0.9 * sw() && f.height >= 0.5 * sh())
+    };
+    !anc.iter().any(|&a| modal(role(a))) && anc.iter().any(|&a| page(a) && w.flat[a].end <= t)
+}
+
 fn excuse(w: &World<'_>, n: usize, home: Option<(usize, Rect, bool)>) -> Excuse {
     let Some(b) = home else {
         return Excuse::None;
@@ -830,13 +851,14 @@ fn excuse(w: &World<'_>, n: usize, home: Option<(usize, Rect, bool)>) -> Excuse 
 /// What the oracle finds wrong with point `p` for the target listed from raw node `t` with
 /// listed frame `tf`, if anything.
 ///
-/// Uses of the documented known gap ([`Excuse::OverlayScroller`]) are added to `gap`.
+/// Uses of the documented known gap ([`Excuse::OverlayScroller`]) are added to `gap`, and
+/// the nodes `t` floats over to `floats`.
 fn violation(
     w: &World<'_>,
     t: usize,
     tf: Rect,
     p: jarvis_proto::Point,
-    gap: &mut usize,
+    (gap, floats): (&mut usize, &mut usize),
 ) -> Option<String> {
     if !tf.contains(p) || p.x < 0.0 || p.y < 0.0 || p.x > sw() || p.y > sh() {
         return Some(format!("{p:?} outside the target {tf:?} or the screen"));
@@ -872,7 +894,11 @@ fn violation(
         if !clip(n.frame).is_some_and(|f| f.contains(p)) {
             continue;
         }
-        let why = excuse(w, i, home);
+        let mut why = excuse(w, i, home);
+        if why == Excuse::None && !inside(&w.flat, i, t) && floats_over(w, t, i) {
+            *floats += usize::from(takes_taps(n));
+            why = Excuse::Page;
+        }
         let excused = why != Excuse::None;
         if takes_taps(n) {
             if inside(&w.flat, i, t) {
@@ -957,6 +983,8 @@ struct Tally {
     /// for page content under a bar), and the screens where it did.
     known_gap: usize,
     gap_screens: usize,
+    /// Controls of a page under the point of a control that floats over it (OBS-6).
+    floats: usize,
     /// Screens of other sizes than iPhone portrait.
     other_sizes: usize,
     /// Points inside iOS 27's floating bars.
@@ -1001,7 +1029,8 @@ fn check(seed: u64, tally: &mut Tally) {
                 }
                 tally.kept_clear +=
                     usize::from(lost_to_floating(&w, t, e.frame.center()).is_some());
-                if let Some(v) = violation(&w, t, e.frame, p, &mut tally.known_gap) {
+                let uses = (&mut tally.known_gap, &mut tally.floats);
+                if let Some(v) = violation(&w, t, e.frame, p, uses) {
                     panic!(
                         "seed {seed}: [{}] {:?} {:?} at {:?} (raw #{t} in {:?}): {v}\nthe rule's \
                          bars: {:?}\n(run alone: TAP_SEED={seed})",
@@ -1052,7 +1081,7 @@ fn every_tap_point_lands_on_its_control_alone() {
         "{screens} screens ({} landscape or iPad): {} controls, {} points ({} inside their \
          bar, {} of them iOS 27's floating ones; {} moved up, clear of such a bar), {} refused; \
          the known gap (an overlay's page-sized scroller under a bar) let {} nodes through on \
-         {} screens",
+         {} screens; {} controls of a page lay under a point of what floats over it",
         tally.other_sizes,
         tally.controls,
         tally.points,
@@ -1061,11 +1090,12 @@ fn every_tap_point_lands_on_its_control_alone() {
         tally.kept_clear,
         tally.refused,
         tally.known_gap,
-        tally.gap_screens
+        tally.gap_screens,
+        tally.floats
     );
     assert!(tally.points > tally.refused && tally.in_bars > 0 && tally.refused > 0);
     assert!(tally.other_sizes > 0 && tally.known_gap > 0 && tally.in_floating > 0);
-    assert!(tally.kept_clear > 0);
+    assert!(tally.kept_clear > 0 && tally.floats > 0);
 }
 
 /// The converse: where nothing overlaps (a grid of controls, no bars, no keyboard, no

@@ -7,7 +7,10 @@ import JarvisCore
 /// Rules (each is tested in `UiTreeBuilderTests`):
 /// - Roles come from `XCUIElementTypeCode.role`; unknown types are `Role.other`.
 /// - `label` falls back to `title`; empty strings become `nil`.
-/// - Secure text fields are `secure` and never carry a value (XCUITest reports bullets).
+/// - Secure text fields are `secure` and never carry a value (XCUITest reports bullets, one per
+///   character). That one holds something is told by a mark (`UiNode.filled`): it changes when
+///   the number of characters does and says nothing else, so the core sees that the owner or
+///   iOS filled a password in, and when the typing has stopped.
 /// - A text input whose value equals its placeholder has no value (XCUITest reports the
 ///   placeholder as the value of an empty field).
 /// - Frames are sanitised (`Rect.sanitized`): non-finite components become 0, values are
@@ -62,7 +65,9 @@ public enum UiTreeBuilder {
             let secure = role == .secureTextField
             let placeholder = nonEmpty(e.placeholder)
             var value = nonEmpty(e.value)
+            var filled: UInt32?
             if secure {
+                if let v = value, v != placeholder { filled = filledMark(length: v.count) }
                 value = nil
             } else if isTextInput(role), let v = value, v == placeholder {
                 value = nil
@@ -80,13 +85,24 @@ public enum UiTreeBuilder {
                 focused: e.hasFocus ?? false,
                 selected: e.isSelected,
                 secure: secure,
-                children: children
+                children: children,
+                filled: filled
             )
         }
 
         let root = TreeWalk.map(raw, maxDepth: maxDepth, children: { $0.children }, make: convert)
         return Result(root: root, keyboardVisible: keyboard, nodeCount: count, unmappedTypes: unmapped,
                       sanitizedFrames: sanitizedFrames, treeCut: cut)
+    }
+
+    /// The mark of a secure field that holds `length` characters. `Hasher` is seeded anew in
+    /// every process and the seed never leaves it, so the mark does not tell the length; two
+    /// marks of one runner are equal when the lengths are.
+    static func filledMark(length: Int) -> UInt32 {
+        var hasher = Hasher()
+        hasher.combine("a secure field's length")
+        hasher.combine(length)
+        return UInt32(truncatingIfNeeded: hasher.finalize())
     }
 
     /// Deepest level converted and copied (the root is level 1). Review pass 31 (L1): the
@@ -116,6 +132,7 @@ public enum UiTreeBuilder {
             if n.focused { flags.append("focused") }
             if n.selected { flags.append("selected") }
             if n.secure { flags.append("secure") }
+            if n.filled != nil { flags.append("filled") }
             if !n.visible { flags.append("hidden") }
             if !flags.isEmpty { line += " [\(flags.joined(separator: ", "))]" }
             lines.append(line)

@@ -35,23 +35,25 @@ App: Settings (com.apple.Preferences)
 
 == banner_springboard
 App: com.apple.springboard
-[1] Button "now, Jarvis probe, Probe banner 4417" @ 8,59 424x66
+[1] Other "JARVIS, now, Jarvis probe, Probe banner 4417" @ 8,59 424x66 no point
+[2] Button "now, Jarvis probe, Probe banner 4417" @ 8,59 424x66
 
 == context_menu
 App: Jarvis (dev.jarvis.app)
-[1] Other "Hold for the context menu" @ 20,220 400x110
-[2] Button "Probe first action" @ 95,360 250x42
-[3] Button "Probe second action" @ 95,402 250x42
+[1] Other "Preview" @ 20,220 400x110
+[2] Other "Hold for the context menu" @ 20,220 400x110
+[3] Button "Probe first action" @ 95,360 250x42
+[4] Button "Probe second action" @ 95,402 250x42
 
 == controls
 App: Jarvis (dev.jarvis.app)
 [1] Button "Fact probes" @ 20,62 44x44
 [2] StaticText "Controls" @ 20,120 136x41
-[3] Picker value="Two" @ 40,183 360x216
-[4] Picker value="January" (selected) @ 67,416 133x291
-[5] Picker value="15" (selected) @ 205,416 49x291
-[6] Picker value="2027" (selected) @ 259,416 75x291
-[7] StaticText "Probe date" @ 40,429 83x20 tap 54,439
+[3] Picker "Probe choice" value="Two" @ 40,183 360x216
+[4] StaticText "Probe date" @ 40,429 83x20
+[5] Picker value="January" (selected) @ 67,453 133x216
+[6] Picker value="15" (selected) @ 205,453 49x216
+[7] Picker value="2027" (selected) @ 259,453 75x216
 [8] Slider "Probe level" value="40%" @ 40,700 360x31
 [9] Switch "Probe switch" (off) @ 339,758 63x28
 [10] Button "Probe count 3" value="3" @ 40,808 360x32
@@ -144,8 +146,8 @@ Keyboard: visible (Return key: "go")
 [8] Cell "example.com, en.wikipedia.org › wiki › Example" @ 0,437 440x92
 [9] StaticText "Search in Apps" @ 20,545 107x18
 [10] Cell "Search Maps" @ 0,571 440x56 tap 220,581
-[11] TextField "Search" value="example.com" (focused) @ 8,582 424x48 refused: [10]
-[12] Button "Clear text" (covered) @ 395,597 20x19 refused: [10]
+[11] TextField "Search" value="example.com" (focused) @ 8,582 424x48
+[12] Button "Clear text" @ 395,597 20x19
 
 == spotlight_example_com_134
 as spotlight_example_com
@@ -163,9 +165,9 @@ Keyboard: visible (Return key: "search")
 [8] StaticText "Websites" @ 20,475 66x18
 [9] Button "Show More" @ 340,475 80x18
 [10] Cell "Search Settings, ContentManage the kinds of search results you see by setting preferences for personalization and explicit content. FeedbackHelp Privacy Terms. LanguageManage the language of your Google Search display, and select preferences for your results. DesktopCustomize how Google Search looks and functions on your device., google.com › preferences" @ 0,501 440x92
-[11] TextField "Search" value="Settings" (focused) @ 8,582 424x48 refused: [12]
+[11] TextField "Search" value="Settings" (focused) @ 8,582 424x48
 [12] Cell "http://developer.android.com/reference/android/provider/Settings?authuser=83&hl=id, developer.android.com › reference › android" @ 0,593 440x45 tap 220,631
-[13] Button "Clear text" (covered) @ 395,597 20x19 refused: [12]
+[13] Button "Clear text" @ 395,597 20x19
 … more below; scroll down
 
 == spotlight_settings
@@ -196,10 +198,10 @@ Keyboard: visible (Return key: "go")
 [6] Cell "Watch" @ 0,371 440x96
 [7] StaticText "Settings" @ 20,483 60x18
 [8] Button "Show More" @ 340,483 80x18
-[9] Cell "Silent Mode" @ 0,509 440x96
-[10] TextField "Settings" value="Settings" (focused) @ 8,582 424x48 refused: [12]
-[11] Button "Clear text" (covered) @ 395,597 20x19 refused: [12]
-[12] Cell "Always On Display" @ 0,605 440x33 tap 220,633
+[9] Cell "Silent Mode" value="0" @ 0,509 440x96
+[10] TextField "Settings" value="Settings" (focused) @ 8,582 424x48
+[11] Button "Clear text" @ 395,597 20x19
+[12] Cell "Always On Display" value="1" @ 0,605 440x33 tap 220,633
 … more below; scroll down
 
 == spotlight_springboard_runner

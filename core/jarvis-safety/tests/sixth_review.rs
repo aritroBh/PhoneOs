@@ -448,6 +448,7 @@ fn scrolled_nodes(s: &CompactScreen, bars: &[BarNode]) -> Vec<RawNode> {
         banner: false,
         grid_cell: false,
         yields_to: None,
+        page_end: None,
         symbol: None,
         in_cell: false,
         whole: None,

@@ -458,9 +458,11 @@ struct WorkflowSchedulerTests {
         let w = try h.library.save(WorkflowDraft(name: "Nightly", trigger: TriggerDraft(kind: .schedule, days: Set(WeekdayOption.allCases), hour: 1, minute: 30),
                                                  steps: [StepDraft(kind: .notify, text: "n")]))
         let stateURL = h.dir.appendingPathComponent("s.json")
-        let scheduler = WorkflowScheduler(library: h.library, stateURL: stateURL, catchUpMinutes: 15)
+        let clock = ManualClock()
+        let scheduler = WorkflowScheduler(library: h.library, stateURL: stateURL, catchUpMinutes: 15, clock: clock)
         #expect(scheduler.tick(at: first, runner: h.runner) == w.id)
         try await eventually("the run") { !h.runner.isRunning }
+        clock.advance(by: .seconds(3_600))
         #expect(scheduler.tick(at: second, runner: h.runner) == nil, "the daily workflow ran a second time the same night")
         // The local slot is in the state file: a relaunch in the repeated hour does not fire.
         let relaunched = WorkflowScheduler(library: h.library, stateURL: stateURL, catchUpMinutes: 15)
@@ -478,13 +480,15 @@ struct WorkflowSchedulerTests {
         defer { h.cleanUp() }
         let w = try h.library.save(draft("Night", [StepDraft(kind: .notify, text: "s")],
                                          trigger: TriggerDraft(kind: .schedule, days: Set(WeekdayOption.allCases), hour: 2, minute: 30)))
-        let scheduler = WorkflowScheduler(library: h.library, catchUpMinutes: 15)
+        let clock = ManualClock()
+        let scheduler = WorkflowScheduler(library: h.library, catchUpMinutes: 15, clock: clock)
         #expect(scheduler.tick(at: newYork(3, 8, 6, 55), runner: h.runner) == nil, "fired before the gap")   // 01:55 EST
         #expect(scheduler.tick(at: newYork(3, 8, 7, 0), runner: h.runner) == w.id, "02:30 was lost")       // 03:00 EDT
         try await eventually("the run") { !h.runner.isRunning }
         #expect(scheduler.tick(at: newYork(3, 8, 7, 1), runner: h.runner) == nil, "fired twice after the gap")
         #expect(scheduler.tick(at: newYork(3, 8, 7, 14), runner: h.runner) == nil, "fired twice after the gap")
         // The next day 02:30 EDT (06:30 UTC) fires normally.
+        clock.advance(by: .seconds(23 * 3_600))
         #expect(scheduler.tick(at: newYork(3, 9, 6, 30), runner: h.runner) == w.id)
         try await eventually("the next day's run") { !h.runner.isRunning }
         #expect(h.notifier.posted.withLock { $0 } == ["s", "s"])
@@ -514,7 +518,8 @@ struct WorkflowSchedulerTests {
                                                  steps: [StepDraft(kind: .notify, text: "a")]))
         let b = try h.library.save(WorkflowDraft(name: "Daily", trigger: TriggerDraft(kind: .schedule, days: Set(WeekdayOption.allCases), hour: 7, minute: 35),
                                                  steps: [StepDraft(kind: .notify, text: "b")]))
-        let scheduler = WorkflowScheduler(library: h.library, catchUpMinutes: 15)
+        let clock = ManualClock()
+        let scheduler = WorkflowScheduler(library: h.library, catchUpMinutes: 15, clock: clock)
         #expect(scheduler.tick(at: at(23, 7, 30), runner: h.runner) == a.id)   // Monday 07:30
         try await eventually("a") { !h.runner.isRunning }
         // The phone's clock runs 9 days ahead for a moment (wrong network time, manual set).
@@ -523,6 +528,7 @@ struct WorkflowSchedulerTests {
         // The clock is corrected: Monday 07:40 again, inside the catch-up window.
         #expect(scheduler.tick(at: at(23, 7, 40), runner: h.runner) == nil, "Monday 07:30 fired a second time")
         // The next day the workflow that fired on the wrong date runs again (WF-14).
+        clock.advance(by: .seconds(86_400))
         #expect(scheduler.tick(at: at(24, 7, 35), runner: h.runner) == b.id, "silent until the date the clock showed")
         try await eventually("b again") { !h.runner.isRunning }
     }
