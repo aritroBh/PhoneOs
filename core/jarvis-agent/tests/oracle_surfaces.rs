@@ -91,7 +91,9 @@
 //!     and tools only from a first-use question the phone approved in a task of the owner's
 //!     own words. Nothing a paired device approved. Nothing at all from a flow question.
 //!     Y8 Whether an earlier yes to a tool or a site counts in a task that is not the owner's
-//!        words is not said (SEC-15 says it should not). Read: it does not.
+//!        words is not said (SEC-15 says it should not). Read: it does not. (Since then the
+//!        document says it for tools. For a site it only shows with an empty `confirm` list:
+//!        otherwise such a task's link is asked about anyway.)
 //!  O7 A device's "yes" to a question only the phone may answer (`phone_only`; a payment, a
 //!     purchase, a deletion, a sign-in, an account change) is a "no".
 //!  O8 A skill that stays in its apps: no command and no tool outside them; from the Home
@@ -149,13 +151,25 @@
 //!     cannot see from it that the number is not theirs: FLO-2.
 //!  T3 (a) W7: what a second try was answered is known; the third is no repeat of an unknown.
 //!  T4 (d) W7: FLO-1, fixed.
+//!  T5 (a) O3, O4: a link that opens an app and is asked about anyway is not asked for the app
+//!     as well ("the link … is the first use too"); nothing is kept of it, so the first step
+//!     inside that app asks.
+//!  T6 (a) Y7: *Own app* says it: "a `wait` does not use" the app in front.
+//!  T7 (a) O6: nothing is kept for an app Jarvis cannot identify, a first use neither.
+//!  T8 L1, Y9: never reached. No prompt is built before or while a routine runs, and none runs
+//!     after one, so nothing is read that a replayed step could carry, wherever it runs
+//!     (every command before the first prompt is checked against an empty read set).
+//!  T9 (d) FLO-3, fixed: a point beside a sheet, over the page behind it, went into the app
+//!     alone. The page now counts as under every point beside a sheet: where it is, is not
+//!     listed.
 //!  Y13 (b) With an empty `confirm` list a call is asked about only because its first try had
 //!     no answer. That question says "This text is not from your request" where it is not, and
 //!     a device that may approve can answer it. The documents say neither. Read: remaining
 //!     exemption 10 (that owner gave up the question about the text itself).
 //!
-//! Self-test: `ORACLE26_MUTATE=6` (a tool is never its app) and `7` (nothing is the owner's
-//! words) must make this fuzzer report mismatches.
+//! Self-test: `ORACLE26_MUTATE=6` (a tool is never its app), `7` (nothing is the owner's
+//! words), `8` (no earlier yes is remembered) and `9` (what a routine saw is not read) must
+//! make this fuzzer report mismatches.
 
 mod oracle_model;
 
@@ -175,6 +189,21 @@ const CLASSIFIED: &[(&str, &str, &str)] = &[
         "b",
         "gap-mid-step-new-place",
         "as in twentysixth_oracle.rs: a place arriving during a step's own looks (Known gaps (12), ruling D2)",
+    ),
+    (
+        "b",
+        "X7-look-inside-an-approved-action",
+        "as in oracle_extended.rs: the vision fallback's screenshot after an approved action's own look",
+    ),
+    (
+        "b",
+        "X7-settle-look-inside-an-approved-action",
+        "as in oracle_extended.rs: a settle look inside an approved action",
+    ),
+    (
+        "b",
+        "Y8-an-earlier-yes-to-a-site",
+        "Y8: with an empty `confirm` list, before anything was read, a spoken or a device's task opens a site the owner once said yes to unasked; the documents decide this for tools only (SEC-15)",
     ),
     (
         "b",
