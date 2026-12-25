@@ -77,6 +77,7 @@ enum JarvisIcon: String, CaseIterable {
     case music = "music.note"
     case location = "location"
     case battery = "battery.75percent"
+    case batteryLow = "battery.25percent"
     case backup = "archivebox"
     case restore = "square.and.arrow.down"
 

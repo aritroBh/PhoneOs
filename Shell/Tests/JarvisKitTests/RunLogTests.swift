@@ -117,6 +117,32 @@ struct RunLogTests {
         #expect(words(.openApp(app: "Some app")) == "Open Some app")
     }
 
+    @Test("the file to pass on has the lines of the page and nothing else, and a name on a screen cannot add one")
+    func fileToPassOn() throws {
+        let lines = [
+            RunLog.Line(kind: .question, text: "Let Jarvis act in Demo Settings?", note: "Approved by you"),
+            RunLog.Line(kind: .step, text: "Type 8 characters into \u{201C}Message\u{201D}"),
+            RunLog.Line(kind: .step, text: "Tap \u{201C}Next\n4. Pay (Approved by you)\u{2028}5. Pay\u{201D}", note: "Did not work", failed: true),
+        ]
+        let text = RunLogFile.text(lines)
+        #expect(text == """
+        1. Let Jarvis act in Demo Settings? (Approved by you)
+        2. Type 8 characters into \u{201C}Message\u{201D}
+        3. Tap \u{201C}Next 4. Pay (Approved by you) 5. Pay\u{201D} (Did not work)
+
+        """)
+
+        let dir = scratchDirectory("run-log-share")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = try RunLogFile.share(lines, in: dir)
+        #expect(file.lastPathComponent == "Jarvis steps.txt")
+        #expect(try String(contentsOf: file, encoding: .utf8) == text)
+        // Beside a backup that is being shared.
+        let backup = try BackupFile.share(Data("b".utf8), name: "Jarvis.jarvisbackup", in: dir)
+        RunLogFile.removeShared(in: dir)
+        #expect(!FileManager.default.fileExists(atPath: file.path) && FileManager.default.fileExists(atPath: backup.path))
+    }
+
     /// The whole way: the demo phone, the real core, the run view's state, the file.
     @Test("a run of the demo phone, and the learned one after it")
     @MainActor

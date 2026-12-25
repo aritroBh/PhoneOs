@@ -132,6 +132,8 @@ public final class VoiceService {
     /// the next `start()` awaits it before anything is armed, so the deactivation cannot
     /// land after the new core activated the session.
     private var cleanup: Task<Void, Never>?
+    /// The step that is being carried out, or the last one.
+    private var draining: Task<Void, Never>?
 
     private var recognitionId: UInt64 = 0
     private var recognizing = false
@@ -225,8 +227,10 @@ public final class VoiceService {
             // request yet).
             send(.task(event: .started))
         }
+        let generation = self.generation
         let ready = await ports.recognizer.readiness()
-        guard running else { return }
+        // A `stop()` meanwhile; when a `start()` followed it, that one goes on instead of this.
+        guard running, generation == self.generation else { return }
         readiness = ready
         send(.settingsChanged(settings: effective(settings)))
         if let tickInterval {
@@ -280,18 +284,33 @@ public final class VoiceService {
         let previous = cleanup
         cleanup = Task {
             await previous?.value
-            if wasRecognizing { await ports.recognizer.stop(id: recognition) }
-            if wasArmed { await ports.wakeWord.disarm(id: arming) }
-            await ports.synthesizer.stopSpeaking()
-            await Self.giveUpAudio(ports)
+            await Self.allOff(ports, recognition: wasRecognizing ? recognition : nil, arming: wasArmed ? arming : nil)
         }
         transcript = nil
         changed()
     }
 
-    /// Waits until `stop()`'s port calls are done (tests).
+    /// Nothing listens, nothing is said, and the audio session is given up.
+    private static func allOff(_ ports: VoicePorts, recognition: UInt64?, arming: UInt64?) async {
+        if let recognition { await ports.recognizer.stop(id: recognition) }
+        if let arming { await ports.wakeWord.disarm(id: arming) }
+        await ports.synthesizer.stopSpeaking()
+        await giveUpAudio(ports)
+    }
+
+    /// Whether `stop()` came in the middle of a step. Its clean-up can have been quicker than
+    /// what was being carried out, so everything is switched off once more; the events of a
+    /// later `start()` wait until that is done.
+    private func stopped(since generation: UInt64) async -> Bool {
+        guard generation != self.generation else { return false }
+        await Self.allOff(ports, recognition: recognitionId, arming: armId)
+        return true
+    }
+
+    /// Waits until `stop()`'s port calls are done, and the step it came in the middle of (tests).
     public func waitForCleanup() async {
         await cleanup?.value
+        await draining?.value
     }
 
     private func consume<Element: Sendable>(_ stream: AsyncStream<Element>,
@@ -558,7 +577,7 @@ public final class VoiceService {
         inbox.append(event)
         guard !working else { return }
         working = true
-        Task { @MainActor [weak self] in await self?.drain() }
+        draining = Task { @MainActor [weak self] in await self?.drain() }
     }
 
     private func drain() async {
@@ -587,11 +606,13 @@ public final class VoiceService {
                 // Without the audio session nothing listens and nothing is said.
                 if refused, effect.needsAudioSession { continue }
                 if await !perform(effect, listens: listens) { refused = true }
+                if await stopped(since: generation) { break }
             }
             guard generation == self.generation else { continue }
             if let use = audioUse, use != .speaking, use != listening {
                 // The owner changed whether Jarvis listens over other apps.
                 await activateAudio(for: listening)
+                if await stopped(since: generation) { continue }
             }
             if let now = try? core.status() { status = now }
             ports.microphone?.keepOn(status.keepsMicrophone)
@@ -685,14 +706,18 @@ public final class VoiceService {
         settings.listensBehindOtherApps ? .listeningBesideOthers : .listening
     }
 
+    /// False when it was refused, and when `stop()` came before it was there.
     @discardableResult
     private func activateAudio(for use: VoiceAudioUse) async -> Bool {
+        let generation = self.generation
         do {
             try await ports.audio.activate(for: use)
+            guard generation == self.generation else { return false }
             audioUse = use
             (sessionError, sessionProblem) = (nil, nil)
             return true
         } catch {
+            guard generation == self.generation else { return false }
             refuseAudio("The audio session could not start (\(error)). Voice is paused.", .refused)
             return false
         }

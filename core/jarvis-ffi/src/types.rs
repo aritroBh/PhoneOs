@@ -1003,6 +1003,15 @@ pub struct SkillParam {
     pub required: bool,
 }
 
+/// Why a skill does not take the values filled in (`skillValuesProblem(params:values:)`).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum SkillValuesProblem {
+    /// The skill needs these parameters (names, in its order), and they have no value.
+    Missing { names: Vec<String> },
+    /// The value of the parameter `name` is longer than `limit` characters.
+    TooLong { name: String, limit: u32 },
+}
+
 /// A named, reusable capability (`jarvis_skills::Skill`). Limits are enforced by
 /// `JarvisSkills.upsert` (throws `JarvisError.invalidSkill`).
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -1373,6 +1382,10 @@ pub struct CatalogEntry {
     pub id: String,
     pub name: String,
     pub summary: String,
+    /// The values a skill asks for (`args` of `ClientMessage.runSkill`), in its order.
+    /// Defaults to empty.
+    #[uniffi(default)]
+    pub params: Vec<SkillParam>,
 }
 
 /// The pairing offer to show on the phone. SECRET: `code` and `qrPayload` are the pairing

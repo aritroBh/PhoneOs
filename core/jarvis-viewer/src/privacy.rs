@@ -78,9 +78,9 @@ pub fn redacted(text: &str) -> String {
 }
 
 /// The core's redaction leaves `text` exactly as it is (it holds nothing the core would
-/// mask).
+/// mask), also on one line.
 pub fn is_unchanged_by_redaction(text: &str) -> bool {
-    redacted(text) == text
+    jarvis_safety::redact_lines(text) == text
 }
 
 /// A label for display: the core's redaction first (so a cut can never split a secret out
@@ -90,7 +90,7 @@ pub fn label(text: Option<&str>) -> Option<String> {
     if text.is_empty() {
         return None;
     }
-    let flat = one_line(&redacted(text));
+    let flat = one_line(&jarvis_safety::redact_lines(text));
     if flat.is_empty() {
         return None;
     }
@@ -110,7 +110,8 @@ pub fn label(text: Option<&str>) -> Option<String> {
 /// Bounded: cleared when [`LabelCache::CAPACITY`] entries are reached.
 #[derive(Debug, Clone, Default)]
 pub struct LabelCache {
-    map: std::collections::HashMap<u128, Option<String>>,
+    /// What is shown for a text, and whether that hides something in it.
+    map: std::collections::HashMap<u128, (Option<String>, bool)>,
 }
 
 impl LabelCache {
@@ -145,20 +146,44 @@ impl LabelCache {
 
     /// [`label`], remembered.
     pub fn label(&mut self, text: Option<&str>) -> Option<String> {
-        let text = text?;
+        self.judge(text?).0
+    }
+
+    /// Whether something in `text` is hidden where it is shown.
+    pub fn hides(&mut self, text: &str) -> bool {
+        self.judge(text).1
+    }
+
+    fn judge(&mut self, text: &str) -> (Option<String>, bool) {
         if text.is_empty() {
-            return None;
+            return (None, false);
         }
         let key = Self::key(text);
         if let Some(hit) = self.map.get(&key) {
             return hit.clone();
         }
-        let value = label(Some(text));
+        let value = (label(Some(text)), !is_unchanged_by_redaction(text));
+        self.remember(key, value.clone());
+        value
+    }
+
+    /// From here on `shown` stands for `text`, which is a secret only by what stands beside it on
+    /// the screen (`jarvis_safety::secrets_beside_names`). The core's list, which names the
+    /// control of a step, has the same text with its blanks collapsed.
+    pub fn show_instead(&mut self, text: &str, shown: &str) -> Option<String> {
+        let value = label(Some(shown));
+        let listed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        for text in [text, &listed] {
+            self.remember(Self::key(text), (value.clone(), true));
+        }
+        value
+    }
+
+    fn remember(&mut self, key: u128, value: (Option<String>, bool)) {
         if self.map.len() >= Self::CAPACITY {
             self.map.clear();
         }
-        self.map.insert(key, value.clone());
-        value
+        self.map.insert(key, value);
     }
 }
 
