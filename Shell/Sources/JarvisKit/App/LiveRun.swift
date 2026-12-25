@@ -5,8 +5,8 @@ import JarvisCore
 /// coordinator taps the model for those, so the view can show what Jarvis sees).
 public enum RunEvent: Sendable, Equatable {
     case update(DriverUpdate)
-    /// The user part of a model request.
-    case prompt(String)
+    /// The user parts of a model request's conversation (`ModelRequest.userParts`).
+    case prompt([String])
     /// The model's reply text.
     case reply(String)
 }
@@ -174,8 +174,8 @@ public struct LiveRun: Sendable, Equatable {
 
     public mutating func apply(_ event: RunEvent) {
         switch event {
-        case .prompt(let user):
-            let screen = PromptScreen(prompt: user)
+        case .prompt(let parts):
+            let screen = PromptScreen(conversation: parts)
             sight = screen.elements
             sightApp = screen.app
             chosen = nil

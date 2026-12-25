@@ -98,7 +98,7 @@ impl JarvisSession {
         Ok(JarvisSession {
             inner: Mutex::new(Inner {
                 state: State::Live {
-                    session: Box::new(Session::new(config, task, memory)),
+                    session: Box::new(Session::new(config, task, memory).conversing()),
                     finished: None,
                 },
                 last_issue: None,

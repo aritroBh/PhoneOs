@@ -352,13 +352,65 @@ pub fn action_examples() -> Vec<&'static str> {
     ACTIONS.iter().map(|a| a.example).collect()
 }
 
+/// Most ranges of numbers a grammar tells apart: a model runtime follows every alternative
+/// that still fits, at every token.
+const MAX_RANGES: usize = 8;
+
+/// The numbers of the elements a model can name: ranges, the first and the last of each,
+/// ascending and apart.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Numbers(Vec<(u32, u32)>);
+
+impl Numbers {
+    /// 1 to `last`; none for 0.
+    pub fn up_to(last: u32) -> Self {
+        Self((last > 0).then_some((1, last)).into_iter().collect())
+    }
+
+    /// These numbers. The nearest ranges are joined while there are more than
+    /// [`MAX_RANGES`]: a number between them that names nothing is refused by the session.
+    pub fn of(numbers: impl IntoIterator<Item = u32>) -> Self {
+        let mut sorted: Vec<u32> = numbers.into_iter().collect();
+        sorted.sort_unstable();
+        let mut ranges: Vec<(u32, u32)> = Vec::new();
+        for n in sorted {
+            match ranges.last_mut() {
+                Some((_, last)) if n <= last.saturating_add(1) => *last = n,
+                _ => ranges.push((n, n)),
+            }
+        }
+        while ranges.len() > MAX_RANGES {
+            let gaps = ranges.iter().zip(ranges.iter().skip(1));
+            let nearest = gaps
+                .enumerate()
+                .min_by_key(|(_, ((_, end), (start, _)))| start - end)
+                .map_or(0, |(i, _)| i);
+            let (_, last) = ranges.remove(nearest + 1);
+            if let Some(range) = ranges.get_mut(nearest) {
+                range.1 = last;
+            }
+        }
+        Self(ranges)
+    }
+
+    /// Whether `number` is one of them.
+    pub fn has(&self, number: u32) -> bool {
+        self.0.iter().any(|(a, b)| (*a..=*b).contains(&number))
+    }
+
+    /// The first and the last number, if there is one.
+    pub fn ends(&self) -> Option<(u32, u32)> {
+        Some((self.0.first()?.0, self.0.last()?.1))
+    }
+}
+
 /// What a reply to one request can use. The schema and the grammar of the request allow
 /// nothing else: a model that is held to them cannot name an element the prompt does not
 /// list, or an action that would be refused whatever is on the screen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Offer {
-    /// The prompt lists elements 1 to this number; 0 is none.
-    pub elements: u32,
+    /// The elements in front of the model.
+    pub elements: Numbers,
     /// The prompt lists a tool (`call_tool`).
     pub tools: bool,
     /// The model can be shown the screen (`look`).
@@ -369,15 +421,17 @@ pub struct Offer {
 
 impl Offer {
     /// Every action, on a screen of any length: more elements than any screen has.
-    pub const ANY: Offer = Offer {
-        elements: 99_999,
-        tools: true,
-        vision: true,
-        picture: true,
-    };
+    pub fn any() -> Self {
+        Offer {
+            elements: Numbers::up_to(99_999),
+            tools: true,
+            vision: true,
+            picture: true,
+        }
+    }
 
     /// Whether `spec` can be carried out in this request.
-    fn has(self, spec: &ActionSpec) -> bool {
+    fn has(&self, spec: &ActionSpec) -> bool {
         match spec.name {
             "call_tool" => self.tools,
             "look" => self.vision,
@@ -389,24 +443,29 @@ impl Offer {
         }
     }
 
-    fn has_field(self, field: &FieldSpec) -> bool {
-        field.kind != FieldKind::Element || self.elements > 0
+    fn has_field(&self, field: &FieldSpec) -> bool {
+        field.kind != FieldKind::Element || self.elements.ends().is_some()
     }
 
     /// The actions of this request, each with the fields it can have.
-    fn actions(self) -> impl Iterator<Item = (&'static ActionSpec, Vec<&'static FieldSpec>)> {
-        ACTIONS.iter().filter(move |a| self.has(a)).map(move |a| {
+    fn actions(&self) -> impl Iterator<Item = (&'static ActionSpec, Vec<&'static FieldSpec>)> + '_ {
+        ACTIONS.iter().filter(|a| self.has(a)).map(|a| {
             let fields = a.fields.iter().filter(|f| self.has_field(f)).collect();
             (a, fields)
         })
     }
 }
 
-fn field_schema(kind: FieldKind, offer: Offer) -> String {
+fn field_schema(kind: FieldKind, offer: &Offer) -> String {
     let whole =
         |min: u64, max: u64| format!(r#"{{"type":"integer","minimum":{min},"maximum":{max}}}"#);
     match kind {
-        FieldKind::Element => whole(1, u64::from(offer.elements)),
+        // From the first number to the last: the session refuses one between them that names
+        // nothing any more. (A list of ranges would leave some clients without a schema.)
+        FieldKind::Element => {
+            let (first, last) = offer.elements.ends().unwrap_or_default();
+            whole(u64::from(first), u64::from(last))
+        }
         FieldKind::Text => r#"{"type":"string"}"#.to_owned(),
         FieldKind::Bool => r#"{"type":"boolean"}"#.to_owned(),
         FieldKind::Direction => {
@@ -420,7 +479,7 @@ fn field_schema(kind: FieldKind, offer: Offer) -> String {
 
 /// [`action_json_schema_for`] any request.
 pub fn action_json_schema() -> String {
-    action_json_schema_for(Offer::ANY)
+    action_json_schema_for(&Offer::any())
 }
 
 /// JSON schema (draft 2020-12 subset) of the canonical action object: a `oneOf` with one
@@ -431,7 +490,7 @@ pub fn action_json_schema() -> String {
 /// the optional ones, so the thought and the action come first and every field that a
 /// canonical reply holds is required. A JSON map would sort the keys; whoever sends the
 /// schema on sends this text as it is.
-pub fn action_json_schema_for(offer: Offer) -> String {
+pub fn action_json_schema_for(offer: &Offer) -> String {
     let variants: Vec<String> = offer
         .actions()
         .map(|(action, fields)| {
@@ -543,13 +602,13 @@ fn gbnf_value(kind: FieldKind) -> String {
 
 /// [`action_gbnf_for`] any request.
 pub fn action_gbnf() -> String {
-    action_gbnf_for(Offer::ANY)
+    action_gbnf_for(&Offer::any())
 }
 
 /// GBNF grammar (llama.cpp dialect) of the canonical action object, one line, no extra
 /// whitespace beyond single optional spaces. What the actions have in common stands before
 /// the choice between them, so that only one path is followed until the action's name.
-pub fn action_gbnf_for(offer: Offer) -> String {
+pub fn action_gbnf_for(offer: &Offer) -> String {
     let mut out = String::new();
     out.push_str("root ::= \"{\" ws thought \"\\\"action\\\"\" ws \":\" ws action ws \"}\"\n");
     out.push_str(&format!(
@@ -582,11 +641,14 @@ pub fn action_gbnf_for(offer: Offer) -> String {
         out.push_str(&rule);
         out.push('\n');
     }
-    if offer.elements > 0 {
-        out.push_str(&format!(
-            "element ::= {}\n",
-            whole_number(1, u64::from(offer.elements))
-        ));
+    let elements: Vec<String> = offer
+        .elements
+        .0
+        .iter()
+        .map(|(first, last)| whole_number(u64::from(*first), u64::from(*last)))
+        .collect();
+    if !elements.is_empty() {
+        out.push_str(&format!("element ::= {}\n", elements.join(" | ")));
     }
     if offer.picture {
         out.push_str("fraction ::= \"0\" (\".\" [0-9]{1,4})? | \"1\" (\".\" \"0\"{1,4})?\n");

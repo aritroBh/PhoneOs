@@ -249,6 +249,7 @@ fn all_effects() -> Vec<Effect> {
         Effect::Observe { screenshot: true },
         Effect::Infer(ModelRequest {
             system: "You operate an iPhone.".into(),
+            turns: vec![],
             user: "Task: text Alex".into(),
             image: None,
             marks: vec![],
@@ -259,6 +260,10 @@ fn all_effects() -> Vec<Effect> {
         }),
         Effect::Infer(ModelRequest {
             system: "s".into(),
+            turns: vec![ChatTurn {
+                user: "u1".into(),
+                reply: "r1".into(),
+            }],
             user: "u".into(),
             image: Some(ImageRef {
                 id: "shot-2".into(),
