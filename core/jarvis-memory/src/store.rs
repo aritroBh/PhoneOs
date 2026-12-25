@@ -9,7 +9,9 @@ use std::collections::BTreeSet;
 use crate::flow::{
     flow_id_under, place_hash, Bindings, Flow, FlowAction, FlowStep, FlowText, MAX_STEPS,
 };
-use crate::intent::{intent_key, is_slotted, match_slotted, renormalize_key, says_more};
+use crate::intent::{
+    intent_key, is_slotted, match_slotted, renormalize_key, says_more, words_of_key,
+};
 use crate::log::{LogEntry, TaskLog};
 use crate::look::{said_of, Own};
 use crate::private::{holds_value, is_private};
@@ -445,13 +447,15 @@ fn cleaned(mut flow: Flow, sensitive: &[String]) -> Option<Flow> {
     // Judged by the request, as when it was learned. The key is all in small letters, and
     // there twelve ordinary words read like the recovery phrase of a wallet: it is asked only
     // where there is no request (a flow from before it was kept).
+    // (The marks of its slots are no numbers: "text mom {1}" does not hold the value "1".)
+    let key_words = words_of_key(&flow.intent_key);
     let request = if flow.request.is_empty() {
-        &flow.intent_key
+        &key_words
     } else {
         &flow.request
     };
     // (Of a long request the start is kept; the ellipsis at its cut is no part of a word.)
-    if private(request.trim_end_matches('\u{2026}')) || holds_value(&flow.intent_key, sensitive) {
+    if private(request.trim_end_matches('\u{2026}')) || holds_value(&key_words, sensitive) {
         return None;
     }
     // The key leaves out small words ("please"), the request has them.

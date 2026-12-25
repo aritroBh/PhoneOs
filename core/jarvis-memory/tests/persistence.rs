@@ -346,6 +346,32 @@ fn a_request_of_twelve_words_keeps_its_routine() {
     assert!(back.flows.is_empty());
 }
 
+/// The mark of a slot is no value of the owner's: with a private "1" (a floor, a number of
+/// children) every routine that takes a value was gone at the next start, its key has a `{1}`.
+#[test]
+fn a_private_number_is_not_found_in_the_mark_of_a_slot() {
+    let task = "text mom running late";
+    let flow = record_text_flow(task, "running late").unwrap();
+    assert_eq!(flow.intent_key, "text mom {1}");
+    let old_version = Flow {
+        request: String::new(),
+        ..flow.clone()
+    };
+    for flow in [flow, old_version] {
+        let mut m = MemoryStore::new();
+        m.profile.set("floor", "1", true);
+        m.flows.upsert(flow);
+        let back = MemoryStore::from_json(&m.to_json().unwrap()).unwrap();
+        assert!(back.flows.find(task).is_some());
+    }
+    // A number that stands in the request is one.
+    let mut m = MemoryStore::new();
+    m.profile.set("floor", "1", true);
+    m.flows.upsert(record_tap_flow("open gate 1").unwrap());
+    let back = MemoryStore::from_json(&m.to_json().unwrap()).unwrap();
+    assert!(back.flows.is_empty());
+}
+
 /// Reading a memory drops nothing the recorder took: a typed word that the key leaves out
 /// ("please") stands in the request, and of a long request only the start is kept, where the
 /// cut is no part of a word.

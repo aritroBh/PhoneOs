@@ -191,6 +191,16 @@ pub fn is_slotted(key: &str) -> bool {
         .any(|p| matches!(p, Part::Slot(_)))
 }
 
+/// The words of a key without the marks of its slots: `{1}` stands for a value and is no
+/// number anybody wrote.
+pub(crate) fn words_of_key(key: &str) -> String {
+    let words = parse_template(key).into_iter().filter_map(|p| match p {
+        Part::Lit(word) => Some(word),
+        Part::Slot(_) => None,
+    });
+    words.collect::<Vec<_>>().join(" ")
+}
+
 /// Whether the key `a` holds the literal words of the key `b`, in their order, and more of its
 /// own: "text anna weber {1}" and "text anna {1}".
 pub(crate) fn says_more(a: &str, b: &str) -> bool {
