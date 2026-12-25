@@ -11,7 +11,7 @@ import Foundation
 struct JarvisActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         enum Phase: String, Codable, Hashable {
-            case working, needsOK, needsUnlock, done, stopped, failed
+            case working, needsOK, needsUnlock, needsYou, done, stopped, failed
         }
 
         var phase: Phase

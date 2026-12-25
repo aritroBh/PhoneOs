@@ -145,14 +145,12 @@ struct VoiceRecoveryTests {
     @Test func iOSsQuestionsDoNotCountAsSpeaking() async throws {
         let h = try await started("voice-questions", defaultVoiceSettings())
         defer { h.cleanUp() }
-        let answered = Mutex(false)
-        h.recognizer.questions.withLock {
-            $0 = { while !answered.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(5)) } }
-        }
+        h.recognizer.asks.withLock { $0 = true }
         h.service.pushToTalk(pressed: true)
+        try await eventually("asked") { h.recognizer.waits.withLock { $0 } }
         for _ in 0..<60 { h.pass(500) }
         #expect(h.recognizer.started.withLock { $0.isEmpty })
-        answered.withLock { $0 = true }
+        h.recognizer.asks.withLock { $0 = false }
         try await eventually("listens") { h.recognizer.running != nil && h.service.isSettled }
         h.pass(500)
         try await eventually("settled") { h.service.isSettled }

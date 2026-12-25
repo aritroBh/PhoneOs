@@ -80,7 +80,7 @@ PY
 failed() {
   said > "$out/runner-log.txt" || true
   xcrun simctl spawn "$udid" log show --start "$started" --info --style compact --predicate \
-    'process == "JarvisRunner-Runner" OR (process IN {"SpringBoard", "runningboardd", "launchd_sim", "testmanagerd"} AND eventMessage CONTAINS "JarvisRunner")' \
+    'process == "JarvisRunner-Runner" OR (process IN {"SpringBoard", "runningboardd", "launchd_sim", "testmanagerd"} AND (eventMessage CONTAINS "JarvisRunner" OR eventMessage CONTAINS "xctrunner"))' \
     > "$out/system-log.txt" 2>/dev/null || true
   xcrun simctl io "$udid" screenshot "$out/failed.png" >/dev/null 2>&1 || true
   tail -n 40 "$out/runner-log.txt" >&2
@@ -113,7 +113,7 @@ wait_for() {
   log "ok: $what"
 }
 
-log "libraries inside the runner: $(ls "$products/JarvisRunner-Runner.app/Frameworks" 2>/dev/null | tr '\n' ' ')"
+log "libraries inside the runner: $(find "$products/JarvisRunner-Runner.app/Frameworks" -mindepth 1 -maxdepth 1 -exec basename {} \; 2>/dev/null | sort | tr '\n' ' ')"
 xcrun simctl terminate "$udid" "$jarvis" >/dev/null 2>&1 || true
 xcrun simctl terminate "$udid" "$runner" >/dev/null 2>&1 || true
 xcrun simctl install "$udid" "$products/Jarvis.app"

@@ -96,6 +96,8 @@ final class XCUITestPhoneRunner: PhoneRunner {
     /// The first tree after the runner's start gets longer: XCTest loads the accessibility of
     /// iOS for it.
     private static let firstAnswerLimit = 20.0
+    /// The processes whose sheets are the owner's: the core's list, asked for once.
+    private static let ownerSheetProcesses = systemSheetProcesses()
     nonisolated static let defaultKnownApps = [JarvisUnderTest.ids?.app].compactMap { $0 } + [
         "com.apple.Preferences", "com.apple.mobilesafari", "com.apple.MobileSMS",
         "com.apple.mobilenotes", "com.apple.mobilecal", "com.apple.reminders", "com.apple.mobileslideshow",
@@ -597,18 +599,19 @@ final class XCUITestPhoneRunner: PhoneRunner {
             }
         }
         let alertUp = layers.alert
-        let spotlightUp = !alertUp && layers.surface == nil && spotlightInFront()
+        let sheet = alertUp || layers.surface != nil ? nil : ownerSheetUp(over: foreground)
+        let spotlightUp = !alertUp && layers.surface == nil && sheet == nil && spotlightInFront()
 
         // 3. The top layer (`TopLayer.decide`): an alert, else a system surface (the
-        // unidentified layer, named), else Spotlight; with SpringBoard the foreground reading
-        // and none of these up, SpringBoard must show its Home Screen; else an app Jarvis
-        // cannot identify is in front.
+        // unidentified layer, named), else a sheet only the owner may act on, else Spotlight;
+        // with SpringBoard the foreground reading and none of these up, SpringBoard must show
+        // its Home Screen; else an app Jarvis cannot identify is in front.
         var shows = TopLayer.SpringBoardShows.other
-        if foreground == Self.springboard, !alertUp, layers.surface == nil, !spotlightUp {
+        if foreground == Self.springboard, !alertUp, layers.surface == nil, sheet == nil, !spotlightUp {
             shows = FrontApp.homeScreenShowing(try springBoardTree()) ? .homeScreen : .other
         }
-        let top = TopLayer.decide(systemAlertUp: alertUp, systemSurface: layers.surface, spotlightInFront: spotlightUp,
-                                  foreground: foreground, springBoard: shows)
+        let top = TopLayer.decide(systemAlertUp: alertUp, systemSurface: layers.surface, systemSheet: sheet,
+                                  spotlightInFront: spotlightUp, foreground: foreground, springBoard: shows)
         if let note = top.note { notes.append(note) }
         let bundleId = top.bundleId
         if FrontApp.isUnidentified(bundleId) {
@@ -620,6 +623,13 @@ final class XCUITestPhoneRunner: PhoneRunner {
                                     lock: verdict.state, includeScreenshot: includeScreenshot)
         }
         reportedSurface = nil
+        if top.ownerSheet {
+            // The owner's part of a sign-in or a purchase: the process is named, and nothing on
+            // its sheet is read or pictured.
+            reportedBanners = []
+            return emptyObservation(bundleId: bundleId, screen: board?.frame, notes: notes,
+                                    locked: false, includeScreenshot: false)
+        }
 
         // 4. The top layer's tree: SpringBoard's own snapshot reused when it is the top layer.
         let raw: RawElement
@@ -938,13 +948,14 @@ final class XCUITestPhoneRunner: PhoneRunner {
         let foreground = foregroundBundleId(notes: &notes)
         let read = systemLayers()
         let layers = read.layers
-        let spotlightUp = !layers.alert && layers.surface == nil && spotlightInFront()
+        let sheet = layers.alert || layers.surface != nil ? nil : ownerSheetUp(over: foreground)
+        let spotlightUp = !layers.alert && layers.surface == nil && sheet == nil && spotlightInFront()
         var shows = TopLayer.SpringBoardShows.other
-        if foreground == Self.springboard, !layers.alert, layers.surface == nil, !spotlightUp {
+        if foreground == Self.springboard, !layers.alert, layers.surface == nil, sheet == nil, !spotlightUp {
             shows = springBoardShows(tree: read.tree)
         }
-        let top = TopLayer.decide(systemAlertUp: layers.alert, systemSurface: layers.surface, spotlightInFront: spotlightUp,
-                                  foreground: foreground, springBoard: shows)
+        let top = TopLayer.decide(systemAlertUp: layers.alert, systemSurface: layers.surface, systemSheet: sheet,
+                                  spotlightInFront: spotlightUp, foreground: foreground, springBoard: shows)
         return (top, layers)
     }
 
@@ -984,6 +995,19 @@ final class XCUITestPhoneRunner: PhoneRunner {
         let spotlight = application(Self.spotlight)
         return spotlight.state == .runningForeground
             && spotlight.textFields[TopLayer.spotlightFieldIdentifier].firstMatch.exists
+    }
+
+    /// The system process whose sheet is up that only the owner may act on (Face ID, a
+    /// purchase): one of the core's list (`systemSheetProcesses()`) that is the foreground
+    /// reading itself, or that is in the foreground and has a window. The state alone would not
+    /// do: such a process may live on when its sheet is closed, and Jarvis would wait for the
+    /// owner over nothing. With none up that is one state query for each process of the list.
+    private func ownerSheetUp(over foreground: String) -> String? {
+        if let id = TopLayer.ownerSheet(inFront: [foreground]) { return id }
+        return Self.ownerSheetProcesses.first { id in
+            let service = application(id)
+            return service.state == .runningForeground && service.windows.firstMatch.exists
+        }
     }
 
     /// What SpringBoard shows: from its tree when one was just taken (`tree`, the same

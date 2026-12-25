@@ -251,11 +251,26 @@ fn springboard_badges_are_left_out_but_names_are_not() {
     assert!(!same(&app("Mail, 3 unread"), &app("Mail, 4 unread")));
 }
 
+/// Takes the key symbol of iOS's saved passwords off a button of the bar.
+fn edit_key_symbol(button: &mut UiNode) {
+    for c in &mut button.children {
+        if c.identifier.as_deref() == Some("kb-autofill-key") {
+            c.identifier = Some("textformat".to_owned());
+        }
+    }
+}
+
 /// Seventh review: inside the keyboard and inside the input assistant next to it only
 /// structure, shown bits and frames are hashed (and the Return key's label), so a changing
 /// prediction or shift label keeps an approval; nothing can appear, vanish or move there
 /// unnoticed. Was (sixth review): their text hashed too (deliberate change). Anywhere else
 /// the identifier changes nothing.
+///
+/// Signing in: one text of the bar counts since then, iOS's own suggestion of a saved password
+/// (the button with the key symbol, for an account): another account is another suggestion, so
+/// an approval of the first one does not hold. The button this test relabels carries that
+/// symbol, so its new label is a word iOS predicts, on a button without the symbol (was: the
+/// same button, relabelled).
 #[test]
 fn keyboard_text_is_left_out_but_its_return_key_and_geometry_are_not() {
     let a = fixture("login_keyboard");
@@ -263,9 +278,27 @@ fn keyboard_text_is_left_out_but_its_return_key_and_geometry_are_not() {
     edit(&mut b, |n| {
         if n.label.as_deref() == Some("Passwords") {
             n.label = Some("Hello".to_owned());
+            edit_key_symbol(n);
         }
     });
-    assert!(same(&a, &b), "the prediction bar's text is left out");
+    let mut plain = a.clone();
+    edit(&mut plain, |n| {
+        if n.label.as_deref() == Some("Passwords") {
+            edit_key_symbol(n);
+        }
+    });
+    assert!(same(&plain, &b), "the prediction bar's text is left out");
+    // The same button with the symbol, for one account and for another.
+    let offer = |account: &str| {
+        let mut s = a.clone();
+        edit(&mut s, |n| {
+            if n.label.as_deref() == Some("Passwords") {
+                n.label = Some(account.to_owned());
+            }
+        });
+        s
+    };
+    assert!(!same(&offer("alex@example.com"), &offer("sam@example.com")));
     let mut k = a.clone();
     edit(&mut k, |n| {
         if n.label.as_deref() == Some("q") {

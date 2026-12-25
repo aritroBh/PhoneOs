@@ -985,7 +985,10 @@ public final class RemoteControlService {
                 // The typed screen: the core builds and redacts any text remotes see.
                 // Seventeenth review: nor Jarvis's own app while the run does not drive it
                 // (the core shows the model a stub of it; a remote sees no more).
+                // Nor a screen of a sign-in: one with a field for a password or a code
+                // (`screenHidden` too), nor any while the task waits for its owner.
                 let withheld = progress.screenLocked || progress.waitingForUnlock || progress.screenHidden
+                    || progress.ownerNeed != nil
                 if withheld { lastScreen = nil }
                 enqueue(.local(.progress(progress: progress, screen: withheld ? nil : lastScreen)))
             case .confirmationPending(let request):

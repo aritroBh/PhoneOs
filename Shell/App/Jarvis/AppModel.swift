@@ -571,10 +571,12 @@ final class AppModel: ObservableObject {
             agentBundleIds: JarvisOwnBundles.ids(JarvisBundleFacts(app: .main, builtIdIn: .main)),
             native: native,
             configuration: launch.playground
-                ? DriverConfiguration(humanTimeout: .seconds(120), unlockPollInterval: .milliseconds(500), lockWatchInterval: .seconds(1))
+                ? DriverConfiguration(humanTimeout: .seconds(120), unlockPollInterval: .milliseconds(500),
+                                      ownerPollInterval: .milliseconds(500), lockWatchInterval: .seconds(1))
                 : DriverConfiguration(),
             demoDelay: launch.gallery.demoDelay,
             demoLockedPolls: launch.gallery.demoLockedPolls(startsLocked: launch.playground && launch.demoLocked),
+            demoOwnerLooks: launch.gallery.demoOwnerLooks,
             demoPicture: launch.gallery.demoPicture,
             maxLockedWaitOverrideMs: launch.playground ? 20_000 : nil,
             // No key on this phone: the run does not start (never the text runner instead).
@@ -647,7 +649,12 @@ final class AppModel: ObservableObject {
         if launch.playground && launch.seedRemoteDevice { seedRemoteDevice() }
         refreshNotificationAccess()
         // "Unlock to continue" of a run Jarvis did not live to finish: nothing continues.
-        if !launch.playground { Task { await UnlockNotifier().unlockWaitEnded() } }
+        if !launch.playground {
+            Task {
+                await UnlockNotifier().unlockWaitEnded()
+                await UnlockNotifier().ownerWaitEnded()
+            }
+        }
         // The lock state at launch (the notifications only report changes): no answer is
         // read and nothing listens on a phone that launched locked.
         voice.setLocked(!UIApplication.shared.isProtectedDataAvailable)

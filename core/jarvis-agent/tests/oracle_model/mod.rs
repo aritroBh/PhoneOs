@@ -2457,6 +2457,7 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
                 | Effect::Finished(_)
                 | Effect::AskUser { .. }
                 | Effect::AwaitUnlock { .. }
+                | Effect::AwaitOwner { .. }
         ) {
             window_ask = false;
         }
@@ -2684,7 +2685,10 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
         }
         // --- reply ---
         let inject_lock = t.lock > 0.0
-            && !matches!(effect, Effect::Finished(_) | Effect::AwaitUnlock { .. })
+            && !matches!(
+                effect,
+                Effect::Finished(_) | Effect::AwaitUnlock { .. } | Effect::AwaitOwner { .. }
+            )
             && rng.chance(t.lock);
         if inject_lock {
             x.locked = true;
@@ -2863,6 +2867,13 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
                 now += 1_000;
                 prev = Prev::Unlocked;
                 Event::DeviceUnlocked
+            }
+            // The owner's part of a sign-in: a minute passes, nothing done. Like the look after
+            // an unlock, the look that follows is owed.
+            Effect::AwaitOwner { .. } => {
+                now += 60_000;
+                prev = Prev::Unlocked;
+                Event::Tick
             }
             Effect::Finished(out) => {
                 *rep.statuses.entry(format!("{:?}", out.status)).or_default() += 1;

@@ -420,6 +420,8 @@ fn typing(before: CompactScreen, into: Option<u32>, text: &str) -> Pending {
         settle_looked: false,
         asked: None,
         unanswered: false,
+        secret: None,
+        sheet: None,
     }
 }
 

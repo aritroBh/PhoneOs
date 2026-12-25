@@ -422,6 +422,35 @@ final class JarvisAppUITests: QATestCase {
         XCTAssertEqual(status.label, "Done")
     }
 
+    /// The demo phone shows a sheet that is the owner's alone after the first tap: the run view
+    /// says what is needed and where, and the run goes on by itself when the sheet has gone.
+    @MainActor
+    func testRunViewSaysWhatIsNeededOfTheOwner() {
+        let app = launch(["-jarvis-playground", "-jarvis-reset", "-jarvis-demo-owner-step"])
+        tab("Ask", in: app).tap()
+        let suggestion = app.buttons["ask.suggestion.0"]
+        require(suggestion, "the first suggestion", in: app)
+        suggestion.tap()
+        let approve = app.buttons["confirm.approve"]
+        require(approve, "the first-use question", timeout: 30, in: app)
+        approve.tap()
+
+        let title = app.staticTexts["run.owner.title"]
+        require(title, "the Needs you card", timeout: 15, in: app)
+        XCTAssertEqual(title.label, "Needs you")
+        XCTAssertTrue(app.staticTexts["run.owner.reason"].label.contains("needed in Demo Settings"),
+                      app.staticTexts["run.owner.reason"].label)
+        XCTAssertTrue(app.descendants(matching: .any)["status.pill"].firstMatch.label.contains("Needs you"))
+
+        // Nobody answers anything for it: the next question is the run's own (the switch).
+        require(approve, "the next question after the sheet", timeout: 30, in: app)
+        XCTAssertFalse(title.exists, "the card stayed after the sheet was gone")
+        approve.tap()
+        let status = app.staticTexts["run.status"]
+        require(status, "the run result", timeout: 30, in: app)
+        XCTAssertEqual(status.label, "Done")
+    }
+
     /// The demo phone starts locked: the run view shows "Unlock to continue" with the time
     /// waited, then the phone "unlocks", the run asks for first use and finishes.
     @MainActor

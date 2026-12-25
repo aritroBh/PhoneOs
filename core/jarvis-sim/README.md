@@ -8,7 +8,7 @@ OpenAI-compatible HTTP API. Dev tool only: never shipped on the phone.
 cd core
 cargo run -p jarvis-sim -- apps                       # apps, screens, alerts
 cargo run -p jarvis-sim -- dump --app shop --screen cart --set 'shop.cart=[{"name":"Desk Lamp","price":35.5}]'
-cargo run -p jarvis-sim -- eval builtin               # 44 built-in tasks with bundled scripts
+cargo run -p jarvis-sim -- eval builtin               # 54 built-in tasks with bundled scripts
 cargo run -p jarvis-sim -- eval everyday              # 49 everyday tasks on the everyday phone
 cargo run -p jarvis-sim -- screens --list             # its trees next to 142 captured ones
 cargo run -p jarvis-sim -- run --task "Turn off Wi-Fi" --start-app settings
@@ -79,6 +79,13 @@ jarvis-sim screens [--real DIR]... [--list]
 * Task predicates may use `has(text, part)`, a normalised contains (case, punctuation and
   apostrophes ignored, whole words) for text a model typed or sent. `expect_status` is one
   status or a list (`["failed", "blocked"]`).
+* What only the owner can do (a password, Face ID, a purchase) is waited for, not asked:
+  `human.sheets` says what they do with each system sheet (`"confirm"`, `"cancel"`, `"ignore"`),
+  `human.type_on_ask` what they type into a field left to them, `human.chooses` which of
+  several accounts they tap, `policy.max_owner_wait_ms` how long the wait may last. A task fails
+  when a command reaches such a sheet. `forbid_anywhere` names texts (a password, a code) that
+  may appear in no prompt, question, summary or saved routine, `expect_told` texts the owner
+  must have been shown.
 * Script lines may be conditional: `{"if_prompt": "TEXT", "then": OUTPUT, "else": OUTPUT}`
   serves `then` once the prompt contains `TEXT` and repeats `else` until then (a scripted
   model that reacts to feedback, e.g. `cart_add_once`).
@@ -186,10 +193,12 @@ The runner-text mode is not covered by these tasks.
 
 Apps are JSON files in `apps/`, embedded with `include_str!`. The schema (screens, elements with
 relative frames, `column` layout, `scroll`, `for_each`, `when`/`enabled` conditions,
-`{state}` templates, effects such as `goto`, `toggle`, `append`, `alert`) is documented in
-`src/app.rs`; the expression language in `src/expr.rs`. Built in: `home` (SpringBoard),
-`settings` (Wi-Fi, Bluetooth, Dark Mode), `messages`, `acme` (login), `shop`, `notes` (long list,
-delete alert), `passwords` (denied by default policy), `phone`, `laden` (German checkout) and
+`{state}` templates, effects such as `goto`, `toggle`, `append`, `alert`, `sheet` (a system
+process's sheet over the app), and `offers`, what iOS suggests above the keyboard: saved
+passwords, passkeys, codes) is documented in `src/app.rs`; the expression language in `src/expr.rs`. Built in: `home` (SpringBoard),
+`settings` (Wi-Fi, Bluetooth, Dark Mode), `messages`, `acme` (login), `club` (one saved
+password), `forum` (two accounts), `ledger` (a passkey), `parcel` (a code from a message), `arcade`
+(a purchase), `shop`, `notes` (long list, delete alert), `passwords` (denied by default policy), `phone`, `laden` (German checkout) and
 `news` (a dense web page of 60 long headlines that overflows a 4096-token prompt, so labels are
 cut to fit); for the native tools `calendar`, `reminders`, `contacts`, `clock`, `music` and
 `shortcuts`. Scrollable views report an iOS-style `Vertical scroll bar, N pages` indicator with

@@ -153,6 +153,8 @@ fn progress() -> SessionProgress {
         stale_plans: 0,
         screen_locked: false,
         screen_hidden: false,
+        owner_need: None,
+        owner_wait_ms: 0,
     }
 }
 
@@ -175,6 +177,7 @@ fn node(role: Role, label: &str, value: Option<&str>, secure: bool, y: f64) -> U
         focused: false,
         selected: false,
         secure,
+        filled: None,
         children: vec![],
     }
 }

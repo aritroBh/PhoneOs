@@ -42,6 +42,27 @@ private let loginSnapshot = raw(T.application, "Jarvis", full, [
 
 @Suite("UiTreeBuilder: XCUITest snapshot copies to the core's UiNode", .timeLimit(.minutes(1)))
 struct UiTreeBuilderTests {
+    /// Signing in: the core sees a password being typed and that the typing stopped, never how
+    /// long it is, let alone the text.
+    @Test("a filled secure field has a mark that changes with its length and tells nothing else")
+    func filledMark() throws {
+        func filled(_ value: String?, placeholder: String? = "Password") throws -> UInt32? {
+            let field = raw(T.secureTextField, "Password", value: value, placeholder: placeholder, Rect(x: 16, y: 240, width: 361, height: 44))
+            let built = UiTreeBuilder.build(raw(T.application, full, [field]), screenSize: Size(width: 393, height: 852))
+            let node = try #require(built.root.children.first)
+            #expect(node.value == nil && node.secure)
+            return node.filled
+        }
+        #expect(try filled(nil) == nil)
+        #expect(try filled("") == nil)
+        #expect(try filled("Password") == nil, "the placeholder of an empty field")
+        let marks = try (1...40).map { try #require(try filled(String(repeating: "•", count: $0))) }
+        #expect(Set(marks).count == marks.count, "two lengths, two marks")
+        #expect(try filled("••••") == marks[3], "the same length, the same mark")
+        // Not the length itself, nor anything that grows with it.
+        #expect(marks != marks.sorted() && !zip(marks, 1...).contains { $0 == UInt32($1) })
+    }
+
     @Test("roles, values, flags and visibility")
     func conversion() throws {
         let result = UiTreeBuilder.build(loginSnapshot, screenSize: Size(width: 393, height: 852))
@@ -65,6 +86,8 @@ struct UiTreeBuilderTests {
         #expect(password.role == .secureTextField)
         #expect(password.secure)
         #expect(password.value == nil, "secure values never leave the runner")
+        #expect(password.filled == UiTreeBuilder.filledMark(length: 8), "that it holds something does")
+        #expect(username.filled == nil)
         #expect(password.focused)
 
         let signIn = nodes[3]
@@ -224,7 +247,7 @@ struct UiTreeBuilderTests {
     func dumps() {
         let result = UiTreeBuilder.build(loginSnapshot, screenSize: Size(width: 393, height: 852))
         let typed = UiTreeBuilder.dump(result.root)
-        #expect(typed.contains(#"    SecureTextField "Password" placeholder="Password" id=login.password {{16, 240}, {361, 44}} [focused, secure]"#))
+        #expect(typed.contains(#"    SecureTextField "Password" placeholder="Password" id=login.password {{16, 240}, {361, 44}} [focused, secure, filled]"#))
         #expect(typed.contains(#"Button "Sign In" id=login.submit {{16, 300}, {361, 50}} [disabled]"#))
         #expect(typed.contains("[hidden]"))
         #expect(!typed.contains("••"))

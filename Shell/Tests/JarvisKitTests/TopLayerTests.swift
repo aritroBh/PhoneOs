@@ -50,6 +50,30 @@ struct TopLayerTests {
         #expect(unknown.note == FrontApp.unidentifiedNote)
     }
 
+    /// Signing in: a sheet only the owner may act on is over the app and over Spotlight, under
+    /// an alert and under Control Centre; the processes are the core's own list.
+    @Test("a system sheet that is the owner's")
+    func ownerSheets() throws {
+        let owners = systemSheetProcesses()
+        #expect(!owners.isEmpty && Set(owners).count == owners.count)
+        let sheet = try #require(TopLayer.ownerSheet(inFront: [jarvis, nil, owners[0].uppercased()]))
+        #expect(sheet == owners[0], "in the list's own spelling, which the core compares")
+        #expect(TopLayer.ownerSheet(inFront: [jarvis, settings, nil, TopLayer.springBoard]) == nil)
+        for foreground in [jarvis, TopLayer.springBoard] {
+            for spotlight in [false, true] {
+                let top = TopLayer.decide(systemAlertUp: false, systemSheet: sheet, spotlightInFront: spotlight,
+                                          foreground: foreground, springBoard: .other)
+                #expect(top == TopLayer.Decision(bundleId: sheet, ownerSheet: true))
+                #expect(top.note?.contains("nothing on it is read") == true)
+            }
+        }
+        let alert = TopLayer.decide(systemAlertUp: true, systemSheet: sheet, spotlightInFront: false, foreground: jarvis, springBoard: .other)
+        #expect(alert.systemAlert && !alert.ownerSheet)
+        let surface = TopLayer.decide(systemAlertUp: false, systemSurface: .controlCentre, systemSheet: sheet, spotlightInFront: false,
+                                      foreground: jarvis, springBoard: .other)
+        #expect(surface.surface == .controlCentre && !surface.ownerSheet)
+    }
+
     @Test("the note says what the top layer is, and which app an alert is over")
     func notes() {
         let over = TopLayer.decide(systemAlertUp: true, spotlightInFront: false, foreground: jarvis, springBoard: .homeScreen)

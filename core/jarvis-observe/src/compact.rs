@@ -46,15 +46,16 @@ use std::ptr;
 use std::sync::Arc;
 
 use jarvis_proto::{
-    BarNode, CompactScreen, Element, NamedBy, RawInput, RawNode, Rect, Role, Screen, ScreenCues,
-    UiNode,
+    BarNode, CompactScreen, Element, NamedBy, Offer, RawInput, RawNode, Rect, Role, Screen,
+    ScreenCues, UiNode,
 };
+use jarvis_safety::Suggestion;
 
 use jarvis_safety::{floating_bar, system_bar, takes_taps, tallest_bottom_bar};
 
 use crate::fingerprint::{fnv1a64, identity_key, FingerprintAssigner, Fnv64};
 use crate::indicator::{holds_only_its_bar, indicator};
-use crate::layout::{addr, is_content_role, Layout, Quiet, RawIndex};
+use crate::layout::{addr, is_content_role, is_input_assistant, Layout, Quiet, RawIndex};
 use crate::yields::{is_title_of, Yields};
 
 /// Levels below the root read (`jarvis_proto::MAX_TREE_DEPTH`, the one bound; review pass
@@ -88,6 +89,10 @@ struct Cand {
     row: Arc<str>,
     /// Its identity without its place in the order (see [`CompactView::twins`]).
     base: u64,
+    /// A secure field that holds something (`UiNode::filled`).
+    filled: bool,
+    /// One of iOS's own suggestions for a sign-in (`crate::layout`'s docs, *Suggestions*).
+    offer: Option<Suggestion>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -837,6 +842,10 @@ impl<'a> Walker<'a> {
         if is_pruned(node) || st.depth > MAX_DEPTH || self.layout.is_excluded(node) {
             return;
         }
+        if let Some(offer) = self.layout.offer(node) {
+            self.push_offer(node, offer.clone(), st);
+            return;
+        }
         if self.layout.is_quiet(node) {
             // Keyboard or prediction-bar text: never listed. A child reaching outside the
             // subtree root's frame is ordinary content (ninth review).
@@ -1159,6 +1168,41 @@ impl<'a> Walker<'a> {
         self.path.pop();
     }
 
+    /// Lists one of iOS's own suggestions for a sign-in under the label composed for it: none
+    /// of the button's own text is copied (a code's button holds the code).
+    fn push_offer(&mut self, node: &UiNode, offer: Suggestion, st: &State) {
+        if !st.emit {
+            return;
+        }
+        let label = offer.label();
+        let (fingerprint, base) =
+            self.ordinals
+                .assign(&node.role, &identity_key(None, &label), &self.path);
+        self.cands.push(Cand {
+            role: node.role.clone(),
+            label,
+            value: None,
+            placeholder: None,
+            frame: node.frame,
+            enabled: node.enabled,
+            focused: false,
+            selected: false,
+            secure: false,
+            fingerprint,
+            group: st.group,
+            source: self
+                .index
+                .by_addr
+                .get(&addr(node))
+                .copied()
+                .unwrap_or(u32::MAX),
+            row: Arc::clone(&st.context),
+            base,
+            filled: false,
+            offer: Some(offer),
+        });
+    }
+
     fn push(&mut self, node: &UiNode, label: String, st: &State, target: Option<Target>) {
         self.push_as(node.role.clone(), node, label, st, target);
     }
@@ -1221,6 +1265,8 @@ impl<'a> Walker<'a> {
                 .unwrap_or(u32::MAX),
             row: Arc::clone(&st.context),
             base,
+            filled: secure && node.filled.is_some(),
+            offer: None,
         });
     }
 }
@@ -1469,6 +1515,9 @@ pub struct CompactView {
     /// The raw node of the alert or sheet in front, while one is up (only its subtree is
     /// listed then).
     pub front: Option<u32>,
+    /// iOS's own suggestions for a sign-in that are listed (`ScreenCues::offers`), by element
+    /// index, with the account and the site they name.
+    pub suggestions: Vec<(u32, Suggestion)>,
 }
 
 /// What a text input holds, character for character. `Element::value` and `RawInput::value`
@@ -1495,6 +1544,13 @@ impl std::fmt::Debug for InputText {
 /// The mark of a text input's content in [`CompactView::input_marks`] (`None`: empty).
 fn input_mark(node: &UiNode) -> Option<u64> {
     use std::hash::{Hash, Hasher};
+    // A secure field's value stays in the runner; what it tells is that the field is filled,
+    // and that its length changed.
+    if let Some(mark) = node.filled.filter(|_| is_secure(node)) {
+        let mut h = std::hash::DefaultHasher::new();
+        (2u8, mark).hash(&mut h);
+        return Some(h.finish());
+    }
     let value = node
         .value
         .as_deref()
@@ -1550,20 +1606,41 @@ impl Said {
 /// * A control wrapping a single compatible control of the same role (a SwiftUI `Toggle` row)
 ///   is listed with the wrapper's label and value and the inner control's frame.
 /// * While an Alert/Sheet is up only its subtree is listed.
+/// * iOS's own suggestion for a saved password, a passkey or a one-time code, in the bar above
+///   the keyboard, is listed as a button under a label composed here (`cues.offers`).
 /// * Keyboard keys are never listed; `keyboard_visible` is set instead, and the Return
 ///   key's label goes to `cues.return_key` (it says whether Return sends, searches or goes)
 ///   and the type its identifier names to `cues.return_key_type` (audit C1: the identifier
 ///   is the `UIReturnKeyType` name in every language).
 /// * Cells (and hittable `Other` rows) take their label from child static texts, and those
 ///   texts are not listed again. A row holding controls is not listed; its controls are.
-/// * Secure fields never carry a value; a value equal to the placeholder is dropped.
+/// * Secure fields never carry a value, only that they are filled (`cues.filled`); a value
+///   equal to the placeholder is dropped.
 pub fn compact(screen: &Screen) -> CompactScreen {
     compact_view(screen).screen
 }
 
 /// [`compact`], plus each element's raw node and the raw tree's shape ([`CompactView`]).
 pub fn compact_view(screen: &Screen) -> CompactView {
-    let layout = Layout::of(screen);
+    view_of(screen, Layout::of(screen))
+}
+
+/// [`compact_view`] of a tree whose structure what is on the screen can forge (runner text):
+/// nothing in it counts as iOS's own suggestion for a sign-in, and the bar above the keyboard
+/// stays unread as a whole.
+pub fn compact_view_unverified(screen: &Screen) -> CompactView {
+    view_of(screen, Layout::without_offers(screen))
+}
+
+/// Adds the raw subtree from node `i` to before node `end` to `ranges` (ascending), unless it
+/// lies in the last one: they stay disjoint.
+fn add_subtree(ranges: &mut Vec<(u32, u32)>, i: u32, end: u32) {
+    if !ranges.last().is_some_and(|&(_, e)| i < e) {
+        ranges.push((i, end));
+    }
+}
+
+fn view_of(screen: &Screen, layout: Layout<'_>) -> CompactView {
     let index = RawIndex::build(&layout, &screen.root);
     let alert = layout.alert;
     let mut walker = Walker {
@@ -1616,6 +1693,10 @@ pub fn compact_view(screen: &Screen) -> CompactView {
     // One past the last node of the scroll indicator the walk is in: what the digest leaves
     // out of it (the bar iOS moves about) is in no list here either.
     let mut bar_until = 0;
+    // The same of the bars with the identifier of the one above the keyboard, and where iOS's
+    // key symbol for a saved password is (`ScreenCues::maybe_offers`).
+    let mut assistants: Vec<(u32, u32)> = Vec::new();
+    let mut password_keys: Vec<u32> = Vec::new();
     layout.walk(&screen.root, |node, v| {
         let Some(&i) = index.by_addr.get(&addr(node)) else {
             return;
@@ -1631,8 +1712,14 @@ pub fn compact_view(screen: &Screen) -> CompactView {
         if v.quiet == Quiet::No && holds_only_its_bar(node) {
             bar_until = index.end(i);
         }
-        if jarvis_safety::remote_container(node) && !remote.last().is_some_and(|&(_, e)| i < e) {
-            remote.push((i, index.end(i)));
+        if jarvis_safety::remote_container(node) {
+            add_subtree(&mut remote, i, index.end(i));
+        }
+        if is_input_assistant(node) {
+            add_subtree(&mut assistants, i, index.end(i));
+        }
+        if jarvis_safety::signin::password_key(node) {
+            password_keys.push(i);
         }
         // Probe run 134: what a remote container holds is drawn by another process at
         // positions the tree does not give in screen coordinates: it is never a drawn
@@ -1675,6 +1762,8 @@ pub fn compact_view(screen: &Screen) -> CompactView {
                 secure: is_secure(node),
                 on_screen: v.live && layout.on_screen(node.frame).is_some(),
                 fingerprint: prints.get(&i).copied(),
+                filled: node.filled.filter(|_| is_secure(node)),
+                frame: node.frame,
             });
         }
         if v.live && !unplaced && !moving {
@@ -1808,10 +1897,16 @@ pub fn compact_view(screen: &Screen) -> CompactView {
             .filter_map(|k| k.kind)
             .any(|k| Some(k) != return_key.kind);
     let ordinals = walker.ordinals;
+    // A suggestion lies in the keyboard's area, where nothing else is listed: it is shown
+    // where it is on screen.
+    let shown = |c: &Cand| match c.offer {
+        Some(_) => layout.on_screen(c.frame),
+        None => layout.shown_frame(c.frame),
+    };
     let mut kept: Vec<(Cand, Rect)> = walker
         .cands
         .into_iter()
-        .filter_map(|c| layout.shown_frame(c.frame).map(|f| (c, f)))
+        .filter_map(|c| shown(&c).map(|f| (c, f)))
         .collect();
 
     // Texts that repeat the label of something else in the same group are redundant: the
@@ -1850,6 +1945,8 @@ pub fn compact_view(screen: &Screen) -> CompactView {
     let mut rows = Vec::with_capacity(slots.len());
     let mut twins = Vec::new();
     let mut groups = Vec::with_capacity(slots.len());
+    let mut suggestions = Vec::new();
+    let mut filled = Vec::new();
     for i in reading_order(&frames) {
         if let Some((c, frame)) = slots.get_mut(i).and_then(Option::take) {
             let index = u32::try_from(elements.len() + 1).unwrap_or(u32::MAX);
@@ -1859,6 +1956,12 @@ pub fn compact_view(screen: &Screen) -> CompactView {
                 twins.push(index);
             }
             groups.push((!within(&in_bars, c.source)).then_some(c.group));
+            if let Some(s) = c.offer {
+                suggestions.push((index, s));
+            }
+            if c.filled {
+                filled.push(index);
+            }
             elements.push(Element {
                 index,
                 role: c.role,
@@ -1888,6 +1991,14 @@ pub fn compact_view(screen: &Screen) -> CompactView {
             // gives: what Return does is unknown (fail closed).
             return_key_unknown: (layout.keyboard.is_some() && return_key.kind.is_none())
                 || several_keyboards,
+            offers: suggestions
+                .iter()
+                .map(|(index, s)| Offer {
+                    index: *index,
+                    kind: s.kind,
+                })
+                .collect(),
+            filled,
             ..cues(alert.unwrap_or(&screen.root), bounds, &layout)
         },
     };
@@ -1904,6 +2015,25 @@ pub fn compact_view(screen: &Screen) -> CompactView {
         .map(|(e, _)| e.index)
         .collect();
     screen_out.cues.named_by = row_names(&screen_out.elements, &groups);
+    if !(assistants.is_empty() && password_keys.is_empty()) {
+        // A key inside the element's own subtree, the element itself included.
+        let has_key = |s: u32| {
+            let next = password_keys.get(password_keys.partition_point(|k| *k < s));
+            next.is_some_and(|k| *k == s || *k < index.end(s))
+        };
+        screen_out.cues.maybe_offers = screen_out
+            .elements
+            .iter()
+            .zip(&sources)
+            .filter(|(e, s)| {
+                screen_out.cues.offer_of(e.index).is_none()
+                    && (assistants.iter().any(|(a, _)| a == *s)
+                        || within(&assistants, **s)
+                        || has_key(**s))
+            })
+            .map(|(e, _)| e.index)
+            .collect();
+    }
     // Which listed controls a tap would be refused for (the tap path's own decision).
     screen_out.cues.covered = crate::cover::covered_controls(
         &screen_out,
@@ -1949,6 +2079,7 @@ pub fn compact_view(screen: &Screen) -> CompactView {
         rows,
         twins,
         front: alert.and_then(|a| index.by_addr.get(&addr(a)).copied()),
+        suggestions,
     }
 }
 

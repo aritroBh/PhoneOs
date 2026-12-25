@@ -261,6 +261,7 @@ fn effect_variant(e: &p::Effect) -> usize {
         p::Effect::AskUser { .. } => 5,
         p::Effect::Finished(_) => 6,
         p::Effect::AwaitUnlock { .. } => 7,
+        p::Effect::AwaitOwner { .. } => 8,
     }
 }
 
@@ -275,6 +276,7 @@ fn phase_variant(ph: &p::Phase) -> usize {
         p::Phase::WaitingForUser => 6,
         p::Phase::Finished => 7,
         p::Phase::WaitingForUnlock => 8,
+        p::Phase::WaitingForOwner => 9,
     }
 }
 
@@ -634,6 +636,16 @@ fn all_effects() -> Vec<p::Effect> {
             waited_ms: 61_000,
         },
     ];
+    v.extend(
+        p::OwnerNeed::ALL
+            .into_iter()
+            .map(|need| p::Effect::AwaitOwner {
+                need,
+                place: "Acme".to_owned(),
+                reason: need.sentence(Some("Acme")),
+                waited_ms: 2_000,
+            }),
+    );
     v.extend(model_requests().into_iter().map(p::Effect::Infer));
     v.extend(all_commands().into_iter().map(p::Effect::Act));
     // Stale-screen guard: gestures and typing carry what they expect, beside the command.
@@ -827,6 +839,7 @@ fn policy_task_and_config_round_trip() {
         max_consecutive_failures: 1,
         max_parse_retries: 0,
         max_locked_wait_ms: 0,
+        max_owner_wait_ms: 3,
         max_plan_age_ms: 7,
     });
     // Every mode, trust level and category, in every list.
@@ -941,7 +954,7 @@ fn runner_text_events_reach_the_session_marked_as_runner_text() {
 #[test]
 fn every_effect_outcome_and_confirm_round_trips() {
     let effects = all_effects();
-    assert_covers(effects.iter().map(effect_variant), 8, "Effect");
+    assert_covers(effects.iter().map(effect_variant), 9, "Effect");
     let statuses: Vec<usize> = effects
         .iter()
         .filter_map(|e| match e {
@@ -1065,8 +1078,9 @@ fn every_phase_and_progress_round_trips() {
         p::Phase::WaitingForUser,
         p::Phase::Finished,
         p::Phase::WaitingForUnlock,
+        p::Phase::WaitingForOwner,
     ];
-    assert_covers(phases.iter().map(phase_variant), 9, "Phase");
+    assert_covers(phases.iter().map(phase_variant), 10, "Phase");
     for (phase, action) in phases.into_iter().zip(all_actions()) {
         rt::<_, f::Phase>(phase);
         rt_try::<_, f::SessionProgress>(p::Progress {
@@ -1083,6 +1097,8 @@ fn every_phase_and_progress_round_trips() {
             stale_plans: 1,
             screen_locked: phase == p::Phase::WaitingForUnlock,
             screen_hidden: phase == p::Phase::Acting,
+            owner_need: (phase == p::Phase::WaitingForOwner).then_some(p::OwnerNeed::Purchase),
+            owner_wait_ms: 11,
         });
     }
     rt_try::<_, f::SessionProgress>(p::Progress::default());

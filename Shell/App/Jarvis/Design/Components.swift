@@ -440,7 +440,7 @@ extension TaskRecord.Status {
         case .cancelled: .stop
         case .failed: .error
         case .blocked: .denied
-        case .interrupted: .lock
+        case .interrupted: .wait
         }
     }
 
@@ -463,7 +463,7 @@ extension TaskRecord.Status {
         case .failed: "Failed"
         case .cancelled: "Stopped"
         case .blocked: "Blocked"
-        case .interrupted: "Phone stayed locked"
+        case .interrupted: "Interrupted"
         }
     }
 }
