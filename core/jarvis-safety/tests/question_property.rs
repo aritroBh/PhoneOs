@@ -1025,6 +1025,7 @@ fn case(seed: u64) -> Case {
             fingerprint: Some(e.fingerprint),
             filled: None,
             frame: e.frame,
+            address_bar: false,
         });
     }
     let mut unlisted_open = 0;
@@ -1055,6 +1056,7 @@ fn case(seed: u64) -> Case {
             fingerprint: Some(fp),
             filled: None,
             frame: Default::default(),
+            address_bar: false,
         });
     }
     let mut category = *r.pick(CATEGORIES);

@@ -134,6 +134,29 @@ impl ScreenTree<'_> {
         n > container && n < end
     }
 
+    /// The raw nodes of the browser's address bar when `el` is a control of a page (inside a web
+    /// view): what the browser's own bar holds is on no form of a page.
+    fn bar_over_page(&self, el: &Element) -> Vec<u32> {
+        let bar = self.inputs.iter().filter(|r| r.address_bar);
+        let bar: Vec<u32> = bar.map(|r| r.node).collect();
+        let page = |s: u32| {
+            let mut views = self.nodes.iter().filter(|n| n.role == Role::WebView);
+            views.any(|v| self.node_inside(s, v.node))
+        };
+        if bar.is_empty() || !self.source(el).is_some_and(page) {
+            return Vec::new();
+        }
+        bar
+    }
+
+    /// The site that `el` names, when it is the browser's address bar and nobody edits it.
+    fn site_named_by(&self, el: &Element) -> Option<String> {
+        let node = self.source(el).filter(|_| !el.focused)?;
+        let mut bar = self.inputs.iter().filter(|r| r.address_bar);
+        bar.find(|r| r.node == node)?;
+        crate::flow::host_of(field_value(el)?)
+    }
+
     /// Whether raw nodes `a` and `b` are the same or one holds the other.
     pub(crate) fn related_nodes(&self, a: u32, b: u32) -> bool {
         a == b || self.node_inside(a, b) || self.node_inside(b, a)
@@ -4831,7 +4854,8 @@ enum FieldState {
     /// It holds something Jarvis did not type.
     Filled,
     Empty,
-    /// It holds exactly what Jarvis typed there.
+    /// It holds exactly what Jarvis typed there, or it is the browser's address bar and names
+    /// the site.
     Holds(Quote),
 }
 
@@ -4858,7 +4882,8 @@ const SHORT_FACT_CHARS: usize = 30;
 /// when it holds something; never the target) other than amount-like fields holding an amount
 /// (listed with the amounts), by name: `Name: "value"` only when the value is exactly what the
 /// session typed there (`typed`, compared on `raw`, the profile-masked screen before redaction;
-/// the value shown is the redacted one), else `Name (filled)` or `Name (empty)`. A field named
+/// the value shown is the redacted one) or the site that the browser's own address bar names,
+/// else `Name (filled)` or `Name (empty)`. A field named
 /// as a credential or a bank or card detail ([`credential_like_field`]) that holds a value, and
 /// a secure field that is filled in, is `Name (hidden)`. A field without a name is "A field".
 /// Review pass 41 (F4): names as `Sends:` shows them ([`display_name`]), values quoted.
@@ -4866,6 +4891,7 @@ fn field_facts(
     screen: &CompactScreen,
     raw: &CompactScreen,
     target: Option<&Element>,
+    tree: Option<&ScreenTree<'_>>,
     typed: &[TypedText],
     sent: &[u32],
 ) -> (Vec<FieldFact>, usize) {
@@ -4895,7 +4921,10 @@ fn field_facts(
                     let beyond = whole.saturating_sub(MAX_READ_VALUE_CHARS);
                     FieldState::Holds(Quote::new(v, beyond))
                 }
-                None => FieldState::Filled,
+                None => match tree.and_then(|t| t.site_named_by(e)) {
+                    Some(site) => FieldState::Holds(Quote::new(&site, 0)),
+                    None => FieldState::Filled,
+                },
             },
             None => FieldState::Empty,
         };
@@ -6842,7 +6871,8 @@ fn tap_sends(el: &Element, category: RiskCategory) -> bool {
 /// that holds any text input; without the raw tree, or when no ancestor below the root
 /// holds one, every listed text input on the screen (and no unlisted one). Secure fields
 /// are left out (they are never sent through Jarvis's question; a secure field is typed by
-/// the owner).
+/// the owner). The browser's address bar is on no form of a page
+/// ([`ScreenTree::bar_over_page`]).
 struct Form<'a, 't> {
     listed: Vec<&'a Element>,
     unlisted: Vec<&'t RawInput>,
@@ -6860,10 +6890,15 @@ fn form_of<'a, 't>(
     screen: &'a CompactScreen,
     tree: Option<&ScreenTree<'t>>,
 ) -> Form<'a, 't> {
+    let bar = tree.map_or_else(Vec::new, |t| t.bar_over_page(target));
+    let in_bar = |e: &Element| {
+        let node = tree.and_then(|t| t.source(e));
+        node.is_some_and(|n| bar.contains(&n))
+    };
     let inputs: Vec<&Element> = screen
         .elements
         .iter()
-        .filter(|e| e.role.is_text_input() && e.index != target.index)
+        .filter(|e| e.role.is_text_input() && e.index != target.index && !in_bar(e))
         .collect();
     if let Some(t) = tree {
         let own = t.source(target);
@@ -6871,7 +6906,7 @@ fn form_of<'a, 't>(
         let unlisted: Vec<&RawInput> = t
             .inputs
             .iter()
-            .filter(|r| Some(r.node) != own && !listed.contains(&r.node))
+            .filter(|r| Some(r.node) != own && !listed.contains(&r.node) && !bar.contains(&r.node))
             .collect();
         for a in t.ancestors(target) {
             let inside: Vec<&Element> = inputs.iter().copied().filter(|e| t.inside(e, a)).collect();
@@ -8537,7 +8572,7 @@ impl Question {
         // Eleventh review: posting counts as sending here too.
         let pays = SENDING_CATEGORIES.contains(&category);
         let (fields, fields_more) = if with_facts {
-            let (f, more) = field_facts(screen, raw, target, typed, &sent.listed);
+            let (f, more) = field_facts(screen, raw, target, tree, typed, &sent.listed);
             // The form's unread inputs are not "other" fields when the action sends the form.
             let unread = if sent.fields.is_empty() {
                 other_dropped + form_dropped

@@ -502,6 +502,7 @@ fn a_question_never_quotes_the_owners_data() {
         fingerprint: None,
         filled: None,
         frame: Default::default(),
+        address_bar: false,
     };
     let shown = |secure| {
         format!("{:?}", {

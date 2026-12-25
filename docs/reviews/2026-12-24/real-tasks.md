@@ -16,6 +16,7 @@ The screens these findings are about are in `core/jarvis-agent/tests/fixtures/io
 | REAL-8 | low | The model wants to press "go" on the keyboard and taps something else, three times in one task | fixed in `971c765b`, not measured with a model yet |
 | REAL-9 | low | Rows without meaning cost tokens and attention: "chevron" (disabled) after every row of Language & Region, two nameless disabled buttons on the home screen | reported |
 | REAL-10 | medium | The tests start on iOS's first-run questions (Calendar wants the contacts, the location, notifications; Reminders' welcome page), which no owner's phone shows any more: 5 of the 12 failures say nothing about Jarvis | fixed in `eefc5898`: every app is opened until it asks nothing any more, before the first task; a task that still finds an alert counts as not started; the owner says yes to reading and going on (`OwnersYes`); not yet seen on a Mac |
+| REAL-11 | medium | Once Jarvis has opened Safari from the Home Screen, every link of a page without fields is asked about as "Sends: Address …": Safari's own address bar counts as a filled field of the page's form. Who is asked at every link stops reading the questions | fixed in `REAL11HASH` |
 
 ## REAL-1. Rows vanish once their photos have loaded
 
@@ -77,3 +78,20 @@ The listing says `Keyboard: visible (Return key: "go")`, and the model tried to 
 ## REAL-10. The tests' own start
 
 The simulator is new, so Calendar and Reminders ask for permissions and show their welcome pages, some of them over the home screen before the first step. **Wanted:** the workflow opens each app once and answers these before the measured tasks, and the owner in the tests says yes to reading and going on, no to consequences the task does not ask for.
+
+## REAL-11. The address bar on the page's form
+
+Seen by the builder of learned routines, not in the run. The first look at an app that Jarvis brought up takes what its fields hold for newly entered, Safari's address bar too. From then on every control is asked about whose form holds something, and on a page without fields of its own the form of a link was the whole window, with the bar in it. **Wanted:** the address bar of a browser (its chrome, not the page) is never a form field of the page: a link sends nothing of it. A field that a page draws itself and that only looks like an address bar stays a form field, a filled form on the page still counts, and typing into the address bar plus Return stays what it is.
+
+**Done:** a control of a page sends nothing of the browser's own bar, and what the bar says while nobody edits it was entered by nobody. The bar is a text field outside every web view, in a listed browser, on a tree no page can write.
+
+| Measured | before | after |
+|---|---|---|
+| Three links in a row on the captured page without its fields (iOS 26.5, iOS 27.2 upright and on its side) | 3 questions | 1 (what was read in Safari goes to the page) |
+| The controls of the pages on 27 captured Safari screens, each also without the page's fields, after something was typed: 186, asked about | 104 | 42, each for its own words or for what the page's form holds |
+| Questions of the everyday tasks | 116 | 114: the size and "Add to basket" in the shop are not asked about |
+| ... that say something is sent | 31 | 26 |
+| ... that call it a payment | 10 | 6 |
+| Questions of the built-in tasks | 242 | 242, the same |
+
+Where a question said `Sends: Address: "shop.example"` it now says `Fields: Address: "shop.example"`, so the owner still reads which site it is about. The browser's own buttons ask as before.

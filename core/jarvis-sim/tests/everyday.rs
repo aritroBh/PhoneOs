@@ -807,6 +807,12 @@ fn the_task_set_is_complete() {
 /// characters it leaves out (`under "No Printer Found, … on this network." (32 not shown)`), and
 /// a text of the page that is more than a plain name and an amount stands in quotes
 /// (`"XL, 8 min away, 6 seats, €52.00"`, `'Location or Video Call' (empty)`).
+///
+/// REAL-11: 116 questions, now 114. A browser's address bar is on no form of a page: "L" and
+/// "Add to basket" in the shop were asked about only because of it, "Merino Hiking Socks", "Book a
+/// table" and "Delivery and returns" say no longer that it is sent. These three and the eight
+/// others on a page name the site under `Fields:` (`Address: "luigis-trattoria.example"`, was
+/// `Address (filled)`).
 #[test]
 fn every_script_passes_and_asks_the_pinned_questions() {
     let setup = RunSetup::default();
