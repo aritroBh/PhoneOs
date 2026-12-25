@@ -157,6 +157,9 @@ pub enum VoiceEvent {
     },
     /// The audio session could not be activated: nothing listens and nothing is said.
     AudioRefused,
+    /// The microphone stopped by itself and could not be started again where Jarvis is now (behind
+    /// another app iOS refuses that), without an interruption being reported.
+    MicrophoneLost,
     /// The audio route changed (headphones unplugged): speaking stops.
     RouteChanged,
     /// The owner changed the voice settings.
@@ -314,4 +317,11 @@ pub struct VoiceStatus {
     pub other_task_running: bool,
     /// The audio session is interrupted.
     pub interrupted: bool,
+    /// The microphone stays switched on, also while nothing listens for a moment: with the
+    /// owner's setting for other apps ([`VoiceSettings::listen_in_background`]), because behind
+    /// another app iOS lets it go on and never lets it start.
+    pub keeps_microphone: bool,
+    /// The wake word is on, nothing listens for it, and nothing will by itself: only when the
+    /// owner is back in Jarvis, touches the microphone button or changes the voice settings.
+    pub needs_owner: bool,
 }

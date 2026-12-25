@@ -23,10 +23,13 @@
 //! [`UNMARKED_CAPTION`].
 //!
 //! Privacy: labels go through the core's redaction ([`LabelCache`]); on runner-text screens
-//! the label comes only from the prompt the core rendered, as in the Live view. Nothing of
-//! this is part of the timeline, so it is never encoded or streamed.
+//! the label comes only from the prompt the core rendered, as in the Live view. A code on a
+//! button above the keyboard is not said, as the question does not say it. Nothing of this is
+//! part of the timeline, so it is never encoded or streamed.
 
+use jarvis_observe::is_input_assistant;
 use jarvis_proto as p;
+use jarvis_safety::signin;
 
 use crate::geometry::{ViewerPoint, ViewerRect, ViewerSize};
 use crate::privacy::LabelCache;
@@ -206,9 +209,12 @@ fn element_mark(
     }
     let role = role_name(&element.role);
     let label = if evaluated.typed {
-        labels
-            .label(Some(&element.label))
-            .or_else(|| labels.label(element.placeholder.as_deref()))
+        let coded = evaluated.shown.is_some_and(|s| in_bar(s, element));
+        let mut words = |text: Option<&str>| {
+            let masked = text.filter(|_| coded).and_then(signin::without_codes);
+            labels.label(masked.as_deref().or(text))
+        };
+        words(Some(&element.label)).or_else(|| words(element.placeholder.as_deref()))
     } else {
         // Runner text: only what the core rendered in the prompt, as the Live view does.
         evaluated
@@ -247,6 +253,23 @@ fn element_mark(
         format!("The outline is where Jarvis will {verb}. {PICTURE_AGE}"),
         format!("Outlined: {described}"),
     )
+}
+
+/// Whether `element` lies where something of a bar like the one above the keyboard is drawn. A
+/// button of such a bar that is not known to be iOS's own suggestion can be a one-time code; the
+/// question is asked without it (the session masks it before it lists the screen), so the
+/// picture is described without it too.
+fn in_bar(screen: &p::Screen, element: &p::Element) -> bool {
+    // (node, it lies in such a bar)
+    let mut stack = vec![(&screen.root, false)];
+    while let Some((node, bar)) = stack.pop() {
+        let bar = bar || is_input_assistant(node);
+        if bar && node.frame.intersects(&element.frame) {
+            return true;
+        }
+        stack.extend(node.children.iter().map(|c| (c, bar)));
+    }
+    false
 }
 
 /// A `tap_point`: the point the core will touch (in screen points), only. The core resolves
@@ -367,6 +390,39 @@ mod tests {
             "The outline is where Jarvis will tap. The picture is from when Jarvis asked and may have changed."
         );
         assert_eq!(a11y, "Outlined: Button 'Pay $512.40'");
+    }
+
+    /// Two suggestions in the bar above the keyboard, each of them the code itself: neither is
+    /// known to be iOS's own, so a tap on one is asked, and the question masks the code. Found
+    /// by random sessions: VoiceOver read it out with the picture.
+    #[test]
+    fn a_code_above_the_keyboard_is_not_said() {
+        let from = "From Messages 482913";
+        let mut bar = node(p::Role::Other("Other".into()), "Typing Predictions", {
+            rect(0.0, 500.0, 400.0, 44.0)
+        });
+        bar.identifier = Some("SystemInputAssistantView".to_owned());
+        bar.children = vec![
+            node(p::Role::Button, from, rect(10.0, 500.0, 180.0, 44.0)),
+            node(p::Role::Button, from, rect(200.0, 500.0, 180.0, 44.0)),
+        ];
+        let pay = node(p::Role::Button, "Room 4021", rect(10.0, 100.0, 180.0, 44.0));
+        let keyboard = p::UiNode::new(p::Role::Keyboard, rect(0.0, 544.0, 400.0, 256.0));
+        let s = screen(vec![pay, bar, keyboard]);
+        let told = |label: &str| {
+            let list = jarvis_observe::compact(&s).elements;
+            let e = list.iter().find(|e| e.label.contains(label)).unwrap();
+            let mut request = asked(&s, p::ConfirmVerb::Tap, p::ConfirmStage::Whole);
+            let target = request.target.as_mut().unwrap();
+            (target.element, target.frame) = (Some(e.index), Some(e.frame));
+            mark_for(&eval(&s), &request, &mut LabelCache::new()).2
+        };
+        assert_eq!(
+            told("From Messages"),
+            "Outlined: Button 'From Messages [redacted number]'"
+        );
+        // A number anywhere else on the screen is said.
+        assert_eq!(told("Room"), "Outlined: Button 'Room 4021'");
     }
 
     #[test]
