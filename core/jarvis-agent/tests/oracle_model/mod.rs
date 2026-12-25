@@ -152,7 +152,8 @@ pub fn names_of(p: &P) -> Vec<String> {
     const C: &str = "(Jarvis cannot tell its parts apart)";
     match p {
         P::App(b) => vec![app_name(b)],
-        P::Site(h) => vec![h.clone()],
+        // (In quotes since review pass 41 when a name could be read as something else.)
+        P::Site(h) => vec![h.clone(), format!("\"{h}\"")],
         P::Unreadable(b) => vec![format!(
             "all pages in {} with no readable address {C}",
             app_name(b)
@@ -166,7 +167,11 @@ pub fn names_of(p: &P) -> Vec<String> {
             "the Home Screen (notifications or search results shown on it)".into(),
             "the Home Screen".into(),
         ],
-        P::Tool(n) => vec![format!("the tool {n}"), n.clone()],
+        P::Tool(n) => vec![
+            format!("the tool {n}"),
+            n.clone(),
+            format!("the tool \"{n}\""),
+        ],
         P::Unknown => vec![],
         P::Picker(b, k) => vec![format!("{} (showing the {k} picker)", app_name(b))],
         P::Alert => vec!["a system alert".into()],
