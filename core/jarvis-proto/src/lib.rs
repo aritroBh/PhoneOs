@@ -37,7 +37,7 @@ pub use compact::{
     ScreenCues,
 };
 pub use geometry::{Point, Rect, Size};
-pub use model::{Mark, ModelOutput, ModelProfile, ModelRequest, RequestKind};
+pub use model::{ChatTurn, Mark, ModelOutput, ModelProfile, ModelRequest, RequestKind};
 pub use policy::{
     AppRule, Policy, PolicyMode, RiskCategory, TrustLevel, DEFAULT_MAX_LOCKED_WAIT_MS,
     DEFAULT_MAX_PLAN_AGE_MS, MAX_TREE_DEPTH, PASSWORDS_BUNDLE_ID, SETTINGS_BUNDLE_ID,

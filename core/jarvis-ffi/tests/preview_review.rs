@@ -98,7 +98,7 @@ struct Trace {
 fn drive(
     config: SessionConfig,
     mut observe: impl FnMut(usize) -> Event,
-    mut model: impl FnMut(&str, usize) -> String,
+    mut model: impl FnMut(&ModelRequest, usize) -> String,
     mut act: impl FnMut(&RunnerCommand, usize) -> RunnerResult,
 ) -> Trace {
     let session = JarvisSession::new(
@@ -156,12 +156,12 @@ fn drive(
             }
             Effect::Infer { request } => {
                 feed(CoreViewerUpdate::Prompt {
-                    text: request.user.clone(),
+                    text: conversation(request),
                 });
                 n_inf += 1;
                 Event::ModelOutput {
                     output: ModelOutput {
-                        text: model(&request.user, n_inf),
+                        text: model(request, n_inf),
                     },
                 }
             }
@@ -360,10 +360,10 @@ fn probe_tap_point_after_approval_is_inside_the_outline() {
     let trace = drive(
         step_by_step(),
         move |_| observed(s2.clone()),
-        |user, n| match n {
+        |request, n| match n {
             1 => {
-                let i = index_in_prompt(user, "Button", "Pay $512.40")
-                    .unwrap_or_else(|| panic!("{user}"));
+                let i = index_in_prompt(request, "Button", "Pay $512.40")
+                    .unwrap_or_else(|| panic!("{}", request.user));
                 format!(r#"{{"action":"tap","element":{i}}}"#)
             }
             _ => r#"{"action":"fail","reason":"x"}"#.to_owned(),

@@ -85,7 +85,7 @@ impl Vocabulary for FakeVocabulary {
     }
 }
 
-/// A model that answers with the user text it was given. It reads that text from its own
+/// A model that answers with the newest user text it was given. It reads that text from its own
 /// memory, so a memory that holds anything but the prompt gives another answer.
 #[derive(Debug)]
 pub(crate) struct Fake {
@@ -93,6 +93,7 @@ pub(crate) struct Fake {
     /// The template's tokens around the user text.
     middle: Vec<Token>,
     close: Vec<Token>,
+    next: Vec<Token>,
     /// Whether the memory can forget its tail.
     truncates: bool,
     /// The tokens in memory.
@@ -124,6 +125,7 @@ impl Fake {
         Self {
             middle: v.tokenize(frame.middle, true).unwrap(),
             close: v.tokenize(frame.close, true).unwrap(),
+            next: v.tokenize(frame.next, true).unwrap(),
             vocabulary: v,
             truncates,
             memory: Vec::new(),
@@ -141,9 +143,14 @@ impl Fake {
     /// The token the model finds likeliest after what is in memory.
     fn next(&self) -> Token {
         let find = |what: &[Token], from: usize| {
-            (from..=self.memory.len() - what.len()).find(|i| self.memory[*i..].starts_with(what))
+            (from..=self.memory.len().saturating_sub(what.len()))
+                .find(|i| self.memory[*i..].starts_with(what))
         };
-        let user = find(&self.middle, 0).unwrap() + self.middle.len();
+        // The newest user text: after the last exchange, or the first one.
+        let mut user = find(&self.middle, 0).unwrap() + self.middle.len();
+        while let Some(at) = find(&self.next, user) {
+            user = at + self.next.len();
+        }
         let end = find(&self.close, user).unwrap();
         let said = self.memory.len() - end - self.close.len();
         let end_of_turn = self.close.iter().find(|t| self.is_end(**t)).unwrap();

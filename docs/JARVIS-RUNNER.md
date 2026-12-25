@@ -217,16 +217,16 @@ Point 18 is a rule for the workflows: the Xcode that builds the packages must no
 
 Proven here:
 
-- Rust: 33 new tests, plus 19 review probes and 7 expiry tests (twenty-first review).
-- Shell, Swift Testing on Linux: 15 new tests over in-memory pipes with the real core channels, plus 11 for the twenty-first review (runner-side stale check, timeouts, leaked connections, idle timeout, expiry), plus 38 for the runner that starts by itself (leaving the front, order of the start, a kept key and a lost one, a running task left alone, a taken port, a port the system closed, an unknown installation, a permission iOS took away, the statuses, finding it again).
-- `cargo check` for `aarch64-apple-ios`.
-- The Swift smoke test of the bindings.
+- Rust, `core/jarvis-runner`: the handshake against known answers computed apart from this code, every length and kind of a refused frame, both keys, the launch key used twice or too late, expiry, a peer that does not know the key.
+- Swift on Linux, over in-memory pipes with the real core channels: the server and the client (time limits, strangers on the port, a phone that is busy, a connection lost at every step), and the runner that starts by itself (leaving the front, order of the start, a kept key and a lost one, a running task left alone, a taken port, a port the system closed, an unknown installation, a permission iOS took away, the statuses, finding it again).
+- `cargo check` for `aarch64-apple-ios`, and the Swift smoke test of the bindings.
+- On a Mac: both apps compile for an iPhone with Xcode 26 and 27, unsigned, and their packages pass `Shell/scripts/check-packages.py`: right ids, signatures a signing tool can replace, no test libraries inside, search paths into the disk image.
 - Simulator: `JarvisRunnerLoopbackTests` (both ends in one process).
 
 Not proven:
 
 - **Not run on a phone.** Nothing.
-- Written on 2026-12-24 and not run when this was written: `RunnerHandoverTests` and `Shell/scripts/runner-alone-sim.sh` (simulator). The newest `ios` and `ios27` runs say how they went.
+- Simulator, the two apps apart: `RunnerHandoverTests` and `Shell/scripts/runner-alone-sim.sh`. Their first run (iOS 27, 2026-12-24) failed: Jarvis called a runner it had no key for "Not running" instead of "Not started yet", and the runner ended at once because Xcode 27 no longer puts Apple's test libraries into it, which a simulator, unlike an iPhone, does not have either. Both are changed; the newest `ios` and `ios27` runs say whether that was all.
 
 Device spikes, numbered R1 to R5 so they do not collide with PLAN.md's S1 to S8. The phone test (`docs/PHONE-TEST.md`) measures R1 but for the restart, R2 (a) and (d), and R3 by itself:
 

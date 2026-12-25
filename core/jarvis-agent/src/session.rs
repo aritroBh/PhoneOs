@@ -124,7 +124,7 @@ use std::sync::Arc;
 
 use jarvis_memory::{Around, LogEntry, LogStep, MemoryStore, RecordedStep, Recorder, Replayer};
 use jarvis_observe::{
-    compact_view, diff, marks, screen_digest, screen_hash, InputText, ScreenDigest,
+    compact_view, diff, estimate_tokens, marks, screen_digest, screen_hash, InputText, ScreenDigest,
 };
 use std::collections::VecDeque;
 
@@ -158,8 +158,9 @@ use crate::commands::{
     home_launch, is_widget, launcher_launch, launches, plan, resolve_app, should_change,
     spotlight_launch, type_commands, AppTarget, HomeLaunch, PlanError, MAX_CLEAR_DELETES,
 };
+use crate::conversation::Conversation;
 use crate::evidence::{weight, Doubt, Evidence, Silence, Tried, Weight};
-use crate::history::{clean, describe, History, MAX_SHOWN};
+use crate::history::{clean, describe, Entry, History, MAX_SHOWN};
 use crate::owner::OwnerWords;
 use crate::parser::{open_text, parse_model_output, ParseError, DEFAULT_LONG_PRESS_MS};
 use crate::profile::{
@@ -167,7 +168,7 @@ use crate::profile::{
 };
 use crate::prompt::{self, PromptParts};
 use crate::rounds::{asked_times, step_key, Rounds, Step, Tries};
-use crate::schema::{action_gbnf_for, action_json_schema_for, Offer, MIN_LONG_PRESS_MS};
+use crate::schema::{action_gbnf_for, action_json_schema_for, Numbers, Offer, MIN_LONG_PRESS_MS};
 use crate::state::{
     ApprovalLook, Came, Chosen, ClearCheck, Exec, FlowAsk, FlowGrant, FocusCheck, InField, Keep,
     Late, ObservePurpose, Owed, Pending, PlanBasis, Resume, Settle, Source, Stage, State,
@@ -327,6 +328,34 @@ pub(crate) struct Current {
 }
 
 impl Current {
+    /// For an element (by its index), the raw node of the largest group of the tree that holds
+    /// it and at most `most` listed elements (a cell, a card); the element's own node when even
+    /// its closest group holds more.
+    fn groups(&self, most: usize) -> impl Fn(u32) -> u32 + '_ {
+        let of = |list: &[u32], node: u32| {
+            usize::try_from(node)
+                .ok()
+                .and_then(|n| list.get(n).copied())
+        };
+        let mut listed = self.sources.clone();
+        listed.sort_unstable();
+        move |index| {
+            let Some(mut group) = index.checked_sub(1).and_then(|i| of(&self.sources, i)) else {
+                return u32::MAX;
+            };
+            while let Some(parent) = of(&self.parents, group).filter(|p| *p < group) {
+                let end = of(&self.ends, parent).unwrap_or(parent);
+                let before = listed.partition_point(|s| *s < parent);
+                let held = listed.partition_point(|s| *s < end).saturating_sub(before);
+                if held > most {
+                    break;
+                }
+                group = parent;
+            }
+            group
+        }
+    }
+
     /// Whether `self` and `other` are the same observation (by its records, not its text).
     pub(crate) fn same_observation(&self, other: &Current) -> bool {
         self.at_ms == other.at_ms && self.hash == other.hash && self.digest == other.digest
@@ -485,6 +514,9 @@ pub struct Session {
     started: bool,
     started_ms: u64,
     history: History,
+    /// The conversation later prompts go on with ([`Self::conversing`]); `None`: every prompt
+    /// is a whole one.
+    conversation: Option<Conversation>,
     notes: Vec<String>,
     correction: Option<String>,
     current: Current,
@@ -523,6 +555,8 @@ pub struct Session {
     task_uses: BTreeSet<FirstUse>,
     declined_uses: BTreeSet<FirstUse>,
     last_action: Option<Action>,
+    /// The number the model named the row of `last_action` by, when it chose that action.
+    named: Option<u32>,
     log_steps: Vec<LogStep>,
     /// The owner's guidance block when the session runs a skill (built once).
     guidance: Option<String>,
@@ -800,6 +834,7 @@ impl Session {
             started: false,
             started_ms: 0,
             history: History::default(),
+            conversation: None,
             notes: Vec::new(),
             correction: None,
             current: Current::default(),
@@ -826,6 +861,7 @@ impl Session {
             task_uses: BTreeSet::new(),
             declined_uses: BTreeSet::new(),
             last_action: None,
+            named: None,
             log_steps: Vec::new(),
             guidance,
             answers: Vec::new(),
@@ -1163,7 +1199,7 @@ impl Session {
         Progress {
             step: self.budget.steps(),
             phase: self.state.phase(),
-            last_action: self.last_action.clone(),
+            last_action: self.action_shown(),
             app: self
                 .current
                 .seen
@@ -1281,13 +1317,28 @@ impl Session {
 
     fn on_model(&mut self, now: u64, kind: RequestKind, event: Event, state: &str) -> Out {
         match event {
-            Event::ModelOutput(out) => match self.read_reply(&out.text) {
-                Ok(action) => {
+            Event::ModelOutput(out) => match parse_model_output(&out.text) {
+                Ok(parsed) => {
                     self.model_failures = 0;
                     self.parse_retries = 0;
                     self.truncation_retried = false;
                     self.correction = None;
                     self.notes.clear();
+                    // The model names rows by the numbers it was shown.
+                    self.named = parsed.action.element();
+                    let action = match &mut self.conversation {
+                        Some(talk) => {
+                            talk.replied(&out.text);
+                            match talk.resolve(parsed.action.clone()) {
+                                Ok(action) => action,
+                                Err(number) => {
+                                    return self.no_such_row(now, &parsed.action, number)
+                                }
+                            }
+                        }
+                        None => parsed.action,
+                    };
+                    let action = self.in_owners_words(action);
                     self.act_on_reply(now, action, Source::Model)
                 }
                 Err(e) => self.unusable_reply(now, kind, &out.text, &e),
@@ -1303,6 +1354,16 @@ impl Session {
                     .filter(|_| self.model_failures <= MAX_MODEL_RETRIES)
                     .filter(|_| self.budget.check(now) == BudgetVerdict::Ok);
                 match retry {
+                    // The last try of one that goes on from a conversation is a whole prompt:
+                    // the conversation may be too long for the model (the core only
+                    // estimates its tokens).
+                    Some(request)
+                        if !request.turns.is_empty()
+                            && self.model_failures == MAX_MODEL_RETRIES =>
+                    {
+                        self.start_afresh();
+                        self.infer(now, kind)
+                    }
                     Some(request) => {
                         self.model_calls = self.model_calls.saturating_add(1);
                         self.state = State::AwaitingModel { kind };
@@ -1318,11 +1379,38 @@ impl Session {
         }
     }
 
-    /// The action a reply asks for. A text that copies the owner's words holds their own
-    /// characters from here on (`crate::owner`): the gate, the question, the typing and its
-    /// check see the real text.
-    fn read_reply(&self, reply: &str) -> Result<Action, ParseError> {
-        let mut action = parse_model_output(reply)?.action;
+    /// The next prompt is a whole one: what was said before is not gone on with.
+    fn start_afresh(&mut self) {
+        if let Some(talk) = &mut self.conversation {
+            talk.start_afresh();
+        }
+    }
+
+    /// The model named a row that is not on the screen in front (it never was, or it is gone):
+    /// a failed step, nothing sent.
+    fn no_such_row(&mut self, now: u64, action: &Action, number: u32) -> Out {
+        self.action_allowed.clear();
+        self.budget.record_step(now);
+        self.last_action = Some(action.clone());
+        // Named by its number alone: the row it is on this screen is not the one meant.
+        let nowhere = CompactScreen {
+            elements: Vec::new(),
+            ..(*self.current.safe).clone()
+        };
+        let described = describe(action, &nowhere);
+        self.rejected(
+            now,
+            action,
+            described,
+            Source::Model,
+            &prompt::no_such_row(number),
+        )
+    }
+
+    /// `action` as the reply asks for it, its rows on the screen in front. A text that copies
+    /// the owner's words holds their own characters from here on (`crate::owner`): the gate, the
+    /// question, the typing and its check see the real text.
+    fn in_owners_words(&self, mut action: Action) -> Action {
         let words = || OwnerWords::new(self.texts_of_owner());
         match &mut action {
             Action::Type { element, text, .. } => {
@@ -1346,7 +1434,7 @@ impl Session {
             }
             _ => {}
         }
-        Ok(action)
+        action
     }
 
     /// Every text of the owner that the prompt shows, whole: the request, the skill's
@@ -1365,7 +1453,8 @@ impl Session {
     }
 
     /// A reply that is no action: the model is asked again, with what was wrong, a bounded
-    /// number of times.
+    /// number of times. The next prompt is a whole one: a reply that could not be used is no
+    /// example to go on from.
     ///
     /// The first cut-off of a decision has a retry of its own, with more room for the reply
     /// ([`prompt::reply_tokens`]): a long text is not a mistake in the format.
@@ -1381,14 +1470,21 @@ impl Session {
         }
         self.model_failures = 0;
         self.total_parse_retries = self.total_parse_retries.saturating_add(1);
-        let last = self
-            .last_request
-            .as_ref()
-            .map_or(0, |r| prompt::last_element(&r.user));
+        // The numbers the elements have in the prompt this goes into.
+        let rows = match &mut self.conversation {
+            Some(talk) => {
+                talk.start_afresh();
+                talk.next_numbers()
+            }
+            None => {
+                let user = self.last_request.as_ref().map(|r| r.user.as_str());
+                Numbers::up_to(user.map_or(0, prompt::last_element)).ends()
+            }
+        };
         self.correction = Some(if cut_off {
-            prompt::truncated_note(open_text(reply), last)
+            prompt::truncated_note(open_text(reply), rows)
         } else {
-            prompt::correction(e, last)
+            prompt::correction(e, rows)
         });
         self.infer(now, kind)
     }
@@ -1520,12 +1616,12 @@ impl Session {
             (!text.is_empty()).then(|| prompt::tool_data(&clean(&name, 60), &text))
         };
         if result.ok {
-            let mut line = match said(&result.output) {
+            let line = match said(&result.output) {
                 Some(data) => format!("{}; {data}", prompt::RESULT_OK),
                 None => prompt::RESULT_OK.to_owned(),
             };
-            line.push_str(&self.went_round(pending));
-            self.record_success(pending, &line);
+            let went = self.went_round(pending);
+            self.record_success(pending, &line, None, went);
         } else {
             let error = result
                 .error
@@ -3445,6 +3541,7 @@ impl Session {
             | Action::Scroll { .. }
             | Action::Swipe { .. } => action_target(gate, screen).map(|e| ConfirmTarget {
                 element: Some(e.index),
+                row: self.named,
                 node: self.target_source(gate),
                 frame: Some(e.frame),
                 point: if stage == Stage::Return {
@@ -3560,14 +3657,14 @@ impl Session {
             self.truncation_retried,
             self.texts_of_owner(),
         );
+        let before = (longest > prompt::ACTION_MAX_TOKENS).then(|| self.conversation.clone());
         let mut request = self.build_request(screenshot.clone(), longest);
-        let window = self.config.model.context_tokens;
-        let problem = |r: &ModelRequest| prompt::does_not_fit(r, &self.current.safe, window);
-        if longest > prompt::ACTION_MAX_TOKENS && problem(&request).is_some() {
+        if let Some(before) = before.filter(|_| self.does_not_fit(&request).is_some()) {
             // No room for the longer reply: the usual one then.
+            self.conversation = before;
             request = self.build_request(screenshot, prompt::ACTION_MAX_TOKENS);
         }
-        if let Some(why) = problem(&request) {
+        if let Some(why) = self.does_not_fit(&request) {
             return self.finish(now, OutcomeStatus::Failed, &why);
         }
         self.read
@@ -3577,6 +3674,17 @@ impl Session {
         self.last_request = Some(request.clone());
         self.state = State::AwaitingModel { kind: request.kind };
         Out::infer(request)
+    }
+
+    /// Why the request just built cannot be sent ([`prompt::does_not_fit`]).
+    fn does_not_fit(&self, request: &ModelRequest) -> Option<String> {
+        let shows_a_row = match &self.conversation {
+            Some(talk) => talk.numbers().next().is_some(),
+            None => prompt::last_element(&request.user) > 0,
+        };
+        let blind =
+            request.image.is_none() && !self.current.safe.elements.is_empty() && !shows_a_row;
+        prompt::does_not_fit(request, blind, self.config.model.context_tokens)
     }
 
     /// The tools this step's prompt lists.
@@ -3589,8 +3697,52 @@ impl Session {
         )
     }
 
+    /// Talks to the model in one conversation: a later prompt goes on from the one before and
+    /// says only what is new on the screen (`crate::conversation`), which is what a step then
+    /// costs. The app's sessions always do. Without it every prompt is a whole one, as before;
+    /// the evaluation keeps that to compare with.
+    pub fn conversing(mut self) -> Session {
+        self.conversation = Some(Conversation::default());
+        self
+    }
+
+    /// The last action as a reader of the prompts knows it. In a conversation its row has the
+    /// number the model named it by; a saved step names no row of a prompt, and gets the
+    /// number 0, which no row has.
+    fn action_shown(&self) -> Option<Action> {
+        let mut action = self.last_action.clone();
+        if self.conversation.is_some() {
+            if let Some(row) = action.as_mut().and_then(Action::element_mut) {
+                *row = self.named.unwrap_or(0);
+            }
+        }
+        action
+    }
+
+    /// The number the model knows row `index` of the current screen by: the index itself when
+    /// every prompt is a whole one, `None` for a row the model was not shown.
+    #[doc(hidden)]
+    pub fn number_shown(&self, index: u32) -> Option<u32> {
+        match &self.conversation {
+            Some(c) => c.number_of(index),
+            None => self.current.screen.get(index).map(|e| e.index),
+        }
+    }
+
     /// The request for the current screen, with room for a reply of `max_tokens`.
-    fn build_request(&self, screenshot: Option<ImageRef>, max_tokens: u32) -> ModelRequest {
+    fn build_request(&mut self, screenshot: Option<ImageRef>, max_tokens: u32) -> ModelRequest {
+        let mut conversation = self.conversation.take();
+        let request = self.request_in(screenshot, max_tokens, conversation.as_mut());
+        self.conversation = conversation;
+        request
+    }
+
+    fn request_in(
+        &self,
+        screenshot: Option<ImageRef>,
+        max_tokens: u32,
+        conversation: Option<&mut Conversation>,
+    ) -> ModelRequest {
         let cur = &self.current;
         let offered = self.offered_tools();
         let tools: Vec<String> = offered
@@ -3621,30 +3773,60 @@ impl Session {
             vision,
             guidance: self.guidance.as_deref(),
         };
-        let (system, user) = prompt::build(&parts, &self.config.model, max_tokens);
-        let marks = if vision {
+        let mut marks = if vision {
             marks(&cur.screen)
         } else {
             Vec::new()
         };
-        // What this prompt shows: the elements in its list or marked in its picture, and a
-        // tool when there was room for one.
-        let marked = marks.iter().map(|m| m.index).max().unwrap_or(0);
+        // What this prompt shows: the elements in front of the model, by the numbers it knows
+        // them by, and a tool when there was room for one.
+        let (system, turns, user, elements) = match conversation {
+            None => {
+                let (system, user) = prompt::build(&parts, &self.config.model, max_tokens);
+                let marked = marks.iter().map(|m| m.index).max().unwrap_or(0);
+                let elements = Numbers::up_to(prompt::last_element(&user).max(marked));
+                (system, Vec::new(), user, elements)
+            }
+            Some(talk) => {
+                let system = prompt::system_prompt(self.config.model.supports_vision);
+                let available = self
+                    .config
+                    .model
+                    .context_tokens
+                    .saturating_sub(max_tokens)
+                    .saturating_sub(prompt::beyond_estimate(&parts))
+                    .saturating_sub(estimate_tokens(&system));
+                let group_of = cur.groups(crate::conversation::GROUP);
+                let (turns, user) = talk.next(&parts, self.history.all(), group_of, available);
+                // The labels on the picture are the numbers of the rows beside it.
+                marks.retain_mut(|m| {
+                    let number = talk.number_of(m.index);
+                    m.index = number.unwrap_or(m.index);
+                    number.is_some()
+                });
+                (system, turns, user, Numbers::of(talk.numbers()))
+            }
+        };
         let offer = Offer {
-            elements: prompt::last_element(&user).max(marked),
-            tools: prompt::lists_tools(&user),
+            elements,
+            tools: turns
+                .iter()
+                .map(|t| &t.user)
+                .chain([&user])
+                .any(|u| prompt::lists_tools(u)),
             vision: self.config.model.supports_vision && !self.own_hidden,
             picture: vision,
         };
         let grammar = self.config.model.supports_grammar;
         ModelRequest {
             system,
+            turns,
             user,
             marks,
             image: screenshot,
             max_tokens,
-            grammar: grammar.then(|| action_gbnf_for(offer)),
-            json_schema: grammar.then(|| action_json_schema_for(offer)),
+            grammar: grammar.then(|| action_gbnf_for(&offer)),
+            json_schema: grammar.then(|| action_json_schema_for(&offer)),
             kind: if vision {
                 RequestKind::Vision
             } else {
@@ -3656,6 +3838,9 @@ impl Session {
     /// Takes one decided action (model or flow) through budget, stuck detection, safety and
     /// into execution. Every action counts one step first.
     fn propose(&mut self, now: u64, action: Action, source: Source) -> Out {
+        if source == Source::Replay {
+            self.named = None;
+        }
         // Twenty-second review (R22-A): a wait the model (or a learned flow, whose recorded
         // waits were the model's) asks for is carried at its level from here on — the
         // history, notes, log, recorded flow and runner command all show the duration sent.
@@ -4055,6 +4240,18 @@ impl Session {
     /// failure, decide again on the same screen.
     fn reject(&mut self, now: u64, action: &Action, source: Source, result: &str) -> Out {
         let described = describe(action, &self.current.safe);
+        self.rejected(now, action, described, source, result)
+    }
+
+    /// [`Self::reject`] with the action already put into words.
+    fn rejected(
+        &mut self,
+        now: u64,
+        action: &Action,
+        described: String,
+        source: Source,
+        result: &str,
+    ) -> Out {
         let result = result.to_owned();
         self.evidence
             .failed(format!("{described} -> {}", clean(&result, 120)));
@@ -6053,23 +6250,20 @@ impl Session {
             return self.decide(now);
         }
         let is = &self.current.safe;
-        let mut result = format!(
-            "{}; {}",
-            prompt::RESULT_OK,
-            describe_change(&pending.action, &pending.before_safe, is)
-        );
+        let change = describe_change(&pending.action, &pending.before_safe, is);
+        let mut remark = String::new();
         let here = place(is);
         if here != place(&pending.before_safe) && !is_launcher(&is.app_bundle_id) {
             if let Some(last) = self.read.get(&here) {
-                result.push_str(&describe_return(last, is));
+                remark.push_str(&describe_return(last, is));
             }
         }
         if let Some(note) = pending.note {
-            result.push_str("; ");
-            result.push_str(note);
+            remark.push_str("; ");
+            remark.push_str(note);
         }
-        result.push_str(&self.went_round(&pending));
-        self.record_success(&pending, &result);
+        remark.push_str(&self.went_round(&pending));
+        self.record_success(&pending, prompt::RESULT_OK, Some(change), remark);
         self.decide(now)
     }
 
@@ -6271,17 +6465,25 @@ impl Session {
         Some(words)
     }
 
-    fn record_success(&mut self, pending: &Pending, result: &str) {
+    fn record_success(
+        &mut self,
+        pending: &Pending,
+        result: &str,
+        change: Option<String>,
+        remark: String,
+    ) {
         self.replans = 0;
         // A step that had nothing to change shows nothing: it neither takes back a decline
         // or a failure nor ends a row of failures (`crate::evidence`).
         let weight = self.shows(pending, pending.expect_change);
         self.evidence.worked(weight);
-        self.history.push(
-            pending.described.clone(),
-            result,
-            pending.source == Source::Replay,
-        );
+        self.history.add(Entry {
+            action: pending.described.clone(),
+            result: result.to_owned(),
+            change,
+            remark,
+            replayed: pending.source == Source::Replay,
+        });
         if weight != Weight::Nothing {
             self.budget.record_success();
         }

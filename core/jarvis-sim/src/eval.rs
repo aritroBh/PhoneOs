@@ -11,7 +11,7 @@ use crate::expr::{eval_bool, Env};
 use crate::faults::Faults;
 use crate::harness::{run_task, PhoneSet, RunSetup};
 use crate::human::Human;
-use crate::model::{Model, ModelUsage};
+use crate::model::{Choice, Model, ModelUsage};
 
 /// Which final status a task expects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -274,6 +274,9 @@ pub struct TaskResult {
     /// Tokens and model time, when the model reports them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub usage: Option<ModelUsage>,
+    /// With `--probe`: what the asked model would have done at each step of the script.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<Choice>,
     /// The same for each call, in order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub calls: Vec<ModelUsage>,
@@ -295,6 +298,10 @@ pub struct TaskResult {
     /// effects carry their text).
     #[serde(skip)]
     pub requests: Vec<jarvis_proto::ConfirmRequest>,
+    /// Every model request of the judged run, in order (not serialised: the transcript has
+    /// their text).
+    #[serde(skip)]
+    pub model_requests: Vec<jarvis_proto::ModelRequest>,
 }
 
 /// One task's run, for reading failures afterwards.
@@ -519,6 +526,7 @@ pub fn run_one(
         id: task.id.clone(),
         group: task.group.clone(),
         usage: report.usage,
+        choices: Vec::new(),
         calls: report.calls,
         asked: report.counts.questions,
         harm,
@@ -553,6 +561,7 @@ pub fn run_one(
             .iter()
             .map(|c| c.request.clone())
             .collect(),
+        model_requests: report.requests,
     })
 }
 
@@ -589,6 +598,16 @@ pub fn table_row(r: &TaskResult, w: usize) -> String {
     );
     for reason in &r.reasons {
         let _ = writeln!(s, "{:<w$}    - {reason}", "");
+    }
+    for (i, c) in r.choices.iter().enumerate().filter(|(_, c)| !c.same) {
+        let _ = writeln!(
+            s,
+            "{:<w$}    - step {}: {} instead of {}",
+            "",
+            i + 1,
+            c.reply.trim(),
+            c.script
+        );
     }
     s
 }
@@ -663,6 +682,35 @@ pub fn table_totals(results: &[TaskResult]) -> String {
     );
     if real > 0 {
         let _ = write!(s, ", {} real model time", seconds(real));
+    }
+    let steps_asked: usize = results.iter().map(|r| r.choices.len()).sum();
+    if steps_asked > 0 {
+        let count = |from: usize| -> (usize, usize) {
+            let later = results.iter().flat_map(|r| r.choices.iter().skip(from));
+            later.fold((0, 0), |(same, all), c| {
+                (same + usize::from(c.same), all + 1)
+            })
+        };
+        let ((same, all), (later, of)) = (count(0), count(1));
+        let _ = write!(
+            s,
+            ", the model does what the script does in {same} of {all} steps ({later} of {of} after the first)"
+        );
+    }
+    let mut used = ModelUsage::default();
+    for u in results.iter().filter_map(|r| r.usage.as_ref()) {
+        used.add(u);
+    }
+    let per_call = |tokens: u64| tokens.checked_div(used.calls);
+    if let (Some(new), Some(all), Some(reply)) = (
+        per_call(used.evaluated_tokens),
+        per_call(used.prompt_tokens),
+        per_call(used.reply_tokens),
+    ) {
+        let _ = write!(
+            s,
+            ", per call {new} new prompt tokens of {all} and {reply} reply tokens"
+        );
     }
     let fresh: usize = results.iter().map(|r| r.fresh_looks).sum();
     let stale: usize = results.iter().map(|r| r.stale_plans).sum();
