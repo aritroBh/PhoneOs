@@ -11,6 +11,8 @@ What lies in JarvisKit has a test that failed before its fix. App code compiles 
 | SHL-3 | medium | The address of a model server in use is typed into the settings key by key: iOS asks for Face ID after the first key, and every half address counts | fixed |
 | SHL-4 | low | On a page of the setup nobody reads why a change was refused: the words lie under the sheet | fixed |
 | SHL-5 | low | The form of a Shortcut closes before iOS has answered; after a no everything typed in it is gone | fixed |
+| SHL-6 | medium | After a suspension in the middle of a run Away mode ends when the runner opens Jarvis: the display lights up at night | fixed |
+| SHL-7 | low | The very first task asks to be told something, and Jarvis stays behind Settings with the answer | fixed |
 
 ## SHL-1. A run begins without a word on a phone that is unlocked in that moment
 
@@ -85,3 +87,31 @@ What lies in JarvisKit has a test that failed before its fix. App code compiles 
 **Fix.** The form closes when the Shortcut stands in the settings as it was typed (`ConnectionSettings.lists`). After a no it is still there, with the reason.
 
 **Test.** `OwnerCheckTests.shortcut`, `SourceRulesTests.refusalsAreSeen`; UI test `ConnectionsUITests.testAShortcutThatIsRefusedStaysInItsForm`.
+
+## SHL-6. The runner brings Jarvis back at night, and Away mode takes it for the owner
+
+`Shell/Sources/JarvisKit/App/AwayMode.swift`, medium
+
+**Scenario.** 1. Away mode at night, the phone dark on the charger. A workflow works in another app. 2. A call that nobody takes ends the silence that keeps Jarvis running, and iOS suspends Jarvis. 3. The call is over, and the runner opens Jarvis again (`RunnerHost.bringBackSuspendedJarvis`, GAP-23).
+
+**What happens.** Away mode ends: the display goes to the owner's brightness, the phone locks itself after its time, and the workflow waits for an unlock that nobody makes.
+
+**Trace.** `appReturnedToForeground` knew a suspension by the time since `stillRuns`, which every beat of `KeepAlive` calls. A process that iOS lets go on because it is being opened runs its overdue timer at once; that Jarvis is in front comes some tenths of a second later. So the beat came first, and the suspension was forgotten. (The test of GAP-23 left the beat out.)
+
+**Fix.** `stillRuns` itself sees the gap, and whoever comes to the front in the ten seconds after it may be the runner.
+
+**Test.** `ComeBackTests.wokenByBeingOpened`, in the order of a phone. Before the fix: "the room was lit up in the middle of the night". Only a phone can show the order itself.
+
+## SHL-7. The first task's answer stays behind Settings
+
+`Shell/Sources/JarvisKit/Background/AfterRun.swift`, `wish`, low
+
+**Scenario.** The last page of the first run, "Start the task": "Open Settings, go to General, then About, and tell me the iOS version."
+
+**What happens.** Jarvis finds it, and nothing more happens on the screen: Settings stays in front. A notification may not be allowed yet. After "When does my flight leave?" Jarvis comes back with the answer, after its own first task it does not.
+
+**Trace.** `wish` went by the first word that says what is wanted, and "open" asks for an app.
+
+**Fix.** "Tell me" and "let me know" ask for an answer wherever they stand. The line on the page says what happens now, and what to do when Jarvis does not come.
+
+**Test.** `AfterRunRuleTests.words`, with the first task itself.

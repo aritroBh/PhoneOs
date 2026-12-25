@@ -64,7 +64,8 @@ public final class AwayModeController {
     private var inForeground = true
     /// Another app has been in front since the run began.
     private var wasBehind = false
-    /// Jarvis said that it opens itself; counts for `arrival`.
+    /// Jarvis said that it opens itself, or has just gone on after a suspension: perhaps because
+    /// the runner opened it. Counts for `arrival`.
     private var openedItselfAtMs: UInt64?
     /// When Jarvis was last known to run.
     private var ranAtMs: UInt64 = 0
@@ -135,10 +136,10 @@ public final class AwayModeController {
         inForeground = true
         if phase == .working, wasBehind {
             wasBehind = false
+            stillRuns()
             let byItself = openedItselfAtMs.map { clock.nowMs() &- $0 < Self.arrival.wholeMilliseconds } ?? false
             openedItselfAtMs = nil
-            let wasSuspended = clock.nowMs() &- ranAtMs > SuspensionWatch.threshold.wholeMilliseconds
-            if !byItself, !wasSuspended { return exit() }
+            if !byItself { return exit() }
         }
         if phase == .on && !dimmed { dim() }
     }
@@ -151,8 +152,7 @@ public final class AwayModeController {
         case .explaining:
             phase = .off
         case .on:
-            (wasBehind, openedItselfAtMs) = (false, nil)
-            stillRuns()
+            (wasBehind, openedItselfAtMs, ranAtMs) = (false, nil, clock.nowMs())
             // It would switch the display off, and touches with it, under whatever is worked in.
             if dimmed { display.isProximityMonitoringEnabled = false }
             phase = .working
@@ -161,8 +161,13 @@ public final class AwayModeController {
         }
     }
 
-    /// Called about once a second in the middle of a run.
-    public func stillRuns() { ranAtMs = clock.nowMs() }
+    /// Called about once a second in the middle of a run. A suspended Jarvis that is opened runs a
+    /// moment before iOS says that it is in front.
+    public func stillRuns() {
+        let now = clock.nowMs()
+        if now &- ranAtMs > SuspensionWatch.threshold.wholeMilliseconds { openedItselfAtMs = now }
+        ranAtMs = now
+    }
 
     /// Another app is in front now, or the phone is locked.
     public func appWentBehind() { wasBehind = true }

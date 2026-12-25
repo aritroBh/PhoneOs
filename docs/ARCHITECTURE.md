@@ -1024,13 +1024,13 @@ A learned routine would answer "Done (saved routine).", so a session whose answe
 
 | The run | In front afterwards |
 |---|---|
-| asks for an answer ("When does my flight leave?", "Check the weather") | Jarvis |
+| asks for an answer ("When does my flight leave?", "Check the weather", "Open Settings and tell me the iOS version") | Jarvis |
 | asks for an app ("Play my playlist", "Open Maps"), also when spoken | that app |
 | anything else ("Turn off Wi-Fi") | Jarvis when it was spoken, else the other app |
 | any, in Away mode | Jarvis |
 | a paired device's (it gets the result itself), a workflow, one that failed or was stopped | the other app |
 
-What a request asks for is read from its first word that says so, and from a question mark; a language whose words nobody listed counts as "anything else". Jarvis is opened as it is, never started anew (`opensAppsAsTheyAre`), on an unlocked phone, and only from the app the run ended in: in another one the owner has gone on by themselves. All of it happens before the end is announced, for at most 3 s, so voice, the notification and the Live Activity find Jarvis in front.
+What a request asks for is read from its first word that says so, from "tell me" wherever it stands, and from a question mark; a language whose words nobody listed counts as "anything else". Jarvis is opened as it is, never started anew (`opensAppsAsTheyAre`), on an unlocked phone, and only from the app the run ended in: in another one the owner has gone on by themselves. All of it happens before the end is announced, for at most 3 s, so voice, the notification and the Live Activity find Jarvis in front.
 
 **Away mode goes on through a run** (`AwayModeController`, phase `working`). The brightness stays 0 under the other apps, the display is not switched off by the proximity sensor there (it would ignore the runner's touches), and when the run has ended the black screen lies over its result. When Jarvis could not come back, the owner's brightness does. An owner who opens Jarvis in the middle of a run ends Away mode; Jarvis tells the controller before it opens itself, and after a suspension, when it may have been the runner, it stays dark. Whoever left Away mode finds a line on Ask about Auto-Lock. Whether iOS keeps the brightness at 0 when another app comes to the front is for the phone to show (`docs/spikes/S7-away-mode.md`).
 
