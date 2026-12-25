@@ -20,7 +20,7 @@ What the app still lacked to be useful on a phone, each part built on its own ma
 - [~] Killed at any moment, failing runner, failing model, odd clocks and disks
 - [~] 40 everyday tasks on realistic screens, with real models
 - [x] Pass 41's findings (below)
-- [~] Pass 42: three attackers since 25 December 04:41 (the question's words, how controls are classified and hit, what happens without a question), and the independent flow checker with the new actions
+- [~] Pass 42: 37 findings on `bf535a1`, 9 of them high (the question's words 16, how controls are recognised and hit 15, what happens without a question 6); being fixed by their finders. The independent flow checker with the new actions found four more, one high, fixed (`60b3b42`). Then pass 43 by someone new
 - [~] First-run setup: what is missing, and a fix for each line
 - [~] A real model finishing 12 or more tasks in real iOS apps on the simulator: 2 of 15 in the first run (it counted 3, one was right for the wrong reason); its eleven findings are being fixed
 - [~] The same UI tests and tree probes on iOS 27, the version the owner's phone runs

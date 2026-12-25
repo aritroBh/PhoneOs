@@ -140,28 +140,29 @@ use jarvis_observe::{
 use std::collections::VecDeque;
 
 use jarvis_proto::{
-    render_rows, Action, Answerer, AppInfo, BarNode, CompactScreen, ConfirmRequest, ConfirmStage,
-    ConfirmTarget, Effect, Element, Event, ImageRef, Key, ModelRequest, Observation, Outcome,
-    OutcomeStatus, Point, Progress, QuestionRow, QuestionRowKind, RawInput, RawNode, RequestKind,
-    RiskCategory, Role, RunnerCommand, SessionConfig, Size, TaskSpec, TimedEvent, ToolCall,
-    ToolResult, ToolSpec,
+    render_rows, Action, Answerer, AppInfo, BarNode, CatalogApp, CompactScreen, ConfirmRequest,
+    ConfirmStage, ConfirmTarget, Effect, Element, Event, ImageRef, Key, ModelRequest, Observation,
+    Outcome, OutcomeStatus, Point, Progress, QuestionRow, QuestionRowKind, RawInput, RawNode,
+    RequestKind, RiskCategory, Role, RunnerCommand, SessionConfig, Size, TaskSpec, TimedEvent,
+    ToolCall, ToolResult, ToolSpec,
 };
 use jarvis_safety::gestures::denormalize;
 use jarvis_safety::{address_in, is_address_input, typed_address, SYSTEM_BROWSER};
 use jarvis_safety::{
     approval_context, check_app, check_app_name, check_confinement, classify_from, control_at,
     copy_control, egress_owned_by, evaluate_sheeted, first_use, first_use_question,
-    first_use_request, flow_checked, flow_note_in, handoff_control, handoff_note, home_view,
-    in_alert, insert_control, is_launcher, is_spotlight, is_springboard, is_unidentified_app,
-    label_names_denied_app, leaves_out, link_app, names_the_flow, not_owner_note, observed_places,
-    paste_note, plain_app_name, point_is_clear, question_noted_unreadable, quoted_text, redact,
-    redact_screen, return_question_noted_unreadable, sanitize_screen_text,
-    sanitize_screen_text_with_limit, search_names_denied_app, sensitive_note, tool_place,
-    touches_screen, url_destination, verb_of, wait_level, widget_names_denied_app, Budget,
-    BudgetVerdict, Confinement, Covered, CoveredBy, Decision, FirstUse, FlowContext, FlowRoom,
-    InputKind, PointError, ScreenPlaces, ScreenSource, ScreenTree, TypedText, Verdict, COVERS_ALL,
-    COVERS_ALL_PREFIX, HOME_SCREEN_READ, MAX_LONG_PRESS_MS, MAX_SCREEN_TEXT_CHARS, MAX_WAIT_MS,
-    SCREEN_PICTURE, SPOTLIGHT, SYSTEM_ALERT, UNIDENTIFIED_APP, UNREADABLE_SCREEN_PREFIX,
+    first_use_request, flow_checked, flow_note_in, fold_char, handoff_control, handoff_note,
+    home_view, in_alert, insert_control, is_invisible, is_launcher, is_spotlight, is_springboard,
+    is_unidentified_app, label_names_denied_app, leaves_out, link_app, names_the_flow,
+    not_owner_note, observed_places, paste_note, plain_app_name, point_is_clear,
+    question_noted_unreadable, quoted_text, redact, redact_screen,
+    return_question_noted_unreadable, sanitize_screen_text, sanitize_screen_text_with_limit,
+    search_names_denied_app, sensitive_note, tool_place, touches_screen, url_destination, verb_of,
+    wait_level, widget_names_denied_app, Budget, BudgetVerdict, Confinement, Covered, CoveredBy,
+    Decision, FirstUse, FlowContext, FlowRoom, InputKind, PointError, ScreenPlaces, ScreenSource,
+    ScreenTree, TypedText, Verdict, COVERS_ALL, COVERS_ALL_PREFIX, HOME_SCREEN_READ,
+    MAX_LONG_PRESS_MS, MAX_SCREEN_TEXT_CHARS, MAX_WAIT_MS, SCREEN_PICTURE, SPOTLIGHT, SYSTEM_ALERT,
+    UNIDENTIFIED_APP, UNREADABLE_SCREEN_PREFIX,
 };
 
 use crate::act::{Out, TypedState};
@@ -192,6 +193,7 @@ use crate::typing::{
     arrived_inside, begins_like, check_typed, may_go_on, repair, MismatchKind, Repair, TypedVerdict,
 };
 
+mod offers;
 mod routine;
 
 use routine::Fit;
@@ -660,6 +662,9 @@ pub struct Session {
     /// On this phone a text that is sent as a whole loses characters, also when it is sent
     /// again: what is missing is typed key by key (`next_repair_by_keys`).
     loses_text: bool,
+    /// The app in front when the owner was asked last, until something is sent to the phone or
+    /// a look after the answer was taken ([`Self::bring_back`]).
+    left_app: Option<String>,
     /// The one "reply was cut off" retry of this decision was used.
     truncation_retried: bool,
     /// The current wait for an unlock so far (forward time only).
@@ -729,6 +734,18 @@ pub struct Session {
     own_hidden: bool,
     /// Sixteenth review (F9): the latest observation was of the lock screen.
     screen_locked: bool,
+    /// The owner's turn: from the start of a wait for them until the next look the session takes
+    /// for itself, so also when the wait runs out or the task is stopped in it. What the phone
+    /// shows then is for no paired device. The owner may be in any app, which is not read
+    /// (`jarvis_safety::signin::elsewhere`): `current` is then still the screen from before,
+    /// while the shell holds the one they opened.
+    owners_turn: bool,
+    /// Something in this task was between the owner and the phone: a wait for them, a sign-in
+    /// they declined, a step into an app they deny. A sentence in which the session itself says
+    /// why nothing was done may name it from here on.
+    guarded: bool,
+    /// The task ended with such a sentence (`Progress::private_end`).
+    private_end: bool,
     /// Sixteenth review: the approved flow question when a first-use question follows it
     /// (the look after the last approval checks the flow question's record).
     prior_approval: Option<ConfirmRequest>,
@@ -985,6 +1002,7 @@ impl Session {
             evidence: Evidence::default(),
             in_field: None,
             loses_text: false,
+            left_app: None,
             truncation_retried: false,
             lock_wait_ms: 0,
             lock_last_ms: 0,
@@ -1007,6 +1025,9 @@ impl Session {
             here: FlowContext::App(String::new()),
             places: ScreenPlaces::default(),
             own_hidden: false,
+            owners_turn: false,
+            guarded: false,
+            private_end: false,
             screen_locked: false,
             prior_approval: None,
             action_allowed: Vec::new(),
@@ -1295,6 +1316,7 @@ impl Session {
                 fresh,
             } => self.on_act(now, queue, pending, fresh, event, state_name),
             State::AwaitingRelook { look } => self.on_relook(now, look, event, state_name),
+            State::AwaitingReturn => self.on_return(now, event, state_name),
             State::AwaitingTypeWait { pending } => {
                 self.on_type_wait(now, pending, event, state_name)
             }
@@ -1361,8 +1383,10 @@ impl Session {
             screen_locked: self.screen_locked || matches!(self.state, State::AwaitingUnlock { .. }),
             // The session has ended at a denied app (`on_observation`), but it was looked at.
             screen_hidden: self.own_hidden
+                || self.owners_turn
                 || self.current.secret_field
                 || check_app(&self.config.policy, &self.current.screen.app_bundle_id).is_denied(),
+            private_end: self.private_end,
             owner_need: self.state.owner_wait().map(|w| w.need),
             owner_wait_ms: if self.state.owner_wait().is_some() {
                 self.owner_wait_ms
@@ -1433,9 +1457,11 @@ impl Session {
             return self.interrupt(now, state, LockSignal::Reply, false);
         }
         self.observe_failures = 0;
+        self.owners_turn = matches!(purpose, ObservePurpose::Owner(_));
         if let ObservePurpose::Owner(wait) = purpose {
-            // The owner is in another app meanwhile: what is there is not read.
-            if Self::owner_elsewhere(&wait, &obs.screen) {
+            // The owner is in another app meanwhile: what is there is not read, and a denied app
+            // there ends nothing.
+            if jarvis_safety::signin::elsewhere(&wait.app, &obs.screen) {
                 return self.await_owner(now, wait);
             }
             purpose = ObservePurpose::Owner(wait);
@@ -1448,10 +1474,16 @@ impl Session {
                 "Stopped: {} is on the deny list, so Jarvis will not operate it.",
                 clean(&app, 100)
             );
+            self.private_end = true;
             return self.finish(now, OutcomeStatus::Blocked, &summary);
         }
         if let Some(need) = self.sheet {
             return self.on_sheet(now, need, purpose);
+        }
+        if matches!(purpose, ObservePurpose::Decide) {
+            if let Some(out) = self.bring_back() {
+                return out;
+            }
         }
         match purpose {
             ObservePurpose::Owner(wait) => self.owner_look(now, wait),
@@ -2067,6 +2099,7 @@ impl Session {
         flow: Option<&FlowAsk>,
     ) {
         self.recorder.spoil("the owner declined a step");
+        self.left_app = None;
         // Doing it a second time was declined: that denies nothing that the first time did.
         let again = approves.is_none()
             && !flow.is_some_and(|f| f.only)
@@ -2290,6 +2323,8 @@ impl Session {
             // The settle wait before one more look for a learned routine's next step: as a
             // lock during that look (nothing was done).
             State::AwaitingRoutineWait => (Resume::Decide, by_event.then_some(Late::Act)),
+            // Bringing back the app the owner was asked in: as a lock during the look after it.
+            State::AwaitingReturn => (Resume::Decide, by_event.then_some(Late::Act)),
             State::AwaitingTool { pending } => (Resume::Decide, Some(Late::Tool(pending))),
             State::AwaitingConfirm {
                 pending,
@@ -2739,6 +2774,47 @@ impl Session {
             );
         }
         self.approval_stale(now, &look.pending)
+    }
+
+    /// The app in front, when a task can be in the middle of something there: not Jarvis
+    /// itself, the Home Screen, Spotlight or an app that cannot be named.
+    fn app_in_use(&self) -> Option<String> {
+        let app = self.current.screen.app_bundle_id.trim();
+        let none = app.is_empty()
+            || is_unidentified_app(app)
+            || is_springboard(app)
+            || is_spotlight(app)
+            || self.is_agent_app(app);
+        (!none).then(|| app.to_owned())
+    }
+
+    /// Brings back the app the owner was asked in, when the look after their answer (or after a
+    /// tool they approved) shows Jarvis itself or the Home Screen instead: they answered in
+    /// Jarvis. Once, as [`Self::act_approved`] does for an approved touch; it is no step, and
+    /// neither the model nor the answer decides about it, so it carries nothing of either. Not
+    /// when the owner is somewhere else, and not after a "no".
+    fn bring_back(&mut self) -> Option<Out> {
+        let asked = self.left_app.take()?;
+        let front = self.current.screen.app_bundle_id.trim();
+        let left = (is_springboard(front) && self.here != FlowContext::SystemAlert)
+            || self.is_agent_app(front);
+        if !left || check_app(&self.config.policy, &asked).is_denied() || self.app_declined(&asked)
+        {
+            return None;
+        }
+        self.state = State::AwaitingReturn;
+        Some(self.emit(RunnerCommand::LaunchApp { bundle_id: asked }, None))
+    }
+
+    /// The runner's reply to that: look, whatever it says.
+    fn on_return(&mut self, now: u64, event: Event, state: &str) -> Out {
+        let Event::ActResult(result) = event else {
+            return self.protocol_error(now, &event, state);
+        };
+        if result.is_device_locked() {
+            return self.interrupt(now, State::AwaitingReturn, LockSignal::Reply, false);
+        }
+        self.observe(Owed::AfterCommand, ObservePurpose::Decide)
     }
 
     /// The runner's reply to the activation or settle wait before a look after an approval:
@@ -4260,7 +4336,7 @@ impl Session {
     /// Why the request just built cannot be sent ([`prompt::does_not_fit`]).
     fn does_not_fit(&self, request: &ModelRequest) -> Option<String> {
         let shows_a_row = match &self.conversation {
-            Some(talk) => talk.numbers().next().is_some(),
+            Some(talk) => talk.rows().next().is_some(),
             None => prompt::last_element(&request.user) > 0,
         };
         let blind =
@@ -4384,15 +4460,16 @@ impl Session {
         } else {
             Vec::new()
         };
-        // What this prompt shows: the elements in front of the model, by the numbers it knows
-        // them by, and a tool when there was room for one.
-        let (system, turns, user, elements) = match conversation {
+        // What this prompt shows: the elements in front of the model, each with the number it
+        // knows it by, and a tool when there was room for one.
+        let (system, turns, user, rows): (_, _, _, Vec<(u32, u32)>) = match conversation {
             None => {
                 let model = &self.config.model;
                 let (system, user) = prompt::build(&parts, model, max_tokens, self.thought);
                 let marked = marks.iter().map(|m| m.index).max().unwrap_or(0);
-                let elements = Numbers::up_to(prompt::last_element(&user).max(marked));
-                (system, Vec::new(), user, elements)
+                let last = prompt::last_element(&user).max(marked);
+                let rows = (1..=last).map(|index| (index, index)).collect();
+                (system, Vec::new(), user, rows)
             }
             Some(talk) => {
                 let system = prompt::conversation_system_prompt(
@@ -4414,11 +4491,10 @@ impl Session {
                     m.index = number.unwrap_or(m.index);
                     number.is_some()
                 });
-                (system, turns, user, Numbers::of(talk.numbers()))
+                (system, turns, user, talk.rows().collect())
             }
         };
-        let offer = Offer {
-            elements,
+        let offer = self.config.model.supports_grammar.then(|| Offer {
             tools: turns
                 .iter()
                 .map(|t| &t.user)
@@ -4427,8 +4503,8 @@ impl Session {
             vision: self.config.model.supports_vision && !self.own_hidden,
             picture: vision,
             thought: self.thought,
-        };
-        let grammar = self.config.model.supports_grammar;
+            ..self.offer_on(&rows)
+        });
         ModelRequest {
             system,
             turns,
@@ -4436,8 +4512,8 @@ impl Session {
             marks,
             image: screenshot,
             max_tokens,
-            grammar: grammar.then(|| action_gbnf_for(&offer)),
-            json_schema: grammar.then(|| action_json_schema_for(&offer)),
+            grammar: offer.as_ref().map(action_gbnf_for),
+            json_schema: offer.as_ref().map(action_json_schema_for),
             kind: if vision {
                 RequestKind::Vision
             } else {
@@ -4513,6 +4589,7 @@ impl Session {
                         return self.decide(now);
                     }
                 }
+                self.private_end = self.guarded && doubt.is_some();
                 return match doubt {
                     None => self.finish(now, OutcomeStatus::Success, s),
                     Some(Doubt::Declined(what)) => self.finish(
@@ -4668,6 +4745,7 @@ impl Session {
                 question,
                 described,
             }) => {
+                self.left_app = self.app_in_use();
                 if let Some(step) = self.chosen_step(action).filter(|_| source == Source::Model) {
                     let before = self.current.safe.clone();
                     self.next_round(step, &described, before, action);
@@ -4689,6 +4767,7 @@ impl Session {
             Ok(Prepared::Secret { element }) => self.enter_secret(now, element, action, source),
             Ok(Prepared::Owner(step)) => self.leave_to_owner(now, &step),
             Err(Reject::AppDenied(msg)) => {
+                self.guarded = true;
                 self.refuse_app(now, action, source, &msg, prompt::DENIED_APP)
             }
             // Other apps are still open: nothing to give up for.
@@ -4703,6 +4782,7 @@ impl Session {
                 if source == Source::Replay {
                     self.diverge("a saved step needs an app the owner declined");
                 }
+                self.private_end = self.guarded;
                 let summary = format!("Blocked: {msg}.");
                 self.finish(now, OutcomeStatus::Blocked, &summary)
             }
@@ -4721,6 +4801,7 @@ impl Session {
     ) -> Out {
         self.app_denials = self.app_denials.saturating_add(1);
         if self.app_denials >= MAX_APP_DENIALS {
+            self.private_end = self.guarded;
             return self.finish(now, OutcomeStatus::Blocked, &format!("Blocked: {msg}."));
         }
         let result = format!("failed: {}", clean(&format!("not allowed: {msg}"), 200));
@@ -4819,6 +4900,7 @@ impl Session {
             );
             return self.finish(now, OutcomeStatus::Blocked, &summary);
         }
+        self.left_app = self.app_in_use();
         self.state = State::AwaitingConfirm {
             pending: Box::new(pending),
             request: request.clone(),
@@ -6922,6 +7004,7 @@ impl Session {
         // stale-screen guard's looks and failures.
         self.stale_looks = 0;
         self.stale_failures = 0;
+        self.left_app = None;
         self.act
             .emit(cmd, pending, &self.current.screen.app_bundle_id)
     }
@@ -7570,8 +7653,25 @@ fn words(text: &str) -> String {
         .join(" ")
 }
 
+/// Whether two display names read the same: capitals, look-alike letters and invisible
+/// characters aside.
+fn same_name(a: &str, b: &str) -> bool {
+    fn read(s: &str) -> impl Iterator<Item = char> + '_ {
+        let shown = s.trim().chars().filter(|c| !is_invisible(*c));
+        shown.map(fold_char)
+    }
+    read(a).eq(read(b))
+}
+
 /// `config.known_apps`, then each app rule that carries a display name and whose prefix is a
 /// whole bundle id (at least two dot-separated parts, no wildcard) and is not known yet.
+///
+/// What an app is called here is what `open_app` finds it by, what makes an icon a known one
+/// and what the questions say, and the name of a rule can come from a file that somebody else
+/// made. So an app of the catalog has the catalog's name, and a name that is another app's (of
+/// this list, or of the catalog, aliases included) is left out: "WhatsApp" never opens
+/// Telegram. A denied app keeps the name of its rule: every app called so is refused
+/// ([`check_app_name`]).
 fn named_apps(config: &SessionConfig) -> Vec<AppInfo> {
     // Front app: the runner's synthetic id for an app it cannot identify is never a known
     // app (no name, nothing to launch), whatever the shell passes.
@@ -7593,12 +7693,30 @@ fn named_apps(config: &SessionConfig) -> Vec<AppInfo> {
         let id = rule.bundle_id_prefix.trim();
         let whole =
             id.split('.').count() >= 2 && id.split('.').all(|p| !p.is_empty()) && !id.contains('*');
-        if whole
-            && !apps
-                .iter()
-                .any(|a| a.bundle_id.trim().eq_ignore_ascii_case(id))
-        {
+        let is_it = |other: &str| other.trim().eq_ignore_ascii_case(id);
+        if !whole || apps.iter().any(|a| is_it(&a.bundle_id)) {
+            continue;
+        }
+        if check_app(&config.policy, id).is_denied() {
             apps.push(AppInfo::new(id, name));
+            continue;
+        }
+        let listed = config.catalog.iter().find(|a| is_it(&a.bundle_id));
+        let app = listed.map_or_else(
+            || AppInfo::new(id, name),
+            |a| AppInfo::new(a.bundle_id.trim(), a.name.trim()),
+        );
+        let is_called = |a: &CatalogApp| {
+            let mut names = std::iter::once(&a.name).chain(&a.aliases);
+            names.any(|n| same_name(n, &app.name))
+        };
+        let taken = apps.iter().any(|a| same_name(&a.name, &app.name))
+            || config
+                .catalog
+                .iter()
+                .any(|a| !is_it(&a.bundle_id) && is_called(a));
+        if !taken {
+            apps.push(app);
         }
     }
     apps

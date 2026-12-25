@@ -281,9 +281,9 @@ fn has_words(hay: &[String], needle: &str) -> bool {
 /// names in `known_apps`, use [`check_app_name`].
 /// Callers that resolve display names to bundle ids should check the resolved id too.
 ///
-/// A `Denied` app rule denies a bundle id when it is the longest rule matching it (see
-/// [`jarvis_proto::AppRule`]), so a more specific rule can carve an app out of a denied
-/// prefix; it denies a display name the same way a `denied_apps` entry does.
+/// A `Denied` app rule denies a bundle id when it is the rule that counts for it
+/// ([`matching_rule`]), so a more specific rule can carve an app out of a denied prefix; it
+/// denies a display name the same way a `denied_apps` entry does.
 pub fn check_app(policy: &Policy, app: &str) -> Verdict {
     let target = normalize(app);
     if target.is_empty() {
@@ -322,6 +322,17 @@ fn rule_prefix(rule: &AppRule) -> &str {
         .trim_end_matches('.')
 }
 
+/// The fewest parts of a whole bundle id (`com.example.shop`). Fewer name a maker, or
+/// everybody's: `com.example`, `com`.
+const APP_ID_PARTS: usize = 3;
+
+/// Whether `rule` is about one app, not about all whose ids begin with its prefix: the prefix
+/// is a whole id, and no `*` or `.` stands after it.
+fn is_for_one_app(rule: &AppRule) -> bool {
+    let prefix = rule_prefix(rule);
+    prefix.len() == rule.bundle_id_prefix.trim().len() && prefix.split('.').count() >= APP_ID_PARTS
+}
+
 /// Whether `prefix` matches `bundle_id` (case-insensitive, at a `.` boundary).
 fn prefix_matches(prefix: &str, bundle_id: &str) -> bool {
     let id = bundle_id.trim();
@@ -347,23 +358,36 @@ fn strictness(level: TrustLevel) -> u8 {
     }
 }
 
-/// The app rule with the longest prefix matching `bundle_id`. Of two equally long ones (one
-/// app under its id in two spellings, `com.apple.maps` and `com.apple.Maps`) the stricter
-/// counts, wherever it stands: what the owner denied stays denied.
+/// The app rule that counts for `bundle_id`: the one with the longest prefix matching it. Of
+/// two equally long ones (one app under its id in two spellings, `com.apple.maps` and
+/// `com.apple.Maps`) the stricter counts, wherever it stands: what the owner denied stays
+/// denied.
+///
+/// A rule for one app never frees another. Ids are unique, but nobody owns what goes on after
+/// one: `com.example.shop.deals` can be a stranger's. So for such an app a rule for
+/// `com.example.shop` counts only where it is stricter than what counts without it, a shorter
+/// rule or the mode: a `Denied` one always, a `Trusted` one never.
 pub fn matching_rule<'p>(policy: &'p Policy, bundle_id: &str) -> Option<&'p AppRule> {
-    let mut best: Option<(&AppRule, (usize, u8))> = None;
-    for rule in &policy.app_rules {
-        let prefix = rule_prefix(rule);
-        let rank = (prefix.len(), strictness(rule.level));
-        if prefix_matches(prefix, bundle_id) && best.is_none_or(|(_, highest)| rank > highest) {
-            best = Some((rule, rank));
+    let id = bundle_id.trim();
+    let mut fitting: Vec<&AppRule> = policy
+        .app_rules
+        .iter()
+        .filter(|r| prefix_matches(rule_prefix(r), id))
+        .collect();
+    fitting.sort_by_key(|r| (rule_prefix(r).len(), strictness(r.level)));
+    let mut counts: Option<&AppRule> = None;
+    for rule in fitting {
+        let for_another = is_for_one_app(rule) && rule_prefix(rule).len() < id.len();
+        let without = counts.map_or(mode_level(policy), |r| r.level);
+        if !for_another || strictness(rule.level) > strictness(without) {
+            counts = Some(rule);
         }
     }
-    best.map(|(r, _)| r)
+    counts
 }
 
-/// The trust level for acting in `bundle_id`: `Denied` when [`check_app`] denies it, else
-/// the longest matching app rule's level, else the level of `policy.mode`.
+/// The trust level for acting in `bundle_id`: `Denied` when [`check_app`] denies it, else the
+/// level of the app rule that counts for it ([`matching_rule`]), else that of `policy.mode`.
 pub fn app_level(policy: &Policy, bundle_id: &str) -> TrustLevel {
     if check_app(policy, bundle_id).is_denied() {
         return TrustLevel::Denied;
