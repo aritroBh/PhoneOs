@@ -16,7 +16,7 @@ One reviewer read everything that landed in `core/jarvis-agent`, `core/jarvis-ob
 | LAST-10 | medium | Three late answers in a whole task end it, however far apart and however well it goes in between | fixed in `db81e016` |
 | LAST-11 | medium | The runner does not answer the tap on Send, then the phone locks: the model is told "done" for something nobody knows | fixed in `395b0218` |
 | LAST-12 | low | After a lock the question says "the phone did not answer the first try" of a step the phone had answered | fixed in `5420ac40` |
-| LAST-13 | medium | The app goes to the background or crashes after a tap nobody answered for: "seems to have worked, only late", and "done" is a success although nothing was sent | fixed in `HASH13` |
+| LAST-13 | medium | The app goes to the background or crashes after a tap nobody answered for: "seems to have worked, only late", and "done" is a success although nothing was sent | fixed in `d456e275` |
 
 "`done` right after a step the lock had refused is a success" was found here too, while `da9846f5` fixed it.
 
