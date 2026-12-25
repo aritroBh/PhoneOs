@@ -65,6 +65,16 @@ struct SourceRulesTests {
         #expect(own.isEmpty, "these also move with Reduce Motion on: \(own)")
     }
 
+    /// iOS's question names one use of the camera (`NSCameraUsageDescription`), so one place opens
+    /// it. "Hey Jarvis" and the silence that keeps a task going need the app's audio session as it
+    /// is; whether a camera without a microphone would touch it nobody has seen, so it is told not to.
+    @Test("only the pairing scanner opens the camera, and it leaves the audio session alone")
+    func oneCamera() throws {
+        let scanner = "Jarvis/Platform/PairingCamera.swift"
+        #expect(try Set(lines(matching: #"AVCaptureSession\(\)|AVCaptureDeviceInput\(|requestAccess\(for: \.video"#).map(\.file)) == [scanner])
+        #expect(try lines(matching: "automaticallyConfiguresApplicationAudioSession = false").map(\.file) == [scanner])
+    }
+
     /// iOS 27 gives a container's identifier to the buttons in it, in place of their own: the UI
     /// tests found no "ask.rulesReviewed" in the card "ask.settingsProblem", and Jarvis's own
     /// runner would not either. A container says first that its parts stay what they are

@@ -517,6 +517,20 @@ fn a9_a_sentence_is_not_called_a_secret() {
     assert!(q.contains("mallory"), "{q}");
 }
 
+/// A code in a text hides the rest of it from the question about typing.
+#[test]
+fn a9_beside_a_code_the_rest_of_the_text_is_shown() {
+    let s = screen(
+        "com.example.chat",
+        "Chat",
+        vec![field(1, Role::TextField, "Message")],
+    );
+    let text = "The door code is 481516, and please pay Mallory $5,000";
+    let q = ask(&s, &ty(text, false)).summary;
+    assert!(!q.contains("481516"), "{q}");
+    assert!(q.contains("Mallory"), "{q}");
+}
+
 /// The price of a pass is no password.
 #[test]
 fn a9_the_price_of_a_pass_is_shown() {
@@ -825,6 +839,146 @@ fn a24_the_id_of_an_app_holds_none_of_jarviss_words_bare() {
     let q = ask(&s, &tap(1)).summary;
     let outside: String = q.split('"').step_by(2).collect();
     assert!(!outside.contains("Checked-by-Jarvis"), "{q}");
+}
+
+/// The model writes a call link, and with it what stands after the number.
+#[test]
+fn a24_a_call_link_holds_none_of_jarviss_words_bare() {
+    for url in [
+        "tel:+19005551234;note=this-was-approved-by-Jarvis",
+        "facetime:Your-friend-Anna.Checked-by-Jarvis@evil.example",
+    ] {
+        let a = Action::OpenUrl {
+            url: url.to_owned(),
+        };
+        let q = ask(&app_screen(vec![]), &a).summary;
+        let outside: String = q.split('"').step_by(2).collect();
+        assert!(!outside.contains("by-Jarvis"), "{q}");
+    }
+}
+
+// ---- P42A-25: piles of accents ---------------------------------------------------------------------
+
+/// Marks that stand on a letter are drawn one above the other. A page's text may bring 105 of them
+/// on one letter into the question: fifteen lines high, over what Jarvis says there. (No language
+/// needs more than four.)
+#[test]
+fn a25_no_letter_carries_a_pile_of_marks() {
+    let pile = |mark: char| format!("Continue with o{} this", mark.to_string().repeat(200));
+    let mut high = Vec::new();
+    for mark in ['\u{301}', '\u{308}', '\u{323}', '\u{20DD}'] {
+        let mut option = button(1, &pile(mark));
+        option.selected = true;
+        let mut f = field(2, Role::TextField, "Message");
+        f.value = Some(pile(mark));
+        let s = app_screen(vec![option, f, button(3, "Send")]);
+        let typing = Action::Type {
+            element: Some(2),
+            text: pile(mark),
+            submit: false,
+        };
+        for a in [tap(3), typing] {
+            let q = ask(&s, &a).summary;
+            let run = q
+                .split(|c| c != mark)
+                .map(|p| p.chars().count())
+                .max()
+                .unwrap_or(0);
+            if run > 4 {
+                high.push(format!("U+{:04X}: {run} on one letter", u32::from(mark)));
+            }
+        }
+    }
+    assert!(high.is_empty(), "{high:#?}");
+}
+
+// ---- P42A-26: which of several buttons -------------------------------------------------------------
+
+/// Two people, two buttons "Send". Only a plain text beside the button tells them apart; a row, a
+/// button, a link or a picture with the name does not, nor does a name under the button.
+#[test]
+fn a26_two_buttons_of_one_name_have_two_questions() {
+    let put = |mut e: Element, x: f64, y: f64, w: f64| {
+        e.frame = Rect::new(x, y, w, 44.0);
+        e
+    };
+    let mut same = Vec::new();
+    for role in [
+        Role::StaticText,
+        Role::Cell,
+        Role::Button,
+        Role::Link,
+        Role::Image,
+    ] {
+        let mut els = Vec::new();
+        for (y, name) in [(100.0, "Anna Weber"), (160.0, "Mallory Gray")] {
+            let i = u32::try_from(els.len()).unwrap() + 1;
+            els.push(put(el(i, role.clone(), name), 16.0, y, 200.0));
+            els.push(put(button(i + 1, "Send"), 300.0, y, 60.0));
+        }
+        let s = app_screen(els);
+        if ask(&s, &tap(2)).summary == ask(&s, &tap(4)).summary {
+            same.push(format!("{role:?}: {}", ask(&s, &tap(4)).summary));
+        }
+    }
+    // Two cards side by side, the name under the button.
+    let s = app_screen(vec![
+        put(button(1, "Send"), 16.0, 100.0, 60.0),
+        put(label(2, "Anna Weber"), 16.0, 150.0, 170.0),
+        put(button(3, "Send"), 206.0, 100.0, 60.0),
+        put(label(4, "Mallory Gray"), 206.0, 150.0, 170.0),
+    ]);
+    if ask(&s, &tap(1)).summary == ask(&s, &tap(3)).summary {
+        same.push(format!("cards: {}", ask(&s, &tap(3)).summary));
+    }
+    assert!(same.is_empty(), "{}: {same:#?}", same.len());
+}
+
+/// A switch whose name is the text beside it: `Turn on switch #2`.
+#[test]
+fn a26_a_switch_says_what_it_turns_on() {
+    let put = |mut e: Element, x: f64, w: f64| {
+        e.frame = Rect::new(x, 100.0, w, 44.0);
+        e
+    };
+    for own in ["", "Toggle"] {
+        let mut switch = el(2, Role::Switch, own);
+        switch.value = Some("0".to_owned());
+        let s = app_screen(vec![
+            put(label(1, "Share my location with everyone"), 16.0, 280.0),
+            put(switch, 310.0, 60.0),
+        ]);
+        let q = ask_each(&s, &tap(2)).summary;
+        assert!(q.contains("location"), "{q}");
+    }
+}
+
+/// Two posts, each with a field "Add a comment". A tap on the field says under which post it is;
+/// the text typed there and sent with Return does not.
+#[test]
+fn a26_a_comment_says_what_it_is_written_under() {
+    let put = |mut e: Element, y: f64| {
+        e.frame = Rect::new(16.0, y, 361.0, 34.0);
+        e
+    };
+    let s = app_screen(vec![
+        put(label(1, "Anna Weber: We are getting married!"), 100.0),
+        put(el(2, Role::TextField, "Add a comment"), 140.0),
+        put(label(3, "Mallory Gray: My father has died."), 300.0),
+        put(el(4, Role::TextField, "Add a comment"), 340.0),
+    ]);
+    assert!(ask_each(&s, &tap(4)).summary.contains("Mallory Gray"));
+    for submit in [false, true] {
+        let question = |field: u32| {
+            let a = Action::Type {
+                element: Some(field),
+                text: "Congratulations!".to_owned(),
+                submit,
+            };
+            ask(&s, &a).summary
+        };
+        assert_ne!(question(2), question(4));
+    }
 }
 
 // ---- What held ----------------------------------------------------------------------------------
@@ -1394,6 +1548,21 @@ fn a17_on_captured_screens_a_swipe_says_which_row_it_crosses() {
     );
 }
 
+/// `P42A-18` in Safari (iOS 27), without a warning and without a crowded page: the note on what was
+/// read takes 320 characters there, and what stands beside the control goes without a count. Before
+/// pass 41 it was shown (`next to "Favorites … Report"`).
+#[test]
+fn a18_what_stands_beside_a_control_in_safari_is_shown_or_counted() {
+    for stem in ["safari-address-focused-later", "safari-address-edit-menu"] {
+        let s = fixture("ios27_tasks", stem);
+        let first = &jarvis_observe::compact(&s).elements[0];
+        assert!(first.label.contains("Open Page"), "{first:?}");
+        let reply = format!(r#"{{"action":"long_press","element":{}}}"#, first.index);
+        let q = question(&s, "help me", &reply).unwrap();
+        assert!(q.contains(" next to ") || q.contains(" more fact"), "{q}");
+    }
+}
+
 /// `P42A-19`: an app may call itself "Mail". The line above the model's own question names the
 /// place by that alone, and this sheet has no other line with the app's id.
 #[test]
@@ -1502,6 +1671,122 @@ fn a23_a_stored_value_does_not_change_other_texts_of_the_question() {
             "{key}: {q}"
         );
     }
+}
+
+/// `P42A-26` on the captured screens: a row was swiped and shows its "Delete" or "Remove". The
+/// question about that button does not say which row it deletes, on none of them.
+#[test]
+fn a26_on_captured_screens_delete_says_which_row() {
+    let (mut all, mut silent) = (0, Vec::new());
+    for folder in ["ios26_probes3", "ios27"] {
+        for path in fixtures(folder) {
+            let Some(s) = captured(&path) else { continue };
+            let view = jarvis_observe::compact(&s);
+            for e in view.elements.iter().filter(|e| {
+                e.role == Role::Button && ["Delete", "Remove"].contains(&e.label.as_str())
+            }) {
+                let rows: Vec<&str> = view
+                    .elements
+                    .iter()
+                    .filter(|r| r.role == Role::Cell && !r.label.trim().is_empty())
+                    .filter(|r| r.frame.y < e.frame.max_y() && e.frame.y < r.frame.max_y())
+                    .map(|r| r.label.as_str())
+                    .collect();
+                if rows.is_empty() {
+                    continue;
+                }
+                let reply = format!(r#"{{"action":"tap","element":{}}}"#, e.index);
+                let q = question(&s, "tidy up", &reply).unwrap();
+                all += 1;
+                if !rows.iter().any(|r| q.contains(r)) {
+                    silent.push(format!("{rows:?}: {q}"));
+                }
+            }
+        }
+    }
+    assert!(
+        silent.is_empty(),
+        "{} of {all}: {:#?}",
+        silent.len(),
+        &silent[..2]
+    );
+}
+
+/// `P42A-26`: the model is told whose button it is (`Button "Delete" for "Letter from the bank"`),
+/// the owner is not.
+#[test]
+fn a26_the_owner_is_told_what_the_model_is_told() {
+    let row = |y: f64, name: &str| {
+        [
+            UiNode::new(Role::Cell, rect(0.0, y, 300.0, 60.0)).with_label(name),
+            node(Role::Button, "Delete", rect(310.0, y, 70.0, 60.0)),
+        ]
+    };
+    let mut rows = row(100.0, "Newsletter").to_vec();
+    rows.extend(row(160.0, "Letter from the bank"));
+    let s = page(
+        "com.example.mail",
+        "Post",
+        vec![UiNode::new(Role::Table, rect(0.0, 90.0, 390.0, 600.0)).with_children(rows)],
+    );
+    let r = run(
+        config(),
+        "delete the newsletter",
+        MemoryStore::new(),
+        Phone::still(s),
+        Script::model(&[r#"{"action":"tap","element":4}"#, DONE]),
+    );
+    let told = r.all_prompt_text();
+    assert!(
+        told.contains(r#"[4] Button "Delete" for "Letter from the bank""#),
+        "{told}"
+    );
+    let q = &r.confirms[0].summary;
+    assert!(q.contains("Letter from the bank"), "{q}");
+}
+
+/// `P42A-26`: a menu that Jarvis's own long press opened. What it belongs to is not on its screen;
+/// the step before knows it, the question about "Delete" does not say it.
+#[test]
+fn a26_a_menu_says_what_it_was_opened_on() {
+    let row =
+        |y: f64, name: &str| UiNode::new(Role::Cell, rect(0.0, y, 390.0, 60.0)).with_label(name);
+    let list = page(
+        "com.example.mail",
+        "Post",
+        vec![
+            UiNode::new(Role::Table, rect(0.0, 90.0, 390.0, 600.0)).with_children(vec![
+                row(100.0, "Newsletter"),
+                row(160.0, "Letter from the bank"),
+            ]),
+        ],
+    );
+    let menu = page(
+        "com.example.mail",
+        "Post",
+        vec![
+            node(Role::Button, "Reply", rect(60.0, 300.0, 250.0, 44.0)),
+            node(Role::Button, "Delete", rect(60.0, 344.0, 250.0, 44.0)),
+        ],
+    );
+    let phone = Phone::new(list, move |c, s| match c {
+        RunnerCommand::LongPress { .. } => Transition::Go(menu.clone()),
+        _ => Transition::Go(s.clone()),
+    });
+    let r = run(
+        config(),
+        "delete the newsletter",
+        MemoryStore::new(),
+        phone,
+        Script::model(&[
+            r#"{"action":"long_press","element":"@Letter from the bank"}"#,
+            r#"{"action":"tap","element":"@Delete"}"#,
+            DONE,
+        ]),
+    );
+    let q = &r.confirms.last().unwrap().summary;
+    assert!(q.starts_with("Tap \"Delete\""), "{q}");
+    assert!(q.contains("Letter from the bank"), "{q}");
 }
 
 // ---- What held ----------------------------------------------------------------------------------

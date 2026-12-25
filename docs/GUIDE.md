@@ -27,6 +27,8 @@ Jarvis opens the apps and taps in them like you. **Leave the screen alone meanwh
 
 After a question, and after what you said aloud, Jarvis comes back to the front with the result. After "Play my playlist" the other app stays, and a notification says that Jarvis is done.
 
+A call can stop Jarvis in the middle of a task. Some seconds after the call it comes back to the front and goes on *(phone test)*.
+
 **To stop it:** Stop in Jarvis, or on the lock screen. If nothing else works, hold both volume buttons: that ends the runner.
 
 A task ends by itself after 40 steps or 10 minutes (Control > Hard limits).
@@ -65,7 +67,7 @@ Control > **Connections**: Calendar, Reminders, Contacts, alarms, and Shortcuts 
 
 ## From another device
 
-Control > **Remote control**, same Wi-Fi, while Jarvis is open on this iPhone. Pair with a code, compare the six digits on both. Jarvis tells you of every device that was let in; one you do not know, remove there. You decide per device whether it may start tasks, read what Jarvis writes, or watch a drawing of the screen; never pictures, passwords or the lock screen. A device that may start tasks also sees the names of your skills and workflows. What each device did is under **What devices did**. While Jarvis waits for you (Face ID, a password, a purchase) a device learns only that it waits, and it is shown nothing of an app you set to Denied. Paying, buying, deleting, sign-ins and account changes are always approved on this iPhone. A task from another device asks before every Shortcut, and also where you have switched a question off.
+Control > **Remote control**, same Wi-Fi, while Jarvis is open on this iPhone. Tap **Pair a device**: it shows a code, good for 5 minutes. On the other iPhone, in Jarvis: Control > Remote control > **Control another phone**, tap this iPhone in the list and scan the code, or type it. (iOS's own Camera app cannot use it.) Then compare the six digits on both. Jarvis tells you of every device that was let in; one you do not know, remove there. You decide per device whether it may start tasks, read what Jarvis writes, or watch a drawing of the screen; never pictures, passwords or the lock screen. A device that may start tasks also sees the names of your skills and workflows. What each device did is under **What devices did**. While Jarvis waits for you (Face ID, a password, a purchase) a device learns only that it waits, and it is shown nothing of an app you set to Denied. Paying, buying, deleting, sign-ins and account changes are always approved on this iPhone. A task from another device asks before every Shortcut, and also where you have switched a question off.
 
 ## What is kept
 

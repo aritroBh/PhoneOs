@@ -56,16 +56,21 @@ struct Writing<G> {
 
 impl<G: Grammar> Writing<G> {
     fn new<B: Backend<Grammar = G>>(backend: &B, request: &Request) -> Result<Self, LlmError> {
-        let grammar = match &request.grammar {
+        let (grammar, ahead) = match &request.grammar {
             Some(text) => {
-                gbnf::check(text).map_err(|reason| LlmError::BadGrammar { reason })?;
-                Some(backend.grammar(text)?)
+                let bad = |reason: String| LlmError::BadGrammar { reason };
+                gbnf::check(text).map_err(bad)?;
+                let ahead = Forced::new(text);
+                if ahead.as_ref().is_some_and(Forced::loops) {
+                    return Err(bad("a rule comes back to itself at its start".to_owned()));
+                }
+                (Some(backend.grammar(text)?), ahead)
             }
-            None => None,
+            None => (None, None),
         };
         Ok(Self {
             grammar,
-            ahead: request.grammar.as_deref().and_then(Forced::new),
+            ahead,
             bytes: Vec::new(),
             count: 0,
             most: request.max_reply_tokens,
