@@ -10,7 +10,17 @@ public final class PhoneTestPad {
         case mark(x: Double, y: Double, moving: Bool = false)
         /// A text field.
         case field
+        /// Ninety views inside each other, with a word on some of them (`levelText`).
+        case deep
     }
+
+    /// How many views the deep page has inside each other. Test runners were reported to fail on
+    /// a page past the 62nd level.
+    public nonisolated static let levels = 90
+    /// The levels that say how deep they are.
+    public nonisolated static let namedLevels = [30, 60, 90]
+    /// What stands on level `number`.
+    public nonisolated static func levelText(_ number: Int) -> String { "Level \(number)" }
 
     struct Touch: Equatable {
         var x: Double
@@ -27,6 +37,19 @@ public final class PhoneTestPad {
     public private(set) var emptied = 0
     /// The field takes the keyboard's input.
     public var isFocused = false
+    /// An alert of Jarvis's own.
+    public enum Alert: Sendable, Equatable {
+        case none
+        /// It comes up by itself after so long, as one does in the middle of a touch: the view
+        /// waits and then says `alertComes`.
+        case coming(after: Duration)
+        /// It goes when the test takes it away; nobody has to answer it.
+        case up
+    }
+
+    public private(set) var alert = Alert.none
+    /// Somebody pressed one of its buttons.
+    private(set) var alertWasAnswered = false
     /// The middle of the field on the screen, once it is laid out.
     public var fieldMiddle: (x: Double, y: Double)?
 
@@ -48,8 +71,34 @@ public final class PhoneTestPad {
         self.text = text
     }
 
+    /// The view: the alert is due.
+    public func alertComes() {
+        guard case .coming = alert else { return }
+        alert = .up
+        onChange?()
+    }
+
+    /// The view: a button of the alert was pressed.
+    public func alertAnswered() {
+        guard alert == .up else { return }
+        alertWasAnswered = true
+        alert = .none
+        onChange?()
+    }
+
+    func bringAlert(after: Duration) {
+        (alert, alertWasAnswered) = (.coming(after: after), false)
+        onChange?()
+    }
+
+    func hideAlert() {
+        alert = .none
+        onChange?()
+    }
+
     func show(_ mode: Mode) {
         touches = []
+        alert = .none
         if mode == .field, self.mode != .field { fieldMiddle = nil }
         self.mode = mode
         onChange?()

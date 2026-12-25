@@ -22,7 +22,7 @@ unsafe impl Send for LlamaGrammar {}
 
 impl LlamaGrammar {
     /// `text` has passed `gbnf::check`, which keeps from the parser what it cannot survive.
-    pub(super) fn new(model: &ModelFile, text: &str) -> Result<Self, LlmError> {
+    pub(crate) fn new(model: &ModelFile, text: &str) -> Result<Self, LlmError> {
         let bad = |reason: String| LlmError::BadGrammar { reason };
         let text = CString::new(text).map_err(|e| bad(e.to_string()))?;
         let mut message = Message::new();

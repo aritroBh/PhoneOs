@@ -43,13 +43,14 @@ public struct SetupGuide: Sendable, Equatable {
         case .runnerFirst: runnerFirst
         case .runner: runner
         case .runnerAgain: runnerAgain
+        case .runnerBusy: runnerBusy
         case .room: room
         case .installation: installation
         default: nil
         }
     }
 
-    static let all: [SetupGuide] = [runnerFirst, runner, runnerAgain, room, installation]
+    static let all: [SetupGuide] = [runnerFirst, runner, runnerAgain, runnerBusy, room, installation]
 
     private static let whatTheRunnerIs: SetupText =
         "The runner is the second app you installed with Jarvis. iOS lets no app tap in other apps, so the runner does it for Jarvis. It has to be started once after every restart of this iPhone."
@@ -62,7 +63,7 @@ public struct SetupGuide: Sendable, Equatable {
         parts: [
             Part("Once, before the first start", steps: [allowAutomation, closeMirroring]),
             Part("Then start it", steps: [open] + whileItStarts + [leaveItOpen]),
-            closesAgain,
+            Part("If it opens and closes again", steps: startItOnceMore + developerFiles),
             Part("If Jarvis does not open", steps: closeAndOpen),
             whileItWorks,
         ]
@@ -73,8 +74,8 @@ public struct SetupGuide: Sendable, Equatable {
         intro: whatTheRunnerIs,
         parts: [
             Part(steps: [open] + whileItStarts + [leaveItOpen]),
-            closesAgain,
-            Part("If Jarvis does not open", steps: [allowAutomation, closeMirroring] + closeAndOpen),
+            Part("If it opens and closes again", steps: startItOnceMore + [allowAutomation, closeMirroring] + developerFiles),
+            Part("If Jarvis does not open", steps: closeAndOpen),
             Part("If iOS says that it is no longer available", steps: [
                 Step("Renew Jarvis and the runner.", note: "The seven days of the installation are over. The line Installation in Setup shows how."),
             ]),
@@ -94,6 +95,18 @@ public struct SetupGuide: Sendable, Equatable {
                 Step("If that does not help, install both apps again.", note: "The line Installation in Setup shows how."),
             ]),
             whileItWorks,
+        ]
+    )
+
+    public static let runnerBusy = SetupGuide(
+        title: "Free the runner",
+        intro: "Another app on this iPhone connects to the runner again and again. It gets nothing from the runner, but Jarvis has to wait. Jarvis goes on trying by itself.",
+        parts: [
+            Part(steps: [
+                openSwitcher,
+                Step("Close every app you do not know.", note: "Leave JarvisRunner-Runner open."),
+                Step("Come back to Jarvis.", note: "The line in Setup changes by itself."),
+            ]),
         ]
     )
 
@@ -157,30 +170,40 @@ public struct SetupGuide: Sendable, Equatable {
 
     private static let open = Step("Open the app JarvisRunner-Runner on your Home Screen.")
 
+    private static let openSwitcher = Step("Open the app switcher.", note: "Swipe up from the bottom edge and hold until you see the open apps.")
+
     private static let closeAndOpen = [
-        Step("Open the app switcher.", note: "Swipe up from the bottom edge and hold until you see the open apps."),
+        openSwitcher,
         Step("Swipe JarvisRunner-Runner up to close it."),
         Step("Open it again on your Home Screen."),
     ]
 
+    private static let enterPasscode = Step(
+        "If this iPhone asks for your passcode, enter it there within a minute.",
+        note: "iOS asks, not Jarvis: it allows the runner to see the screen and to tap. Jarvis never asks for your passcode and never sees it.")
+
     /// From the runner's start until Jarvis is in front again.
     private static let whileItStarts = [
-        Step("If this iPhone asks for your passcode, enter it there within a minute.",
-             note: "iOS asks, not Jarvis: it allows the runner to see the screen and to tap. Jarvis never asks for your passcode and never sees it."),
+        enterPasscode,
         Step("Wait until Jarvis opens by itself.", note: "If the runner stays in front, go to the Home Screen and wait half a minute."),
     ]
 
     private static let leaveItOpen = Step("Leave the runner open in the background.", note: "Closing it in the app switcher stops it.")
 
-    private static let closesAgain = Part("If it opens and closes again", steps: [
-        Step("Connect this iPhone to your computer and unlock it.",
-             note: "A restart usually removes the developer files that the runner needs; the computer puts them back."),
+    /// iOS ends a start that waits for a passcode nobody enters.
+    private static let startItOnceMore = [
+        Step("Open the runner once more, and look at this iPhone for a minute."), enterPasscode,
+    ]
+
+    private static let developerFiles = [
+        Step("If it still closes, connect this iPhone to your computer and unlock it.",
+             note: "An update of iOS removes the developer files that the runner needs, and before iOS 26.4 every restart did; the computer puts them back."),
         Step("If you installed Jarvis from a Mac, run this line there in Terminal.", note: "It starts the runner as well.",
              command: "~/PhoneOs/Shell/scripts/install-on-iphone.sh --start"),
         Step("If you installed it with iloader, run this line on the computer.", note: "In Terminal, on Windows in PowerShell.",
              command: "pymobiledevice3 mounter auto-mount"),
         Step("Open the runner again."),
-    ])
+    ]
 
     /// It takes over iOS's question for the passcode.
     private static let closeMirroring = Step("Close iPhone Mirroring on your Mac, if it is open.")

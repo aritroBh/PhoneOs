@@ -105,7 +105,7 @@ final class RealModelProductTests: QATestCase {
     private func performFirstRun(_ name: String, model: ModelReadiness, getModel: @MainActor (XCUIApplication) async throws -> Void) async throws {
         let version = UIDevice.current.systemVersion
         try await perform(ProductTask(
-            name: name, words: TryIt.task, yes: OwnersYes(apps: [Self.settings], about: ["\"General\"", "\"About\""])
+            name: name, words: TryIt.task, yes: OwnersYes(apps: [Self.settings])
         ) { ending in
             Judgement(ending.answer.contains(version), "iOS says \(version)")
         }, start: { [self] app in

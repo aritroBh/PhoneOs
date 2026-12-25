@@ -304,8 +304,8 @@ fn context_tables(screen: &CompactScreen) -> Vec<&'static [Phrase]> {
     tables
 }
 
-/// What an element contributes to the context of a decision: its text and the text's tokens.
-fn signal_with(text: &str, toks: &[String], tables: &[&[Phrase]]) -> Signal {
+/// What `el` contributes to the context of a decision, from its text and the text's tokens.
+fn signal_with(el: &Element, text: &str, toks: &[String], tables: &[&[Phrase]]) -> Signal {
     let cat = match_tokens(toks, tables).category;
     let money = crate::text::has_money_in(text, Some(toks));
     Signal {
@@ -317,8 +317,10 @@ fn signal_with(text: &str, toks: &[String], tables: &[&[Phrase]]) -> Signal {
         money,
         payment_words: cat == RiskCategory::Payment,
         purchase_words: matches!(cat, RiskCategory::Purchase | RiskCategory::Payment),
-        share_sheet: toks.iter().any(|t| t == "airdrop")
-            || toks.windows(2).any(|w| w == ["air", "drop"]),
+        // The row's whole label, as the flow rules read it: Apple's own text on Settings >
+        // General ("… CarPlay, AirDrop, and more.") made every row there, even Back, ask
+        // "Send message".
+        share_sheet: crate::flow::airdrop_label(&el.label),
         settings_words: match_tokens(toks, &[SETTINGS_CONTEXT_PHRASES]).category
             != RiskCategory::None,
         foreign_payment: false,
@@ -507,7 +509,7 @@ impl<'a> Reader<'a> {
         }
         let text = element_text(el);
         let toks = element_tokens(el, self, &text);
-        let signal = signal_with(&text, &toks, &self.tables);
+        let signal = signal_with(el, &text, &toks, &self.tables);
         crate::lang::with_signal(signal, &text, &toks, &self.screen.app_bundle_id)
     }
 
