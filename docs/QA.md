@@ -10,7 +10,7 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 
 | # | Check | Status |
 |---|---|---|
-| N1 | Linux checks green on the newest commit (`core`, `shell`) | pass on `4ba1df5` (`core` run 51688085775, `shell` run 51688085805); newer commits running. In between, `core` was red on `bba28b9` for one backup test |
+| N1 | Linux checks green on the newest commit (`core`, `shell`) | pass on `15dd199` (`core` run 51696522833, `shell` run 51696522849). On `50dda8f` the Swift side did not compile for ten minutes (a new case of the runner's answer that Shortcuts did not know; fixed in `12e8817`) |
 | N2 | UI tests green on iOS 26 | pass on `ca78109` (39 app tests, 0 failed). Not seen green since: on `d8f7dba` 1 of 1,341 Swift tests failed on the Mac (`RunnerFaultTests.swift`, fix landed `ee075b5`, not yet seen on a Mac) |
 | N2b | The same UI tests on iOS 27, the version the owner's phone runs | **fail** on `77993a9` (first run on iOS 27.2, run 51668506539): 71 tests, 44 passed, 7 failed, 20 skipped (those need a real model). Fixed since and not yet seen on a Mac: Jarvis could not tell which app was opening (`bd3f4b0`), a button's lost name (`f6989ac`). The rest: `docs/reviews/2026-12-24/ios27-tests.md` |
 | N2c | Tree probes on iOS 27: what the screens look like there | running: on iOS 27 the second half of the probes passed (`77993a9`, run 51668506587: 18 passed, 1 skipped); the system probes stopped at their 75-minute limit. One difference is being built in (IPH-6) |
@@ -19,6 +19,8 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 | N5 | Run 177: a test ended with "signal term" while the previous app was being stopped | open; did not come back in the four runs since; crash reports are now kept |
 | N5b | No test fails because the machine is slow (two did in CI, four more on a busy machine, all with correct code) | running: more tests no longer depend on the machine's speed (`2a1ed0f`, `29ee870`, `e6acc46`, `1e2f464`) |
 | N5c | The Swift check was red by chance since `89ebfce`: one test compared JSON whose keys come in random order; the other showed a real bug, a prompt could overtake the step before it and the Live view named the wrong control | pass on Linux: fixed (`e2dc5ea`, `0f1cdf7`), `shell` green on `664c958` |
+| N9 | Code that only a Mac compiles is checked within minutes of a push. Twice in one day it did not compile and the answer came with the whole build, 40 to 60 minutes later | running: `app-types` type-checks the app, the runner and the UI tests without building them (`d8d00a5`); first run pending |
+| N10 | JarvisKit compiles with the compilers of both Xcodes (Swift 6.3.3 and 6.4.3), plain and optimised; 6.3.3 crashed on code that Linux took | pass here (`7faac1f`, checked by hand); as a check of its own since `6a8e1cd`, first run on GitHub pending |
 | N7 | The core check gives an answer: 19 of 31 runs were cut off by their own time limit (FFI-1) | pass: 4 to 7 minutes instead of 20 (`664c958`, `77993a9`) |
 | N8 | A Mac takes our jobs within minutes. Found on 24 December: 15 outdated Linux runs held the account's places while no Apple-silicon Mac started; and GitHub itself is short of those Macs | running: outdated runs are cancelled and iOS 27 is one job (`77993a9`); that job waited 31 minutes for its Mac, and most Mac runs are still replaced by a newer push before they start |
 | N6 | Run 181: no sign-in alert, probe P13e at its time limit, `searchd` crashed on the simulator | open; both tests passed in the next two runs |
@@ -29,51 +31,52 @@ Each finding has a scenario, a trace and a proposed fix in `docs/reviews/2026-12
 
 Twelve areas, each read by one reviewer and then by a second one, who ran the findings again and added more (`*-second-reader.md`). The same table now also holds the attack on the installer and runner (`install.md`), what would break on a real iPhone (`real-iphone.md`, IPH-1 to 22) what nobody was building (`product-gaps.md`, GAP-1 to 23) and the first UI tests on iOS 27 (`ios27-tests.md`, SIM-1 to 8). It comes from `python3 docs/reviews/status.py`; the open ones from the same with `--open`:
 
+<!-- findings: begin (python3 docs/reviews/status.py --qa) -->
 | Area | Findings | High | Fixed | Wrong | Open | High open |
 |---|---|---|---|---|---|---|
-| `driver-app.md` | 15 | 2 | 13 | 0 | 2 | 0 |
+| `behind-another-app.md` | 9 | 0 | 0 | 0 | 9 | 0 |
+| `driver-app.md` | 15 | 2 | 15 | 0 | 0 | 0 |
+| `entrances.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `ffi-scripts.md` | 7 | 0 | 7 | 0 | 0 | 0 |
+| `first-hour.md` | 12 | 0 | 9 | 0 | 3 | 0 |
 | `install.md` | 21 | 0 | 21 | 0 | 0 | 0 |
-| `ios27-tests.md` | 8 | 1 | 3 | 1 | 4 | 0 |
-| `memory-replay.md` | 30 | 12 | 0 | 0 | 30 | 12 |
+| `ios27-tests.md` | 8 | 1 | 7 | 1 | 0 | 0 |
+| `memory-replay.md` | 30 | 12 | 16 | 0 | 14 | 4 |
 | `model-io.md` | 17 | 2 | 17 | 0 | 0 | 0 |
-| `observe.md` | 22 | 3 | 2 | 0 | 20 | 2 |
-| `product-gaps.md` | 23 | 3 | 1 | 0 | 22 | 3 |
-| `real-iphone.md` | 20 | 7 | 7 | 0 | 13 | 5 |
+| `native-tools.md` | 22 | 2 | 21 | 0 | 1 | 0 |
+| `observe.md` | 22 | 3 | 9 | 0 | 13 | 0 |
+| `phone-model.md` | 7 | 0 | 0 | 0 | 7 | 0 |
+| `privacy.md` | 8 | 0 | 1 | 0 | 7 | 0 |
+| `product-gaps.md` | 23 | 3 | 2 | 0 | 21 | 3 |
+| `real-iphone.md` | 20 | 7 | 8 | 0 | 12 | 4 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
+| `restart.md` | 12 | 0 | 7 | 0 | 5 | 0 |
 | `runner.md` | 12 | 2 | 9 | 1 | 2 | 0 |
-| `session.md` | 29 | 8 | 17 | 0 | 12 | 6 |
-| `skills-workflows.md` | 24 | 4 | 19 | 0 | 5 | 2 |
+| `session.md` | 29 | 8 | 26 | 0 | 3 | 0 |
+| `skills-workflows.md` | 24 | 4 | 20 | 0 | 4 | 1 |
+| `time-limits.md` | 12 | 0 | 8 | 0 | 4 | 0 |
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
-| `views.md` | 30 | 3 | 29 | 0 | 1 | 0 |
-| `voice.md` | 25 | 3 | 7 | 0 | 18 | 1 |
-| **all** | 318 | 51 | 187 | 2 | 129 | 31 |
+| `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
+| `voice.md` | 25 | 3 | 15 | 0 | 10 | 0 |
+| **all** | 412 | 53 | 295 | 2 | 115 | 12 |
 
 ### High findings still open
 
-| Ids | What the owner would see | Who has it |
+| Id | What | State |
 |---|---|---|
-| FLOW-1 | Asking a learned task again gives "Done (saved routine)" instead of the answer | learned routines |
-| FLOW-2 | A learned routine says it worked although its last tap failed | learned routines |
-| FLOW-3, FLOW-18, FLOW-19, RUN-16 | A step that was declined, refused or counted as failed is missing from what was learned, and the routine still says Done | learned routines; run and typing |
-| FLOW-4, RUN-1 | A learned routine flips a switch or alarm that is already right, and reports success | learned routines; run and typing |
-| FLOW-5, RUN-17 | After the owner edits a skill, the old routine still runs | learned routines; run and typing |
-| FLOW-6 | A short learned request takes over longer ones and types the rest of the sentence | learned routines |
-| FLOW-7 | A learned step types into whatever note or chat is open | learned routines |
-| FLOW-8 | Codes, passwords and card numbers are stored readably in learned routines | learned routines |
-| FLOW-20, RUN-18 | A routine depends on where a wheel or counter stood: wrong alarm hour, wrong number | learned routines; run and typing |
-| FLOW-21 | A booking learned on one website is typed into another | learned routines |
-| RUN-4 | A task in which the owner said No still teaches a routine | run and typing |
-| RUN-19 | One No while a routine runs replaces the good routine | run and typing |
-| WF-3, WF-18 | A routine loses a "+" or a single digit: wrong phone number, wrong value | skills and workflows |
-| VOICE-1 | Push to talk keeps only the words after the last pause | voice |
-| OBS-1 | No day can be chosen in the compact date picker | reading the screen; fix landed (`a2a1f80e`), table not updated yet |
-| OBS-2 | Buttons of the photo picker are refused | reading the screen; fix landed (`a2a1f80e`), table not updated yet |
-| GAP-1 | The result of a task never reaches the owner (a notification at the end landed, `9c8016f`; coming back to the front has not) | background, workflows |
-| GAP-2 | A task started from another app stops with a needless question, or ends at once | workflows, core |
-| GAP-4 | A workflow or paired device takes the phone over without a word | workflows, background |
-| IPH-3, IPH-4, IPH-5, IPH-7 | On a real iPhone: a screen read can hang for minutes; an alert can be answered without the owner; a tap can wait 26 seconds and still land late; deep pages cannot be read | runner |
-| IPH-6 | On iOS 27 the floating search field is refused and the row under it is tapped | reading the screen, in progress |
+| FLOW-18 | A step that the owner's own rules refuse is left out of the learned routine: after the rule is lifted nothing is ordered and the answer is "Done" | reported |
+| FLOW-19 | Text that arrived in another form ("1,500", an expanded shortcut) counts as failed and is missing from the routine: every later run saves an empty entry and reports "Done" | reported |
+| FLOW-20 | Swipes on a wheel or slider are replayed from wherever it stands: the alarm is set for the wrong hour, without a question | reported |
+| FLOW-21 | The website a routine was learned on is never compared: the booking for one site is typed into another | reported |
+| GAP-1 | The result never reaches the owner: no notification, no spoken answer, nothing brings Jarvis back | open: (b) Jarvis back in front, (c) the result in a Notify step; (a) the notification is in `9c8016f` |
+| GAP-2 | A run that begins in another app stops with a needless question, or ends at once when that app is on "Never" | open, workflows (small half), core (medium half) |
+| GAP-4 | A workflow or a paired device takes the phone out of the owner's hand without a word | open, workflows: Jarvis's own page first and some seconds before it begins; a notification at the start is in `f355dc0a` |
+| IPH-3 | One read of the screen can hang for minutes and blocks the runner: read through the direct request, which keeps its time limit | built, its simulator test has not run yet: the direct request with a limit of 5 s (`DirectTree`), after 20 s without a tree the Home Screen, then Settings, then the owner (`HungApp`); before that one call at a time, "busy" with since when, and nothing lands after it was reported as not made (`RunnerCalls`) |
+| IPH-4 | XCTest answers alerts by itself: one that appears between the check and the touch is answered without the owner | built, its simulator test has not run yet: the switch is set on every application object of the runner (`XCTestHabits`) |
+| IPH-5 | Waiting for "idle" can cost 26 seconds per tap, and a tap that was given up still lands | built, its simulator test has not run yet: no idle wait in the runner's own calls, an own check for a still screen before the next look (`StillScreen`) |
+| IPH-7 | Deeply nested pages cannot be read at all: read to depth 56, then on from where it was cut | built, its simulator test has not run yet (`BoundedReader`) |
+| WF-18 | A single character is never part of a learned routine's key: "offset to -5" replays "offset to 5", "Search for C++" replays "Search for C" | reported |
+<!-- findings: end -->
 
 ## Installing on the phone
 
