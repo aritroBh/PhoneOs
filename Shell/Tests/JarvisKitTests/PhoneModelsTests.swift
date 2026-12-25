@@ -638,12 +638,18 @@ struct ScriptedModelsTests {
         #expect(state(models, "test-model-two") == .notInstalled)
     }
 
-    @Test("on mobile data the owner is asked")
-    func mobileData() async {
+    @Test("on mobile data the owner is asked; a download that waits for Wi-Fi brings nothing until they agree")
+    func mobileData() async throws {
         let directory = scratchDirectory("scripted-mobile")
         defer { try? FileManager.default.removeItem(at: directory) }
-        let models = ScriptedModels.phoneModels(directory: directory, network: .limited, step: .milliseconds(1))
+        let models = ScriptedModels.phoneModels(directory: directory, network: .limited(.mobileData), step: .milliseconds(1))
         await models.library.start()
-        #expect(await models.library.download("test-model-one") == .asksForMobileData(bytes: 1_000_000))
+        #expect(await models.library.download("test-model-one") == .asksForMobileData(ModelDataQuestion(limit: .mobileData, bytes: 1_000_000)))
+        #expect(await models.library.downloadOnWiFi("test-model-one") == .started)
+        try await eventually("the pieces to be asked for") { models.library.isIdle }
+        #expect(models.library.items.first?.waitsFor == .wifi(.mobileData))
+        #expect(state(models, "test-model-one") == .downloading(bytes: 0, total: 1_000_000))
+        #expect(await models.library.download("test-model-one", useMobileData: true) == .started)
+        try await eventually("the model") { state(models, "test-model-one") == .installed }
     }
 }

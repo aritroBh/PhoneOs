@@ -5,6 +5,8 @@
 @MainActor public class UIScene {}
 @MainActor public final class UIWindowScene: UIScene { public var screen = UIScreen() }
 
+public struct UIBackgroundTaskIdentifier: Sendable {}
+
 @MainActor public final class UIApplication {
     public enum State { case active, inactive, background }
 
@@ -16,6 +18,8 @@
 
     public func open(_ url: URL, completionHandler: ((Bool) -> Void)? = nil) { completionHandler?(false) }
     public func open(_ url: URL) async -> Bool { false }
+    public func beginBackgroundTask(withName name: String?) -> UIBackgroundTaskIdentifier { UIBackgroundTaskIdentifier() }
+    public func endBackgroundTask(_ task: UIBackgroundTaskIdentifier) {}
 
     nonisolated public static let openSettingsURLString = "app-settings:"
     nonisolated public static let openNotificationSettingsURLString = "app-settings:notifications"
@@ -23,6 +27,7 @@
     nonisolated public static let didEnterBackgroundNotification = Notification.Name("didEnterBackground")
     nonisolated public static let willEnterForegroundNotification = Notification.Name("willEnterForeground")
     nonisolated public static let didBecomeActiveNotification = Notification.Name("didBecomeActive")
+    nonisolated public static let willResignActiveNotification = Notification.Name("willResignActive")
     nonisolated public static let willTerminateNotification = Notification.Name("willTerminate")
     nonisolated public static let protectedDataDidBecomeAvailableNotification = Notification.Name("protectedDataAvailable")
     nonisolated public static let protectedDataWillBecomeUnavailableNotification = Notification.Name("protectedDataUnavailable")

@@ -26,21 +26,38 @@ public final class ModelDownloadSession: ModelTransferring {
         loaded = Loaded { URLSession(configuration: configuration, delegate: reports, delegateQueue: nil) }
     }
 
+    /// What the servers of the models learn from a request beside the address it comes from and the
+    /// file it asks for. Both would otherwise be the system's own words: the one names the iOS
+    /// version, the other the languages of the phone.
+    static let headers = ["User-Agent": "Jarvis", "Accept-Language": "en"]
+
+    /// Makes `configuration` one whose requests carry nothing about the owner and leave nothing
+    /// behind.
+    public static func keepPrivate(_ configuration: URLSessionConfiguration) {
+        configuration.httpAdditionalHeaders = headers
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.urlCredentialStorage = nil
+        configuration.urlCache = nil
+    }
+
     /// (The session keeps its delegate until it is told that nothing more is coming.)
     deinit { session.finishTasksAndInvalidate() }
 
     public func events() -> AsyncStream<ModelTransferEvent> { reports.stream }
 
-    public func running() async -> Set<ModelPieceID> {
+    public func running() async -> [ModelPieceID: Int64] {
         // Also a task that is complete counts while the system lists it: its report is on the
         // way (after a restart they come one by one), and the piece must not be fetched twice.
-        Set(await tasks().filter { $0.state != .canceling }.compactMap { TaskLabel($0.taskDescription)?.piece })
+        await tasks().filter { $0.state != .canceling }.reduce(into: [:]) { pieces, task in
+            if let piece = TaskLabel(task.taskDescription)?.piece { pieces[piece] = max(pieces[piece] ?? 0, task.countOfBytesReceived) }
+        }
     }
 
     public func start(_ pieces: [ModelPieceRequest]) async {
         let known = await running()
         // (In this order: a piece is on the disk before the system takes its task off the list.)
-        for piece in pieces where !known.contains(piece.id) && !files.holds(piece) {
+        for piece in pieces where known[piece.id] == nil && !files.holds(piece) {
             var request = URLRequest(url: piece.url, cachePolicy: .reloadIgnoringLocalCacheData)
             if let range = piece.rangeHeader { request.setValue(range, forHTTPHeaderField: "Range") }
             // The bytes of the file, not a compressed form of them: a range counts those.
@@ -61,9 +78,13 @@ public final class ModelDownloadSession: ModelTransferring {
         }
     }
 
-    public func stop(model: String, run: String) async {
+    public func stop(model: String, run: String) async { await stop { $0.model == model && $0.run == run } }
+
+    public func stop(_ pieces: Set<ModelPieceID>) async { await stop(pieces.contains) }
+
+    private func stop(_ isMeant: (ModelPieceID) -> Bool) async {
         for task in await tasks() {
-            guard let piece = TaskLabel(task.taskDescription)?.piece, piece.model == model, piece.run == run else { continue }
+            guard let piece = TaskLabel(task.taskDescription)?.piece, isMeant(piece) else { continue }
             reports.silence(task.taskIdentifier)
             task.cancel()
         }
