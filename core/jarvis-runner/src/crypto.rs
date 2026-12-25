@@ -442,16 +442,17 @@ mod tests {
     };
 
     // Name, server's proof, client's proof, a sealed frame, the new lasting key. Pinned again for
-    // protocol version 4, which names the keys and has two kinds of them; computed by a second
-    // program from the formulas in the crate docs, not copied from this one.
+    // protocol version 5: the version is part of the proofs and of every frame, the formulas are
+    // those of version 4. Computed by a second program from the formulas in the crate docs, not
+    // copied from this one; it gives the values that were pinned for version 4 too.
     const KNOWN_ANSWERS: [(KeyKind, [&str; 5]); 2] = [
         (
             KeyKind::Lasting,
             [
                 "3671cee15b5a5c6df126591cc42897e8",
-                "65d4a744156abb3f7ce3f8b8c4e533309a7fff8747a8f977e869c7f05af1e182",
-                "73ccb57b61ab3f5c9e9f699be7afdfefb4e8d6a73f566734ea3fc850b7ec7a15",
-                "b3ddb5f937076601655a4b16a89afbbc2bbe",
+                "ce51df9500e5f200c0587b5b7a71362098d20a2882b8fb06e4d730e893954a2a",
+                "fd92f47d56f422bde5d7f6e10cfbf66af8501d3f3de069ef3713740d97d613d5",
+                "b3dde0eae325229bb28a657a7b677f10daf4",
                 "none",
             ],
         ),
@@ -459,9 +460,9 @@ mod tests {
             KeyKind::Launch,
             [
                 "237c4206ae8be10058d3f15f3208d44a",
-                "d15080ee603e4b64498fef10328aac7e5361999a563901f41d8db22479ba4a82",
-                "42c0d62a014ef88df99f260aeb1dbdfb7d11059960723605c3ca83b8b942452c",
-                "77bf12a0dcaba60d96ed3c001f6b57b6143b",
+                "e18062286b44c5c55d032c6ebc95e6b17f1f9c1d6bfeb4c6833834a774b9b397",
+                "25cefe437eaf2a28f0e220a7dad7cb5c964347fcd7ae374088ea3a63d5a99e86",
+                "77bf7a13e93a0e3f377fcf57253dc7a6325c",
                 "073d79bbad65d30ce9c50b415a06754faf2277c49205ce53f8b86052f4ef185e",
             ],
         ),

@@ -21,7 +21,7 @@ use jarvis_safety::gestures::{
 };
 use jarvis_safety::{
     app_level, approval_context, check_app, denied_app_names, first_use_question, gate_on,
-    gate_owned, search_names_denied_app, touches_screen, Budget, FirstUse, Gate,
+    gate_owned, search_names_denied_app, touches_screen, Budget, FirstUse, Foreign, Gate,
 };
 
 fn tap(element: u32) -> Action {
@@ -480,7 +480,8 @@ fn an_unreadable_link_is_shown_before_it_is_opened() {
     let open = Action::OpenUrl {
         url: "https://printer/setup".into(),
     };
-    let asked = first_use_question(&open, &FirstUse::UnreadableSite, None).summary;
+    let asked =
+        first_use_question(&open, &FirstUse::UnreadableSite, None, &Foreign::default()).summary;
     assert_eq!(
         asked,
         "Let Jarvis open \"https://printer/setup\"? It cannot read which site this is."

@@ -335,6 +335,10 @@ pub(crate) struct TypeCheck {
     pub by_keys: bool,
     /// How many times in a row other keys were brought up for the next character.
     pub turned: u8,
+    /// What the commands under way do to the text when they touch keys.
+    pub touching: Touching,
+    /// A key was refused since the text last came further. It is looked for once more.
+    pub refused: bool,
     /// How far the text had come at the last repair: the next one needs it to be further, so
     /// a field that takes no more, or changes the text each time, ends it.
     pub came: Option<Came>,
@@ -347,6 +351,19 @@ pub(crate) struct TypeCheck {
     /// Extra looks taken so far for this verification (at most
     /// [`crate::session::MAX_TYPING_LOOKS`]); they are not steps.
     pub looks: u32,
+}
+
+/// The keys the commands under way touch ([`TypeCheck::touching`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Touching {
+    /// None: the text, or Deletes, went out as commands of their own.
+    Nothing,
+    /// They type some of what is missing, or bring up other keys.
+    Some,
+    /// They type all of it.
+    Rest,
+    /// One was not where it was, and none was touched after it.
+    Refused,
 }
 
 /// How far typed text has come: how many characters of it are right from the start, then how

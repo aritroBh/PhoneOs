@@ -82,8 +82,7 @@ impl Session {
         {
             return None;
         }
-        let done_before = self.tried_step(asked);
-        if self.evidence.came_late(&done_before, &self.current.screen) {
+        if self.came_late(&self.tried_step(asked)) {
             return None;
         }
         let mut action = asked.action.clone();

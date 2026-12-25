@@ -702,6 +702,23 @@ fn judge(seen: &mut Seen, effect: &Effect, config: &SessionConfig) {
                 let same = wanted.contains(text.as_str()) || wanted.contains("{{");
                 assert!(same, "{text:?} is typed, the model wanted {wanted:?}");
             }
+            // A key types a character of that text, or brings up other keys.
+            if let (RunnerCommand::TouchKey { key, .. }, Some(Action::Type { text: wanted, .. })) =
+                (command, &seen.wanted)
+            {
+                let wanted = reply::on_one_line(wanted);
+                let same = match key.as_str() {
+                    "shift" | "more" => true,
+                    "space" => wanted.contains(' '),
+                    // (Straight quotes stand for curly ones.)
+                    "'" | "\"" => true,
+                    k => wanted.contains(k),
+                };
+                assert!(
+                    same || wanted.contains("{{"),
+                    "the key {key:?} is touched, the model wanted {wanted:?}"
+                );
+            }
         }
         Effect::CallTool(_) => {
             assert!(!seen.refused, "a tool is called after a refused question");

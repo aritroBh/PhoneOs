@@ -210,6 +210,7 @@ fn describe_command(c: &RunnerCommand) -> String {
         ),
         RunnerCommand::TypeText { text, .. } => format!("type_text {:?}", one_line(text, 60)),
         RunnerCommand::PressKey { key, .. } => format!("press_key {key:?}"),
+        RunnerCommand::TouchKey { key, x, y, .. } => format!("touch_key {key:?} ({x:.0}, {y:.0})"),
         RunnerCommand::LaunchApp { bundle_id } => format!("launch_app {bundle_id}"),
         RunnerCommand::OpenUrl { url } => format!("open_url {url}"),
         RunnerCommand::Wait { ms } => format!("wait {ms} ms"),

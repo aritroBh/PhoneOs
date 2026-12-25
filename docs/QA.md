@@ -40,18 +40,18 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `entrances.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `ffi-scripts.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `first-hour.md` | 12 | 0 | 12 | 0 | 0 | 0 |
-| `flow-checker.md` | 6 | 1 | 5 | 0 | 1 | 0 |
+| `flow-checker.md` | 6 | 1 | 6 | 0 | 0 | 0 |
 | `hidden-characters.md` | 6 | 0 | 5 | 0 | 1 | 0 |
 | `install.md` | 21 | 0 | 21 | 0 | 0 | 0 |
 | `ios27-tests.md` | 19 | 1 | 18 | 1 | 0 | 0 |
-| `last-loop.md` | 11 | 0 | 11 | 0 | 0 | 0 |
+| `last-loop.md` | 13 | 0 | 13 | 0 | 0 | 0 |
 | `last-shell.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `memory-replay.md` | 30 | 12 | 30 | 0 | 0 | 0 |
 | `model-io.md` | 17 | 2 | 17 | 0 | 0 | 0 |
 | `native-tools.md` | 22 | 2 | 22 | 0 | 0 | 0 |
 | `observe.md` | 22 | 3 | 20 | 0 | 2 | 0 |
 | `pass42-controls.md` | 24 | 6 | 2 | 0 | 22 | 6 |
-| `pass42-question.md` | 27 | 7 | 0 | 0 | 27 | 7 |
+| `pass42-question.md` | 27 | 7 | 1 | 0 | 26 | 7 |
 | `pass42-unasked.md` | 16 | 2 | 0 | 0 | 16 | 2 |
 | `phone-model.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `pictures.md` | 32 | 3 | 32 | 0 | 0 | 0 |
@@ -62,7 +62,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
 | `restart.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `runner.md` | 13 | 3 | 10 | 1 | 2 | 1 |
-| `session.md` | 29 | 8 | 28 | 0 | 1 | 0 |
+| `session.md` | 29 | 8 | 29 | 0 | 0 | 0 |
 | `skills-workflows.md` | 24 | 4 | 24 | 0 | 0 | 0 |
 | `small-model.md` | 11 | 3 | 7 | 0 | 4 | 0 |
 | `time-limits.md` | 12 | 0 | 12 | 0 | 0 | 0 |
@@ -70,7 +70,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 596 | 79 | 503 | 2 | 91 | 19 |
+| **all** | 598 | 79 | 508 | 2 | 88 | 19 |
 
 ### High findings still open
 
