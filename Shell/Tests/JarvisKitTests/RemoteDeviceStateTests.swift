@@ -262,6 +262,57 @@ struct RemoteDeviceStateTests {
         #expect(c.live.model.cachedScreenCount == 0)
     }
 
+    /// Its owner could switch the permission off meanwhile, and a device that does not watch is
+    /// not told: the old picture would be on its screen again from the tap to the refusal.
+    @Test("a device that stops watching keeps no picture")
+    func pictureGoesWithTheWatching() async throws {
+        let r = RemoteHarness("state-watch-stopped")
+        defer { r.cleanUp() }
+        let phone = FedPhoneViewer(r)
+        let c = r.controller()
+        let id = try await r.pair(c)
+        try r.service.setWatchScreen(deviceId: id, true)
+        try c.startWatching()
+        _ = try await value(of: try r.ownerStarts(), "the task")
+        try await eventually("its steps") {
+            !phone.viewer.timeline.steps.isEmpty && c.live.model.timeline.steps.count == phone.viewer.timeline.steps.count
+        }
+        try c.stopWatching()
+        try r.service.setWatchScreen(deviceId: id, false)
+        try c.startWatching()
+        #expect(c.state.live == .starting && c.live.model.timeline == .empty && c.live.model.cachedScreenCount == 0)
+        try await eventually("the refusal") { c.state.live == .denied }
+    }
+
+    @Test("a device removed while it was away: once the phone refuses it, nothing is left of what its permissions showed")
+    func removedWhileAway() async throws {
+        let staged = StagedPhone(words: "MAIL-A")
+        let r = RemoteHarness("state-removed-away", rules: silentOwner, demoRunner: { _, _ in staged })
+        defer { r.cleanUp() }
+        let phone = FedPhoneViewer(r)
+        let line = CuttableDialer(r.transport)
+        let c = r.controller(dialer: line)
+        let id = try await r.pair(c)
+        try await r.allow(c, id, .device(text: true))
+        try r.service.setWatchScreen(deviceId: id, true)
+        try c.startWatching()
+        try r.ownerStarts()
+        try await eventually("what it may see") {
+            c.state.progress?.screenText?.contains("MAIL-A") == true && c.live.model.timeline.currentScreenId != nil
+        }
+        line.cut()
+        try r.service.revoke(deviceId: id)
+        line.cut(false)
+        c.reconnect()
+        try await eventually("the refusal") { if case .disconnected(let d) = c.state.phase { d.reason == .notAccepted } else { false } }
+        var kept = ""
+        dump(c.state, to: &kept)
+        #expect(!kept.contains("MAIL-A") && !kept.contains(DemoPhone.appName) && !kept.contains(DemoPhone.bundleId), "\(c.state.entries.map(\.text))")
+        #expect(!c.received.contains { String(describing: $0).contains("MAIL-A") })
+        #expect(c.live.model.timeline == .empty && c.live.model.cachedScreenCount == 0)
+        #expect(phone.viewer.timeline.currentScreenId != nil, "the scenario: the phone still shows it")
+    }
+
     // MARK: - VIEW-4
 
     @Test("a run the owner has dismissed is not sent to a device that starts watching later")
@@ -299,6 +350,35 @@ struct RemoteDeviceStateTests {
         #expect(c.state.live == .watching)
     }
 
+    /// The new hub knew nothing of the phone's Live view before the next event, and here none
+    /// comes: the run is over.
+    @Test("a device that watches has the picture back when the hub was built again")
+    func pictureAfterARebuiltHub() async throws {
+        let r = RemoteHarness("state-picture-rebuilt")
+        defer { r.cleanUp() }
+        let phone = FedPhoneViewer(r)
+        let c = r.controller()
+        let id = try await r.pair(c)
+        try r.service.setWatchScreen(deviceId: id, true)
+        try c.startWatching()
+        _ = try await value(of: try r.ownerStarts(), "the task")
+        let steps = phone.viewer.timeline.steps.map(\.caption)
+        try await eventually("its steps") { !steps.isEmpty && c.live.model.timeline.steps.map(\.caption) == steps }
+        r.probe?.poisonNext.withLock { $0 = true }
+        r.service.tick()
+        #expect(r.hubsMade == 2, "the scenario")
+        try await eventually("the loss") { !c.state.isConnected }
+        try await eventually("the stream again") { c.state.live == .watching }
+        try await eventually("the steps again") { c.live.model.timeline.steps.map(\.caption) == steps }
+        // The owner leaves the run view while remote control is off: nothing of it comes back.
+        r.service.setEnabled(false)
+        phone.dismiss()
+        r.service.setEnabled(true)
+        c.reconnect()
+        try await eventually("the stream") { c.state.live == .watching }
+        #expect(c.live.model.timeline.steps.isEmpty)
+    }
+
     // MARK: - VIEW-8
 
     /// The run ends at its first look at such an app, before the model is asked; the look has
@@ -327,32 +407,5 @@ struct RemoteDeviceStateTests {
             let screens = viewer.timeline.screens.compactMap { viewer.screen(id: $0.id) }
             #expect(!screens.isEmpty && screens.allSatisfy { $0.elements.isEmpty }, "\(screens)")
         }
-    }
-}
-
-/// The phone's Live view as the app keeps it: a fresh one per task, every event of a run
-/// through the service, and a fresh one when the owner dismisses the run.
-@MainActor
-private final class FedPhoneViewer {
-    private(set) var viewer = LiveViewModel()
-    private let service: RemoteControlService
-
-    init(_ r: RemoteHarness) {
-        service = r.service
-        r.base.center.observe { [weak self] event in
-            guard let self else { return }
-            switch event {
-            case .sessionStarted: self.fresh()
-            case .session(_, let runEvent): self.service.feedLiveView(self.viewer, runEvent)
-            default: break
-            }
-        }
-    }
-
-    func dismiss() { fresh() }
-
-    private func fresh() {
-        viewer = LiveViewModel()
-        service.resetLiveView(to: viewer)
     }
 }
