@@ -57,6 +57,8 @@ struct Entry {
     frame: Rect,
     control: bool,
     keyboard: bool,
+    /// [`RawNode::page_end`], `u32::MAX` without one.
+    page_end: u32,
 }
 
 /// The entries by the part of the screen they reach, compressed (`starts[p]..starts[p + 1]`
@@ -107,6 +109,7 @@ impl Index {
                     frame: n.frame,
                     control,
                     keyboard: n.keyboard,
+                    page_end: n.page_end.unwrap_or(u32::MAX),
                 })
             })
             .collect();
@@ -288,12 +291,13 @@ pub(crate) fn covered_controls(screen: &CompactScreen, shape: &Shape<'_>) -> Vec
 
 /// Whether `n` can contest a point of the control listed from raw node `own` at all
 /// (`jarvis_safety`'s `hit`, rule v3): not the control's own node nor an ancestor of it,
-/// inside it only a control, and content that is no control only when it is drawn later.
-/// Most of a crowded page is none of these, and a deeply nested one would hand every control
-/// its whole chain of wrappers.
+/// inside it only a control, content that is no control only when it is drawn later, and
+/// nothing of a page the control floats over. Most of a crowded page is none of these, and a
+/// deeply nested one would hand every control its whole chain of wrappers.
 fn may_contest(n: &Entry, own: u32, shape: &Shape<'_>) -> bool {
     let holds = n.node <= own && own < end_of(shape, n.node);
-    !holds && (n.control || n.keyboard || n.node >= end_of(shape, own))
+    let under = n.page_end <= own;
+    !holds && !under && (n.control || n.keyboard || n.node >= end_of(shape, own))
 }
 
 /// The bars' subtrees as ascending ranges of raw nodes, a bar inside another one left out.

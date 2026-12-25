@@ -141,11 +141,13 @@ fn a_top_bar_wins_over_page_content_in_either_order() {
 
 /// H1: a bar must be a bar: a full-screen `Toolbar` takes no precedence (its controls are
 /// contested like any, and the content under it is not "covered by the toolbar"); a bar
-/// in the middle of the screen neither.
+/// in the middle of the screen neither. Its button wins over the page before it, as any
+/// control that floats does (before OBS-6: refused in either order), and not over one after.
 #[test]
 fn a_full_screen_or_floating_toolbar_is_no_system_bar() {
     let size = IPHONE_SIZE.to_rect();
-    for bar_frame in [size, rect(0.0, 400.0, 393.0, 60.0)] {
+    let frames = [size, rect(0.0, 400.0, 393.0, 60.0)];
+    for (bar_frame, page_first) in frames.iter().flat_map(|f| [(*f, true), (*f, false)]) {
         let page = UiNode::new(Role::ScrollView, size).with_children(vec![node(
             Role::Button,
             "Delete everything",
@@ -156,16 +158,17 @@ fn a_full_screen_or_floating_toolbar_is_no_system_bar() {
             "Compose",
             rect(16.0, 410.0, 44.0, 44.0),
         )]);
-        let s = app(vec![
-            UiNode::new(Role::Window, size).with_children(vec![page, bar])
-        ]);
+        let both = if page_first {
+            vec![page, bar]
+        } else {
+            vec![bar, page]
+        };
+        let s = app(vec![UiNode::new(Role::Window, size).with_children(both)]);
         let view = compact_view(&s);
         let t = tree(&view);
         let compose = find(&view, "Compose");
-        assert!(
-            tap_spot(compose, &view.screen, Some(&t), None).is_err(),
-            "{bar_frame:?}"
-        );
+        let got = tap_spot(compose, &view.screen, Some(&t), None);
+        assert_eq!(got.is_ok(), page_first, "{bar_frame:?}: {got:?}");
         let row = find(&view, "Delete everything");
         let got = tap_spot(row, &view.screen, Some(&t), None);
         assert!(
