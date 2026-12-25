@@ -125,6 +125,78 @@ struct StartGateTests {
         #expect(seen.names.dropFirst().first == "workflow started")
     }
 
+    /// TIME-12 of the review of 2026-12-24: a runner that was only busy for a few seconds cost a
+    /// scheduled workflow the run of that day.
+    @Test("a schedule whose runner is only busy tries again quietly while its window is open, and then says it")
+    func schedule() async throws {
+        func runner(_ state: RunnerReadiness) -> ReadinessBlock {
+            ReadinessBlock(use: .task, missing: [ReadinessRow(id: .runner, title: "Runner", noun: "the runner", purpose: "Taps.",
+                                                              needs: ReadinessNeeds(required: [.task]), state: RunnerCheck.state(state))])!
+        }
+        let gate = StartGate(runner(.stuck))
+        // Saved long ago: a minute from before that is not caught up.
+        let longAgo: @Sendable () -> Date = { Date(timeIntervalSince1970: 0) }
+        let app = AppHarness("gate-schedule", rules: ScriptedOwner.Rules(approve: [.firstUse, .systemSetting]), libraryNow: longAgo, gate: gate)
+        defer { app.cleanUp() }
+        let setup = SetupService(checks: [], progress: SetupProgress(phase: .finished), phone: PhoneVersion([27]))
+        // Mondays at 22:00: something for the phone, and a reminder that needs no runner.
+        let plan = TriggerDraft(kind: .schedule, days: [.mon], hour: 22, minute: 0)
+        let evening = try app.library.save(WorkflowDraft(name: "Evening", trigger: plan, steps: [StepDraft(kind: .runTask, text: "Turn off Wi-Fi")]))
+        let water = try app.library.save(WorkflowDraft(name: "Water", trigger: plan, steps: [StepDraft(kind: .notify, text: "Drink")]))
+        let scheduler = WorkflowScheduler(library: app.library, catchUpMinutes: 15)
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        func at(_ minutes: Int) -> LocalTime {
+            LocalTime(date: utc.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 22, minute: minutes))!, calendar: utc)
+        }
+        var now = at(0)
+        app.center.observe { event in
+            scheduler.heard(event, at: now)
+            setup.taskEvent(event)
+        }
+        /// One check of the schedules, to the end of what it started.
+        func check(_ minutes: Int) async throws -> String? {
+            now = at(minutes)
+            let started = scheduler.tick(at: now, runner: app.runner)
+            try await eventually("the start is over") { !app.center.isBusy && !app.runner.isRunning }
+            return started
+        }
+        var started: [String?] = []
+        for minutes in [0, 0, 1] { started.append(try await check(minutes)) }
+        #expect(Set(started.prefix(2)) == [evening.id, water.id], "the busy runner held up a workflow that needs none")
+        #expect(started[2] == evening.id)
+        #expect(app.notifier.posted.withLock { $0 } == ["Drink"])
+        #expect(setup.refusedStarts == 0, "the owner was told although there was another try")
+
+        // It answers again: the run of that day is not lost, and there is one.
+        gate.block = nil
+        #expect(try await check(2) == evening.id)
+        #expect(app.library.workflow(id: evening.id)?.runs == 1)
+        #expect(try await check(3) == nil)
+
+        // A runner that never comes back is said at the last check, and one that was never
+        // started at once: waiting does not help there.
+        for (state, tries) in [(RunnerReadiness.stuck, 15), (.neverStarted, 1)] {
+            let app = AppHarness("gate-schedule-\(tries)", libraryNow: longAgo, gate: StartGate(runner(state)))
+            defer { app.cleanUp() }
+            let workflow = try app.library.save(WorkflowDraft(name: "Evening", trigger: plan, steps: [StepDraft(kind: .runTask, text: "Turn off Wi-Fi")]))
+            let scheduler = WorkflowScheduler(library: app.library, catchUpMinutes: 15)
+            let setup = SetupService(checks: [], progress: SetupProgress(phase: .finished), phone: PhoneVersion([27]))
+            app.center.observe { event in
+                scheduler.heard(event, at: now)
+                setup.taskEvent(event)
+            }
+            var made = 0
+            for minutes in 0...16 {
+                now = at(minutes)
+                if scheduler.tick(at: now, runner: app.runner) == workflow.id { made += 1 }
+                try await eventually("the start is over") { !app.center.isBusy && !app.runner.isRunning }
+            }
+            #expect(made == tries, "\(state)")
+            #expect(setup.refusedStarts == 1, "\(state)")
+        }
+    }
+
     /// `modelProblem` alone would refuse at once and name the model only; the owner would fix
     /// that and be told about the runner next.
     @Test("a missing model is said by the same look as everything else, in one sentence")
