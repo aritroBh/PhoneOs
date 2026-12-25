@@ -177,7 +177,7 @@ final class ModelUITests: QATestCase {
         require(note, "what a server means", in: app)
         XCTAssertTrue(note.label.contains("leaves this iPhone"), note.label)
         // The address that stands there is this iPhone's own; one in the network is not encrypted.
-        let warning = element("model.server.warning", in: app)
+        let warning = element("model.server.url.warning", in: app)
         XCTAssertFalse(warning.exists, "a warning about this iPhone's own address")
         let address = app.textFields["model.server.url"]
         address.tap()
@@ -187,5 +187,12 @@ final class ModelUITests: QATestCase {
         tap("model.server.use", in: app)
         XCTAssertTrue(app.buttons["model.server.use"].waitForNonExistence(timeout: 5), "the server was not chosen")
         XCTAssertTrue(element("model.inUse", in: app).label.contains("Runs on a server"), element("model.inUse", in: app).label)
+        // Now that it is in use, what is typed counts with a button and not key by key.
+        let use = app.buttons["model.server.url.use"]
+        XCTAssertFalse(use.exists)
+        address.tap()
+        address.typeText("1")
+        tap("model.server.url.use", in: app)
+        XCTAssertTrue(use.waitForNonExistence(timeout: 5), "the new address was not taken")
     }
 }

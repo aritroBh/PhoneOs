@@ -252,6 +252,8 @@ const NOT_TO_BE_KNOWN: &[&str] = &[
     // How a field behaves.
     "not done: the field did not take focus",
     "failed: nothing was deleted",
+    // What a model is told once instead (`session/told_once.rs`); chosen again it goes through.
+    "not done: you turned",
     // `done` is always there.
     "not done yet: the alert",
 ];

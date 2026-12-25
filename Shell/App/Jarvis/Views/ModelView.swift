@@ -277,14 +277,9 @@ struct ModelView: View {
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("model.server.note")
-                LabeledField(label: "Address of the model", text: $model.settings.modelBaseURL, identifier: "model.server.url")
-                if let warning = ModelServerText.warning(for: model.settings.modelBaseURL) {
-                    Text(warning)
-                        .font(Theme.meta)
-                        .foregroundStyle(Theme.warning)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("model.server.warning")
-                }
+                AddressField(label: "Address of the model", address: $model.settings.modelBaseURL,
+                             isInUse: model.settings.modelBackend == .openAICompatible, identifier: "model.server.url",
+                             warning: ModelServerText.warning)
                 LabeledField(label: "Name of the model", text: $model.settings.modelName, identifier: "model.server.name")
                 if model.settings.modelBackend == .openAICompatible {
                     InUseChip().padding(.bottom, Theme.gapSmall)
