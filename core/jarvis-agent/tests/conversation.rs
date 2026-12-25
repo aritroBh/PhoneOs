@@ -586,6 +586,55 @@ fn the_last_try_of_a_model_that_fails_is_a_whole_prompt() {
     assert!(matches!(step(failed()), Effect::Finished(_)));
 }
 
+/// A prompt whose reply never came (the phone was locked, or Jarvis suspended, while the model
+/// computed) is not among the turns: the next one does not go on from what it showed. It said
+/// "The screen is the same." of a page that no turn has, and every tap went to a row of the page
+/// before.
+#[test]
+fn a_prompt_whose_reply_was_lost_is_not_gone_on_from() {
+    for lost in [
+        vec![Event::DeviceUnlocked],
+        vec![Event::DeviceLocked, Event::DeviceUnlocked],
+    ] {
+        let mut r = Rng::new(1);
+        let mut next = 0;
+        let (first_page, _) = screen(&page(&mut r, &mut next));
+        let (second_page, _) = screen(&page(&mut r, &mut next));
+        let texts = |t: &Told| t.rows.iter().map(|r| r.1.clone()).collect::<Vec<_>>();
+        assert_ne!(texts(&whole(&first_page)), texts(&whole(&second_page)));
+        let mut s = session(&mut r);
+        let mut now = 0;
+        // The next request; whatever stands between is looks at `tree` and commands that work.
+        let mut request = |first: Event, tree: &Screen| {
+            let mut event = first;
+            loop {
+                now += 10;
+                event = match s.step(TimedEvent::new(now, event)) {
+                    Effect::Infer(request) => return Some(request),
+                    Effect::Observe { .. } => look(tree),
+                    Effect::Act(_) => Event::ActResult(RunnerResult::ok()),
+                    Effect::AwaitUnlock { .. } => return None,
+                    other => panic!("{other:?}"),
+                };
+            }
+        };
+        request(Event::Start, &first_page).unwrap();
+        let wait = say(r#"{"action":"wait","ms":1000}"#.to_owned());
+        let asked = request(wait, &second_page).unwrap();
+        assert_eq!(texts(&told(&asked)), texts(&whole(&second_page)));
+        let mut again = None;
+        for event in lost {
+            again = request(event, &second_page);
+        }
+        let again = again.unwrap();
+        assert_eq!(
+            texts(&told(&again)),
+            texts(&whole(&second_page)),
+            "{again:?}"
+        );
+    }
+}
+
 /// What the owner answers is told in the turn after it, once. A prompt that starts afresh has
 /// it beside the task, like every whole prompt: the model never has to do without it.
 #[test]
