@@ -12,12 +12,16 @@ public enum PhoneTestStepID: String, Codable, Sendable, CaseIterable, Identifiab
     case memory
     case chip
     case speedFront = "speed_front"
+    /// The installed model is opened and given back several times.
+    case reload
     case appleFront = "apple_front"
     case sound
     /// The owner starts the runner by its icon.
     case runnerStart = "runner_start"
     case runnerLink = "runner_link"
     case taps
+    /// Two screens of Jarvis's own that test runners are said to stumble over.
+    case oddScreens = "odd_screens"
     case typing
     case settings
     case home
@@ -86,12 +90,14 @@ public enum PhoneTestStepID: String, Codable, Sendable, CaseIterable, Identifiab
         case .memory: [6]
         case .chip: [14, 28]
         case .speedFront: [7]
+        case .reload: [32]
         case .speedBehind: [5, 6, 7]
         case .appleFront, .appleBehind: [16]
         case .runnerStart: [1]
         case .sound: [3]
         case .runnerLink: [2, 21, 30]
         case .taps: [9, 29]
+        case .oddScreens: [33, 34]
         case .typing: [8]
         case .settings: [8, 10, 25]
         case .home: [10, 15, 29]
@@ -117,11 +123,13 @@ public enum PhoneTestStepID: String, Codable, Sendable, CaseIterable, Identifiab
         case .memory: "Memory for Jarvis"
         case .chip: "What the chip can do"
         case .speedFront: "Speed, Jarvis in front"
+        case .reload: "Memory after a model was given back"
         case .appleFront: "Apple's own model, Jarvis in front"
         case .runnerStart: "Starting the runner by its icon"
         case .sound: "Silent sound that keeps Jarvis awake"
         case .runnerLink: "Connection to the runner"
         case .taps: "Where a tap lands"
+        case .oddScreens: "An alert that comes up, a deep screen"
         case .typing: "Typing a sentence"
         case .settings: "Reading Settings, typing into its search field"
         case .home: "Reading the Home Screen, Live Activity"
@@ -145,8 +153,8 @@ public enum PhoneTestStepID: String, Codable, Sendable, CaseIterable, Identifiab
     /// Cannot be measured without the runner.
     public var needsRunner: Bool {
         switch self {
-        case .runnerLink, .taps, .typing, .settings, .home, .page, .banner, .thereAndBack, .dark, .lock, .runnerBusy: true
-        case .phone, .memory, .chip, .speedFront, .appleFront, .runnerStart, .sound, .speedBehind, .appleBehind, .soundAgain,
+        case .runnerLink, .taps, .oddScreens, .typing, .settings, .home, .page, .banner, .thereAndBack, .dark, .lock, .runnerBusy: true
+        case .phone, .memory, .chip, .speedFront, .reload, .appleFront, .runnerStart, .sound, .speedBehind, .appleBehind, .soundAgain,
              .work, .limitTwo, .limitNew, .limitOne, .night: false
         }
     }
@@ -156,7 +164,7 @@ public enum PhoneTestStepID: String, Codable, Sendable, CaseIterable, Identifiab
         switch self {
         case .settings, .home, .page, .banner, .thereAndBack, .dark, .lock, .speedBehind, .appleBehind, .soundAgain, .work, .limitTwo,
              .limitNew, .limitOne, .runnerBusy, .night: true
-        case .phone, .memory, .chip, .speedFront, .appleFront, .runnerStart, .sound, .runnerLink, .taps, .typing: false
+        case .phone, .memory, .chip, .speedFront, .reload, .appleFront, .runnerStart, .sound, .runnerLink, .taps, .oddScreens, .typing: false
         }
     }
 
@@ -183,9 +191,11 @@ public struct PhoneTestTimes: Sendable, Equatable {
         public var homes: Int
         /// Ways to Jarvis and back.
         public var visits: Int
+        /// Times the model is opened and given back.
+        public var reloads: Int
 
-        public static let standard = Counts(reads: 5, sentences: 5, updates: 6, homes: 4, visits: 3)
-        public static let quick = Counts(reads: 2, sentences: 2, updates: 2, homes: 1, visits: 1)
+        public static let standard = Counts(reads: 5, sentences: 5, updates: 6, homes: 4, visits: 3, reloads: 5)
+        public static let quick = Counts(reads: 2, sentences: 2, updates: 2, homes: 1, visits: 1, reloads: 2)
     }
 
     public var counts: Counts
@@ -195,6 +205,8 @@ public struct PhoneTestTimes: Sendable, Equatable {
     public var waitForRunner: Duration
     /// The owner presses the side button.
     public var waitForLock: Duration
+    /// So long after a touch was asked for an alert comes up, one touch each.
+    public var alertsAfter: [Duration]
     /// Between two calls of Apple's model behind another app, and at most how many of them.
     public var appleEvery: Duration
     public var appleCalls: Int
@@ -219,28 +231,32 @@ public struct PhoneTestTimes: Sendable, Equatable {
     /// (4 + 8 + 16 processor seconds) stay under the 30 in any 60 that are safe behind another
     /// app. The limit steps are 2.5 and 1.5 times the 60 seconds iOS looks at: at the end of them
     /// iOS has had a full minute to act on. Runners were reported blind after an hour and a half
-    /// without use; the rest at night is an hour longer.
+    /// without use; the rest at night is an hour longer. A touch is on its way for a tenth of a
+    /// second to half a second (the runner first looks at which app is in front).
     public static let standard = PhoneTestTimes(
-        counts: .standard, speedPiece: .seconds(4), waitForRunner: .seconds(180), waitForLock: .seconds(120), appleEvery: .seconds(4), appleCalls: 15,
+        counts: .standard, speedPiece: .seconds(4), waitForRunner: .seconds(180), waitForLock: .seconds(120),
+        alertsAfter: [.milliseconds(100), .milliseconds(250), .milliseconds(500)], appleEvery: .seconds(4), appleCalls: 15,
         dark: .seconds(10), work: .seconds(600), workTurn: .seconds(10), limitTwo: .seconds(150), limitNew: .seconds(150),
         limitOne: .seconds(90), runnerBusy: .seconds(120), night: .seconds(8 * 60 * 60), nightEvery: .seconds(60),
         nightRestFrom: .seconds(3 * 60 * 60), nightRest: .seconds(150 * 60)
     )
 
     public static let quick = PhoneTestTimes(
-        counts: .quick, speedPiece: .milliseconds(200), waitForRunner: .seconds(180), waitForLock: .seconds(120), appleEvery: .milliseconds(500),
-        appleCalls: 2, dark: .seconds(2), work: .seconds(12), workTurn: .seconds(2), limitTwo: .seconds(4), limitNew: .seconds(4),
+        counts: .quick, speedPiece: .milliseconds(200), waitForRunner: .seconds(180), waitForLock: .seconds(120),
+        alertsAfter: [.milliseconds(100)], appleEvery: .milliseconds(500), appleCalls: 2, dark: .seconds(2), work: .seconds(12), workTurn: .seconds(2), limitTwo: .seconds(4), limitNew: .seconds(4),
         limitOne: .seconds(4), runnerBusy: .seconds(4), night: .seconds(6), nightEvery: .seconds(2),
         nightRestFrom: .seconds(3), nightRest: .seconds(2)
     )
 
-    public init(counts: Counts, speedPiece: Duration, waitForRunner: Duration, waitForLock: Duration, appleEvery: Duration, appleCalls: Int,
+    public init(counts: Counts, speedPiece: Duration, waitForRunner: Duration, waitForLock: Duration, alertsAfter: [Duration],
+                appleEvery: Duration, appleCalls: Int,
                 dark: Duration, work: Duration, workTurn: Duration, limitTwo: Duration, limitNew: Duration, limitOne: Duration,
                 runnerBusy: Duration, night: Duration, nightEvery: Duration, nightRestFrom: Duration, nightRest: Duration) {
         self.counts = counts
         self.speedPiece = speedPiece
         self.waitForRunner = waitForRunner
         self.waitForLock = waitForLock
+        self.alertsAfter = alertsAfter
         self.appleEvery = appleEvery
         self.appleCalls = appleCalls
         self.dark = dark

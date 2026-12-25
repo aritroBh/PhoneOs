@@ -163,6 +163,7 @@ struct PhoneTestRunView: View {
             .screenBackground()
             if state.pad != .hidden { PhoneTestPadView(pad: model.phoneTest.pad, mode: state.pad, emptied: state.emptied) }
         }
+        .modifier(PhoneTestAlert(pad: model.phoneTest.pad, alert: state.alert))
     }
 
     @ViewBuilder private var page: some View {

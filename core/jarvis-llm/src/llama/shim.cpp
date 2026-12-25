@@ -7,7 +7,10 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <exception>
+#include <stdexcept>
 
 #include "llama.h"
 // Not installed with the others: how much memory a model takes, and its list of tensors.
@@ -41,17 +44,50 @@ Result caught(char * error, size_t size, Result failed, Call call) {
     return failed;
 }
 
+// llama.cpp asserts much of what a file says about itself (that no two tokens are the same, how
+// many layers there are), and a failed assertion ends the process. It calls `asserted` before
+// that. While this thread opens a file `asserted` throws instead, and the loader refuses the
+// file as it does for everything else that is wrong with one. Only then: a call to a model in
+// use that is left in the middle would leave its context in no known state. An assertion on
+// one of llama.cpp's own threads still ends the process.
+thread_local bool opening = false;
+
+void asserted(const char * message) {
+    // Without the path the source had where it was compiled.
+    const char * place_end = std::strstr(message, ": ");
+    for (const char * c = message; place_end != nullptr && c < place_end; ++c) {
+        if (*c == '/') {
+            message = c + 1;
+        }
+    }
+    if (opening) {
+        throw std::runtime_error(message);
+    }
+    std::fprintf(stderr, "%s\n", message);
+}
+
+// As `caught`, for the calls that open a file.
+template <typename Result, typename Call>
+Result opened(char * error, size_t size, Result failed, Call call) {
+    static const auto before = ggml_set_abort_callback(asserted);
+    static_cast<void>(before);
+    opening = true;
+    const Result result = caught(error, size, failed, call);
+    opening = false;
+    return result;
+}
+
 } // namespace
 
 extern "C" {
 
 llama_model * jarvis_llm_load(const char * path, llama_model_params params, char * error, size_t size) {
-    return caught(error, size, static_cast<llama_model *>(nullptr),
+    return opened(error, size, static_cast<llama_model *>(nullptr),
                   [&] { return llama_model_load_from_file(path, params); });
 }
 
 llama_context * jarvis_llm_context(llama_model * model, llama_context_params params, char * error, size_t size) {
-    return caught(error, size, static_cast<llama_context *>(nullptr),
+    return opened(error, size, static_cast<llama_context *>(nullptr),
                   [&] { return llama_init_from_model(model, params); });
 }
 

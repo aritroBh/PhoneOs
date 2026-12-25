@@ -118,6 +118,11 @@ with the code before the crashing call. It also refuses one source pattern befor
   (`freed pointer was not the last allocation`). Linux (Swift 6.4) does not show it. Take an
   optional and do the default in the body, as `WorkflowRunner`'s `sleep` does.
 
+`scripts/sanitize.py thread` and `scripts/sanitize.py address` run the same tests on Linux
+under a sanitizer (ten minutes; `fuzz.yml` does it once a week). Every report is a bug: a data
+race, or memory used after it was freed. The script says why it builds a copy of the package
+for the thread sanitizer.
+
 ## Bootstrap and test on a Mac
 
 ```sh
