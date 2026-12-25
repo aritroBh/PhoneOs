@@ -25,7 +25,7 @@ use crate::bench::fixtures::parse_capture;
 use crate::bench::gen::{generate, GenSpec, Shape, View, DEFAULT_SEED};
 use crate::eval::{run_one, TaskDef};
 use crate::harness::RunSetup;
-use crate::model::ScriptedModel;
+use crate::model::{in_form, ScriptedModel};
 
 /// Milliseconds per new prompt token and per reply token on an iPhone 17 Pro Max with llama.cpp
 /// and Apple's Accelerate: 191 and 20 tokens a second for the smaller model, 79 and 5 for the
@@ -133,6 +133,9 @@ struct Cost {
     worst: f64,
     /// Tokens of the script's replies.
     reply: f64,
+    /// Those of them a model has to be asked for: the grammar leaves no choice about the
+    /// rest, and the engine writes it itself.
+    asked: f64,
 }
 
 impl Cost {
@@ -146,6 +149,7 @@ impl Cost {
         self.prompt += other.prompt;
         self.worst = self.worst.max(other.worst);
         self.reply += other.reply;
+        self.asked += other.asked;
         for (part, n) in &other.new {
             *self.new.entry(*part).or_insert(0.0) += n;
         }
@@ -327,12 +331,29 @@ pub(crate) fn run(
         "scripted tasks (one row each, tokens per call)".to_owned(),
     )];
     let mut all = Cost::default();
+    let setup = RunSetup {
+        // The requests hold the grammar, which says what of a reply the model is asked for.
+        grammar: true,
+        ..opts.setup.clone()
+    };
     for t in tasks {
         let mut model = ScriptedModel::new(t.script.clone());
-        let r = run_one(t, &opts.setup, &mut model, None).map_err(|e| e.to_string())?;
+        let r = run_one(t, &setup, &mut model, None).map_err(|e| e.to_string())?;
         let mut c = cost(&r.model_requests, counter.as_mut())?;
-        for reply in r.transcript.iter().flat_map(|t| &t.replies) {
-            c.reply += counter.count(reply)?;
+        let replies = r.transcript.iter().flat_map(|t| &t.replies);
+        for (reply, req) in replies.zip(&r.model_requests) {
+            let reply = in_form(reply, req);
+            let all = counter.count(&reply)?;
+            c.reply += all;
+            let asked = req.grammar.as_deref();
+            c.asked += match asked.and_then(|g| jarvis_llm::asked_for(g, &reply)) {
+                Some(parts) => parts
+                    .iter()
+                    .map(|p| counter.count(p))
+                    .sum::<Result<_, _>>()?,
+                // Words the script's author chose and no grammar allows.
+                None => all,
+            };
         }
         all.add(&c);
         lines.push(Line::Row(t.id.clone(), c));
@@ -424,7 +445,8 @@ fn write_table(lines: &[Line], counted: &str, as_json: bool, out: &mut dyn Write
                     let row = json!({
                         "section": section, "case": name, "calls": c.calls,
                         "prompt_tokens": c.prompt, "new_tokens": c.new_tokens(),
-                        "worst_call": c.worst, "reply_tokens": c.reply, "new_by_part": parts,
+                        "worst_call": c.worst, "reply_tokens": c.reply,
+                        "asked_tokens": c.asked, "new_by_part": parts,
                         "counted": counted,
                     });
                     let _ = writeln!(out, "{row}");
@@ -443,7 +465,7 @@ fn write_table(lines: &[Line], counted: &str, as_json: bool, out: &mut dyn Write
         .unwrap_or(0);
     let _ = writeln!(
         out,
-        "tokens per model call ({counted})\nprompt: the whole prompt. new: what the runtime has to evaluate, by part. worst: the call with the most new tokens. reply: the script's replies."
+        "tokens per model call ({counted})\nprompt: the whole prompt. new: what the runtime has to evaluate, by part. worst: the call with the most new tokens. reply: the script's replies. asked: what of them the grammar leaves to the model."
     );
     for l in lines {
         match l {
@@ -454,8 +476,8 @@ fn write_table(lines: &[Line], counted: &str, as_json: bool, out: &mut dyn Write
                 }
                 let _ = write!(
                     out,
-                    "{:<w$}  {:>5}  {:>6}  {:>5}  {:>5}  {:>5} |",
-                    "", "calls", "prompt", "new", "worst", "reply"
+                    "{:<w$}  {:>5}  {:>6}  {:>5}  {:>5}  {:>5}  {:>5} |",
+                    "", "calls", "prompt", "new", "worst", "reply", "asked"
                 );
                 for (_, name) in PARTS {
                     let _ = write!(out, " {name:>7}");
@@ -466,12 +488,13 @@ fn write_table(lines: &[Line], counted: &str, as_json: bool, out: &mut dyn Write
                 let per = |v: f64| v / c.calls.max(1) as f64;
                 let _ = write!(
                     out,
-                    "{name:<w$}  {:>5}  {:>6.0}  {:>5.0}  {:>5.0}  {:>5.0} |",
+                    "{name:<w$}  {:>5}  {:>6.0}  {:>5.0}  {:>5.0}  {:>5.0}  {:>5.0} |",
                     c.calls,
                     per(c.prompt),
                     per(c.new_tokens()),
                     c.worst,
-                    per(c.reply)
+                    per(c.reply),
+                    per(c.asked)
                 );
                 for (part, _) in PARTS {
                     let _ = write!(
@@ -495,7 +518,9 @@ fn write_times(tasks: &Cost, out: &mut dyn Write) {
     );
     for (model, prompt_ms, reply_ms) in PHONE {
         let prompt = per(tasks.new_tokens()) * prompt_ms / 1_000.0;
-        let reply = per(tasks.reply) * reply_ms / 1_000.0;
+        // The engine appends the rest of a reply like a prompt.
+        let given = per(tasks.reply - tasks.asked) * prompt_ms / 1_000.0;
+        let reply = per(tasks.asked) * reply_ms / 1_000.0 + given;
         let _ = write!(
             out,
             " {:.1} s with {model} ({prompt:.1} prompt, {reply:.1} reply);",

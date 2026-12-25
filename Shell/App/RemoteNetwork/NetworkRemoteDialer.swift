@@ -66,7 +66,12 @@ private final class PhoneSearch: @unchecked Sendable {
         let browser = NWBrowser(for: .bonjourWithTXTRecord(type: NetworkRemoteTransport.serviceType, domain: nil), using: parameters)
         browser.browseResultsChangedHandler = { [weak self] results, _ in self?.look(at: results) }
         browser.stateUpdateHandler = { [weak self] state in
-            if case .failed = state { self?.finish(nil) }
+            switch state {
+            case .failed: self?.finish(nil)
+            // Nothing will be found; the dial that follows says why.
+            case .waiting(let error) where LocalNetwork.isRefusal(error): self?.finish(nil)
+            default: break
+            }
         }
         browser.start(queue: queue)
         self.browser = browser
@@ -104,6 +109,8 @@ final class NetworkRemoteConnection: RemoteConnection, @unchecked Sendable {
     var reachedAt: RemotePhoneAddress? { reached.withLock { $0 } }
     // On `queue`:
     private var opening: CheckedContinuation<Void, any Error>?
+    /// What iOS said last while it waits: it keeps Jarvis out of the local network.
+    private var isKeptOut = false
     private var ready = false
     private var finished = false
 
@@ -130,7 +137,8 @@ final class NetworkRemoteConnection: RemoteConnection, @unchecked Sendable {
         connection.start(queue: queue)
         queue.asyncAfter(deadline: .now() + .milliseconds(NetworkRemoteDialer.readyTimeoutMs)) { [weak self] in
             guard let self, !self.ready else { return }
-            self.shutdown(RemoteDialError.unreachable("no answer within \(NetworkRemoteDialer.readyTimeoutMs / 1_000) s"))
+            self.shutdown(self.isKeptOut ? RemoteDialError.networkRefused
+                : .unreachable("no answer within \(NetworkRemoteDialer.readyTimeoutMs / 1_000) s"))
         }
     }
 
@@ -160,10 +168,10 @@ final class NetworkRemoteConnection: RemoteConnection, @unchecked Sendable {
             opening?.resume()
             opening = nil
             receive()
-        case .waiting:
+        case .waiting(let error):
             // Not final: iOS reports waiting while it shows the local-network prompt (the
             // first pairing) and while a route comes up. The ready timeout ends it.
-            break
+            isKeptOut = LocalNetwork.isRefusal(error) || connection.currentPath?.unsatisfiedReason == .localNetworkDenied
         case .failed(let error):
             shutdown(RemoteDialError.unreachable("\(error)"))
         case .cancelled:

@@ -26,6 +26,14 @@ public enum LocalNetwork {
         if host.contains(":") { return ["fe8", "fe9", "fea", "feb", "fc", "fd"].contains { host.hasPrefix($0) } }
         return !host.contains(".") || [".local", ".lan", ".home.arpa"].contains { host.hasSuffix($0) }
     }
+
+    /// Whether a listener or a look for phones was answered with this DNS error because iOS keeps
+    /// the app out of the local network (kDNSServiceErr_PolicyDenied; Apple's TN3179): the owner
+    /// said no, or has not answered yet.
+    public static func isRefusal(dnsError code: Int32) -> Bool { code == -65_570 }
+
+    /// For the owner: what it is, and where the switch is.
+    public static let refusedText = "iOS does not let Jarvis into your network. Switch it on in Settings > Privacy & Security > Local Network."
 }
 
 /// The host of a URL the owner typed, in lower case and without the brackets of an IPv6 address.

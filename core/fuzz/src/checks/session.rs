@@ -392,6 +392,7 @@ fn config(s: &mut Src<'_>) -> SessionConfig {
             AppInfo::new("com.example.shop", "Shop"),
             AppInfo::new("com.apple.MobileSMS", "Messages"),
         ],
+        catalog: Vec::new(),
         agent_bundle_ids: vec!["dev.jarvis.app".to_owned()],
         drive_own_app: s.chance(10),
         skill,
