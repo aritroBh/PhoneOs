@@ -17,8 +17,8 @@ use jarvis_memory::MemoryStore;
 use jarvis_proto::fixtures::{keyboard, node, rect, screen, text, IPHONE_SIZE};
 use jarvis_proto::{
     AppRule, ConfirmRequest, ConfirmStage, Effect, Event, ImageRef, Key, ModelOutput, Observation,
-    Outcome, OutcomeStatus, RiskCategory, Role, RunnerCommand, RunnerResult, Screen, SessionConfig,
-    TaskSpec, TimedEvent, TrustLevel, UiNode,
+    Outcome, OutcomeStatus, OwnerNeed, RiskCategory, Role, RunnerCommand, RunnerResult, Screen,
+    SessionConfig, TaskSpec, TimedEvent, TrustLevel, UiNode,
 };
 
 /// A session led step by step.
@@ -548,7 +548,8 @@ fn return_is_not_pressed_in_another_field() {
 // ---------------------------------------------------------------------------------------
 
 /// Typing without naming a field goes to the one that is ready to type in. When that is the
-/// password, the owner types it, whatever other field stands above it.
+/// password, the owner types it, whatever other field stands above it. (Before the wait for the
+/// owner existed they were asked to type it and to say when they had: `AskUser`.)
 #[test]
 fn a_password_is_left_to_the_owner_and_only_a_password() {
     let sign_in = |on_password: bool| {
@@ -568,7 +569,7 @@ fn a_password_is_left_to_the_owner_and_only_a_password() {
     );
     let mut t = Talk::new(config(), "Sign in as anna", MemoryStore::new());
     match t.begin(&sign_in(true), reply) {
-        Effect::AskUser { question } => assert!(question.contains("password"), "{question}"),
+        Effect::AwaitOwner { need, .. } => assert_eq!(need, OwnerNeed::Password),
         other => panic!("{other:?}"),
     }
 }

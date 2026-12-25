@@ -922,7 +922,9 @@ fn go(mut world: World, request: &str, goals: &[Goal], memory: MemoryStore, yes:
                     text: who.unwrap_or_default(),
                 }
             }
-            Effect::CallTool(_) | Effect::AwaitUnlock { .. } => panic!("no tools, no lock"),
+            Effect::CallTool(_) | Effect::AwaitUnlock { .. } | Effect::AwaitOwner { .. } => {
+                panic!("no tools, no lock, no sheet")
+            }
             Effect::Finished(outcome) => {
                 writeln!(out.trace, "  {:?}: {}", outcome.status, outcome.summary).unwrap();
                 out.status = outcome.status;

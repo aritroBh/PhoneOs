@@ -14,13 +14,16 @@ public struct RunActivityState: Sendable, Equatable {
         case needsOK
         /// The phone must be unlocked.
         case needsUnlock
+        /// The next step is one only the owner can do (Face ID, a password, a purchase): that it
+        /// is, not which.
+        case needsYou
         case done
         case stopped
         case failed
 
         public var isOver: Bool {
             switch self {
-            case .working, .needsOK, .needsUnlock: false
+            case .working, .needsOK, .needsUnlock, .needsYou: false
             case .done, .stopped, .failed: true
             }
         }
@@ -69,6 +72,8 @@ public struct RunActivityTracker: Sendable, Equatable {
     public private(set) var ended: RunActivityState.Phase?
     /// The run waits for the owner to unlock the phone.
     public private(set) var awaitingUnlock = false
+    /// The run waits for something only the owner can do.
+    public private(set) var awaitingOwner = false
     /// The app the current task works in.
     public private(set) var bundleId: String?
     private var step = 0
@@ -93,8 +98,14 @@ public struct RunActivityTracker: Sendable, Equatable {
                 if let app = progress.app { bundleId = app }
             case .awaitingUnlock:
                 awaitingUnlock = true
-            case .unlockWaitEnded, .finished:
+            case .unlockWaitEnded:
                 awaitingUnlock = false
+            case .awaitingOwner:
+                awaitingOwner = true
+            case .ownerWaitEnded:
+                awaitingOwner = false
+            case .finished:
+                (awaitingUnlock, awaitingOwner) = (false, false)
             default:
                 break
             }
@@ -102,7 +113,7 @@ public struct RunActivityTracker: Sendable, Equatable {
             // The prompt and the model's reply: never read here.
             break
         case .sessionFinished(let session, let outcome):
-            awaitingUnlock = false
+            (awaitingUnlock, awaitingOwner) = (false, false)
             bundleId = nil
             if session.origin.workflow == nil {
                 ended = Self.phase(outcome.outcome.status)
@@ -122,8 +133,10 @@ public struct RunActivityTracker: Sendable, Equatable {
     public func state(asking: Bool, appName: String?) -> RunActivityState? {
         guard run != nil else { return nil }
         if let ended { return RunActivityState(phase: ended, step: step, maxSteps: maxSteps) }
-        // Asked before locked: a question is withdrawn when the phone locks.
-        let phase: RunActivityState.Phase = asking ? .needsOK : awaitingUnlock ? .needsUnlock : .working
+        // Asked before locked: a question is withdrawn when the phone locks. Locked before the
+        // owner's own step: the phone has to be unlocked for that first.
+        let phase: RunActivityState.Phase = asking ? .needsOK
+            : awaitingUnlock ? .needsUnlock : awaitingOwner ? .needsYou : .working
         return RunActivityState(phase: phase, step: step, maxSteps: maxSteps, appName: appName)
     }
 

@@ -88,6 +88,9 @@ public struct DriverDependencies: Sendable {
 ///   per wait, then polls `PhoneRunner.lockState()` every `unlockPollInterval` and answers
 ///   `tick` (still locked), `deviceUnlocked`, or a fresh observation when the runner cannot
 ///   tell. Cancellation works throughout.
+/// - What only the owner can do (*Signing in*): `Effect.awaitOwner` is answered `tick` after
+///   `ownerPollInterval`; the core looks and asks for the next wait, until the owner has done
+///   it. `OwnerAttention` hears of it once, when the wait has lasted `ownerNoticeAfter`.
 /// - **Suspended in the middle** (iOS stopped the process and let it go on later,
 ///   `SuspensionWatch`): what was decided before is not acted on. An observation, a model
 ///   call, a command or a tool in flight is given up at once, no command leaves the process
@@ -133,6 +136,10 @@ public actor SessionDriver {
     private var lastObservationIssue: String?
     private var waitingForUnlock = false
     private var isReadyToLeave = false
+    /// The session waits for something only the owner can do (its looks in between included).
+    private var waitingForOwner = false
+    /// `OwnerAttention` was told of that wait.
+    private var ownerWasTold = false
     // Guard against a runner whose lock answers contradict (refuses a command as locked,
     // answers `lockState()` unlocked): a wait that ended under `shortUnlockWait` followed
     // within `suspectWindow` by another wait needs two consecutive unlocked polls
@@ -258,9 +265,12 @@ public actor SessionDriver {
         emit(.started(task))
         var event = Event.start
         var effectCount = 0
-        /// Without the polls of an unlock wait. How long that lasts is the owner's setting, and
-        /// the core keeps to it; the limit here is for a core that never comes to an end.
+        /// Without the polls of an unlock wait, and without a wait for the owner and its looks.
+        /// How long those last is the policy's, and the core keeps to it; the limit here is for a
+        /// core that never comes to an end.
         var countedEffects = 0
+        /// The effect before this one was a wait for the owner: a look now is that wait's.
+        var ownerAwaited = false
         var modelCalls = 0
         var outcome: Outcome?
         var timing = RunTiming()
@@ -278,15 +288,20 @@ public actor SessionDriver {
             let effect = namingTheEnd(namingTheSuspension(session.step(nowMs: coreNowMs(), event: event)))
             let stepTook = wallClock.now - stepStart
             effectCount += 1
-            if case .awaitUnlock = effect {} else { countedEffects += 1 }
+            switch effect {
+            case .awaitUnlock, .awaitOwner: break
+            case .observe where ownerAwaited: break
+            default: countedEffects += 1
+            }
+            ownerAwaited = if case .awaitOwner = effect { true } else { false }
             currentEffectNumber = effectCount
             keepOrDropViewerFrame(answeredWith: effect)
             if parsedRunnerText { reportObservationIssue() }
             emit(.effect(effect, number: effectCount))
-            if let progress = try? session.progress() {
-                emit(.progress(progress))
-            }
+            let progress = try? session.progress()
+            if let progress { emit(.progress(progress)) }
             if case .awaitUnlock = effect {} else { await endUnlockWait() }
+            if progress?.ownerNeed == nil { await endOwnerWait() }
             if case .finished(let finished) = effect {
                 timing.add(effect, number: effectCount, core: stepTook, io: .zero, sinceStart: wallClock.now - runStart, sent: false)
                 outcome = finished
@@ -322,6 +337,7 @@ public actor SessionDriver {
                 : afterSuspension(ofMs: decidedAt.totalMs &- before.totalMs, during: effect, answered: next)
         }
         await endUnlockWait()
+        await endOwnerWait()
         let (memory, learned) = await persistMemory()
         let result = RunResult(
             outcome: outcome ?? Outcome(status: .failed, summary: "No outcome.", steps: 0, durationMs: 0),
@@ -366,6 +382,8 @@ public actor SessionDriver {
             return await ask(question)
         case .awaitUnlock(let reason, let waitedMs):
             return await awaitUnlock(reason: reason, waitedMs: waitedMs)
+        case .awaitOwner(let need, _, let reason, let waitedMs):
+            return await awaitOwner(need: need, reason: reason, waitedMs: waitedMs)
         case .finished:
             return stop(.cancelled) // unreachable: the loop ends on .finished
         }
@@ -709,6 +727,35 @@ public actor SessionDriver {
         }
     }
 
+    // MARK: - What only the owner can do
+
+    /// Waits until the next look. What ends the wait is the core's to see: it asks for a look
+    /// on every tick, and for the next wait while there is still something for the owner to do.
+    private func awaitOwner(need: OwnerNeed, reason: String, waitedMs: UInt64) async -> Event {
+        waitingForOwner = true
+        emit(.awaitingOwner(need: need, reason: reason, waitedMs: waitedMs))
+        if !ownerWasTold, waitedMs >= configuration.ownerNoticeAfter.wholeMilliseconds {
+            ownerWasTold = true
+            await tellOwner { await $0.awaitOwner(need: need, waitedMs: waitedMs) }
+        }
+        let delay = configuration.ownerPollInterval
+        do {
+            try await io(.awaitOwner, nil) { try await Task.sleep(for: delay) }
+        } catch {
+            if isOurCancellation(error) { return stop(.cancelled) }
+        }
+        return .tick
+    }
+
+    private func endOwnerWait() async {
+        guard waitingForOwner else { return }
+        waitingForOwner = false
+        emit(.ownerWaitEnded)
+        guard ownerWasTold else { return }
+        ownerWasTold = false
+        await tellOwner { await $0.ownerWaitEnded() }
+    }
+
     // MARK: - Suspended in the middle
 
     /// The IO in flight was given up because Jarvis was suspended during it.
@@ -754,9 +801,9 @@ public actor SessionDriver {
         pendingViewerFrame = nil
         emit(.note("Jarvis was suspended for \(Self.spoken(ms: ms)). It looks at the screen again before it goes on."))
         switch effect {
-        case .awaitUnlock:
+        case .awaitUnlock, .awaitOwner:
             // The owner's limit for this wait is real time: the core counts it on this tick,
-            // and the phone's lock is read again after it.
+            // and the phone (its lock, its screen) is read again after it.
             return .tick
         case .confirm, .askUser:
             // The owner has answered: whatever the time in between, they want it to go on,
@@ -845,7 +892,7 @@ public actor SessionDriver {
     /// answer to this observation is known (`keepOrDropViewerFrame`).
     private func captureViewerFrame(of observation: RunnerObservation, coreAsked: Bool) async {
         pendingViewerFrame = nil
-        guard activeViewerFrames != nil, !waitingForUnlock, observation.isKnownUnlocked else { return }
+        guard activeViewerFrames != nil, !waitingForUnlock, !waitingForOwner, observation.isKnownUnlocked else { return }
         let runner = deps.runner
         // Pixels the core asked for are reused: no second capture.
         let reused = coreAsked ? observation.screenshot : nil
@@ -875,7 +922,7 @@ public actor SessionDriver {
     }
 
     /// The core answered the last observation with `effect`: a held Live view frame is kept
-    /// unless that answer is an unlock wait (or the option was turned off meanwhile).
+    /// unless that answer is a wait for the owner (or the option was turned off meanwhile).
     private func keepOrDropViewerFrame(answeredWith effect: Effect) {
         guard let pending = pendingViewerFrame else { return }
         pendingViewerFrame = nil
@@ -884,10 +931,13 @@ public actor SessionDriver {
     }
 
     /// Whether a Live view frame of an observation is kept when the core answers that
-    /// observation with `answer`: never when the answer is an unlock wait.
+    /// observation with `answer`: never when the answer is an unlock wait, nor when it is a wait
+    /// for the owner (the picture shows Face ID, a purchase, or a password being typed).
     static func viewerFrameSurvives(answer: Effect) -> Bool {
-        if case .awaitUnlock = answer { return false }
-        return true
+        switch answer {
+        case .awaitUnlock, .awaitOwner: false
+        default: true
+        }
     }
 
     // MARK: - Approval frames

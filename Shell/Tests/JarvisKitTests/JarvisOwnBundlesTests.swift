@@ -259,6 +259,18 @@ struct JarvisOwnBundlesTests {
         #expect(code.contains("@objc(JarvisRunnerStart)\nfinal class JarvisRunnerStart: NSObject {"))
     }
 
+    /// A runner that closes at once can say why only in the system's log. Since iOS 26 an iPhone
+    /// shows "<private>" there for whatever `NSLog` writes; `Logger` shows text marked as public.
+    @Test("nothing writes its log with NSLog, which an iPhone no longer shows")
+    func readableLog() throws {
+        for folder in ["App", "Sources/JarvisKit"] {
+            let files = try #require(FileManager.default.enumerator(at: Self.shell.appendingPathComponent(folder), includingPropertiesForKeys: nil))
+            for case let file as URL in files where file.pathExtension == "swift" {
+                #expect(try !String(contentsOf: file, encoding: .utf8).contains("NSLog("), "\(file.lastPathComponent)")
+            }
+        }
+    }
+
     /// No Swift file of the app, the runner or JarvisKit looks for the default id: under another id
     /// it would look for an app that is not there. (Comments may name it as an example.) One line
     /// names it now, to refuse it on an iPhone; before, none did.

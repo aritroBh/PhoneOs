@@ -30,8 +30,7 @@ final class JarvisRunnerServeTests: XCTestCase {
         permission.heard(issue.compactDescription)
         if let details = issue.detailedDescription { permission.heard(details) }
         if let error = issue.associatedError { permission.heard(String(describing: error)) }
-        NSLog("JarvisRunner: XCTest reported an issue (type %ld)%@", issue.type.rawValue,
-              permission.isMissing ? "; the permission is missing" : "")
+        RunnerLog.say("XCTest reported an issue (type \(issue.type.rawValue))\(permission.isMissing ? "; the permission is missing" : "")")
     }
 
     /// Xcode names its session in the environment; an icon has none.
@@ -54,7 +53,7 @@ final class JarvisRunnerServeTests: XCTestCase {
         let permission = JarvisRunnerStart.permission
         let runner = XCUITestPhoneRunner(permission: permission)
         let screen = JarvisRunnerStart.screen
-        NSLog("JarvisRunner: the test has begun, started by %@", Self.startedByXcode ? "Xcode" : "itself")
+        RunnerLog.say("the test has begun, started by \(Self.startedByXcode ? "Xcode" : "itself")")
         let host = RunnerHost(
             ids: JarvisUnderTest.ids,
             runningAs: JarvisUnderTest.facts.running,
@@ -67,12 +66,12 @@ final class JarvisRunnerServeTests: XCTestCase {
             permission: permission,
             random: SystemRunnerRandom(),
             onState: { state in
-                NSLog("JarvisRunner: %@", state.title)
+                RunnerLog.say(state.title)
                 Task { @MainActor in screen.show(state) }
             },
             onEvent: { event in
                 // Kinds and reasons only: never the key, a tree, typed text or a URL.
-                NSLog("JarvisRunner: %@", String(describing: event))
+                RunnerLog.say(String(describing: event))
             },
             startedMs: ProcessorTime.processStartedMs()
         )
