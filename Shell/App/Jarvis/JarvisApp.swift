@@ -74,7 +74,10 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             model.sceneBecameActive(phase == .active)
         }
-        .onAppear { if model.launch.gallery.isPictured { GalleryRemote.listen() } }
+        .onAppear {
+            if model.launch.gallery.isPictured { GalleryRemote.listen() }
+            if model.launch.gallery.asksLongQuestion { model.askLongQuestion() }
+        }
         // Voice's scene, from the first phase on: active, covered (inactive) or background.
         .onChange(of: scenePhase, initial: true) { _, phase in
             model.voiceSceneChanged(phase)

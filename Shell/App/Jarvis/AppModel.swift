@@ -1022,6 +1022,11 @@ final class AppModel: ObservableObject {
         viewer.screen(id: preview.screenId)
     }
 
+    /// For the screen gallery (`GalleryStates.asksLongQuestion`).
+    func askLongQuestion() {
+        Task { [broker] in _ = try? await broker.decide(ExampleData.longQuestion) }
+    }
+
     /// "Show the real screen when Jarvis asks". Turning it off drops a held frame at once.
     func setApprovalScreenshots(_ on: Bool) {
         settings.approvalScreenshots = on
@@ -1959,6 +1964,13 @@ final class AppModel: ObservableObject {
         } else {
             settings.appTrust.append(AppTrust(bundleIdPrefix: bundleIdPrefix, name: name ?? bundleIdPrefix, level: level))
         }
+    }
+
+    /// Adds a catalog app at its suggested level.
+    func addApp(_ app: KnownApp) {
+        guard !settings.appTrust.contains(where: { $0.bundleIdPrefix == app.bundleId }) else { return }
+        settings.appTrust.append(AppTrust(bundleIdPrefix: app.bundleId, name: app.name,
+                                          level: app.suggestedTrust ?? .guarded))
     }
 
     func addApp(bundleId: String, name: String) {
