@@ -54,6 +54,7 @@ fn screen(id: u32) -> ViewerScreen {
         elements_truncated: false,
         frame_key: None,
         focused_input_secure: None,
+        withheld: false,
     }
 }
 

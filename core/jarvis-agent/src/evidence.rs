@@ -42,6 +42,8 @@
 //!   deed (a purchase, a message) needs another deed, a declined place (an app, a site) only
 //!   another place where something was read. Home alone is neither;
 //! - the last step failed, or its result is not known, and nothing **worked** since;
+//! - the last step was a deed that was given back (**refused**: the phone locked first), and
+//!   nothing worked since and no other screen was seen;
 //! - a step that need not change anything (a wait, opening the app in front, Home on the
 //!   Home Screen, clearing an empty field) shows nothing ([`Weight::Nothing`]), whatever
 //!   the runner answered.
@@ -268,6 +270,17 @@ impl Evidence {
         let doubt = Doubt::Failed(format!("{what} -> {result}"));
         self.opened(Some(doubt), Some(what.to_owned()), before, 1);
         self.remember(step, Silence::Unseen);
+    }
+
+    /// A step that would have done something was given back before it did it (the phone locked
+    /// first, another app came to the front): `what` it was, how that is told, and the screen
+    /// `before` it. The task is as far as it was, so this speaks against a `done` until
+    /// something worked or another screen is seen (the owner did it themselves). It is no
+    /// failure in a row, and nothing to ask about when the step is chosen again.
+    pub(crate) fn not_done(&mut self, what: &str, result: &str, before: Before) {
+        self.failed = None;
+        let doubt = Doubt::Failed(format!("{what} -> {result}"));
+        self.opened(Some(doubt), None, before, 0);
     }
 
     /// A list did not move when it was scrolled. That is what its end looks like, so it speaks

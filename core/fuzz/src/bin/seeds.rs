@@ -96,6 +96,7 @@ fn screens(out: &mut Out) {
                 elements_truncated,
                 frame_key: None,
                 focused_input_secure: None,
+                withheld: false,
             }],
             current_screen_id: Some(1),
             activity: Activity::Thinking,

@@ -1,6 +1,6 @@
 == safari_form_keyboard
 App: Safari (com.apple.mobilesafari)
-Keyboard: visible (Return key: "go")
+Keyboard: visible, "go" = submit:true
 [1] Other "Jarvis QA form" @ 0,62 440x576 tap 220,254
 [2] StaticText "Contact form" @ 24,88 244x50
 [3] StaticText "Full name" @ 24,164 84x26
