@@ -38,6 +38,8 @@ enum RemoteDeviceStep: Equatable, Sendable {
     case starts(String), stops, answers(Bool)
     /// Everything gets through, or nothing.
     case line(Bool)
+    /// iOS keeps it out of the local network, or no longer does.
+    case keptOut(Bool)
     case allow(start: Bool, progress: Bool, text: Bool, approve: Bool)
     case mayWatch(Bool), watches(Bool)
     case disconnect, reconnect, front
@@ -136,6 +138,8 @@ private final class RemoteWorld {
     private var started: Set<String> = []
     /// The last session, while nothing has happened since that would hide its end from a device.
     private var last: (device: String, status: OutcomeStatus, hub: Int)?
+    /// The hub there was when Jarvis began to look at the last start.
+    private var hubAtLook = 0
 
     init(_ name: String, patience: Duration) {
         // Ten times as fast as the wall clock: the hub's limits per second do not stand in the
@@ -153,6 +157,7 @@ private final class RemoteWorld {
             StepDraft(kind: .runTask, text: "Ask me which network"),
         ])).id
         r.base.center.observe { [weak self] event in self?.saw(event) }
+        gate.onLook = { [weak self] in if let self { self.hubAtLook = self.r.hubsMade } }
     }
 
     func end() {
@@ -172,7 +177,10 @@ private final class RemoteWorld {
             if session.origin.workflow == nil { ended(session.origin, outcome.outcome.status) }
         case .sessionRefused(let session, _):
             // The owner's own start that came to nothing is told to nobody.
-            if session.origin.remoteDeviceId != nil { ended(session.origin, .failed) }
+            guard session.origin.remoteDeviceId != nil else { break }
+            ended(session.origin, .failed)
+            // A hub made since knows nothing of it; the device has its text back.
+            if hubAtLook != r.hubsMade { last = nil }
         case .workflowFinished(let slot, let outcome):
             ended(slot.origin, RemoteControlService.outcome(outcome).status)
         default:
@@ -232,6 +240,7 @@ private final class RemoteWorld {
         case .answers(let yes):
             if (try? d.c.answer(approved: yes, to: d.c.state.question?.requestId)) != nil { reach("answered on a device") }
         case .line(let works): d.line.cut(!works)
+        case .keptOut(let out): d.line.refuse(out)
         case .allow(let start, let progress, let text, let approve):
             last = nil
             try? r.service.setPermissions(deviceId: d.id, .device(start: start, progress: progress, text: text, approve: approve))
@@ -278,6 +287,7 @@ private final class RemoteWorld {
             if let other, center.session?.id != other || center.isStopping { return problems.append("removing a device stopped the task of another") }
             guard await soon({ center.session?.origin.remoteDeviceId != old }) else { return problems.append("the task of a removed device goes on") }
             d.line.cut(false)
+            d.line.refuse(false)
             if away {
                 d.c.reconnect()
                 guard await soon({ d.isShutOut }) else { return problems.append("a removed device is not shut out: \(d.c.state.phase)") }
@@ -308,7 +318,10 @@ private final class RemoteWorld {
     // MARK: - What must be true
 
     private func rest() async {
-        for d in devices { d.line.cut(false) }
+        for d in devices {
+            d.line.cut(false)
+            d.line.refuse(false)
+        }
         if !r.service.isOn { r.service.setEnabled(true) }
         var difference: String?
         var calm = 0
@@ -392,11 +405,12 @@ private final class RemoteWorld {
         return nil
     }
 
-    /// What a device may never hold, and what this one may not hold as far as it knows.
+    /// What a device may never hold, and what this one may not hold as far as it knows. (Before
+    /// the phone's welcome it knows only what it was allowed on the last connection.)
     private func heldWithoutPermission(_ d: RemoteDevice) -> String? {
         let held = d.held
         if held.contains(where: { $0.contains(Self.notice) }) { return "the lock screen reached it" }
-        guard let may = d.c.state.permissions, !may.seeScreenText else { return nil }
+        guard d.c.isWelcomed, let may = d.c.state.permissions, !may.seeScreenText else { return nil }
         // A question it may answer names the app; the picture never does without that permission.
         for secret in [Self.page, Self.result, DemoPhone.bundleId] {
             let places = secret == DemoPhone.bundleId ? held.suffix(1) : held[...]
@@ -462,7 +476,7 @@ struct RemoteRandomTests {
         case 9: .device(d, .mayWatch(r.chance(60)))
         case 10: .device(d, .watches(r.chance(70)))
         case 11: r.pick([.hubFails, .dismiss, .missing(false), .look(10)])
-        case 12: .device(d, r.pick([.disconnect, .reconnect, .front, .opensAgain]))
+        case 12: .device(d, r.pick([.disconnect, .reconnect, .front, .opensAgain, .keptOut(true), .keptOut(false)]))
         default: .breathe(r.below(60))
         }
     }

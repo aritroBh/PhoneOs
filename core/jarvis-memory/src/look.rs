@@ -15,6 +15,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use jarvis_proto::{CompactScreen, Element, Role};
+use serde::{Deserialize, Serialize};
 
 use crate::flow::{fnv1a64, Bindings};
 use crate::request::is_content;
@@ -28,13 +29,53 @@ pub(crate) use control::{
     called, goes_back, is_called, is_no_choice, is_only_one_called_so, leads_on, named, said_of,
     says_what_is_meant, texts_of, Mark, Named, Seen, Unfound,
 };
-pub(crate) use end::{End, Last};
+pub(crate) use end::{End, Last, Way};
 pub(crate) use page::{number_appeared, Reading, Sight};
 
 /// Numbers of this many digits are not even hashed (one-time codes have four or more).
 const LONG_NUMBER: usize = 4;
 /// Part of the screen's height in which a page without a navigation bar has its heading.
 const HEADING_SHARE: f64 = 0.25;
+
+/// The website a page shows. All pages of a browser look alike to a routine otherwise: they
+/// have no title bar, and any site may have a field called "Email" and a button "Send".
+#[derive(Clone, Default, PartialEq, Eq)]
+pub enum Site {
+    /// None: a page of an app (what an app shows of the web is taken for a page of its own).
+    #[default]
+    None,
+    /// The one with this address, as the session writes it.
+    Of(Arc<str>),
+    /// One whose address cannot be read.
+    Unread,
+}
+
+impl Site {
+    /// Whether this and `other` are known to be two.
+    pub(crate) fn is_another(&self, other: &Site) -> bool {
+        self != other && *self != Site::Unread && *other != Site::Unread
+    }
+}
+
+/// Which part of a screen an element belongs to: a page of the web can draw a control that is
+/// called like one of the app's.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Part {
+    /// The app's own.
+    #[default]
+    App,
+    /// The web page it shows.
+    Web,
+    /// A page inside that page.
+    Frame,
+}
+
+impl Part {
+    fn is_app(&self) -> bool {
+        *self == Part::App
+    }
+}
 
 /// What only the raw tree tells about the listed elements.
 #[derive(Clone, Default, PartialEq)]
@@ -49,6 +90,12 @@ pub struct Around {
     /// Elements (by index, ascending) inside any bar: fixed controls of the page, no
     /// content.
     pub bars: Vec<u32>,
+    /// Elements (by index, ascending) inside a web page.
+    pub web: Vec<u32>,
+    /// Those of them inside a page of another site that the web page holds.
+    pub frames: Vec<u32>,
+    /// The website, in a browser.
+    pub site: Site,
     /// An alert or a sheet is in front (only it is listed then).
     pub front: bool,
 }
@@ -115,6 +162,34 @@ impl Look {
         self.around.bars.binary_search(&e.index).is_ok()
     }
 
+    /// Whether `e` is a text field of the browser itself ("Address"): what is written there is
+    /// the same to it whichever website is open.
+    pub(crate) fn is_the_browsers_field(&self, e: &Element) -> bool {
+        self.around.site != Site::None && e.role.is_text_input() && self.part_of(e) == Part::App
+    }
+
+    /// This look without what the web page shows.
+    pub(crate) fn without_the_web(&self) -> Look {
+        let mut screen = (*self.screen).clone();
+        screen.elements.retain(|e| self.part_of(e) == Part::App);
+        Look {
+            screen: Arc::new(screen),
+            around: self.around.clone(),
+        }
+    }
+
+    /// The part of the screen `e` belongs to.
+    pub(crate) fn part_of(&self, e: &Element) -> Part {
+        let is_in = |list: &[u32]| list.binary_search(&e.index).is_ok();
+        if is_in(&self.around.frames) {
+            Part::Frame
+        } else if is_in(&self.around.web) {
+            Part::Web
+        } else {
+            Part::App
+        }
+    }
+
     pub(crate) fn is_twin(&self, e: &Element) -> bool {
         self.around.twins.binary_search(&e.index).is_ok()
     }
@@ -163,9 +238,10 @@ impl Look {
     }
 
     /// What the page is told from others by when nothing is known of the request.
-    fn page(&self) -> (&str, bool, Option<String>) {
+    fn page(&self) -> (&str, &Site, bool, Option<String>) {
         let name = self.title().or_else(|| self.heading().map(str::to_owned));
-        (&self.screen.app_bundle_id, self.around.front, name)
+        let app = &self.screen.app_bundle_id;
+        (app, &self.around.site, self.around.front, name)
     }
 
     /// Whether `other` shows another page than this look.
@@ -444,7 +520,7 @@ fn is_false(b: &bool) -> bool {
 // What an element says.
 
 /// The name of a control: its label, or a text field's placeholder.
-fn name_of(e: &Element) -> &str {
+pub(crate) fn name_of(e: &Element) -> &str {
     if e.label.trim().is_empty() && e.role.is_text_input() {
         return e.placeholder.as_deref().unwrap_or_default();
     }

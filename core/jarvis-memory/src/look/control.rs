@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::page::Sight;
 use super::{
     hash_words, head_of, is_empty_field, is_false, is_state, messages, name_of, short_hash, texts,
-    Look, Own,
+    Look, Own, Part,
 };
 use crate::flow::fnv1a64;
 use crate::request::is_small_word;
@@ -27,6 +27,9 @@ pub struct Mark {
     /// Hash of the row or container around it, when it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     row: Option<u64>,
+    /// Whether the app drew it or a web page.
+    #[serde(default, skip_serializing_if = "Part::is_app")]
+    part: Part,
     /// Hash of the first part of a name with several ("Anna" of "Anna, On my way, 9:41"),
     /// where that part is what the request names and the step opened something: the rest of
     /// such a row changes by itself.
@@ -71,7 +74,7 @@ pub struct Seen {
 impl Seen {
     /// At least as many values as this holds when it is stored (`Flow::values`).
     pub(crate) fn values(&self) -> usize {
-        let mark = self.mark.as_ref().map_or(0, |m| 13 + m.beside.len());
+        let mark = self.mark.as_ref().map_or(0, |m| 14 + m.beside.len());
         2 + self.page.values() + mark
     }
 
@@ -353,6 +356,7 @@ impl Mark {
         Self {
             name: hash_words(&own.kept(name_of(target))),
             row: (!row.trim().is_empty()).then(|| hash_words(&own.kept(row))),
+            part: look.part_of(target),
             state: state(target, opens, own),
             empty: target.role.is_text_input().then(|| is_empty_field(target)),
             beside: after
@@ -369,8 +373,23 @@ impl Mark {
     /// Finds the control on `look`: by its fingerprint, which has to be the only one and
     /// carry the same name; else by kind, name and row, where a value of this run may stand
     /// in the place of the one it was learned with; else, for a row the request names, by
-    /// the first part of its name.
+    /// the first part of its name. A web page's control is never the app's, nor the other way
+    /// round.
     pub(crate) fn find<'l>(
+        &self,
+        fingerprint: Option<u64>,
+        role: Option<&Role>,
+        look: &'l Look,
+        own: &Own,
+    ) -> Result<&'l Element, Unfound> {
+        self.find_anywhere(fingerprint, role, look, own)
+            .and_then(|e| {
+                let same_part = look.part_of(e) == self.part;
+                same_part.then_some(e).ok_or(Unfound::Missing)
+            })
+    }
+
+    fn find_anywhere<'l>(
         &self,
         fingerprint: Option<u64>,
         role: Option<&Role>,
@@ -524,12 +543,13 @@ pub(crate) fn says_what_is_meant(look: &Look, e: &Element, own: &Own) -> bool {
     })
 }
 
-/// Whether pressing `e` on `look` only goes back: the button in the navigation bar that is
-/// called Back or like the page it leads to.
+/// Whether pressing `e` on `look` only goes back: a button called Back (a browser has it in a
+/// bar of its own, a website on its page), or the one in the navigation bar that is called like
+/// the page it leads to.
 pub(crate) fn goes_back(look: &Look, e: &Element, after: &Look) -> bool {
+    let in_title_bar = look.around.title_bar.binary_search(&e.index).is_ok();
     e.role == Role::Button
-        && look.around.title_bar.binary_search(&e.index).is_ok()
-        && (tokens(name_of(e)) == ["back"] || leads_on(e, after))
+        && (tokens(name_of(e)) == ["back"] || (in_title_bar && leads_on(e, after)))
 }
 
 /// Every text that belongs to a control: its name and its row.

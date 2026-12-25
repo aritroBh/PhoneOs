@@ -165,8 +165,26 @@ struct BackupItemTests {
         let workflow = try #require(preview.workflowItems(trigger: { _ in "Run by hand" }, step: step).first)
         #expect(workflow.name == "Evening" && workflow.lines == ["Run by hand", "1. Garden", "2. Done"])
         #expect(preview.routineItems(appName: app).map(\.name) == ["\u{201C}open page 1 0\u{201D}"])
-        #expect(preview.routineItems(appName: app).first?.lines == ["In Settings", "1. Tap \u{201C}Page\u{201D} (in com.apple.Preferences)"])
+        #expect(preview.routineItems(appName: app).first?.lines
+            == ["In Settings", "1. Tap \u{201C}Page\u{201D} (in com.apple.Preferences)", "2. Let the model look whether it is done"])
         #expect(preview.skillName("garden") { _ in "The phone's" } == "The phone's")
+    }
+
+    /// "Only in Weather" must not stand alone when the skill may also read where the owner is (SEC-6).
+    @Test("what a skill may use beside its apps is named, in the words of its own page")
+    func tools() async throws {
+        let old = BackupPhone(), new = BackupPhone()
+        defer { old.cleanUp(); new.cleanUp() }
+        let weather = ["com.apple.weather"]
+        try old.skills.save(SkillDraft(name: "A", instructions: "x", apps: weather, confineToApps: true, tools: ["location_now", "clock_now"]))
+        try old.skills.save(SkillDraft(name: "B", instructions: "x", apps: weather, tools: ["location_now"]))
+        try old.skills.save(SkillDraft(name: "C", instructions: "x", apps: weather, confineToApps: true))
+        try old.skills.save(SkillDraft(name: "D", instructions: "x", tools: ["location_now"]))
+        let preview = try new.service.preview(try await new.service.open(try await old.backup(), passphrase: nil))
+        let lines = preview.skillItems(appName: { _ in "Weather" }).map { $0.lines[1] }
+        #expect(lines == ["Only in Weather, and may use: location_now, clock_now", "In Weather, and may use: location_now",
+                          "Only in Weather", "May use: location_now"])
+        #expect(preview.skills.map(\.skill.toolsLine) == ["location_now, clock_now", "location_now", "Only those of these apps", "location_now"])
     }
 
     @Test("a file's texts are cleaned, a line stays a line, and nothing is endless")

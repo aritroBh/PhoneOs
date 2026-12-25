@@ -274,9 +274,9 @@ impl SkillStore {
     /// the flow's app; confinement starts off (the owner can turn it on). The id is derived
     /// from `name` (or the key when `name` is blank) and made unique with a numeric suffix.
     ///
-    /// Errors: the flow is retired, has no key or app, already backs a skill
-    /// ([`SkillError::AlreadyPromoted`]), or the result does not validate (for example a key
-    /// longer than a trigger may be).
+    /// Errors: the flow is retired, has no key or app, was learned under the instructions of
+    /// another skill, already backs a skill ([`SkillError::AlreadyPromoted`]), or the result
+    /// does not validate (for example a key longer than a trigger may be).
     pub fn promote_flow(
         &mut self,
         flow: &Flow,
@@ -292,6 +292,11 @@ impl SkillStore {
         }
         if flow.app_bundle_id.trim().is_empty() {
             return Err(SkillError::Flow("the flow has no app".to_owned()));
+        }
+        // Its steps come from that skill's instructions and values, which the new one would
+        // not have: the same words would start two skills, and neither would find the flow.
+        if flow.context.is_some() {
+            return Err(SkillError::Flow("the flow belongs to a skill".to_owned()));
         }
         if let Some(existing) = self
             .skills
