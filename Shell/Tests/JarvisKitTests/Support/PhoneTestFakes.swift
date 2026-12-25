@@ -61,6 +61,8 @@ struct PhoneTraits: Sendable {
     /// Points a touch lands beside its target.
     var touchIsOff = 0.0
     var activityArrives = true
+    /// The owner has Jarvis's banners stay until they are swiped away.
+    var bannersStay = false
     /// The first touch on an app that has just come to the front is lost.
     var losesFirstTouch = false
     /// iOS lets the silent sound start again behind another app.
@@ -443,6 +445,10 @@ final class TestPhone {
         if isLocked { return .deviceLocked() }
         if let expect, expect.bundleId != frontId { return .stale(front: frontId, expected: expect.bundleId) }
         if banner, front != .home, BannerGate.synthesizesEvent(command) {
+            if traits.bannersStay {
+                pass(10_000)
+                return BannerGate.refusal(waited: .seconds(10), bannerLeft: false)
+            }
             pass(5_000)
             banner = false
             return BannerGate.refusal(waited: .seconds(5), bannerLeft: true)

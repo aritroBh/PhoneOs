@@ -14,10 +14,10 @@ mod common;
 use common::*;
 use jarvis_agent::Session;
 use jarvis_memory::MemoryStore;
-use jarvis_proto::fixtures::settings_screen;
+use jarvis_proto::fixtures::{node, settings_screen};
 use jarvis_proto::{
-    Effect, Event, ModelOutput, Observation, RiskCategory, RunnerCommand, Screen, TaskSpec,
-    TimedEvent,
+    Effect, Event, ModelOutput, Observation, Rect, RiskCategory, Role, RunnerCommand, Screen,
+    TaskSpec, TimedEvent, UiNode,
 };
 use jarvis_safety::UNVERIFIED_SCREEN_WARNING;
 
@@ -157,4 +157,44 @@ fn waits_reads_and_plain_scrolls_do_not_ask_on_runner_text() {
     // `look` without a vision model is answered in the history, never asked.
     let (_, e) = start(true, r#"{"action":"look"}"#);
     assert!(matches!(e, Effect::Infer(_)), "{e:?}");
+}
+
+/// A button that floats over a list is tapped on a typed tree (OBS-6). On runner text, whose
+/// roles anyone can write, the row under it still covers it: nothing is asked, nothing done.
+#[test]
+fn on_runner_text_a_row_covers_the_button_that_floats_over_its_list() {
+    let mut s = settings_screen();
+    let full = s.size.to_rect();
+    let row = Rect::new(0.0, 600.0, full.width, 200.0);
+    let round = Rect::new(300.0, 650.0, 56.0, 56.0);
+    let list = UiNode::new(Role::CollectionView, full).with_children(vec![node(
+        Role::Button,
+        "Archive",
+        row,
+    )]);
+    s.root =
+        UiNode::new(Role::Application, full).with_children(vec![UiNode::new(Role::Window, full)
+            .with_children(vec![list, node(Role::Button, "Scroll to top", round)])]);
+    let tap = format!(
+        r#"{{"action":"tap","element":{}}}"#,
+        index_of(&s, "Scroll to top")
+    );
+    for text in [false, true] {
+        let mut d = D::new(MemoryStore::new());
+        d.step(Event::Start);
+        assert!(matches!(d.observe(&s, text), Effect::Infer(_)));
+        let e = d.model(&tap);
+        if text {
+            let told = format!("{e:?}");
+            assert!(matches!(e, Effect::Infer(_)), "{told}");
+            assert!(told.contains("is covered by element"), "{told}");
+        } else {
+            let middle = round.center();
+            assert!(
+                matches!(e, Effect::Act(RunnerCommand::Tap { x, y, .. })
+                    if (x, y) == (middle.x, middle.y)),
+                "{e:?}"
+            );
+        }
+    }
 }

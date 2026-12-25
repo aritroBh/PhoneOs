@@ -92,8 +92,8 @@ pub use message::{LockState, Reply, ReplyKind, Request, Screenshot, Snapshot};
 ///
 /// Version 2 (twenty-first review) added `not_after_ms` to every request; version 3 (review
 /// pass 31, L1) added `tree_cut` to every snapshot (a tree past a bound is cut and flagged,
-/// never refused); version 4 added [`Reply::Busy`], the launch key and the names in the client's
-/// hello. A peer of another version is refused in the hello; nothing is negotiated.
+/// never refused); version 4 added [`Reply::Busy`], [`Request::StayAwake`], the launch key
+/// and the names in the client's hello. A peer of another version is refused in the hello; nothing is negotiated.
 pub const PROTOCOL_VERSION: u8 = 4;
 /// Length of a pre-shared key, in bytes.
 pub const KEY_LEN: usize = 32;

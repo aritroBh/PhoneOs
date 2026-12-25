@@ -64,18 +64,6 @@ const MAX_ARG_CHARS: usize = 500;
 /// Most skill apps listed in a prompt.
 const MAX_GUIDANCE_APPS: usize = 16;
 
-/// What anyone who has an iPhone knows, and a small model does not think of: which of Apple's
-/// apps holds what, that a second app of a kind may have what the first has not, and how a row
-/// is deleted. Nothing in it is about a single task.
-const PHONE_KNOWLEDGE: &str = "How an iPhone works:\n\
-    - Messages has texts with people and companies, Mail letters, bills, newsletters and bookings, \
-    Calendar appointments, Reminders to-dos and shopping lists, Clock alarms and timers, Contacts \
-    numbers and addresses, Photos pictures (search finds what is on them), Settings everything \
-    about the phone itself, Safari websites.\n\
-    - Not in one app? Look in another of its kind (a second chat app).\n\
-    - To delete or change a row of a list, swipe it left; if nothing shows, long_press it. An \
-    open note is a text field: type into it.\n";
-
 /// The fixed system prompt of the app's sessions (`Session::conversing`), the same at every
 /// step of a task: a model evaluates it once.
 ///
@@ -132,14 +120,9 @@ fn system_text(vision: bool, numbers: &str, steps: &str) -> String {
          - For saved personal data type {{{{profile.KEY}}}} with a key from Profile keys; never invent it.\n\
          - Never guess passwords or codes. For Face ID, passcode, CAPTCHA or a missing detail use ask_user.\n\
          {}\
-         - A question is answered with done: as soon as the screen shows the answer, put it in \
-         summary. A line needs no tap to be read.\n\
-         - Do the whole task and nothing beyond it: send what you typed; delete one, not all.\n\
-         - When the task is finished, or the screen shows it is already so, use done; if it \
-         cannot be done use fail.\n",
+         - When the task is finished use done; if it cannot be done use fail.\n",
         if vision { VISION_RULES } else { "" }
     ));
-    s.push_str(PHONE_KNOWLEDGE);
     s
 }
 
@@ -1362,7 +1345,7 @@ mod tests {
         // Evaluated once per task and kept. (Until the estimate followed real tokenizers it
         // was held below 700, in units of four bytes.)
         assert!(
-            estimate_tokens(s) < 1_060,
+            estimate_tokens(s) < 800,
             "system prompt is {} tokens",
             estimate_tokens(s)
         );

@@ -96,6 +96,9 @@ pub enum RunnerWireRequest {
         expect: Option<CommandExpect>,
     },
     LockState,
+    /// The lock state too, asked while the model computes: the runner keeps the phone from
+    /// locking itself.
+    StayAwake,
     ViewerScreenshot,
     FrontBundleId,
 }
@@ -432,6 +435,7 @@ impl From<RunnerWireRequest> for r::Request {
                 command: with_expect(command, expect),
             },
             RunnerWireRequest::LockState => r::Request::LockState,
+            RunnerWireRequest::StayAwake => r::Request::StayAwake,
             RunnerWireRequest::ViewerScreenshot => r::Request::ViewerScreenshot,
             RunnerWireRequest::FrontBundleId => r::Request::FrontBundleId,
         }
@@ -452,6 +456,7 @@ impl From<r::Request> for RunnerWireRequest {
                 command: command.into(),
             },
             r::Request::LockState => RunnerWireRequest::LockState,
+            r::Request::StayAwake => RunnerWireRequest::StayAwake,
             r::Request::ViewerScreenshot => RunnerWireRequest::ViewerScreenshot,
             r::Request::FrontBundleId => RunnerWireRequest::FrontBundleId,
         }

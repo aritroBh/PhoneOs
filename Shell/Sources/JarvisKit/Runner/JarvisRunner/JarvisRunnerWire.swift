@@ -158,7 +158,7 @@ extension RunnerWireRequest {
             case .openUrl: "open_url"
             case .wait: "wait"
             }
-        case .lockState: "lock state"
+        case .lockState, .stayAwake: "lock state"
         case .viewerScreenshot: "screenshot"
         case .frontBundleId: "front app"
         }

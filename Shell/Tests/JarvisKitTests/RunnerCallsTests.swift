@@ -290,7 +290,7 @@ struct RunnerCallsTests {
     // MARK: - Help from outside
 
     @Test("a call that hangs for too long: the app is left from outside the call, and it comes back", arguments: [
-        RunnerWireRequest.snapshot(includeScreenshot: false), .lockState, .frontBundleId,
+        RunnerWireRequest.snapshot(includeScreenshot: false), .lockState, .stayAwake, .frontBundleId,
     ])
     func leavesTheApp(request: RunnerWireRequest) async throws {
         let runner = OneThreadRunner()

@@ -15,7 +15,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use jarvis_proto::TaskOrigin;
 use jarvis_voice::{
-    AppScene, TaskEvent, UtteranceKind, VoiceEffect, VoiceEvent, VoicePhase, VoiceSession,
+    AppScene, CueKind, TaskEvent, UtteranceKind, VoiceEffect, VoiceEvent, VoicePhase, VoiceSession,
     VoiceSettings, ECHO_WINDOW_MS, SPEAKING_TAIL_MS,
 };
 
@@ -66,6 +66,9 @@ pub const LATE_FINALS: [LateFinal; 4] = [
     LateFinal::Failure,
     LateFinal::Nothing,
 ];
+
+/// What a recogniser says that gives up in a quiet room.
+pub const NO_SPEECH: &str = "No speech detected";
 
 /// The simulation's step.
 const STEP_MS: u64 = 50;
@@ -189,8 +192,19 @@ pub struct Phone {
     pub audio_active: bool,
     pub locked: bool,
     pub scene: AppScene,
-    /// A call has the audio session.
+    /// A call has the audio session: nothing else gets it.
     pub in_a_call: bool,
+    /// iOS has reported an interruption and not its end.
+    told: bool,
+    /// iOS refuses the audio session until then (a call has just ended, says iOS too early).
+    pub refused_until: u64,
+    /// Another app plays sound; Jarvis's audio session stops it.
+    pub music: bool,
+    /// What listens fails this long after it was started, with this reason; [`NO_SPEECH`]
+    /// only when it has heard nothing until then.
+    pub fails: Option<(u64, &'static str)>,
+    /// The reason shown why Jarvis does not listen.
+    pub problem: Option<String>,
     pub settings: VoiceSettings,
     /// Every word that sounded.
     pub sounds: Vec<Sound>,
@@ -237,6 +251,11 @@ impl Phone {
             locked: false,
             scene: AppScene::Active,
             in_a_call: false,
+            told: false,
+            refused_until: 0,
+            music: false,
+            fails: None,
+            problem: None,
             settings,
             sounds: Vec::new(),
             barred: vec![(0, false)],
@@ -321,9 +340,24 @@ impl Phone {
         self.send(VoiceEvent::LockChanged { locked });
     }
 
-    /// A call comes in: iOS takes the audio session.
+    /// Another app begins to play sound: iOS takes the audio session.
+    pub fn music_begins(&mut self) {
+        self.music = true;
+        self.session_is_taken();
+    }
+
+    /// A call is answered: iOS takes the audio session.
     pub fn call_begins(&mut self) {
         self.in_a_call = true;
+        self.session_is_taken();
+    }
+
+    fn session_is_taken(&mut self) {
+        // (iOS reports it to an app whose session is active.)
+        if !self.audio_active {
+            return;
+        }
+        self.told = true;
         self.audio_active = false;
         self.send(VoiceEvent::AudioInterrupted {
             began: true,
@@ -334,10 +368,13 @@ impl Phone {
     /// It is over, and iOS says so.
     pub fn call_ends(&mut self, should_resume: bool) {
         self.in_a_call = false;
-        self.send(VoiceEvent::AudioInterrupted {
-            began: false,
-            should_resume,
-        });
+        // (Only of an interruption that it has reported.)
+        if std::mem::take(&mut self.told) {
+            self.send(VoiceEvent::AudioInterrupted {
+                began: false,
+                should_resume,
+            });
+        }
     }
 
     pub fn change_settings(&mut self, settings: VoiceSettings) {
@@ -472,8 +509,28 @@ impl Phone {
             if !quiet_tick || !effects.is_empty() {
                 self.tell(&format!("{event:?} -> {effects:?}"));
             }
+            let mut refused = false;
             for effect in effects {
-                self.carry_out(&effect);
+                let had = refused;
+                let begins = matches!(
+                    effect,
+                    VoiceEffect::ArmWakeWord
+                        | VoiceEffect::StartRecognizer
+                        | VoiceEffect::PlayCue(CueKind::Listening)
+                        | VoiceEffect::Speak { .. }
+                );
+                match &effect {
+                    VoiceEffect::ActivateAudioSession => refused = !self.takes_session(),
+                    VoiceEffect::RetryAudioSession => {
+                        refused = self.music || !self.takes_session();
+                    }
+                    // Without the audio session nothing listens and nothing is said.
+                    _ if refused && begins => {}
+                    _ => self.carry_out(&effect),
+                }
+                if refused && !had {
+                    self.inbox.push_back(VoiceEvent::AudioRefused);
+                }
                 self.log.push((self.now, effect));
             }
             // The row lives as long as its exchange.
@@ -499,16 +556,27 @@ impl Phone {
         }
     }
 
+    /// iOS gives Jarvis the audio session, or refuses it.
+    fn takes_session(&mut self) -> bool {
+        self.audio_active = !self.in_a_call && self.now >= self.refused_until;
+        if self.audio_active {
+            self.music = false;
+        }
+        self.audio_active
+    }
+
     fn carry_out(&mut self, effect: &VoiceEffect) {
         match effect {
             VoiceEffect::ArmWakeWord => {
                 assert!(!self.listens(), "two things listen at once");
                 self.wake = Some(self.ear(self.now + START_MS));
+                self.may_fail(Source::Wake);
             }
             VoiceEffect::DisarmWakeWord => self.wake = None,
             VoiceEffect::StartRecognizer => {
                 assert!(self.wake.is_none(), "two things listen at once");
                 self.start_recognizer();
+                self.may_fail(Source::Recognizer);
             }
             VoiceEffect::FinishRecognizer => {
                 let due = self.now + FINAL_MS;
@@ -581,8 +649,18 @@ impl Phone {
                     task.ends_ms.get_or_insert(ends);
                 }
             }
-            VoiceEffect::ActivateAudioSession => self.audio_active = true,
+            VoiceEffect::ActivateAudioSession | VoiceEffect::RetryAudioSession => {}
             VoiceEffect::DeactivateAudioSession => self.audio_active = false,
+            VoiceEffect::ListeningFailed { reason } => self.problem = Some(reason.clone()),
+            VoiceEffect::ListeningWorks => self.problem = None,
+        }
+    }
+
+    /// What was just started will fail.
+    fn may_fail(&mut self, source: Source) {
+        if let Some((after, reason)) = self.fails {
+            let id = self.next_id - 1;
+            self.report(after, source, id, What::Failed(reason.into()));
         }
     }
 
@@ -830,7 +908,7 @@ impl Phone {
             _ if !late => What::Final(text),
             LateFinal::Empty => What::Final(String::new()),
             LateFinal::Repeat => What::Final(text),
-            LateFinal::Failure => What::Failed("No speech detected".into()),
+            LateFinal::Failure => What::Failed(NO_SPEECH.into()),
             LateFinal::Nothing => return,
         };
         self.report(0, Source::Recognizer, id, what);
@@ -852,6 +930,13 @@ impl Phone {
                     }
                 }
             }
+            return;
+        }
+        if matches!(&report.what, What::Failed(reason) if reason == NO_SPEECH)
+            && current
+                .as_ref()
+                .is_some_and(|e| e.final_ms.is_none() && !e.text.is_empty())
+        {
             return;
         }
         let ends = match report.what {
