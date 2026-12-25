@@ -89,7 +89,7 @@ pub(crate) trait Backend: Vocabulary {
     /// when that failed; the memory is then undefined and has to be cleared.
     fn restore(&mut self, state: &Self::State, tokens: usize) -> bool;
 
-    /// Parses a grammar that `Forced::of_request` let through.
+    /// Parses a grammar, or says why not.
     fn grammar(&self, text: &str) -> Result<Self::Grammar, LlmError>;
 }
 

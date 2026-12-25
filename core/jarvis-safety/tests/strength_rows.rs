@@ -79,7 +79,12 @@ fn drags(p: &Page, y: f64, (from, to): (f64, f64)) -> (Drag, Drag) {
             to: Point::new(b, y),
             duration_ms: 200,
         };
-        match jarvis_safety::planned_path(g, finger, &p.screen, Some(&t)) {
+        let planned = jarvis_safety::planned_path(g, finger, &p.screen, Some(&t));
+        // Asked once for the whole screen, no row that stands against a drag is missed.
+        if jarvis_safety::rows_let_drags_pass(&p.screen, Some(&t)) {
+            assert!(planned.is_ok(), "{planned:?}");
+        }
+        match planned {
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             Ok(g) => Goes((g.to.x - g.from.x).abs() as u32),
             Err(GestureError::RowActionsShowing) => ButtonsShow,
@@ -530,4 +535,25 @@ fn a_row_is_as_high_as_the_distance_to_the_next_one() {
     }
     let p = list(Role::CollectionView, GRID, kids);
     assert_eq!(drags(&p, 220.0, WIDE), (TooNarrow, TooNarrow));
+}
+
+/// The rows of a page are read once for all the drags on it, and that one reading sees more
+/// beside a cell than a drag over it does: the neighbour that hangs lower makes it one of a
+/// grid, which spares it the refusal. A page with such a cell is asked about for each drag.
+#[test]
+fn a_page_with_a_grid_is_not_let_pass_as_a_whole() {
+    let mut cells = vec![
+        row("Left", [20.0, 200.0, 100.0, 100.0]),
+        row("Lower", [130.0, 240.0, 100.0, 100.0]),
+    ];
+    // Between the two in the order of the rows.
+    cells.extend([250.0, 285.0, 320.0, 355.0].map(|x| row("Small", [x, 215.0, 30.0, 30.0])));
+    let p = list(Role::CollectionView, LIST, cells);
+    let across = (30.0, 110.0);
+    assert_eq!(drags(&p, 205.0, across), (TooNarrow, TooNarrow));
+    assert_eq!(drags(&p, 270.0, across), (Goes(80), Goes(80)));
+    assert!(!jarvis_safety::rows_let_drags_pass(
+        &p.screen,
+        Some(&p.tree())
+    ));
 }

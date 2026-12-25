@@ -672,6 +672,33 @@ pub fn planned_path(
     })
 }
 
+/// Whether no row of the screen can stand against a sideways drag, whatever its path
+/// ([`planned_path`]): none is too narrow and none shows its swipe actions. One reading of the
+/// tree for someone who asks about many drags on one screen. `false` says nothing (the rows of
+/// one path may be fine): ask for each drag.
+///
+/// It reads the rows of a path as large as the screen. Every row a drag crosses is among them,
+/// and every fact but one is the same or stricter there: whether a narrow cell is one of a grid
+/// (which spares it the refusal) depends on what is beside it in the rows of the path, so a
+/// screen with such a cell is not let pass here.
+pub fn rows_let_drags_pass(screen: &CompactScreen, tree: Option<&ScreenTree<'_>>) -> bool {
+    use crate::gestures::{INSET_ROW_MAX_SHARE, MIN_TRAVEL, ROW_SWIPE_SHARE};
+    let everywhere = crate::gestures::Gesture {
+        from: jarvis_proto::Point::new(0.0, 0.0),
+        to: jarvis_proto::Point::new(screen.size.width, screen.size.height),
+        duration_ms: 0,
+    };
+    crossed_rows(everywhere, screen, tree).is_none_or(|c| {
+        let list = |w: f64| ROW_SWIPE_SHARE * w >= MIN_TRAVEL;
+        let inset = |w: f64| (ROW_SWIPE_SHARE * w).max(MIN_TRAVEL) <= INSET_ROW_MAX_SHARE * w;
+        !c.shown_left
+            && !c.shown_right
+            && c.floor_width.is_none()
+            && c.list_width.is_none_or(list)
+            && c.inset_width.is_none_or(inset)
+    })
+}
+
 /// What a sideways path crosses in the raw tree ([`crossed_rows`]): the facts the row rules
 /// read, from one pass.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -3007,8 +3034,9 @@ fn alert_role(role: &Role, springboard: bool) -> bool {
 
 /// Audit of real trees (C2): the riskiest category the SF Symbol identifiers
 /// (`RawNode::symbol`, [`crate::identifier_symbol_risk`]) of the control `action` presses or
-/// drags give — its own raw node's and those of the images inside it (an icon-only
-/// button's image child: `Button id=… > Image "Löschen" id=trash`). `None` without the raw
+/// drags give — its own raw node's, those of the images inside it (an icon-only
+/// button's image child: `Button id=… > Image "Löschen" id=trash`) and those of the control in
+/// it that a tap on it reaches (P42B-18). `None` without the raw
 /// tree, for any other action, and when no identifier names a risky symbol. One pass over
 /// the control's subtree's drawn nodes (in node order), only when a decision is made.
 fn symbol_identifier_risk(
@@ -3037,7 +3065,7 @@ fn symbol_identifier_risk(
         .unwrap_or_default()
         .iter()
         .take_while(|n| n.node == own || n.node < end)
-        .filter(|n| n.node == own || n.role == Role::Image)
+        .filter(|n| n.node == own || n.role == Role::Image || crate::hit::refined_inner(n, el))
         .filter_map(|n| n.symbol)
         .fold(RiskCategory::None, crate::phrases::max_risk)
 }

@@ -8,6 +8,7 @@ use super::file::ModelFile;
 use super::log;
 use super::shim::{self, Message};
 use crate::backend::{Candidate, Grammar, Token};
+use crate::gbnf;
 use crate::types::LlmError;
 
 /// A GBNF grammar at some point of a reply.
@@ -21,9 +22,9 @@ pub(crate) struct LlamaGrammar {
 unsafe impl Send for LlamaGrammar {}
 
 impl LlamaGrammar {
-    /// `text` has passed `gbnf::check`, which keeps from the parser what it cannot survive.
     pub(crate) fn new(model: &ModelFile, text: &str) -> Result<Self, LlmError> {
         let bad = |reason: String| LlmError::BadGrammar { reason };
+        gbnf::check(text).map_err(bad)?;
         let text = CString::new(text).map_err(|e| bad(e.to_string()))?;
         let mut message = Message::new();
         let (error, size) = message.parts();

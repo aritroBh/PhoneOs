@@ -594,15 +594,13 @@ fn voice_task_text_is_not_the_owners() {
     assert_eq!(voice.confirms.len(), 1, "{:#?}", voice.confirms);
     assert!(voice.confirms[0].phone_only);
     assert!(voice.acts.is_empty(), "{:?}", voice.acts);
-    // The same words confirmed by touch are the owner's (the shell starts them as Phone).
-    let confirmed = run_spec(
-        config(),
-        jarvis_proto::TaskSpec::new("t", task),
-        MemoryStore::new(),
-        chat_phone(),
-        script(),
-    );
-    assert!(confirmed.confirms.is_empty(), "{:#?}", confirmed.confirms);
+    // The same words confirmed by touch are the owner's (the shell starts them as Phone). So are
+    // those of a step they wrote into a workflow, whoever said its phrase (GAP-9).
+    let owners = jarvis_proto::TaskSpec::new("t", task);
+    for spec in [owners.clone(), owners.started_by_voice()] {
+        let r = run_spec(config(), spec, MemoryStore::new(), chat_phone(), script());
+        assert!(r.confirms.is_empty(), "{:#?}", r.confirms);
+    }
 }
 
 /// R1 (F2): a profile value the owner did not mark sensitive counts as the owner's words;

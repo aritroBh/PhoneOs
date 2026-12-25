@@ -10,11 +10,11 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 
 | # | Check | Status |
 |---|---|---|
-| N1 | Linux checks green on the newest commit (`core`, `shell`) | **fail** for speed, pass for the rest: 4,060 core tests (`85e25c3`, 0 failed), clippy and format clean; 1,930 Swift tests with Swift 6.4.3 (`df0bd84`, 0 failed). GitHub's `core` is red since `749e9a4`, with two causes: the gate reads the whole screen at every call since the hidden characters were fixed (`0bc3074`; 1.2 ms instead of 0.1 on a full screen), and each step plans every control it offers (SMA-1; 43 ms instead of 5). Both with one builder since 06:24 |
+| N1 | Linux checks green on the newest commit (`core`, `shell`) | **fail** for speed, pass for the rest: 4,174 core tests and 2,003 Swift tests (`275951e`, 0 failed; one more core test fails now and then because it measures time), clippy and format clean. GitHub's `core` is red since `749e9a4`, with two causes, each with a builder: the gate reads the whole screen at every call since the hidden characters were fixed (`0bc3074`; 1.2 ms instead of 0.1 on a full screen); each step planned every control it offers (SMA-1; 43 ms instead of 5): fixed, about to be pushed |
 | N2 | UI tests green on iOS 26 | **fail**, better: run 51719784390 on `5b18e88` (25 December, 03:49 UTC; iPhone 17 Pro Max, iOS 26.5): 142 app tests, 106 passed, 10 failed, 26 skipped (these need a real model). Every test behind SIM-1 to 17 passes but one, which was fixed after that commit. Seven of the ten are the runner's: its two fast questions to iOS are refused (RUN-24), an app that is not installed holds it up for minutes (RUN-25), a list runs on after a drag, a switch is touched beside itself; its builder is on them. Three were faults of tests or of the test's patience, fixed (SIM-14, 18, 19). `docs/reviews/2026-12-24/ios27-tests.md` |
 | N2b | The same UI tests on iOS 27, the version the owner's phone runs | **fail**, much better than the first time: run 51694700935 on `dab8239` (25 December, 00:33 UTC; iPhone 18 Pro Max, iOS 27.2): 138 app tests, 95 passed, 17 failed, 26 skipped (these need a real model). 13 of the 17 have been fixed since, not yet seen on a Mac. The other four have one cause: on iOS 27.2 the runner cannot use its own fast way of reading a screen and falls back to Apple's, which has no time limit and cannot read a screen of 90 levels (RUN-24, high, being fixed). Each failure: `docs/reviews/2026-12-24/ios27-tests.md` |
 | N2c | Tree probes on iOS 27: what the screens look like there | pass, read and built in: first part 17 of 19 passed (one time limit, one skipped); of the system's screens 24 passed, 3 failed and the rest was skipped, each for a known reason (iOS 27.2, run 51694659042, `c15ef65`). The one difference in the trees that mattered (IPH-6) is built in |
-| N3 | The app and its runner compile for a real iPhone with Xcode 27 and with Xcode 26; two `.ipa` files come out | pass with both. Xcode 26.6: three times in a row, with the model engine and all script tests of the installer (last `2ee63e8`, run 51725188773, 41 minutes on GitHub's Mac; Jarvis 13.7 MB and runner 11.0 MB on `5b18e88`). Xcode 27: `dab8239` with the engine (run 51694700935, both `.ipa` files, 23.6 MB together). Installing them on an iPhone: phone |
+| N3 | The app and its runner compile for a real iPhone with Xcode 27 and with Xcode 26; two `.ipa` files come out | pass with both. Xcode 26.6: four times (`bfe393b`, `5b18e88`, `2ee63e8`, `4af85f9`), with the model engine; Jarvis 14.2 MB and runner 11.4 MB on `4af85f9` (run 51730760617). That run counts as failed all the same: ten groups of the installer's tests ran at once on four processors and one went over its time limit (fixed on 25 December, 06:31; not seen on a Mac yet). Xcode 27: `dab8239` with the engine (run 51694700935, both `.ipa` files, 23.6 MB together). Installing them on an iPhone: phone |
 | N4 | Pass 41's six findings fixed: a right-to-left digit inside a word (high), a risk word lost in a cut label, a warning about the wrong control, sentences in an app's name, a broken amounts heading, a lost "and press Return" | pass: all six fixed, each with a test that failed first (`7a3db83c`; 2,681 tests of the crates it touches). Real screens are decided as before; 34 of 358 pinned questions changed, only by quotes and counts of what a cut leaves out |
 | N5 | Run 177: a test ended with "signal term" while the previous app was being stopped | pass: it did not come back in the runs since. Every restart of the test process in the iOS 26.5 run of `5b18e88` had a failed test or a time limit before it. Crash reports are kept, should it happen again |
 | N5b | No test fails because the machine is slow (two did in CI, four more on a busy machine, all with correct code) | running: tests run in groups and no longer depend on the machine's speed (`2a1ed0f`, `29ee870`, `e6acc46`, `1e2f464`). One more was found on 25 December, in the Live Activity's tests (`346ef19` was red), and fixed (`bddf5ab`: 30 of 30 with six runs at once) |
@@ -41,16 +41,16 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `ffi-scripts.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `first-hour.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `flow-checker.md` | 6 | 1 | 6 | 0 | 0 | 0 |
-| `hidden-characters.md` | 6 | 0 | 5 | 0 | 1 | 0 |
+| `hidden-characters.md` | 6 | 0 | 6 | 0 | 0 | 0 |
 | `install.md` | 21 | 0 | 21 | 0 | 0 | 0 |
 | `ios27-tests.md` | 19 | 1 | 18 | 1 | 0 | 0 |
 | `last-loop.md` | 13 | 0 | 13 | 0 | 0 | 0 |
-| `last-shell.md` | 7 | 0 | 7 | 0 | 0 | 0 |
+| `last-shell.md` | 8 | 0 | 8 | 0 | 0 | 0 |
 | `memory-replay.md` | 30 | 12 | 30 | 0 | 0 | 0 |
 | `model-io.md` | 17 | 2 | 17 | 0 | 0 | 0 |
 | `native-tools.md` | 22 | 2 | 22 | 0 | 0 | 0 |
 | `observe.md` | 22 | 3 | 20 | 0 | 2 | 0 |
-| `pass42-controls.md` | 24 | 6 | 2 | 0 | 22 | 6 |
+| `pass42-controls.md` | 24 | 6 | 8 | 0 | 16 | 3 |
 | `pass42-question.md` | 27 | 7 | 1 | 0 | 26 | 7 |
 | `pass42-unasked.md` | 16 | 2 | 0 | 0 | 16 | 2 |
 | `phone-model.md` | 7 | 0 | 7 | 0 | 0 | 0 |
@@ -70,7 +70,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 598 | 79 | 508 | 2 | 88 | 19 |
+| **all** | 599 | 79 | 516 | 2 | 81 | 16 |
 
 ### High findings still open
 
@@ -86,12 +86,9 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | P42A-4 | The value of the control that is pressed is left out without a word: `Tap "Pay"`, when the button says "$5,000.00 to Mallory" | reported |
 | P42A-5 | Characters that are never drawn are typed and sent; the question shows the text without them and does not say so | reported |
 | P42A-6 | Of the lines above a control the two farthest are shown, the nearest are dropped without a count, and nothing says why the question is asked as Delete | reported |
-| P42B-1 | A list row that lies over a control does not count as covering it: the tap for "Back" goes to the row "Delete all" | reported |
-| P42B-16 | A text, a picture or a group that floats over a page is taken to receive the tap, and iOS gives it none: the tap for "Updated just now" presses the page's "Delete all". New since `710352f4` | reported |
 | P42B-17 | A price whose sign, number and cents are texts of their own ("$", "49", "99") is no price for the gate: the button that shows it, and "Continue" beside it, are pressed unasked | reported |
 | P42B-2 | The words drawn on a button that has a name of its own are read by nobody: "Continue" that shows "Delete account" is pressed unasked | reported |
 | P42B-24 | A row that holds a button escapes the rules for Shortcuts, Home, Phone and Contacts: only its texts are listed, and a tap on "Movie night", "Front Door" or "Anna Miller" is sent unasked | reported |
-| P42B-3 | A narrow space inside a word reaches the gate as a wide one, so the fix of pass 37 for "De lete" with a hair space never applies to a real screen | reported |
 | P42C-13 | A run that sent its text twice is learned like any other: from then on every "Tell Mom: …", whatever the text, goes out twice, without the model and, when that question is off, without any question | reported |
 | P42C-15 | One run in which the model wrote to the wrong person teaches a routine that does it again: "Tell Mom: …", asked for while Bob's chat is open, goes to Bob from then on, whatever the text, without the model and, when that question is off, without any question; the same for a call, sharing the location, blocking | reported |
 | RUN-24 | On iOS 27.2 the runner never reads through the direct request: its time limit is said not to hold, so every tree comes from `snapshot()`, which fails on deep pages and waits as long as an app hangs | built: both sides of the limit are set, and without one the request is used all the same; its simulator test on iOS 27 has not run yet |
@@ -163,7 +160,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | L1 | The real screens on the simulator: saved password, passkey, code, Sign in with Apple, purchase sheet, Apple Pay | partly pass: on the iOS 27.2 simulator (run 51694659042) it was measured which system part shows each sheet: Face ID and passcode, creating a passkey, a purchase, Apple Pay, "Save Password?", the password list (`88ca7fa`). Not to be had there: the suggestion above the keyboard with an account or a code, using a passkey, Sign in with Apple with an account. These are on the phone (L5) |
 | L2 | Sign in with a saved password: one question, Face ID by the owner, then Jarvis goes on by itself | pass in the core and on the simulated phone: cursor into the field, one question, iOS's own suggestion, Face ID by the owner, then the form is sent (`one_question_then_face_id_then_the_form_is_sent` and 8 scripted sign-ins, `b4f5230`). How the real suggestion reads is a guess until a phone shows it (L5) |
 | L3 | A page that draws a false suggestion bar or Face ID sheet gets nothing | pass: `a_page_that_draws_the_suggestion_bar`, `a_page_that_draws_the_face_id_sheet`, `a_look_alike_site` (`b4f5230`). A page that lets Jarvis ask for a password or a code in its place is named in the question (SEC-1, SEC-2: `dd05ef9`, `54db33d`). A sign-in in Safari no longer hides the address of the next page (FLO-4, high: `60b3b42`) |
-| L4 | No password or code in a prompt, the history, a learned flow, a log or on a paired device | pass in the core: a sign-in's screen stays on the phone, no picture of it is taken, a password from the request is not typed, a learned routine holds none (`signin.rs`, `b4f5230`). Two gaps in masking what others show are being closed: PRIV-2 (codes the way Apple and banks write them), PRIV-6 (a password in a row beside its name) |
+| L4 | No password or code in a prompt, the history, a learned flow, a log or on a paired device | pass in the core: a sign-in's screen stays on the phone, no picture of it is taken, a password from the request is not typed, a learned routine holds none (`signin.rs`, `b4f5230`). Codes the way Apple and banks write them, and a password in a row beside its name, are masked too (PRIV-2, PRIV-6: `c69913d`); the attack on these fixes is running (pass 43) |
 | L5 | Face ID and passkeys on the phone | phone |
 
 ## Everyday tasks
@@ -180,9 +177,9 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 
 | # | Check | Status |
 |---|---|---|
-| S1 | Pass 42 on the fixes of pass 41 | **fail**, being fixed: 67 findings on `bf535a1` and `d5ff6a7`, 15 of them high (the question's words 27, how controls are recognised and hit 24, what happens without a question 16; `docs/reviews/2026-12-25/`). Examples: "12 345,67 EUR" was asked about as "345,67 EUR"; a list row over "Back" took its tap; a run that wrote to the wrong person was learned. Six builders are on them since 05:50; five of the six findings on hidden characters are fixed (`0bc3074`). Then pass 43 by someone new |
+| S1 | Pass 42 on the fixes of pass 41 | **fail**, being fixed: 67 findings on `bf535a1` and `d5ff6a7`, 15 of them high (the question's words 27, how controls are recognised and hit 24, what happens without a question 16; `docs/reviews/2026-12-25/`). Examples: "12 345,67 EUR" was asked about as "345,67 EUR"; a list row over "Back" took its tap; a run that wrote to the wrong person was learned. Nine are in by 06:44, three of them high; six builders are on the rest. All six findings on hidden characters are fixed (`0bc3074`, `9cbd5a9`). Pass 43 by someone new began at 06:27 with what is already in |
 | S2 | Risk words in the languages the owner may meet: German, French, Spanish, Italian, Portuguese, Dutch, and more | pass: risk words of 26 other languages (`b31d423b`; `core` run 51688085775 on `4ba1df5`) |
-| S3 | The new surfaces attacked together: tools, links into the app, files, paired devices, the runner that serves by itself, a person next to the phone, the order of events | done on `1502b094`: 137 attacks stopped, 18 findings (none high, 10 medium, 8 low) in `docs/reviews/2026-12-24/together.md`; 16 are fixed, SEC-5 and SEC-17 are being built |
+| S3 | The new surfaces attacked together: tools, links into the app, files, paired devices, the runner that serves by itself, a person next to the phone, the order of events | pass: done on `1502b094`: 137 attacks stopped, 18 findings (none high, 10 medium, 8 low) in `docs/reviews/2026-12-24/together.md`, all fixed (last `275951e`): words from somebody else's file never count as the owner's, and every lock takes back a yes that was not used yet. The new marks on the screens: Mac pending |
 | S4 | The independent flow checker with the new actions in its alphabet | running: tools with arguments, spoken and remote tasks, skills, workflows and learned routines are in (`c477f2f`, `60b3b42`). It found four faults, one of them high: after a sign-in in Safari the address was hidden for the rest of the task, and a yes for the bank's page let a tap on another site go out unasked (fixed, `60b3b42`). Sign-in, answers, locks and late effects are being compared now; then a run of an hour |
 | S5 | Number of questions in the scripted tasks before and after every change | pass: tests pin every question of the scripted tasks, so a change shows (`core` green on `17b0ed9`) |
 
@@ -228,7 +225,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 
 | # | Check | Status |
 |---|---|---|
-| P1 | Benchmark budgets | pass (`17b0ed9`, `core` run 51679737916) |
+| P1 | Benchmark budgets | **fail** since `749e9a4` (last pass `56161d5`): see N1 |
 | P2 | Time to the first step, and per step, with a real model; what the core adds is not noticeable | pass as far as a computer can tell: a step costs 18 processor seconds with Gemma 4 E4B, 24 with Qwen3.5 4B and 8 with Gemma 4 E2B on GitHub's Arm machines' speed; the core adds 2 ms to its slowest step (iOS 27.2 simulator, `dab8239`). Seconds on the phone: phone test, Q7 |
 | P3 | Launch time and scrolling in the app with a full history | running: fewer redraws and a quicker start, measured on Linux with stand-ins (`aa7efb3`, `d6fe62d`). The speed tests ran on a Mac once (iOS 27.2, `dab8239`) and measured nothing: a workflow that was due came up over them (SIM-16, fixed since in `ab83bdc`) |
 | P4 | Processor seconds per finished task: LiteRT-LM against llama.cpp, same model, same prompts, on Arm machines with the phone's instructions | pass: measured and decided. LiteRT-LM needs 1.4 times less per finished task (Gemma 4 E4B 57 against 80 seconds, Qwen3.5 4B 70 against 113), the bar was 2; llama.cpp stays. When to look again: `docs/ENGINE-CHOICE.md` |

@@ -46,7 +46,7 @@ use crate::parse::{
 };
 use crate::phrases::{
     answer_line, clean_spoken, APPROVAL_ON_PHONE, BUSY, COULD_NOT, DONE, DONE_ANSWER_ON_PHONE,
-    NOT_CAUGHT, NOT_LISTENING, NOT_READY, ON_IT, STOPPED, TOO_LONG,
+    DONE_IN_PART, NOT_CAUGHT, NOT_LISTENING, NOT_READY, ON_IT, STOPPED, TOO_LONG,
 };
 use crate::stream::Stream;
 use crate::types::{
@@ -1715,12 +1715,18 @@ impl VoiceSession {
                     *question = false;
                 }
             }
-            TaskEvent::FinishedOk { .. } | TaskEvent::Failed | TaskEvent::Stopped => {
+            TaskEvent::FinishedOk { .. }
+            | TaskEvent::FinishedInPart
+            | TaskEvent::Failed
+            | TaskEvent::Stopped => {
                 if ours {
                     self.task_ended(out);
                     match event {
                         TaskEvent::FinishedOk { answer } => {
                             self.say_finished(out, answer.as_deref());
+                        }
+                        TaskEvent::FinishedInPart => {
+                            self.say(out, DONE_IN_PART, UtteranceKind::Status);
                         }
                         TaskEvent::Stopped => self.say(out, STOPPED, UtteranceKind::Status),
                         _ => self.say(out, COULD_NOT, UtteranceKind::Status),

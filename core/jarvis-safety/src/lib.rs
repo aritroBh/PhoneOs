@@ -142,7 +142,8 @@ pub use evaluate::{
 };
 pub use evaluate::{
     incomplete, planned_drag, planned_path, refuses_system_alert, round3_question_notes,
-    source_rule, switch_is_on, EMERGENCY_CALL_NOTE, ROW_ACTIONS_NOTE, ROW_SWIPE_NOTE,
+    rows_let_drags_pass, source_rule, switch_is_on, EMERGENCY_CALL_NOTE, ROW_ACTIONS_NOTE,
+    ROW_SWIPE_NOTE,
 };
 pub use first_use::{first_use, first_use_question, link_app, FirstUse};
 pub use flow::{address_like, picker_node, tool_place, PickerKind, SYSTEM_PICKER_IDS};
@@ -163,11 +164,12 @@ pub use gate::{
     NEVER_REMOTE_APPROVE, TRUSTED_ALLOWED,
 };
 pub use hit::{
-    control_at, cover_near, floating_bar, is_modal, point_is_clear, system_bar, takes_taps,
-    tallest_bottom_bar, tap_spot, tap_spot_under, Bar, Covered, CoveredBy, Edge, OccluderRule,
-    PointError, FLOATING_BAR_REACH, GRID as TAP_GRID, OCCLUDER_RULE, PAGE_MIN_BAR_HEIGHTS,
-    PAGE_MIN_HEIGHT, PAGE_MIN_WIDTH, SYSTEM_BAR_BOTTOM_REGION, SYSTEM_BAR_MAX_BOTTOM_HEIGHT,
-    SYSTEM_BAR_MAX_TOP_HEIGHT, SYSTEM_BAR_MIN_CAP, SYSTEM_BAR_MIN_WIDTH, SYSTEM_BAR_TOP_REGION,
+    control_at, cover_near, floating_bar, inside_its_views, is_modal, point_is_clear, system_bar,
+    takes_taps, tallest_bottom_bar, tap_spot, tap_spot_under, Bar, Covered, CoveredBy, Edge,
+    OccluderRule, PointError, FLOATING_BAR_REACH, GRID as TAP_GRID, OCCLUDER_RULE,
+    PAGE_MIN_BAR_HEIGHTS, PAGE_MIN_HEIGHT, PAGE_MIN_WIDTH, SYSTEM_BAR_BOTTOM_REGION,
+    SYSTEM_BAR_MAX_BOTTOM_HEIGHT, SYSTEM_BAR_MAX_TOP_HEIGHT, SYSTEM_BAR_MIN_CAP,
+    SYSTEM_BAR_MIN_WIDTH, SYSTEM_BAR_TOP_REGION,
 };
 pub use signin::{
     empty_field, holds_secret, owner_sheet, secret_field, sheet_owner, SecretField, Suggestion,

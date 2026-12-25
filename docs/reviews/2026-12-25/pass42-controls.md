@@ -8,10 +8,10 @@ The costs are measured on the 265 screens recorded on iOS 26 and 27, by changing
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| P42B-1 | high | A list row that lies over a control does not count as covering it: the tap for "Back" goes to the row "Delete all" | reported |
+| P42B-1 | high | A list row that lies over a control does not count as covering it: the tap for "Back" goes to the row "Delete all" | fixed in `71b48894` |
 | P42B-2 | high | The words drawn on a button that has a name of its own are read by nobody: "Continue" that shows "Delete account" is pressed unasked | reported |
 | P42B-3 | high | A narrow space inside a word reaches the gate as a wide one, so the fix of pass 37 for "De lete" with a hair space never applies to a real screen | fixed in `037c0fbd` |
-| P42B-16 | high | A text, a picture or a group that floats over a page is taken to receive the tap, and iOS gives it none: the tap for "Updated just now" presses the page's "Delete all". New since `710352f4` | reported |
+| P42B-16 | high | A text, a picture or a group that floats over a page is taken to receive the tap, and iOS gives it none: the tap for "Updated just now" presses the page's "Delete all". New since `710352f4` | fixed in `71b48894` |
 | P42B-17 | high | A price whose sign, number and cents are texts of their own ("$", "49", "99") is no price for the gate: the button that shows it, and "Continue" beside it, are pressed unasked | reported |
 | P42B-24 | high | A row that holds a button escapes the rules for Shortcuts, Home, Phone and Contacts: only its texts are listed, and a tap on "Movie night", "Front Door" or "Anna Miller" is sent unasked | reported |
 | P42B-4 | medium | While a sheet is up nobody reads the page behind it: "Yes" under "Are you sure?" is pressed unasked over "Delete account" | fixed in `9cbd5a95` |
@@ -22,7 +22,7 @@ The costs are measured on the 265 screens recorded on iOS 26 and 27, by changing
 | P42B-9 | medium | Three letters are read as another letter than the one they are drawn like: Γ as y, Ω as w, ſ as s ("SHAΓE", "LΩG ΩUT", "Transſer") | reported |
 | P42B-10 | medium | Small letters set over the letter before them are dropped as if they were accents: "P" with a small a over it and "y" is read "py" | reported |
 | P42B-12 | medium | A control that says it is a tab, a text or a picture is left out of the rule for checkouts: "Place it" beside "Total $49.99" | reported |
-| P42B-18 | medium | A card is taken for the one unlabelled button in it: the tap for "Wool socks" goes to its trash button, unasked | reported |
+| P42B-18 | medium | A card is taken for the one unlabelled button in it: the tap for "Wool socks" goes to its trash button, unasked | fixed in `88552301` |
 | P42B-19 | medium | A control that says it is a text field is never read: "Delete account" with the role of a text box is pressed unasked | reported |
 | P42B-23 | medium | "Forgot password?" asks in seventeen English wordings only: "Passwort vergessen?", "Wachtwoord vergeten?" or "Forgot your username or password?" are pressed unasked | reported |
 | P42B-11 | low | Emoji drawn like a letter at a word's edge ("Pos✝", "💲end") and words in flag letters beside another word | reported |
@@ -30,7 +30,7 @@ The costs are measured on the 265 screens recorded on iOS 26 and 27, by changing
 | P42B-14 | low | A word whose letters stand in two texts side by side ("Del", "ete") is read as two words | reported |
 | P42B-15 | low | The value of a button is dropped when it equals its placeholder | reported |
 | P42B-20 | low | Words that are cut ("Delet…", "Unsubscri…") or written together ("DELETEPHOTOS", "#deletemyaccount") are read by no table | reported |
-| P42B-21 | low | The two outermost things of a list or a web view can pass as a popover and the region around it, which then covers nothing. New since `a2a1f80e` | reported |
+| P42B-21 | low | The two outermost things of a list or a web view can pass as a popover and the region around it, which then covers nothing. New since `a2a1f80e` | fixed in `88552301` |
 | P42B-22 | low | "Forward" is taken for the arrow of iOS's edit menu wherever a menu item stands beside it | fixed in `0bc30744` |
 
 Most of them have one of three roots, and are best fixed there:
@@ -58,6 +58,10 @@ Where two that cover have the same size, name the one with words (`blocker_among
 **Cost.** Measured with the rule changed in a copy. None of the 3,534 decisions on the recorded screens changes. One tap is refused that was sent: the one for the group "RB", which is as large as the screen (three captures of one contact card).
 
 **Tests.** `p42b_1_*` (four; one a session that taps and presses long, one a recorded screen).
+
+**Fixed** in `71b48894`, as proposed but for two points. A row that holds nothing to see or to press covers nothing: the top of a contact's card on iOS 27 is one, and the group "RB" behind the card keeps a place to be tapped at. And a text of a row that is not listed, for the button in it, stands for its row: a list of such rows over another list can be tapped. A drag may start on a row in a group as before. Tests: `core/jarvis-agent/tests/touched_control.rs`; the landing test on random screens (`tap_landing_property.rs`) checks rows without a label, texts, pictures and groups now, too, and fails with either half of the old rule.
+
+**Cost:** no question and no refusal on the captured screens. The taps on "RB" of two contact cards move off a row.
 
 ## P42B-2. What stands on a button that has a name
 
@@ -250,6 +254,8 @@ And the exemption only for a target whose frame lies inside every view that hold
 
 **Tests.** `p42b_16_*` (three, one of them a session). `sound_a_button_that_floats_over_a_page` keeps what OBS-6 won.
 
+**Fixed** in `71b48894`, as proposed; the text of a row floats as its row does. The walk up from a control that floats is made once, for the mark "(covered)" and the tap together, and only where a page lies under it.
+
 ## P42B-17. A price in parts
 
 **Scenario.** Shops set the sign, the number and the cents of a price in three sizes, often as three texts: "$", "49", "99". A button made of them is listed as "$, 49, 99" and pressed unasked. So are "Continue", "Get", "Start", "Unlock" and "Join" beside such a price, and the same with "$" and "49.99", "49,99" and "€", "US$" and "49". Written as one text, every one of them asks. Nobody has to mean harm for this.
@@ -273,6 +279,8 @@ And the exemption only for a target whose frame lies inside every view that hold
 **Cost.** None, measured in the same copy. Of the 19 controls refined on the recorded screens 3 are buttons (a menu of the probe app, whose inner button has no identifier); the 12 switches and 4 text views must stay as they are.
 
 **Tests.** `p42b_18_*`.
+
+**Fixed** in `88552301`, narrower than proposed: only where the inner button has no label. With the card's own label it is the same control, whatever its identifier. The symbol of a nested control that the tap reaches is read (`symbol_identifier_risk`), so a trash button that fills the card asks as a deletion.
 
 ## P42B-19. A button that says it is a text field
 
@@ -309,6 +317,8 @@ And the exemption only for a target whose frame lies inside every view that hold
 **Cost.** None, measured in the same copy: in every capture the region and its popover lie in a plain group.
 
 **Tests.** `p42b_21_*`.
+
+**Fixed** in `88552301`, as proposed.
 
 ## P42B-22. "Forward" beside a menu item
 
