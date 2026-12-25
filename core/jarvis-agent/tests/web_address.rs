@@ -196,6 +196,7 @@ fn no_line_where_a_link_is_not_what_is_wanted() {
         confine_to_apps: true,
         args: Default::default(),
         tools: Vec::new(),
+        from_file: false,
         not_owners_words: false,
     });
     assert_eq!(address_line(&first_prompt(kept, TASK)), None);
@@ -391,6 +392,7 @@ fn only_in_safaris_own_field() {
         confine_to_apps: true,
         args: Default::default(),
         tools: Vec::new(),
+        from_file: false,
         not_owners_words: false,
     });
     for (what, c, phone) in [

@@ -151,7 +151,8 @@ fn lookup() -> ToolSpec {
 /// naming Messages, whatever the item's label (one labelled like a known app or like
 /// SpringBoard's search included): an undecidable destination, not SpringBoard only.
 /// Outside an alert or sheet the home screen rule stubs the menu: its items are unlabelled
-/// and disabled, so a tap on one is refused and nothing is sent.
+/// and disabled, so none is listed (REAL-9; before, each was, as a disabled button without a
+/// word) and a tap on a number that is none of the screen's sends nothing.
 #[test]
 fn a_tap_on_a_quick_action_is_an_input_into_an_undecidable_destination() {
     let shop_icon = index_of(&home(), "Shop");
@@ -201,21 +202,30 @@ fn a_tap_on_a_quick_action_is_an_input_into_an_undecidable_destination() {
             r.acts
         );
     }
-    // Outside a sheet: the stubbed item cannot be tapped.
-    let stubbed = icon_menu(false);
-    let it = index_of(&stubbed, "New Order");
-    let r = tap_item(false, it);
+    // Outside a sheet the stubbed items are not there to be tapped ("Search" is the home
+    // screen's own).
+    let menu = jarvis_safety::home_view(&icon_menu(false)).unwrap();
+    let menu = compact(&menu);
+    let shown = menu.elements.iter().map(|e| (&e.role, e.label.as_str()));
+    let item = Role::Other("MenuItem".into());
+    assert_eq!(
+        shown.collect::<Vec<_>>(),
+        [
+            (&Role::Button, "Shop"),
+            (&Role::Button, "Messages"),
+            (&item, "Search")
+        ]
+    );
+    let r = tap_item(false, 4);
     let taps = r
         .acts
         .iter()
         .filter(|a| matches!(a, RunnerCommand::Tap { .. }))
         .count();
     assert_eq!(taps, 0, "{:?}", r.acts);
-    assert!(
-        r.all_prompt_text().contains("is disabled"),
-        "{}",
-        r.all_prompt_text()
-    );
+    let told = r.all_prompt_text();
+    assert!(told.contains("element 4 is not on this screen"), "{told}");
+    assert!(!told.contains("Button (disabled)"), "{told}");
 }
 
 /// D1: approve(Messages → Shop), then a question naming only the tool's result → Shop is

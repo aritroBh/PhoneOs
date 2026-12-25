@@ -33,6 +33,7 @@ fn wifi_skill() -> Skill {
         runs: 0,
         last_run_ms: None,
         tools: vec![],
+        from_file: false,
     }
 }
 
@@ -78,6 +79,7 @@ fn morning() -> Workflow {
         runs: 0,
         last_run_ms: None,
         last_outcome: None,
+        from_file: false,
     }
 }
 
@@ -313,6 +315,7 @@ fn a_run_end_to_end_with_a_protocol_error_that_changes_nothing() {
             task: "Open the news app".into(),
             skill: None,
             on_screen: false,
+            from_file: false,
         }
     );
     assert_eq!(run.current_step().unwrap(), Some(5));
