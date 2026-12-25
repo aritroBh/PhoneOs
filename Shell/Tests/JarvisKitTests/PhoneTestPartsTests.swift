@@ -487,6 +487,8 @@ struct PhoneTestPartsTests {
         #expect(engine.told.withLock { $0 } == [true, false])
         let done = try await load.work(threads: 2, for: .seconds(4))
         #expect(done.seconds == 3 && done.rested == 4.5 && done.pageReads == 12)
+        // The numbers of a task's steps: 1 reply, 100 tokens read, none kept, 20 written.
+        #expect(done.costNumbers == [1, 100, 0, 20, 1_000, 2_000, 4_500, 12])
         #expect(load.restsByItself)
         #expect(load.facts().flag("engine_dotprod") == true && load.facts().flag("engine_i8mm") == false && load.facts().flag("engine_accelerate") == true)
         #expect(load.facts().flag("engine_gpu") == false)

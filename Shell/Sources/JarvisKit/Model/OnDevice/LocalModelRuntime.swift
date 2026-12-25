@@ -371,7 +371,7 @@ private final class ModelBeat: LocalModelBeat {
 ///
 /// Capabilities: replies are held to the core's GBNF grammar, there is no vision, and the
 /// window is the catalog's.
-public final class LocalModelProvider: ModelProvider, PromptWarming {
+public final class LocalModelProvider: CountingModel, PromptWarming {
     public let entry: LocalModelEntry
     public let capabilities: ModelCapabilities
     private let runtime: LocalModelRuntime
@@ -391,6 +391,11 @@ public final class LocalModelProvider: ModelProvider, PromptWarming {
     public func finish() { runtime.giveBack(lease) }
 
     public func generate(_ request: ModelRequest) async throws -> String { try await reply(to: request).text }
+
+    public func generateCounted(_ request: ModelRequest) async throws -> (reply: String, cost: ModelCost) {
+        let reply = try await reply(to: request)
+        return (reply.text, reply.cost)
+    }
 
     /// `generate` with what the engine counted.
     public func reply(to request: ModelRequest) async throws -> LocalReply {
@@ -413,5 +418,15 @@ public final class LocalModelProvider: ModelProvider, PromptWarming {
     public func warmUp(system: String, force: Bool) async {
         guard warmed.withLock({ $0.insert(system).inserted }) || force else { return }
         _ = try? await runtime.call(lease) { try $0.warmUp(system: system) }
+    }
+}
+
+extension LocalReply {
+    /// The engine's numbers about this reply.
+    public var cost: ModelCost {
+        let kept = min(reusedTokens, promptTokens)
+        return ModelCost(newTokens: Int(promptTokens - kept), keptTokens: Int(kept), replyTokens: Int(replyTokens),
+                         promptMs: Int(clamping: promptMs), replyMs: Int(clamping: replyMs), waitedMs: Int(clamping: waitedMs),
+                         pageReads: Int(clamping: pageReads))
     }
 }
