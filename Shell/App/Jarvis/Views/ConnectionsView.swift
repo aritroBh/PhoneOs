@@ -101,7 +101,10 @@ private struct ConnectionCard: View {
                 set: { model.setConnection(group, on: $0) }
             )) {
                 HStack(spacing: Theme.gap) {
-                    Image.decorative(group.icon, size: Theme.iconStandard).foregroundStyle(Theme.textSecondary)
+                    // The titles begin at one line, whatever the icons measure.
+                    Image.decorative(group.icon, size: Theme.iconStandard)
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(minWidth: Theme.iconColumn)
                     Text(group.title).font(Theme.rowTitle).foregroundStyle(Theme.textPrimary)
                 }
             }
@@ -333,6 +336,10 @@ private struct ShortcutEditorView: View {
         }
         .presentationBackground(Theme.ground)
         .interactiveDismissDisabled(draft != initial)
+        // Once Save was refused, the form says what is wrong with it now, until nothing is.
+        .onChange(of: draft) { _, changed in
+            if problem != nil { problem = model.settings.connections.problem(with: changed) }
+        }
     }
 
     private func footnote(_ text: String) -> some View {

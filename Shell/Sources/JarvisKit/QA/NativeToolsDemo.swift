@@ -75,8 +75,8 @@ public enum NativeToolsDemo {
             ]
         }
         if words.hasPrefix("run my "), words.hasSuffix(" shortcut") {
-            // The name as the owner would write it: "Log water", "Movie night".
-            let name = words.dropFirst("run my ".count).dropLast(" shortcut".count)
+            // The name as the owner would write it: "Log water", "New Shortcut".
+            let name = task.dropFirst("run my ".count).dropLast(" shortcut".count)
             return [.callTool("shortcut_run:" + name.prefix(1).uppercased() + name.dropFirst(), arguments: [:]), .reportToolResult]
         }
         return nil

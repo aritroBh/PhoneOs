@@ -36,16 +36,17 @@ struct ModelView: View {
         }
         // Any file: whether it is a model is read from the file itself, not from its name.
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { model.importModel($0) }
-        // An alert, not a dialog: iOS leaves the second button of a dialog out.
+        // An alert, not a dialog: iOS leaves the last button of a dialog out.
         .alert(
-            "Use mobile data?",
+            (screen.mobileData?.data.limit ?? .mobileData).question,
             isPresented: Binding(get: { screen.mobileData != nil }, set: { if !$0 { model.modelScreen.mobileData = nil } }),
             presenting: screen.mobileData
         ) { question in
             Button("Download now") { model.downloadModel(question.id, useMobileData: true) }
-            Button("Wait for Wi-Fi", role: .cancel) {}
+            Button(question.data.limit.wait) { model.downloadModelOnWiFi(question.id) }
+            Button("Cancel", role: .cancel) {}
         } message: { question in
-            Text("\(question.name): \(ModelSize.words(question.bytes)) to download. This iPhone is on mobile data, on a hotspot or in Low Data Mode.")
+            Text(question.data.words(for: question.name))
         }
         .alert(
             "Delete \(deleting?.entry.name ?? "this model")?",
@@ -300,6 +301,7 @@ private struct ModelCard: View {
     /// Why the last touch here did nothing.
     var message: String?
     var askToDelete: () -> Void
+    @State private var askingToPause = false
 
     private var id: String { item.id }
 
@@ -324,7 +326,7 @@ private struct ModelCard: View {
 
     private var waiting: String {
         switch item.waitsFor {
-        case .wifi: ". Waiting for Wi-Fi"
+        case .wifi(let limit): ". \(limit.waiting)"
         case .network: ". Waiting for a network"
         case nil: ""
         }
@@ -398,6 +400,12 @@ private struct ModelCard: View {
         .card()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("model.row.\(id)")
+        .alert("Pause the download?", isPresented: $askingToPause) {
+            Button("Pause") { model.pauseModel(id) }
+            Button("Keep downloading", role: .cancel) {}
+        } message: {
+            Text(item.pauseWarning ?? "What has arrived is kept.")
+        }
     }
 
     /// (A model that cannot run here can only be got rid of.)
@@ -418,10 +426,10 @@ private struct ModelCard: View {
         case .downloading:
             AdaptiveStack {
                 cancel
-                if item.waitsFor == .wifi {
-                    download("Use mobile data")
+                if case .wifi(let limit) = item.waitsFor {
+                    download(limit.useIt)
                 } else {
-                    Button("Pause") { model.pauseModel(id) }
+                    Button("Pause") { if item.pauseWarning == nil { model.pauseModel(id) } else { askingToPause = true } }
                         .buttonStyle(SecondaryButtonStyle())
                         .accessibilityIdentifier("model.pause.\(id)")
                 }

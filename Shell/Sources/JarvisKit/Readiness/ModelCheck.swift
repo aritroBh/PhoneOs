@@ -11,7 +11,8 @@ public enum ModelReadiness: Sendable, Equatable {
     /// There is one, and none is chosen.
     case notChosen
     case downloading(progress: Double)
-    /// The download goes on by itself once there is Wi-Fi (the owner did not allow mobile data).
+    /// The download goes on by itself once there is Wi-Fi without a limit (the owner did not allow
+    /// mobile data, or a hotspot, or to use Low Data Mode's Wi-Fi for it).
     case waitsForWiFi(progress: Double)
     /// The same for any network.
     case waitsForNetwork(progress: Double)
@@ -74,7 +75,7 @@ public struct ModelCheck: ReadinessCheck {
         case .downloading(let progress):
             .working("The model is being downloaded, \(percent: progress).", progress: bounded(progress))
         case .waitsForWiFi(let progress):
-            .needsOwner("The download of the model waits for Wi-Fi at \(percent: progress).", openDownload)
+            .needsOwner("The download of the model waits for Wi-Fi without a limit, at \(percent: progress).", openDownload)
         case .waitsForNetwork(let progress):
             .needsOwner("The download of the model waits for the internet at \(percent: progress).", openDownload)
         case .paused(let progress):

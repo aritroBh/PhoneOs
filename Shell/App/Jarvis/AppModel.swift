@@ -346,6 +346,8 @@ final class AppModel: ObservableObject {
     @ObservationIgnored var askedText: String?
     /// iOS kept Jarvis out of the local network at the last look at a model there.
     @ObservationIgnored var modelNetworkIsRefused = false
+    /// UI tests: which states the checks of `-jarvis-setup states-all` are in.
+    @ObservationIgnored let setupColumn = SetupFixture.Column()
     var unstartedText: String?
     /// The words of a task that did not work out, for Ask's field: the owner wants to change them.
     var wordsToChange: String?
@@ -1288,6 +1290,7 @@ final class AppModel: ObservableObject {
     /// What could not be saved when it should have been (a full disk) is tried again, whatever is
     /// on the screen: Jarvis may be ended before the owner comes back.
     private func saveAgain() async {
+        phoneModels.library.saveAgain()
         settingsGate.saveAgain()
         update(\.rulesUnsaved, to: settingsGate.unsavedMessage)
         guard coordinator.ledger.problem != nil else { return }
@@ -1964,6 +1967,13 @@ final class AppModel: ObservableObject {
         } else {
             settings.appTrust.append(AppTrust(bundleIdPrefix: bundleIdPrefix, name: name ?? bundleIdPrefix, level: level))
         }
+    }
+
+    /// Adds a catalog app at its suggested level.
+    func addApp(_ app: KnownApp) {
+        guard !settings.appTrust.contains(where: { $0.bundleIdPrefix == app.bundleId }) else { return }
+        settings.appTrust.append(AppTrust(bundleIdPrefix: app.bundleId, name: app.name,
+                                          level: app.suggestedTrust ?? .guarded))
     }
 
     func addApp(bundleId: String, name: String) {

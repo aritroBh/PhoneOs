@@ -108,10 +108,12 @@ final class ModelUITests: QATestCase {
         tap("model.download.\(first)", in: app)
         let question = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "1 MB to download")).firstMatch
         require(question, "the question with the size", in: app)
+        // (Before, this button only closed the question, and the row went on reading "Not
+        // installed": nothing waited for the Wi-Fi.)
         app.buttons["Wait for Wi-Fi"].firstMatch.tap()
-        waitForState("Not installed", of: first, in: app)
+        waitForState("Waiting for Wi-Fi", of: first, in: app)
 
-        tap("model.download.\(first)", in: app)
+        tap("model.download.\(first)", in: app) // reads "Use mobile data"
         require(app.buttons["Download now"].firstMatch, "the question again", in: app)
         app.buttons["Download now"].firstMatch.tap()
         waitForState("Installed", of: first, in: app)
