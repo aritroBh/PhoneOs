@@ -377,6 +377,9 @@ do {
     check("redactScreenText masks a one-time code", !otp.contains("482913") && otp.hasPrefix("Your verification code is "), otp)
     check("redactScreenText masks a card number", !(try redactScreenText(text: "Visa 4111 1111 1111 1111")).contains("4111"))
     check("redactScreenText keeps plain text", try redactScreenText(text: "Send") == "Send")
+    check("shownAppName: a plain name as it is, any other quoted beside its bundle id",
+          try shownAppName(name: "Shop", bundleId: "com.example.shop") == "Shop"
+              && shownAppName(name: "Shop, Mail", bundleId: "com.example.shop") == "\"Shop, Mail\" (com.example.shop)")
     check("fieldValueIsHidden: a 'Verification code' field",
           try fieldValueIsHidden(role: .textField, label: "Verification code", placeholder: nil, identifier: nil, secure: false))
     check("fieldValueIsHidden: a secure field",

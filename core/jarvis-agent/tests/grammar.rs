@@ -864,6 +864,17 @@ fn an_action_that_cannot_be_used_is_not_offered() {
     }
 }
 
+/// An example as the prompt shows it: N for the element's number.
+fn with_n(example: &str) -> String {
+    match example.split_once("\"element\":") {
+        Some((before, after)) => format!(
+            "{before}\"element\":N{}",
+            after.trim_start_matches(char::is_numeric)
+        ),
+        None => example.to_owned(),
+    }
+}
+
 /// Every example the model is shown is a reply it may give: with the thought of the prompt's
 /// format line in front, grammar and schema allow it as it stands, and the parser reads it
 /// once the placeholders are filled in.
@@ -890,6 +901,8 @@ fn every_example_in_the_prompt_is_a_reply() {
         let g = Grammar::read(&action_gbnf_for(&offer));
         let schema: Value = serde_json::from_str(&action_json_schema_for(&offer)).unwrap();
         for ex in &examples {
+            // N stands for a number of the screen.
+            let ex = ex.replace("\"element\":N", "\"element\":17");
             let reply = format!("{{{thought},{}", &ex[1..]);
             assert!(g.allows(&reply), "{reply}");
             assert!(
@@ -906,7 +919,8 @@ fn every_example_in_the_prompt_is_a_reply() {
         }
         // The list holds what can be used with this model, and nothing else.
         let known = action_examples();
-        assert!(examples.iter().all(|e| known.contains(e)));
+        let known: Vec<String> = known.iter().map(|e| with_n(e)).collect();
+        assert!(examples.iter().all(|e| known.iter().any(|k| k == e)));
         let variants = schema["oneOf"].as_array().unwrap().len();
         assert_eq!(examples.len(), variants, "vision {vision}");
     }

@@ -19,9 +19,9 @@ public struct BackgroundPorts {
 }
 
 /// Everything Jarvis does so that a run goes on, and is seen, while another app is in front:
-/// it keeps Jarvis awake (`KeepAlive`), tells the owner when a run begins or ends there and when
-/// a question waits (`OwnerNotices`) and shows the run in the Live Activity
-/// (`RunActivityController`).
+/// it keeps Jarvis awake (`KeepAlive`), tells the owner before a run takes the phone that they did
+/// not touch it for (`BeforeRun`), when one ends there and when a question waits (`OwnerNotices`),
+/// and shows the run in the Live Activity (`RunActivityController`).
 ///
 /// It follows what is true, not a count of what began and ended: on every event of a run, on
 /// every change of the open question and on every beat it asks `TaskCenter` and the broker
@@ -34,15 +34,19 @@ public final class BackgroundRunning {
     public let activity: RunActivityController
     private let audio: AudioSessionCoordinator
     private let notices: OwnerNotices
+    private let beforeRun: BeforeRun
     private let center: TaskCenter
     private let settings: @MainActor () -> JarvisSettings
     private let stopRun: @MainActor () -> Void
     private let workflowNotified: @MainActor () -> Bool
+    private let away: AwayModeController?
     /// The model on this phone.
     private let model: (any RunningModel)?
     private let clock: any MonotonicClock
 
     private var tracker = RunActivityTracker()
+    /// Jarvis was told to open its own app, and has not been in front since.
+    private var isComing = false
     /// When the run that `tracker` names ended.
     private var endedAtMs: UInt64 = 0
     /// The question the owner was notified about.
@@ -54,22 +58,26 @@ public final class BackgroundRunning {
     /// `settings`: read at every use, the owner may change them in the middle of a run.
     /// `stopRun`: the app's Stop (the workflow with its task, or the task). `workflowNotified`:
     /// whether the workflow that ran last had a Notify step carried out. `model`: hears that the
-    /// microphone is open and that no run goes on, and says when it rests. `beats`: whether the
-    /// one-second beat runs by itself (tests drive it).
+    /// microphone is open and that no run goes on, and says when it rests. `away`: is told what
+    /// runs. `beats`: whether the one-second beat runs by itself (tests drive it).
     public init(center: TaskCenter, ports: BackgroundPorts, settings: @escaping @MainActor () -> JarvisSettings,
                 stopRun: @escaping @MainActor () -> Void, workflowNotified: @escaping @MainActor () -> Bool = { false },
-                model: (any RunningModel)? = nil, clock: any MonotonicClock = SystemMonotonicClock(), beats: Bool = true) {
+                model: (any RunningModel)? = nil, away: AwayModeController? = nil,
+                clock: any MonotonicClock = SystemMonotonicClock(), beats: Bool = true) {
         self.center = center
         self.model = model
         self.settings = settings
         self.stopRun = stopRun
         self.workflowNotified = workflowNotified
+        self.away = away
         self.clock = clock
         audio = ports.audio
         notices = OwnerNotices(port: ports.notices)
         keepAlive = KeepAlive(audio: ports.audio, time: ports.time, notices: notices, clock: clock, beats: beats)
+        beforeRun = BeforeRun(keepAlive: keepAlive, notices: notices, clock: clock, isAway: { away?.phase == .working })
         activity = RunActivityController(port: ports.activity, clock: clock)
         keepAlive.onBeat = { [weak self] in
+            self?.beforeRun.beat()
             self?.follow()
             self?.activity.tick()
         }
@@ -81,13 +89,15 @@ public final class BackgroundRunning {
     public func start() {
         guard observer == nil else { return }
         observer = center.observe { [weak self] event in self?.taskEvent(event) }
-        center.beforeLeaving = { [keepAlive] in await keepAlive.silencePlays() }
+        center.tellFirst = { [beforeRun, weak self] in await beforeRun.tell($0, run: self?.currentRun) }
+        center.beforeLeaving = { [weak self] in await self?.getReadyToLeave() }
+        center.opensItself = { [weak self] in self?.opensItself() }
+        center.beforeEnding = { [weak self] in await self?.comeBack(after: $0) }
         Task { [audio] in await audio.start() }
         activity.isOn = settings().liveActivity
         activity.start()
         notices.remove(.needsYourOK)
-        notices.remove(.started)
-        notices.remove(.inTheWay)
+        for notice in [OwnerNotice.startsSoon, .goesOnSoon, .inTheWay] { notices.remove(notice) }
         if keepAlive.scene != .background {
             notices.remove(.interrupted)
             tell(nil)
@@ -98,10 +108,13 @@ public final class BackgroundRunning {
     // MARK: - What is reported
 
     public func setScene(_ scene: AppScene) {
+        if scene == .background { away?.appWentBehind() }
         keepAlive.setScene(scene)
+        beforeRun.beat()
         if scene == .background, !center.isBusy { model?.rest() }
         followQuestion()
         guard scene == .front else { return }
+        isComing = false
         activity.cameToFront()
         tell(nil)
     }
@@ -151,12 +164,76 @@ public final class BackgroundRunning {
     /// The run that Stop on the Live Activity would stop now.
     public var currentRun: String? { tracker.ended == nil ? tracker.run : nil }
 
+    // MARK: - Before a run
+
+    /// When what runs takes the phone, while the owner is being told of it.
+    public var startsAt: Date? { beforeRun.startsAt }
+    /// Called when `startsAt` changed.
+    public var onStartsAt: (@MainActor (Date?) -> Void)? {
+        get { beforeRun.onChange }
+        set { beforeRun.onChange = newValue }
+    }
+
+    private func opensItself() {
+        isComing = true
+        away?.opensItself()
+    }
+
+    /// Before the first command that can bring another app forward: the silence plays, and what
+    /// iOS allows from the front only has been asked for there. (A run that began behind another
+    /// app has just come to its own page, and iOS may say so a moment after the runner.)
+    private func getReadyToLeave() async {
+        let deadline = ContinuousClock.now + KeepAlive.startLimit
+        await keepAlive.silencePlays()
+        while isComing || (keepAlive.scene == .front && !activity.isSettled), ContinuousClock.now < deadline, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    // MARK: - Back in front
+
+    /// How long Jarvis's own page may take to be in front once it was opened. The end of the run
+    /// is announced then in any case.
+    static let arrival: Duration = .seconds(3)
+
+    /// Brings Jarvis's own page to the front behind a run that has ended, when the result is what
+    /// the owner waits for (`AfterRun`). The run still counts as going on, so Jarvis stays awake for
+    /// it. Whoever hears of the end then finds Jarvis in front: voice may read the answer, and no
+    /// notification tells what is on the screen.
+    private func comeBack(after ending: TaskCenter.Ending) async {
+        guard keepAlive.scene != .front, wantsJarvis(after: ending) else { return }
+        // In a workflow the last app is not known any more: its tasks have ended before.
+        guard await center.coordinator.comeForward(from: tracker.bundleId, settings: settings(), willOpen: { opensItself() })
+        else { return }
+        let deadline = ContinuousClock.now + Self.arrival
+        while keepAlive.scene != .front, ContinuousClock.now < deadline, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    private func wantsJarvis(after ending: TaskCenter.Ending) -> Bool {
+        let isAway = away?.phase == .working
+        switch ending {
+        case .task(let session, let outcome):
+            // Whoever stopped it has the phone in their hand.
+            guard outcome.outcome.status != .cancelled else { return false }
+            return AfterRun.showsJarvis(words: session.text, byVoice: session.origin.isVoice, forAnother: session.origin.isRemote,
+                                        succeeded: outcome.outcome.status == .success, inAwayMode: isAway)
+        case .workflow(let slot, let outcome):
+            guard outcome.status != .cancelled else { return false }
+            return AfterRun.showsJarvis(words: nil, byVoice: slot.origin.isVoice, forAnother: slot.origin.isRemote,
+                                        succeeded: outcome.status == .succeeded, inAwayMode: isAway)
+        }
+    }
+
     // MARK: - Following
 
     private func taskEvent(_ event: TaskCenter.Event) {
         let before = tracker
         tracker.apply(event, maxSteps: Int(settings().clampedMaxSteps))
-        if tracker.run != before.run { tell(.started) }
+        if tracker.run != before.run { away?.runBegan() }
+        if before.ended == nil, tracker.ended != nil { away?.runEnded() }
+        if tracker.run != before.run { tell(nil) }
         if before.ended == nil, tracker.ended != nil { endedAtMs = clock.nowMs() }
         if before.ended == nil, let end = tracker.ended.flatMap(OwnerNotice.end) {
             // A workflow that told the owner something itself and went to its end needs no more:
@@ -181,13 +258,11 @@ public final class BackgroundRunning {
     }
 
     /// One notification about the run itself, while Jarvis is behind another app or the phone is
-    /// locked: that it began there, then how it ended. It goes when Jarvis is opened, when the
-    /// next run begins, and with `nil`.
+    /// locked. It goes when Jarvis is opened, when the next run begins, and with `nil`.
     private func tell(_ news: OwnerNotice?) {
         for old in OwnerNotice.ofARun where old != news { notices.remove(old) }
         guard let news, keepAlive.scene == .background else { return }
-        // Siri starts the task while Jarvis is still on its way to the front.
-        notices.post(news, after: news == .started ? KeepAlive.wakeGrace : .zero)
+        notices.post(news)
     }
 
     private func follow() {

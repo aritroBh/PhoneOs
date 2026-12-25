@@ -335,6 +335,28 @@ const VALUE_KEYWORDS: &[&str] = &[
     "password", "passcode", "passwd", "pwd", "pin", "cvv", "cvc", "cvv2",
 ];
 
+/// Words behind "the password is" that say something of the password and are not it.
+pub const NO_VALUE: &[&str] = &[
+    "needed",
+    "required",
+    "wrong",
+    "incorrect",
+    "correct",
+    "invalid",
+    "rejected",
+    "accepted",
+    "saved",
+    "stored",
+    "changed",
+    "updated",
+    "set",
+    "reset",
+    "expired",
+    "missing",
+    "empty",
+    "hidden",
+];
+
 /// Values after `password:`, `token=`, `Bearer ` and similar.
 fn labelled_secret_spans(chars: &[char], spans: &mut Vec<(usize, usize, &'static str)>) {
     let is_word = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
@@ -377,7 +399,11 @@ fn labelled_secret_spans(chars: &[char], spans: &mut Vec<(usize, usize, &'static
                 let next: String = chars.get(ns..ne).unwrap_or_default().iter().collect();
                 let next_l = next.to_ascii_lowercase();
                 if matches!(next_l.as_str(), "is" | "was" | "are") {
-                    k = ne;
+                    let Some(value) = value_after_is(chars, ne) else {
+                        i = j;
+                        continue;
+                    };
+                    k = value;
                 } else if next.is_empty()
                     || next
                         .trim_start_matches('(')
@@ -414,6 +440,33 @@ fn labelled_secret_spans(chars: &[char], spans: &mut Vec<(usize, usize, &'static
             spans.push((vs, k, SECRET_MASK));
         }
         i = k.max(j);
+    }
+}
+
+/// What follows "the password is" at `from`: where the password begins ("is now swordfish"),
+/// or `None` when only something is said of it ("is needed", "is not correct").
+fn value_after_is(chars: &[char], from: usize) -> Option<usize> {
+    let mut k = from;
+    loop {
+        while at(chars, k) == Some(' ') {
+            k += 1;
+        }
+        let word: String = chars
+            .iter()
+            .skip(k)
+            .take_while(|c| !c.is_whitespace())
+            .flat_map(|c| c.to_lowercase())
+            .collect();
+        let bare = word.trim_end_matches(['.', ',', ';', '!', '?', ')']);
+        if NO_VALUE.contains(&bare) {
+            return None;
+        }
+        // Without a word behind it, it may be the value itself.
+        let more = at(chars, k + word.chars().count()) == Some(' ');
+        if !(more && matches!(word.as_str(), "not" | "now" | "still" | "already")) {
+            return Some(k);
+        }
+        k += word.chars().count();
     }
 }
 

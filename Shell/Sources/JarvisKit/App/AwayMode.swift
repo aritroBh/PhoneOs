@@ -25,6 +25,13 @@ public protocol AwayDisplay: AnyObject {
 /// - Back in the foreground while still in Away mode, the current brightness is saved
 ///   again and the screen dims again.
 /// - Proximity blanking is off unless the owner turned it on; it is only on while dimmed.
+/// - **A run does not end it** (`runBegan`, `runEnded`). The display stays dark while the run
+///   works, also under other apps: nobody looks, and a workflow at night must not light the room.
+///   (How long iOS keeps an app's brightness when another one is in front is for the phone to
+///   show, docs/spikes/S7-away-mode.md.) When the run has ended and Jarvis is in front, the black
+///   screen is back; when Jarvis could not come back, the owner's brightness is.
+/// - An owner who opens Jarvis in the middle of a run is there: Away mode ends. Jarvis says
+///   before it opens itself (`opensItself`).
 @MainActor
 public final class AwayModeController {
     public enum Phase: Sendable, Equatable {
@@ -34,9 +41,13 @@ public final class AwayModeController {
         case explaining
         /// The black screen is up.
         case on
+        /// The same with a run at work: its page is in front of the black screen.
+        case working
     }
 
-    public private(set) var phase: Phase = .off
+    public private(set) var phase: Phase = .off { didSet { if phase != oldValue { onChange?() } } }
+    /// Called when `phase` changed.
+    public var onChange: (@MainActor () -> Void)?
     /// The owner has read and accepted the costs.
     public private(set) var acknowledged: Bool
     /// Use the proximity sensor while dimmed (off by default).
@@ -47,13 +58,23 @@ public final class AwayModeController {
     public private(set) var savedBrightness: Double?
 
     private let display: any AwayDisplay
+    private let clock: any MonotonicClock
     private var savedIdleTimerDisabled: Bool?
     private var inForeground = true
+    /// Another app has been in front since the run began.
+    private var wasBehind = false
+    /// Jarvis said that it opens itself; counts for `arrival`.
+    private var openedItselfAtMs: UInt64?
+    /// Between Jarvis opening its own app and that app being in front: a second or two, more on a
+    /// busy phone.
+    static let arrival: Duration = .seconds(10)
 
-    public init(display: any AwayDisplay, acknowledged: Bool, proximity: Bool = false) {
+    public init(display: any AwayDisplay, acknowledged: Bool, proximity: Bool = false,
+                clock: any MonotonicClock = SystemMonotonicClock()) {
         self.display = display
         self.acknowledged = acknowledged
         self.proximity = proximity
+        self.clock = clock
     }
 
     /// The owner asked for Away mode: the explanation first time, else straight in.
@@ -102,13 +123,56 @@ public final class AwayModeController {
     /// Away mode stays chosen.
     public func appLeftForeground() {
         inForeground = false
-        restore()
+        if phase != .working { restore() }
     }
 
-    /// The app is in front again: dims again when Away mode is still on.
+    /// The app is in front again: dims again when Away mode is still on. In the middle of a run it
+    /// ends, unless Jarvis opened itself.
     public func appReturnedToForeground() {
         inForeground = true
+        if phase == .working, wasBehind {
+            wasBehind = false
+            let byItself = openedItselfAtMs.map { clock.nowMs() &- $0 < Self.arrival.wholeMilliseconds } ?? false
+            openedItselfAtMs = nil
+            if !byItself { return exit() }
+        }
         if phase == .on && !dimmed { dim() }
+    }
+
+    // MARK: - Through a run
+
+    /// A run begins. The explanation goes: the run's page would lie over it.
+    public func runBegan() {
+        switch phase {
+        case .explaining:
+            phase = .off
+        case .on:
+            (wasBehind, openedItselfAtMs) = (false, nil)
+            // It would switch the display off, and touches with it, under whatever is worked in.
+            if dimmed { display.isProximityMonitoringEnabled = false }
+            phase = .working
+        case .off, .working:
+            break
+        }
+    }
+
+    /// Another app is in front now, or the phone is locked.
+    public func appWentBehind() { wasBehind = true }
+
+    /// Jarvis is about to open its own app.
+    public func opensItself() { openedItselfAtMs = clock.nowMs() }
+
+    /// The run has ended.
+    public func runEnded() {
+        guard phase == .working else { return }
+        if !inForeground {
+            restore()
+        } else if dimmed {
+            display.isProximityMonitoringEnabled = proximity
+        } else {
+            dim()
+        }
+        phase = .on
     }
 
     /// The app is about to terminate: the screen is put back.
@@ -159,4 +223,6 @@ public enum AwayModeCopy {
     public static let proximityTitle = "Turn the screen off when covered"
     public static let proximityDetail = "Uses the proximity sensor: face down or covered, the display goes off and ignores touches. The phone is not locked, and this only works while Jarvis is in front."
     public static let exitHint = "Touch and hold for 2 seconds to leave"
+    /// Shown once Away mode was left (PLAN §3.1).
+    public static let autoLockReminder = "If you set Auto-Lock to Never for Away mode, set it back: Settings, Display & Brightness, Auto-Lock."
 }

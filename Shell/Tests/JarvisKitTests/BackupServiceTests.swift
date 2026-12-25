@@ -8,6 +8,21 @@ import Testing
 @MainActor
 @Suite("Backup and restore, over real stores and the real core", .timeLimit(.minutes(1)), .serialized)
 struct BackupServiceTests {
+    @Test("a file is made for the owner only (SEC-16)")
+    func makesForTheOwner() async throws {
+        let phone = BackupPhone()
+        defer { phone.cleanUp() }
+        try phone.fill(5)
+        phone.owner.locks(isThere: false)
+        for protection in [BackupProtection.none, .passphrase("words a guest chose")] {
+            await #expect(throws: BackupProblem.notOwner) { try await phone.service.make(protection: protection, pastTasks: true) }
+        }
+        phone.owner.isThere = true
+        #expect(try await !phone.service.make(protection: .none, pastTasks: false).isEmpty)
+        #expect(phone.owner.asked == Array(repeating: OwnerCheck.Reason.backup.text, count: 3))
+        #expect(BackupProblem.notOwner.message == OwnerCheck.refusedText)
+    }
+
     @Test("a new phone gets what the old one had: everything that travels, switched off, and nothing else", arguments: 1...12)
     func roundTrip(seed: Int) async throws {
         let old = BackupPhone(), new = BackupPhone()

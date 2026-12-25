@@ -105,6 +105,8 @@ public final class KeepAlive {
     public private(set) var reasons: Set<Reason> = []
     public private(set) var state: State = .off
     public private(set) var scene: AppScene = .front
+    /// The suspensions noticed since something needed Jarvis to run.
+    var suspensions: Int { watch.check().count }
     /// Called on every beat while Jarvis stays awake, after the beat's own work.
     public var onBeat: (@MainActor () -> Void)?
     /// Called when `state` or `reasons` changed.

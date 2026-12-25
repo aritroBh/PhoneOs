@@ -18,7 +18,7 @@ final class RemoteNetworkTests: XCTestCase {
         private let directory = FileManager.default.temporaryDirectory.appendingPathComponent("remote-network-\(UUID().uuidString)")
 
         private struct Silent: WorkflowNotifier {
-            func post(_ text: String, workflow: String) async throws {}
+            func post(_ note: WorkflowNote, workflow: String) async throws {}
         }
 
         init() {
@@ -28,7 +28,8 @@ final class RemoteNetworkTests: XCTestCase {
             let library = WorkflowLibrary(fileURL: paths.workflows, skills: SkillLibrary(fileURL: paths.skills))
             service = RemoteControlService(
                 secrets: secrets, random: GeneratorRandomSource(), transport: { NetworkRemoteTransport() }, phoneName: "Test phone",
-                center: center, runner: WorkflowRunner(library: library, center: center, notifier: Silent())
+                center: center, runner: WorkflowRunner(library: library, center: center, notifier: Silent()),
+                owner: OwnerCheck(port: PhoneWithoutPasscode()), notices: SimulatedNotices()
             )
             // The owner confirms every device that pairs.
             service.onChange = { [weak service] in

@@ -169,6 +169,41 @@ fn an_item_that_holds_a_password_or_a_code_is_left_out_and_named() {
         .any(|p| p.kind == PartKind::Workflows));
 }
 
+/// Twelve short words in small letters read like the recovery phrase of a wallet, and a
+/// routine's key is in small letters: what the owner wrote decides.
+#[test]
+fn a_routine_for_a_request_of_twelve_words_goes_into_the_file() {
+    let request = "Open camera, switch video mode, record ten second clip, save album holiday";
+    let mut old = empty_phone();
+    old.memory.flows.upsert(jarvis_memory::Flow {
+        request: request.to_owned(),
+        ..flow(&jarvis_memory::intent_key(request), "com.example.camera")
+    });
+    let collected = collect(&old).unwrap();
+    assert_eq!((collected.routines, collected.left_out), (1, Vec::new()));
+}
+
+/// A phone that has a routine for any text keeps none beside it for one text alone: its own
+/// stays, and the preview says so. Found by random files: it said "added", and nothing was.
+#[test]
+fn a_routine_the_phone_has_for_any_text_is_not_said_to_be_added() {
+    let with = |words: &str| {
+        let mut phone = empty_phone();
+        phone.memory.flows.upsert(flow(words, "com.example.music"));
+        phone
+    };
+    let (mine, backup) = (with("play {1}"), backup_of(&with("play some jazz"), 1));
+    let plan = backup.plan(&mine, NOW);
+    assert_eq!(plan.routines[0].fate, Fate::PhoneKept);
+    let after = restored(&mine, &backup, EVERYTHING);
+    assert_eq!(after.memory, mine.memory);
+    // The other way round both stay: the one for any text does more.
+    let (mine, backup) = (with("play some jazz"), backup_of(&with("play {1}"), 1));
+    assert_eq!(backup.plan(&mine, NOW).routines[0].fate, Fate::Added);
+    let after = restored(&mine, &backup, EVERYTHING);
+    assert_eq!(after.memory.flows.len(), 2);
+}
+
 /// Every text the owner, a screen or the model can have put a key or a code into.
 #[test]
 fn a_secret_is_found_wherever_a_text_can_be() {
@@ -247,7 +282,13 @@ fn a_secret_is_found_wherever_a_text_can_be() {
                 on_screen: false,
             }),
         ),
-        ("a notice", with_step(Step::Notify { text: secret() })),
+        (
+            "a notice",
+            with_step(Step::Notify {
+                text: secret(),
+                with_result: false,
+            }),
+        ),
         (
             "a question",
             with_step(Step::AskOwner { question: secret() }),

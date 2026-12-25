@@ -72,7 +72,9 @@
 //! - (twenty-third review) no runner command, tool call or observation comes between a
 //!   model-chosen step and its flow question, and none after a declined one before the model
 //!   is asked again; a look's screenshot and a model wait are checked like any input (observe
-//!   kind, into every place on the screen).
+//!   kind, into every place on the screen). Review pass 41 (e), changed: when the owner
+//!   answered a question since the last look, one look comes before the next question (it is
+//!   about the screen as it is then), never while the rule below forbids one.
 //!
 //! - (twenty-fourth review, R24) while a place on the current screen has a source not
 //!   allowed into it at the observe kind, every observation directly follows a sent runner
@@ -899,6 +901,10 @@ fn one_case(seed: u64) -> (u32, u32, u32) {
     // last step was proposed, and whether its first question has been answered.
     let mut since_proposal = 0u32;
     let mut answered = false;
+    // Review pass 41 (e): the owner answered since the last look; the one look that may come
+    // before the next question was taken.
+    let mut answered_since_look = false;
+    let mut looked_again = 0u32;
     let mut last_action = String::new();
     let mut now = 1_000u64;
     let mut event = Event::Start;
@@ -938,6 +944,8 @@ fn one_case(seed: u64) -> (u32, u32, u32) {
                     oracle.granted
                 );
                 approved_unlooked = false;
+                looked_again = u32::from(answered_since_look && !screenshot && since_proposal == 1);
+                answered_since_look = false;
                 observed.extend(places_of(&current));
                 let f = Ctx::Frame(HOSTS[TWO_FRAMES].to_owned());
                 if places_of(&current).contains(&f) {
@@ -970,6 +978,7 @@ fn one_case(seed: u64) -> (u32, u32, u32) {
                 // A new action is proposed: the approved one was carried out or dropped.
                 approved_unlooked = false;
                 since_proposal = 0;
+                looked_again = 0;
                 answered = false;
                 // Twenty-fourth review: a slow reply (older than `max_plan_age_ms`) half the
                 // time in the slow cases.
@@ -1071,7 +1080,7 @@ fn one_case(seed: u64) -> (u32, u32, u32) {
                     // first question (later questions of the same step follow approvals).
                     if !answered {
                         assert_eq!(
-                            since_proposal, 0,
+                            since_proposal, looked_again,
                             "seed {seed}: {since_proposal} effects between {last_action} and its question"
                         );
                     }
@@ -1102,7 +1111,8 @@ fn one_case(seed: u64) -> (u32, u32, u32) {
                         .map(|r| r.text.clone())
                         .unwrap();
                     let (into, seen) = named_dests(&note);
-                    let reaches_more = note.contains("(it reaches ");
+                    let reaches_more =
+                        note.contains("(it reaches ") || note.contains(" and reaches ");
                     let name = |c: &Ctx| c.name(&oracle.ambiguous);
                     // Twenty-third review (F2): the Home Screen read is named as such.
                     let source_name = |c: &Ctx| match c {
@@ -1137,7 +1147,7 @@ fn one_case(seed: u64) -> (u32, u32, u32) {
                                 "seed {seed}: {d:?} not named: {note}"
                             );
                         }
-                    } else if seen.is_empty() {
+                    } else if seen.is_empty() && !reaches_more {
                         assert!(
                             !note.contains(&format!("{FLOW}, into ")),
                             "seed {seed}: {note}"
@@ -1172,10 +1182,14 @@ fn one_case(seed: u64) -> (u32, u32, u32) {
                     if rest > 0 {
                         assert!(names.is_subset(&expected), "seed {seed}: {}", req.summary);
                         let what = if rest == 1 { "place" } else { "places" };
+                        // Review pass 41: with room for one name of each list, both counts
+                        // stand in one bracket.
                         assert!(
                             req.summary.contains(&format!(
                                 "it read {rest} more {what} in this task; Jarvis asks about them next"
-                            )),
+                            )) || req
+                                .summary
+                                .contains(&format!("(it read {rest} and reaches ")),
                             "seed {seed}: {}",
                             req.summary
                         );
@@ -1227,10 +1241,12 @@ fn one_case(seed: u64) -> (u32, u32, u32) {
                 }
                 approved_unlooked |= approve;
                 look_owed = approve;
+                answered_since_look = true;
                 Event::phone_decision(approve)
             }
             Effect::AskUser { .. } => {
                 look_owed = true;
+                answered_since_look = true;
                 Event::UserAnswer {
                     text: String::new(),
                 }

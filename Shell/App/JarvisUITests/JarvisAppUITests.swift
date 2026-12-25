@@ -147,6 +147,38 @@ final class JarvisAppUITests: QATestCase {
         XCTAssertTrue(app.descendants(matching: .any)["activity.flows"].firstMatch.waitForNonExistence(timeout: 10), "a forgotten task is still shown")
     }
 
+    /// A past task with a card number in it stands in Activity without the number, and goes for
+    /// good when it is deleted on its page; Jarvis asks first.
+    @MainActor
+    func testAPastTaskHidesTheCardNumberAndIsDeleted() {
+        let app = launch(["-jarvis-playground", "-jarvis-reset"])
+        let composer = app.textFields["ask.composer"]
+        require(composer, "the composer", in: app)
+        composer.tap()
+        composer.typeText("Turn off Wi-Fi for 4111 1111 1111 1111")
+        app.buttons["ask.send"].tap()
+        let approve = app.buttons["confirm.approve"]
+        requireEnabled(approve, "the first-use confirmation", timeout: 20, in: app)
+        approve.tap()
+        require(app.staticTexts["run.status"], "the run result", timeout: 30, in: app)
+        app.buttons["run.newTask"].tap()
+
+        app.buttons["ask.history"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "activity.row.")).firstMatch
+        require(row, "the past task", timeout: 20, in: app)
+        XCTAssertTrue(row.label.contains("Turn off Wi-Fi for (hidden)"), row.label)
+        row.tap()
+        let delete = app.buttons["activity.record.delete"]
+        require(delete, "Delete on the task's page", in: app)
+        delete.tap()
+        let confirm = app.buttons["activity.record.delete.confirm"].firstMatch
+        let byName = app.alerts.buttons["Delete"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5) || byName.waitForExistence(timeout: 2), "nobody asks before it is deleted")
+        (confirm.exists ? confirm : byName).tap()
+        require(app.staticTexts["activity.empty"], "Activity without tasks", timeout: 20, in: app)
+        XCTAssertFalse(app.buttons["activity.deleteAll"].exists, "there is nothing left to delete")
+    }
+
     /// A Written skill made in the form shows in the list, and its phrase on Ask runs the
     /// task with it ("Using skill: …" in the run view).
     @MainActor
@@ -301,6 +333,10 @@ final class JarvisAppUITests: QATestCase {
         require(app.staticTexts["control.title"], "Control after leaving Away mode", in: app)
 
         tab("Ask", in: app).tap()
+        let reminder = app.descendants(matching: .any)["ask.autoLockReminder"].firstMatch
+        require(reminder, "the line about Auto-Lock after Away mode", in: app)
+        app.buttons["ask.autoLockReminder.close"].tap()
+        XCTAssertTrue(reminder.waitForNonExistence(timeout: 5), "the line about Auto-Lock cannot be closed")
         require(app.buttons["ask.away"], "the Away button on Ask", in: app)
         app.buttons["ask.away"].tap()
         require(screen, "the black Away screen without the explanation the second time", in: app)

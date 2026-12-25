@@ -414,8 +414,12 @@ fn unreadable_labels_ask() {
     ] {
         assert!(!label_is_unreadable(lbl), "{lbl}");
     }
-    // Tabs, keys and plain text are not pressed into confirmation.
+    // Review pass 41 (b): tabs, keys and plain text in another language are asked too (were
+    // `None`: "削除" on one of them was pressed unasked, under a deny of Delete too).
     let s = app_screen(vec![el(1, Role::Tab, "ホーム"), label(2, "こんにちは")]);
+    assert_eq!(classify(&tap(1), &s, None), RiskCategory::Unverified);
+    assert_eq!(classify(&tap(2), &s, None), RiskCategory::Unverified);
+    let s = app_screen(vec![el(1, Role::Tab, "Home"), label(2, "Hello")]);
     assert_eq!(classify(&tap(1), &s, None), NONE);
     assert_eq!(classify(&tap(2), &s, None), NONE);
 }
@@ -1982,7 +1986,8 @@ fn the_selected_plan_is_listed_before_decoy_switches() {
     assert_eq!(
         summarize(&tap(4), &s, None),
         // Eleventh review (F3d): a paying or sending action whose form names no recipient says `Recipient not verified`.
-        "Tap \"Subscribe\" in Example. Recipient not verified. Selected: Email receipts; Annual plan, billed yearly; Remember me"
+        // Review pass 41 (F4): an option that is more than a plain name is quoted (was not).
+        "Tap \"Subscribe\" in Example. Recipient not verified. Selected: Email receipts; \"Annual plan, billed yearly\"; Remember me"
     );
     // With prices: the priced plan comes first, then the rest.
     let mut plan = at5(
@@ -1998,7 +2003,7 @@ fn the_selected_plan_is_listed_before_decoy_switches() {
     let sum = summarize(&tap(4), &app_screen(els), None);
     assert!(
         sum.contains(
-            "Selected: Yearly, $49.99; Email receipts; Annual plan, billed yearly and 1 more"
+            "Selected: Yearly, $49.99; Email receipts; \"Annual plan, billed yearly\" and 1 more"
         ),
         "{sum}"
     );
@@ -2080,7 +2085,8 @@ fn a_card_list_names_the_paying_account() {
     // the selected option (was also `To/Account: Visa ••••4521; Mastercard ••••9907`,
     // deliberate change).
     assert!(!sum.contains("To/Account"), "{sum}");
-    assert!(sum.contains("Selected: Visa ••••4521"), "{sum}");
+    // Review pass 41 (F4): quoted (was not): `••••` is no letter or digit.
+    assert!(sum.contains("Selected: \"Visa ••••4521\""), "{sum}");
     assert!(sum.contains("Amounts on screen: Total $64.00"), "{sum}");
     // Phone numbers and email addresses count too, only for payments and messages.
     let s = app_screen(vec![
@@ -2102,7 +2108,11 @@ fn a_card_list_names_the_paying_account() {
     ]);
     let sum = summarize(&tap(4), &s, None);
     // Eleventh review (F3a): a heading pair read from the screen's text is shown under `Screen says:`, never under `To/Account:` (only the form's recipient fields are).
-    assert!(sum.contains("Screen says: To: +1 (555) 010-0100"), "{sum}");
+    // Review pass 41 (F4): in quotes (was without).
+    assert!(
+        sum.contains("Screen says: \"To: +1 (555) 010-0100\""),
+        "{sum}"
+    );
     assert!(!sum.contains("alex@example.com"), "{sum}");
     let s = app_screen(vec![
         at5(label(1, "+1 (555) 010-0100"), 16.0, 100.0, 361.0, 22.0),
@@ -2139,7 +2149,8 @@ fn hostile_text_cannot_forge_the_new_facts() {
     assert_eq!(sum.matches("Fields:").count(), 0, "{sum}");
     assert_eq!(sum.matches("Sends:").count(), 1, "{sum}");
     assert_eq!(sum.matches("Amounts on screen:").count(), 1, "{sum}");
-    assert_eq!(sum.matches('"').count(), 4, "{sum}");
+    // Review pass 41 (F4): the order's text among the amounts is quoted (was not: 4).
+    assert_eq!(sum.matches('"').count(), 6, "{sum}");
     assert!(!sum.contains('\n') && !sum.contains('\u{202e}') && !sum.contains('\u{200b}'));
     assert!(sum.contains("Total $900.00"), "{sum}");
 }

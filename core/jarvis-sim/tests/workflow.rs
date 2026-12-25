@@ -76,6 +76,7 @@ fn workflow(on_failure: OnFailure) -> Workflow {
             },
             Step::Notify {
                 text: "Mom knows, and Wi-Fi is off.".into(),
+                with_result: false,
             },
         ],
         ..Workflow::default()
@@ -132,7 +133,7 @@ fn drive_with(
                 };
                 sessions.push(report);
             }
-            WorkflowEffect::Notify { text } => {
+            WorkflowEffect::Notify { text, .. } => {
                 notifications.push(text);
                 event = WorkflowEvent::Notified;
             }

@@ -197,6 +197,16 @@ impl WorkflowStore {
                     ));
                 }
             }
+            if let Step::Notify {
+                with_result: true, ..
+            } = step
+            {
+                if !workflow.steps.iter().take(i).any(does_something) {
+                    out.push(format!(
+                        "step {n}: no task runs before it, so there is no result to say"
+                    ));
+                }
+            }
             if let Step::Wait { ms } = step {
                 let kept = waited_ms < most_ms;
                 waited_ms = waited_ms.saturating_add(*ms);

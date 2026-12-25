@@ -228,7 +228,8 @@ fn recipient_decoys_cannot_drop_the_payee() {
     let summary = summarize(&tap(5), &s, None);
     assert!(
         // Eleventh review (F3a): a heading pair read from the screen's text is shown under `Screen says:`, never under `To/Account:` (only the form's recipient fields are).
-        summary.ends_with("Recipient not verified. Screen says: To: account ••••9999"),
+        // Review pass 41 (F4): the page's text stands in quotes (was without).
+        summary.ends_with("Recipient not verified. Screen says: \"To: account ••••9999\""),
         "{summary}"
     );
     let s = app_screen(vec![
@@ -245,7 +246,8 @@ fn recipient_decoys_cannot_drop_the_payee() {
     // address, the handle and the reference numbers are no recipients now.
     assert!(
         // Eleventh review (F3a): a heading pair read from the screen's text is shown under `Screen says:`, never under `To/Account:` (only the form's recipient fields are).
-        summary.ends_with("Recipient not verified. Screen says: Pay to: ••••4521"),
+        // Review pass 41 (F4): the page's text stands in quotes (was without).
+        summary.ends_with("Recipient not verified. Screen says: \"Pay to: ••••4521\""),
         "{summary}"
     );
     assert!(!summary.contains("more"), "{summary}");

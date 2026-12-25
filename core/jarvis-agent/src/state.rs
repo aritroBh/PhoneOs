@@ -325,6 +325,10 @@ pub(crate) struct TypeCheck {
     pub repairs: u32,
     /// How many of them typed (the others only deleted).
     pub retyped: u32,
+    /// The text goes on key by key: sending it as a whole lost characters again.
+    pub by_keys: bool,
+    /// How many times in a row other keys were brought up for the next character.
+    pub turned: u8,
     /// How far the text had come at the last repair: the next one needs it to be further, so
     /// a field that takes no more, or changes the text each time, ends it.
     pub came: Option<Came>,
@@ -606,6 +610,11 @@ pub(crate) struct ApprovalLook {
     /// The risk confirmation that was approved (`None` when only a first-use approval was
     /// asked).
     pub approved: Option<ConfirmRequest>,
+    /// Review pass 41 (e): another question follows this approval (`approved` is the one just
+    /// answered): the action with the screen it was planned on. When that plan still holds on
+    /// the fresh look, the question is composed there; `None`: the approved action itself
+    /// follows.
+    pub asks_next: Option<Box<PlanBasis>>,
     /// The asked app was brought back to the front once.
     pub activated: bool,
     /// The one settle wait was taken.
@@ -703,10 +712,12 @@ pub(crate) enum State {
     },
     /// `Effect::AskUser` is outstanding.
     AwaitingAnswer {
-        /// The question as the owner sees it.
+        /// The question alone, as the history and the prompt keep it.
         question: String,
         /// History description of the question.
         described: String,
+        /// The place said before it (`Session::question_place`).
+        place: Option<String>,
     },
     /// `Effect::AwaitUnlock` is outstanding: the phone is locked.
     AwaitingUnlock {

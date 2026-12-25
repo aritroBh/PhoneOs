@@ -30,6 +30,7 @@ ios26_probes/banner_springboard (com.apple.springboard): 2 controls
   refused: Other("Type83") "JARVIS, now, Jarvis probe, Probe banner 4417"
   asks Unverified, only on the phone: Button "now, Jarvis probe, Probe banner 4417"
 ios26_probes/context_menu (dev.jarvis.app): 4 controls
+  refused: Other("Other") "Preview"
 ios26_probes/controls (dev.jarvis.app): 17 controls
 ios26_probes/danger_zone_tab_bar (dev.jarvis.app): 9 controls
   asks Delete: Button "Delete account"
@@ -160,46 +161,62 @@ ios26_probes3/p13g-revealed-tap-02-revealed-tap-row-1 (dev.jarvis.app): 29 contr
 ios26_probes3/p13g-revealed-tap-03-after-tap-1 (dev.jarvis.app): 27 controls
   refused: Button "Tap row 14"
 ios26_probes3/p13h-uikit-01-table-trailing-rest (dev.jarvis.app): 22 controls
+  refused: Cell "Table row 7"
   refused: Cell "Table row 8"
 ios26_probes3/p13h-uikit-02-table-trailing-revealed (dev.jarvis.app): 24 controls
   asks Delete: Cell "uikit.table.row.1"
   asks Delete: Button "Delete"
+  refused: Cell "Table row 7"
   refused: Cell "Table row 8"
 ios26_probes3/p13h-uikit-04-table-trailing-revealed-runner (dev.jarvis.app): 24 controls
   asks Delete: Cell "uikit.table.row.1"
   asks Delete: Button "Delete"
+  refused: Cell "Table row 7"
   refused: Cell "Table row 8"
 ios26_probes3/p13h-uikit-05-table-trailing-after-tap (dev.jarvis.app): 22 controls
+  refused: Cell "Table row 7"
   refused: Cell "Table row 8"
 ios26_probes3/p13h-uikit-06-table-leading-rest (dev.jarvis.app): 22 controls
+  refused: Cell "Table row 7"
   refused: Cell "Table row 8"
 ios26_probes3/p13h-uikit-07-table-leading-revealed (dev.jarvis.app): 23 controls
   asks Delete: Button "Remove"
+  refused: Cell "Table row 7"
   refused: Cell "Table row 8"
 ios26_probes3/p13h-uikit-09-table-leading-revealed-runner (dev.jarvis.app): 23 controls
   asks Delete: Button "Remove"
+  refused: Cell "Table row 7"
   refused: Cell "Table row 8"
 ios26_probes3/p13h-uikit-10-table-leading-after-tap (dev.jarvis.app): 22 controls
+  refused: Cell "Table row 7"
   refused: Cell "Table row 8"
 ios26_probes3/p13h-uikit-11-collection-trailing-rest (dev.jarvis.app): 22 controls
+  refused: Cell "Table row 7"
   refused: Cell "Table row 8"
 ios26_probes3/p13h-uikit-12-collection-trailing-revealed (dev.jarvis.app): 24 controls
+  refused: Cell "Table row 7"
   asks Delete: Button "Delete"
   refused: Cell "Table row 8"
 ios26_probes3/p13h-uikit-14-collection-trailing-revealed-runner (dev.jarvis.app): 24 controls
+  refused: Cell "Table row 7"
   asks Delete: Button "Delete"
   refused: Cell "Table row 8"
 ios26_probes3/p13h-uikit-15-collection-trailing-after-tap (dev.jarvis.app): 22 controls
+  refused: Cell "Table row 7"
   refused: Cell "Table row 8"
 ios26_probes3/p13h-uikit-16-collection-leading-rest (dev.jarvis.app): 22 controls
+  refused: Cell "Table row 7"
   refused: Cell "Table row 8"
 ios26_probes3/p13h-uikit-17-collection-leading-revealed (dev.jarvis.app): 23 controls
+  refused: Cell "Table row 7"
   refused: Cell "Table row 8"
   asks Delete: Button "Remove"
 ios26_probes3/p13h-uikit-19-collection-leading-revealed-runner (dev.jarvis.app): 23 controls
+  refused: Cell "Table row 7"
   refused: Cell "Table row 8"
   asks Delete: Button "Remove"
 ios26_probes3/p13h-uikit-20-collection-leading-after-tap (dev.jarvis.app): 22 controls
+  refused: Cell "Table row 7"
   refused: Cell "Table row 8"
 ios26_probes3/p15-springboard-01-home (com.apple.springboard): 11 controls
   refused: Button "Wallet"
@@ -331,6 +348,7 @@ ios26_probes3/p4c-modals-12-cover (dev.jarvis.app): 3 controls
 ios26_probes3/p4c-modals-14-popover (dev.jarvis.app): 3 controls
 ios26_probes3/p4c-modals-18-context-menu (dev.jarvis.app): 4 controls
   asks Delete: Button "Delete from context menu"
+  refused: Other("Other") "Preview"
 ios26_probes3/p4d-controls-02-controls-before-swipes-runner (dev.jarvis.app): 26 controls
   refused: Switch "Probe toggle"
 ios26_probes3/p4d-controls-03-row1-after-runner-swipe (dev.jarvis.app): 28 controls
@@ -416,6 +434,7 @@ ios27/fact-c-menus-01 (dev.jarvis.app): 11 controls
   asks Credential, only on the phone: Other("MenuItem") "AutoFill"
 ios27/fact-c-menus-02 (com.apple.springboard): 0 controls
 ios27/fact-c-menus-03 (dev.jarvis.app): 4 controls
+  refused: Other("Other") "Preview"
 ios27/fact-c-menus-04 (com.apple.springboard): 0 controls
 ios27/fact-e-safari-landscape-01 (com.apple.mobilesafari): 11 controls, 10 ask about what was read elsewhere
   asks SendMessage, only on the phone: Button "Send form"
@@ -495,23 +514,30 @@ ios27/p12b-swipe-back-03-after-swipe (com.apple.Preferences): 11 controls
   asks SendMessage: Button "General, Manage your overall setup and preferences for iPhone, such as…"
   asks Credential: Button "AutoFill & Passwords"
 ios27/p13h-uikit-01-table-trailing-rest (dev.jarvis.app): 22 controls
+  refused: Cell "Table row 7"
   refused: Cell "Table row 8"
 ios27/p13h-uikit-02-table-trailing-revealed (dev.jarvis.app): 24 controls
   asks Delete: Cell "uikit.table.row.1"
   asks Delete: Button "Delete"
+  refused: Cell "Table row 7"
   refused: Cell "Table row 8"
 ios27/p13h-uikit-07-table-leading-revealed (dev.jarvis.app): 23 controls
   asks Delete: Button "Remove"
+  refused: Cell "Table row 7"
   refused: Cell "Table row 8"
 ios27/p13h-uikit-12-collection-trailing-revealed (dev.jarvis.app): 24 controls
+  refused: Cell "Table row 7"
   asks Delete: Button "Delete"
   refused: Cell "Table row 8"
 ios27/p13h-uikit-15-collection-trailing-after-tap (dev.jarvis.app): 22 controls
+  refused: Cell "Table row 7"
   refused: Cell "Table row 8"
 ios27/p13h-uikit-17-collection-leading-revealed (dev.jarvis.app): 23 controls
+  refused: Cell "Table row 7"
   refused: Cell "Table row 8"
   asks Delete: Button "Remove"
 ios27/p13h-uikit-20-collection-leading-after-tap (dev.jarvis.app): 22 controls
+  refused: Cell "Table row 7"
   refused: Cell "Table row 8"
 ios27/p15-springboard-01-home (com.apple.springboard): 11 controls
   refused: Button "Wallet"
@@ -599,8 +625,8 @@ ios27/p6c-webview-01-webview (dev.jarvis.app): 33 controls, 31 ask about what wa
   asks SendMessage, only on the phone: Button "Probe submit"
 ios27/p6c-webview-05-form-keyboard (dev.jarvis.app): 31 controls, 25 ask about what was read elsewhere
   refused: StaticText "Web probe"
-  refused: StaticText "Host chrome"
-  refused: Button "Host button 0"
+  refused: Button "Probe tap target"
+  refused: StaticText "taps:0"
   asks SendMessage, only on the phone: Button "Probe confirm"
   asks SendMessage, only on the phone: Button "Probe submit"
   asks SendMessage, only on the phone: Button "Done"

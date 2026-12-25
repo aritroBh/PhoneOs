@@ -226,8 +226,9 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   refuses `start` and `beginWorkflow` with `Refusal.settingsUnavailable(text)` while it
   returns a text (`WorkflowRunner.StartRefusal.settingsUnavailable`; the scheduler retries
   inside its window; a remote start is answered as a failed task).
-- **`TaskHistoryStore`**: `read()`; `append` throws while unreadable; a damaged file is set
-  aside and the list starts again.
+- **`TaskHistoryStore`**: `read()`; `append` and `remove` throw while unreadable; a damaged file
+  is set aside and the list starts again. Nothing private goes in or comes out
+  (`TaskRecord.safeToKeep`); a file an older version wrote is masked when it is read.
 - **`RunLogStore`** (`run-log.json`): what Jarvis did in the last 50 tasks (`RunLog`: the steps by
   the names of their controls, what it asked, and how the owner answered; typed words and answers
   in words as a length only, no pictures), for a task's page in Activity. An entry goes with its
@@ -327,7 +328,9 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   `TaskCenter.run` (origin `.workflow`; each begins on Jarvis's own page unless its step has
   `onScreen`), `askOwner` → the broker's yes/no prompt
   (`HumanPrompt.yesNo`; at most `askLimit`, as a question inside a task, then `notAnswered` and
-  the run stops), `notify` → `WorkflowNotifier`, `wait` → a cancellable sleep on the
+  the run stops), `notify` → `WorkflowNotifier` (a `WorkflowNote`: with what the last task
+  answered, and without it for a phone that shows notifications while it is locked), `wait` →
+  a cancellable sleep on the
   monotonic clock, `finished` → `recordRun` plus an Activity entry (`TaskRecord.isWorkflow`,
   `sessionIds`; sessions carry `workflowRunId`). A second start is refused with the running
   workflow's name; `cancel()` stops the session, withdraws a question, ends a wait.

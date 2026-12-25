@@ -58,9 +58,19 @@ final class ScriptedOwner: Sendable {
 /// Records notify steps.
 final class RecordingNotifier: WorkflowNotifier {
     let posted = Mutex<[String]>([])
-    func post(_ text: String, workflow: String) async throws {
-        posted.withLock { $0.append(text) }
+    let notes = Mutex<[WorkflowNote]>([])
+    func post(_ note: WorkflowNote, workflow: String) async throws {
+        posted.withLock { $0.append(note.text) }
+        notes.withLock { $0.append(note) }
     }
+}
+
+/// A value that closures share. (A `Mutex` as a local is refused by Xcode 26's compiler.)
+final class Shared<Value: Sendable>: Sendable {
+    private let value: Mutex<Value>
+    init(_ value: Value) { self.value = Mutex(value) }
+    func change<Result: Sendable>(_ change: @Sendable (inout Value) -> Result) -> Result { value.withLock { change(&$0) } }
+    var now: Value { value.withLock { $0 } }
 }
 
 /// Stands in for the look at what a task needs (`TaskCenter`'s `missing`).
@@ -439,6 +449,9 @@ final class RemoteHarness {
     let secrets: RecordingSecretStore
     final class Probes: Sendable { let list = Mutex<[HubProbe]>([]) }
     let probes = Probes()
+    /// Without a passcode, until a test gives it one.
+    let owner = FakeOwner()
+    let notices = SimulatedNotices()
     let service: RemoteControlService
     /// The scripted owner confirms every newly paired device on the phone, as the owner
     /// does after comparing the check strings (the confirm step's own tests turn it off and
@@ -452,12 +465,13 @@ final class RemoteHarness {
          settingsProblem: @escaping @MainActor () -> String? = { nil },
          gate: StartGate? = nil,
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
+         demoModel: (@Sendable (String) -> any ModelProvider)? = nil,
          configuration: DriverConfiguration = DriverConfiguration(),
          network: (HomeNetwork, host: String)? = nil,
          clock: (@Sendable () -> UInt64)? = nil,
          relaunchOf dead: RemoteHarness? = nil) {
         base = AppHarness(name, rules: rules, settingsProblem: settingsProblem, gate: gate, demoRunner: demoRunner,
-                          configuration: configuration, relaunchOf: dead?.base)
+                          demoModel: demoModel, configuration: configuration, relaunchOf: dead?.base)
         secrets = RecordingSecretStore(log: log, inner: dead?.secrets.inner ?? InMemorySecretStore())
         let recording = RecordingTransport(self.transport, log: log)
         // Every phone has the name iOS gives it, so two on one network are called the same.
@@ -466,7 +480,7 @@ final class RemoteHarness {
         let probes = self.probes
         service = RemoteControlService(
             secrets: secrets, random: random, transport: { transport }, phoneName: "Test phone",
-            center: base.center, runner: base.runner,
+            center: base.center, runner: base.runner, owner: OwnerCheck(port: owner), notices: notices,
             clock: clock ?? { UInt64(max(0, Date().timeIntervalSince1970 * 1_000)) }, tickInterval: .seconds(3_600),
             makeHub: { json, name in
                 let probe = HubProbe(try JarvisRemoteHub(storeJson: json, phoneName: name))

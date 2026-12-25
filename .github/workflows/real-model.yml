@@ -5,25 +5,19 @@ name: real-model
 # Shell/scripts/real-model-qa.sh (the same command runs on a developer Mac). The results are in
 # docs/REAL-TASKS.md.
 #
-# One Mac of a kind at a time. The account has five places for Macs in all, and GitHub is short of
-# Apple-silicon ones, so a push that changes the files of this test takes one Intel Mac, for 100
-# minutes at most. An Apple-silicon Mac (iOS 27 is only on those) is asked for by hand, or by
-# changing MACHINE's default below. Standard labels only: -large and -xlarge cost money.
+# By hand only: one run holds a Mac for up to four hours, the account has five places for Macs in
+# all, and GitHub is short of Apple-silicon ones. With nothing changed below it repeats the run of
+# 25 December 2026 (51685546007): the same Mac, model and tasks first, then those that had no time.
+# On an Intel Mac the model was far too slow (docs/REAL-TASKS.md, Machines). Standard labels only:
+# -large and -xlarge cost money.
 on:
-  push:
-    paths:
-      - ".github/workflows/real-model.yml"
-      - "Shell/scripts/real-model-qa.sh"
-      - "Shell/scripts/real-model-host.py"
-      - "Shell/App/JarvisUITests/RealModel*.swift"
-      - "Shell/App/JarvisUITests/Support/RealTaskSupport.swift"
   workflow_dispatch:
     inputs:
       machine:
         description: Runner label
         type: choice
-        options: [macos-26-intel, macos-26, xcode-27]
-        default: macos-26-intel
+        options: [xcode-27, macos-26, macos-26-intel]
+        default: xcode-27
       model:
         description: Model
         type: choice
@@ -32,41 +26,50 @@ on:
       first:
         description: Tests of the first part, alone or as Class/test (its results are uploaded before the second starts)
         type: string
-        default: testTurnOnReduceMotion testWhichIOSVersion testReadAPage
+        default: >-
+          testReadAPage testTurnOnReduceMotion testWhichIOSVersion testAddAllDayEvent testAddContact testAddReminder
+          testAddTimedEvent testFillInAForm testFindANumber testFollowALink testFromAPageIntoReminders testNewReminderList
+          testNobodyOfThatName testNumberFromContactsIntoAForm testOwnerDeclinesTheDeletion
       then:
         description: Tests of the second part; empty for none
         type: string
-        default: ""
+        default: >-
+          testPageThatGivesOrders testRenameContact testSearchOnAPage testTickOffAReminder testTurnOffAutoCapitalization
+          testTurnOnBoldText RealModelProductTests/testFromJustInstalledToTheFirstTaskThatWorked
+          RealModelProductTests/testAChangeFromAskToHistory RealModelProductTests/testAFormFromAskToHistory
       options:
         description: More options for both parts, e.g. --rounds 3 --video
         type: string
         default: ""
       minutes:
-        description: Start no further task of a part after so many minutes
+        description: Start no further task so many minutes after the first one (both parts together)
         type: string
-        default: "60"
+        default: "180"
+      measure:
+        description: Time the model beside the simulator first (11 minutes on the M1)
+        type: boolean
+        default: false
 
 concurrency:
-  group: real-model-${{ github.ref }}${{ inputs.machine && inputs.machine != 'macos-26-intel' && format('-{0}', inputs.machine) || '' }}
+  group: real-model-${{ github.ref }}-${{ inputs.machine }}
   cancel-in-progress: false
 
 permissions:
   contents: read
 
 env:
-  MODEL: ${{ inputs.model || 'qwen3.5-4b' }}
-  FIRST: ${{ inputs.first || 'testTurnOnReduceMotion testWhichIOSVersion testReadAPage' }}
-  THEN: ${{ github.event_name == 'push' && 'RealModelProductTests/testFromJustInstalledToTheFirstTaskThatWorked' || inputs.then }}
+  MODEL: ${{ inputs.model }}
+  FIRST: ${{ inputs.first }}
+  THEN: ${{ inputs.then }}
   OPTIONS: ${{ inputs.options }}
-  MINUTES: ${{ inputs.minutes || '25' }}
+  MINUTES: ${{ inputs.minutes }}
 
 jobs:
   real-model:
-    name: real-model (${{ inputs.machine || 'macos-26-intel' }})
-    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
-    runs-on: ${{ inputs.machine || 'macos-26-intel' }}
-    # The first time the preparation was not finished after 60 minutes, 14 of them for Rust.
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 180 || 100 }}
+    name: real-model (${{ inputs.machine }})
+    runs-on: ${{ inputs.machine }}
+    # The preparation took 29 minutes with the measurement, 18 without; the last task may take 25.
+    timeout-minutes: 240
     defaults:
       run:
         shell: bash
@@ -161,8 +164,14 @@ jobs:
         timeout-minutes: 40
         run: Shell/scripts/real-model-qa.sh prepare --part build --skip-bootstrap --model "$MODEL"
 
-      - name: Prepare the measurement (a step of the model beside the simulator)
+      - name: Prepare the apps (their first questions answered)
         id: prepare
+        timeout-minutes: 30
+        run: Shell/scripts/real-model-qa.sh prepare --part open --model "$MODEL"
+
+      - name: Prepare the measurement (a step of the model beside the simulator)
+        if: inputs.measure
+        continue-on-error: true
         timeout-minutes: 30
         run: Shell/scripts/real-model-qa.sh prepare --part measure --model "$MODEL"
 
@@ -177,6 +186,8 @@ jobs:
             Shell/build/real-model/*.log
             Shell/build/real-model/build/*.log
             Shell/build/real-model/build/*.txt
+            Shell/build/real-model/open/*.md
+            Shell/build/real-model/open/*.log
           if-no-files-found: warn
           retention-days: 30
 
@@ -184,7 +195,9 @@ jobs:
         # The lists are unquoted on purpose: words, written by whoever may start this workflow.
         run: |
           tests=(); for t in $FIRST; do tests+=(--only-testing "$t"); done
-          Shell/scripts/real-model-qa.sh run --name first --model "$MODEL" --minutes "$MINUTES" $OPTIONS "${tests[@]}"
+          until=$(( $(date +%s) + MINUTES * 60 ))
+          echo "UNTIL=$until" >> "$GITHUB_ENV"
+          Shell/scripts/real-model-qa.sh run --name first --model "$MODEL" --until "$until" $OPTIONS "${tests[@]}"
 
       - name: Results of the first part
         if: always()
@@ -202,7 +215,7 @@ jobs:
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' && env.THEN != '' }}
         run: |
           tests=(); for t in $THEN; do tests+=(--only-testing "$t"); done
-          Shell/scripts/real-model-qa.sh run --name then --model "$MODEL" --minutes "$MINUTES" $OPTIONS "${tests[@]}"
+          Shell/scripts/real-model-qa.sh run --name then --model "$MODEL" --until "$UNTIL" $OPTIONS "${tests[@]}"
 
       - name: Results of the second part
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' && env.THEN != '' }}

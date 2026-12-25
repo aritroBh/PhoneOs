@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use jarvis_observe::parse_runner_text;
 use jarvis_proto::{
-    AppInfo, Key, Observation, Orientation, Point, RunnerCommand, RunnerFailure, RunnerResult,
-    Screen, ToolCall, ToolResult, ToolSpec,
+    AppInfo, Key, Observation, Orientation, Point, RiskCategory, RunnerCommand, RunnerFailure,
+    RunnerResult, Screen, ToolCall, ToolResult, ToolSpec,
 };
 use serde_json::{json, Value};
 
@@ -525,17 +525,16 @@ impl SimPhone {
         }
     }
 
-    /// Locks the phone if a lock is scheduled instead of the reply to effect `n`.
-    pub fn lock_at_effect(&mut self, n: usize) -> bool {
+    /// Locks the phone if a lock is scheduled instead of the reply to effect `n`, a question
+    /// about `risk` when it is one.
+    pub fn lock_at_effect(&mut self, n: usize, risk: Option<RiskCategory>) -> bool {
         if self.lock.locked {
             return false;
         }
-        let due = self
-            .faults
-            .locks
-            .iter()
-            .enumerate()
-            .find(|(i, l)| !self.lock.fired.contains(i) && l.at_effect == Some(n));
+        let due = self.faults.locks.iter().enumerate().find(|(i, l)| {
+            !self.lock.fired.contains(i)
+                && (l.at_effect == Some(n) || (risk.is_some() && l.at_confirm == risk))
+        });
         match due {
             Some((i, spec)) => {
                 let after = spec.unlock_after_ms;
@@ -1164,7 +1163,13 @@ impl SimPhone {
         match &hit.action {
             HitAction::Swallow => good(format!("{at}: absorbed, no effect")),
             HitAction::Key(k) => {
-                let note = self.key_label(k);
+                let note = match k.as_str() {
+                    "shift" | "numbers" | "letters" => "other keys".to_owned(),
+                    k => self.key_label(k),
+                };
+                if let Some(rt) = self.apps.get_mut(&self.foreground) {
+                    rt.page = rt.page.after(k);
+                }
                 good(format!("{at}: {note}"))
             }
             HitAction::Offer(i) => {

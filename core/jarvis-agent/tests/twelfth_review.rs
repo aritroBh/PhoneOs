@@ -682,8 +682,10 @@ fn probe12_slot_squeeze_keeps_the_action() {
         .index;
     let q = ask(&s, &Action::Tap { element: idx }, &[]);
     assert!(q.chars().count() <= 480);
+    // Review pass 41 (F4): a name of more than a few words stands quoted beside its bundle
+    // id; where there is no room for both, as here, the id (the fact) stays (was the name).
     assert!(
-        q.contains("Example Bank") && q.contains("Confirm and send"),
+        q.contains(" in com.example.bank") && q.contains("Confirm and send"),
         "the action line lost its target or app: {q}"
     );
 }

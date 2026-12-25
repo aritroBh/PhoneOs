@@ -16,7 +16,7 @@ use crate::driver::RunReport;
 use crate::error::SimError;
 use crate::eval::{
     call_rows, human_for, id_width, run_one, table_header, table_row, table_totals, TaskDef,
-    TaskResult,
+    TaskPolicy, TaskResult,
 };
 use crate::harness::{run_task, PhoneSet, RunSetup};
 use crate::human::Human;
@@ -88,8 +88,9 @@ POLICY
   --tools GROUP,..      switch these groups of native tools on (`jarvis-sim apps` lists them);
                         a built-in task switches its own on
 
---approve/--decline answer every confirmation (default: approve). `eval` exits non-zero on
-failed tasks only with --strict.
+--approve/--decline answer every confirmation. Without them `run` approves, unless the task is
+a built-in one: its owner approves what the task asks for and declines the rest. `eval` exits
+non-zero on failed tasks only with --strict.
 ";
 
 #[derive(Debug, Default)]
@@ -450,7 +451,11 @@ fn cmd_run(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
         PhoneSet::Everyday => everyday_tasks(),
     }
     .map_err(|e| e.to_string())?;
-    let matched = builtin.iter().find(|t| t.task == task);
+    // Several tasks have the same words; `run` does not apply a task's policy, so one that has
+    // none fits it better.
+    let mut same = builtin.iter().filter(|t| t.task == task);
+    let plain = same.clone().find(|t| t.policy == TaskPolicy::default());
+    let matched = plain.or_else(|| same.next());
     if let Some(t) = matched {
         setup.tools.extend(t.tools.iter().cloned());
         if setup.phone == PhoneSet::Everyday {
@@ -472,7 +477,7 @@ fn cmd_run(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
         );
     };
     let mut human = match matched {
-        Some(t) => human_for(t, approve),
+        Some(t) => human_for(&t.for_mode(setup.mode), approve),
         None if approve == Some(false) => Human::decline_all(),
         None => Human::approve_all(),
     };
@@ -640,6 +645,7 @@ fn cmd_eval(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
                 sim_ms: 0,
                 real_model_ms: 0,
                 confirmations: Vec::new(),
+                beyond: Vec::new(),
                 reasons: vec!["no model: the task has no script and no model was named".to_owned()],
                 summary: String::new(),
                 transcript: None,
