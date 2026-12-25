@@ -176,6 +176,7 @@ use crate::commands::{
 };
 use crate::conversation::Conversation;
 use crate::evidence::{changed_beside, weight, Before, Doubt, Evidence, Silence, Tried, Weight};
+use crate::greyed::Form;
 use crate::history::{clean, describe, Entry, History, ASK_USER, MAX_SHOWN, OPEN_URL};
 use crate::owner::OwnerWords;
 use crate::parser::{
@@ -1244,6 +1245,17 @@ impl Session {
             }
             _ => None,
         }
+    }
+
+    /// `read` on the page in front as a form (`crate::greyed`).
+    fn with_form<T>(&self, read: impl Fn(&Form<'_>) -> T) -> T {
+        read(&Form {
+            screen: &self.current.screen,
+            shown: &self.current.safe,
+            tree: &self.tree(),
+            source: self.current.source,
+            typed: &self.typed_here(),
+        })
     }
 
     /// What the session typed in the app in front (see [`TypedState`]); non-empty is the
@@ -5480,7 +5492,14 @@ impl Session {
                 }
                 _ => "",
             };
-            return Err(Reject::Failed(format!("not allowed: {reason}{advice}")));
+            // A greyed-out button: what it waits for, if the page shows it.
+            let missing = executed
+                .element()
+                .and_then(|i| self.with_form(|form| form.button_waits_for(i)))
+                .map_or_else(String::new, |m| format!("; {m}"));
+            return Err(Reject::Failed(format!(
+                "not allowed: {reason}{advice}{missing}"
+            )));
         }
         // The owner's yes to a sign-in covers the same suggestion in the same place for this
         // task, and the button that sends the form iOS then filled in; nothing else, and
@@ -7340,7 +7359,9 @@ impl Session {
         remark.push_str(&self.went_round(&pending));
         self.record_success(&pending, prompt::RESULT_OK, Some(change), remark);
         self.history.mark_own_change(own_change);
-        self.history.mark_unsent(unsent);
+        let typed = matches!(&pending.action, Action::Type { text, .. } if !text.trim().is_empty());
+        let form_waits = typed.then(|| self.with_form(|form| form.waits_for()));
+        self.history.mark_unsent(unsent, form_waits.flatten());
         self.note_set_switch(&pending);
         if pending.unseen && !(is_return && changed) {
             let what = clean(&pending.described, 120);
@@ -7569,6 +7590,7 @@ impl Session {
             own_change: None,
             remark,
             unsent: false,
+            form_waits: None,
             replayed: pending.source == Source::Replay,
         });
         if weight != Weight::Nothing {
