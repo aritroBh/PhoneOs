@@ -418,6 +418,7 @@ fn only_typed_text_that_can_be_seen_is_checked() {
             known_apps: Vec::new(),
             agent_bundle_ids: Vec::new(),
             drive_own_app: false,
+            front_app_by_chance: false,
             skill: None,
         },
         TaskSpec::new("t", "Type hello"),

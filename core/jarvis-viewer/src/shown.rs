@@ -11,8 +11,8 @@
 //! - nothing of Jarvis's own screens while the run does not drive them (they show the task
 //!   in the owner's words, its steps with whole links, the approval sheet);
 //! - nothing of an app the owner's rules deny (`jarvis_safety::check_app`: a password
-//!   manager, a bank): the session ends at the first look at one, before the model is asked,
-//!   but that look has been taken;
+//!   manager, a bank): the session ends at the first look at one, or leaves it, before the
+//!   model is asked, but that look has been taken;
 //! - nothing of a sheet that is the owner's alone (`signin::owner_sheet`: Face ID, a purchase);
 //! - a field for a password or a code as a secure field that holds nothing, as the session
 //!   reads it (`signin::holds_secret`).

@@ -432,7 +432,7 @@ impl<B: Backend> Engine<B> {
 /// Cuts `tokens` into as few pieces of at most `most` as there can be, all about as long. A
 /// short piece at the end would cost far more for each of its tokens than the others: below
 /// 32 tokens llama.cpp does not use Accelerate.
-fn pieces(tokens: &[Token], most: usize) -> Vec<&[Token]> {
+pub(crate) fn pieces(tokens: &[Token], most: usize) -> Vec<&[Token]> {
     let count = tokens.len().div_ceil(most.max(1));
     let end = |i: usize| tokens.len() * i / count;
     (0..count)
