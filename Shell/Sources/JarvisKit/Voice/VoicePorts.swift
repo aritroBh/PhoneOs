@@ -74,6 +74,13 @@ public protocol WakeWordDetecting: Sendable {
     func arm(id: UInt64) async
     /// Stops listening.
     func disarm(id: UInt64) async
+    /// Another app is in front, for as long as the owner uses it: only what costs little may
+    /// listen there. The default makes no difference.
+    func setBehindAnotherApp(_ yes: Bool)
+}
+
+extension WakeWordDetecting {
+    public func setBehindAnotherApp(_ yes: Bool) {}
 }
 
 /// The cue sounds.
@@ -139,18 +146,23 @@ extension AudioSessionControlling {
     public func isOtherAudioPlaying() async -> Bool { false }
 }
 
-/// The four ports together.
+/// The ports together.
 public struct VoicePorts: Sendable {
     public var recognizer: any SpeechRecognizing
     public var synthesizer: any SpeechSynthesizing
     public var wakeWord: any WakeWordDetecting
     public var audio: any AudioSessionControlling
+    /// The hardware behind the recogniser and the wake word; `nil` where there is none (a script
+    /// speaks for them).
+    public var microphone: (any MicrophoneHolding)?
 
     public init(recognizer: any SpeechRecognizing, synthesizer: any SpeechSynthesizing,
-                wakeWord: any WakeWordDetecting, audio: any AudioSessionControlling) {
+                wakeWord: any WakeWordDetecting, audio: any AudioSessionControlling,
+                microphone: (any MicrophoneHolding)? = nil) {
         self.recognizer = recognizer
         self.synthesizer = synthesizer
         self.wakeWord = wakeWord
         self.audio = audio
+        self.microphone = microphone
     }
 }

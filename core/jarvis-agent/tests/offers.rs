@@ -201,3 +201,211 @@ fn what_is_not_offered_is_still_refused() {
         assert!(request.user.contains(why), "{}", request.user);
     }
 }
+
+// ---- what came to nothing ----------------------------------------------------------------------
+
+/// A button without an effect, one that counts its taps in its label, and a field.
+fn counting(taps: u32) -> Screen {
+    page(vec![
+        node(Role::Button, "Search", rect(16.0, 120.0, 200.0, 44.0)),
+        node(
+            Role::Button,
+            &format!("More ({taps})"),
+            rect(16.0, 200.0, 200.0, 44.0),
+        ),
+        node(Role::Button, "Menu", rect(16.0, 280.0, 200.0, 44.0)),
+    ])
+}
+
+fn counting_phone() -> Phone {
+    let mut taps_so_far = 0;
+    Phone::new(counting(0), move |cmd, s: &Screen| {
+        if taps(cmd, s, &format!("More ({taps_so_far})")) {
+            taps_so_far += 1;
+            return Transition::Go(counting(taps_so_far));
+        }
+        Transition::Stay
+    })
+}
+
+/// The requests of a run with `script` on `phone`, as a model held to a grammar gets them.
+fn requests(phone: Phone, script: &[&str]) -> Vec<ModelRequest> {
+    let mut script = script.to_vec();
+    script.push(r#"{"action":"fail","reason":"enough"}"#);
+    let run = run(
+        held(),
+        "Find the bill",
+        MemoryStore::new(),
+        phone,
+        Script::model(&script),
+    );
+    assert_eq!(run.requests.len(), script.len(), "{:?}", run.outcome);
+    run.requests
+}
+
+/// Which of `requests` allow `reply`.
+fn offered_at(requests: &[ModelRequest], reply: &str) -> Vec<bool> {
+    requests.iter().map(|r| offers(r, reply)).collect()
+}
+
+/// SMA-2. Seen in 8 to 10 runs of 33: "Search" tapped, nothing changed, tapped again, and the
+/// third time ended the run as "Stuck". The first may have come too early, so it stays once more;
+/// then it is not offered until the screen is another one.
+#[test]
+fn a_step_that_did_nothing_twice_is_not_offered_until_the_screen_changes() {
+    let search = r#"{"action":"tap","element":1}"#;
+    let hold = r#"{"action":"long_press","element":1}"#;
+    let more = r#"{"action":"tap","element":2}"#;
+    let r = requests(counting_phone(), &[search, search, more, search, hold]);
+    let offered = offered_at(&r, search);
+    assert_eq!(offered, [true, true, false, true, true, true]);
+    // Only that step on that control.
+    for other in [hold, more, r#"{"action":"tap","element":3}"#] {
+        assert!(offers(&r[2], other), "{other}");
+    }
+    // It is said, once, and what to do instead.
+    let said = "That did nothing here twice, so it is not offered again on this screen.";
+    let told: Vec<bool> = r.iter().map(|r| r.user.contains(said)).collect();
+    assert_eq!(told, [false, false, true, false, false, false]);
+}
+
+/// A press is the same one however long it is, and a scroll down is the finger going up like a
+/// swipe up: twice the one, or one of each, is twice.
+#[test]
+fn the_same_step_in_other_words_counts_too() {
+    let down = r#"{"action":"scroll","direction":"down"}"#;
+    let up = r#"{"action":"swipe","direction":"up"}"#;
+    let r = requests(counting_phone(), &[down, up]);
+    for reply in [down, up] {
+        assert_eq!(offered_at(&r, reply), [true, true, false], "{reply}");
+    }
+    for way in [
+        r#"{"action":"scroll","direction":"up"}"#,
+        r#"{"action":"scroll","direction":"left"}"#,
+    ] {
+        assert!(offers(&r[2], way), "{way}");
+    }
+    let short = r#"{"action":"long_press","element":1,"duration_ms":600}"#;
+    let long = r#"{"action":"long_press","element":1,"duration_ms":2000}"#;
+    let r = requests(counting_phone(), &[short, long]);
+    assert_eq!(offered_at(&r, long), [true, true, false]);
+}
+
+/// After a wait that changed nothing only a longer one is of use, and after the longest none.
+#[test]
+fn a_wait_that_changed_nothing_is_followed_by_a_longer_one() {
+    let wait = |ms: u32| format!(r#"{{"action":"wait","ms":{ms}}}"#);
+    let (short, middle, long) = (wait(500), wait(3_000), wait(10_000));
+    let more = r#"{"action":"tap","element":2}"#;
+    let r = requests(counting_phone(), &[&short, &middle, &long, more]);
+    let bare = r#"{"action":"wait"}"#;
+    assert_eq!(offered_at(&r, bare), [true, false, false, false, true]);
+    // 500 is sent as a wait of one second.
+    let second = wait(1_000);
+    assert_eq!(offered_at(&r, &second), [true, false, false, false, true]);
+    assert_eq!(offered_at(&r, &middle), [true, true, false, false, true]);
+    assert_eq!(offered_at(&r, &long), [true, true, true, false, true]);
+    assert!(r[3].user.contains("waiting is not offered here any more"));
+}
+
+/// Home on the Home Screen has nothing to change: once shows it.
+#[test]
+fn home_on_the_home_screen_is_offered_once() {
+    let icons = vec![
+        node(Role::Button, "Mail", rect(20.0, 100.0, 64.0, 64.0)),
+        node(Role::Button, "Notes", rect(110.0, 100.0, 64.0, 64.0)),
+    ];
+    let home = Screen {
+        app_bundle_id: "com.apple.springboard".into(),
+        ..page(icons)
+    };
+    let mail = page(vec![node(
+        Role::Button,
+        "Inbox",
+        rect(16.0, 120.0, 200.0, 44.0),
+    )]);
+    let phone = Phone::new(home.clone(), move |cmd, s: &Screen| match cmd {
+        jarvis_proto::RunnerCommand::PressKey { .. } => Transition::Go(home.clone()),
+        _ if taps(cmd, s, "Mail") => Transition::Go(mail.clone()),
+        _ => Transition::Stay,
+    });
+    let press = r#"{"action":"press_home"}"#;
+    let r = requests(
+        phone,
+        &[press, r#"{"action":"tap","element":"@Mail"}"#, press],
+    );
+    assert_eq!(offered_at(&r, press), [true, false, true, true]);
+}
+
+/// What was refused is refused again as long as the screen is the same.
+#[test]
+fn a_refused_step_is_not_offered_again_on_that_screen() {
+    let icons = vec![
+        node(Role::Button, "Passwords", rect(20.0, 100.0, 64.0, 64.0)),
+        node(Role::Button, "Notes", rect(110.0, 100.0, 64.0, 64.0)),
+    ];
+    let home = Screen {
+        app_bundle_id: "com.apple.springboard".into(),
+        ..page(icons)
+    };
+    let denied = format!(
+        r#"{{"action":"tap","element":{}}}"#,
+        index_of(&home, "Passwords")
+    );
+    let r = requests(Phone::still(home), &[&denied]);
+    assert!(r[1].user.contains("on the deny list"), "{}", r[1].user);
+    assert_eq!(offered_at(&r, &denied), [true, false]);
+}
+
+/// A step that worked and led back here is a circle: the third time the session refuses it, so it
+/// is not offered then.
+#[test]
+fn a_step_the_session_would_refuse_as_repeated_is_not_offered() {
+    let list = counting(0);
+    let menu = page(vec![node(
+        Role::Button,
+        "Close",
+        rect(16.0, 120.0, 200.0, 44.0),
+    )]);
+    let phone = Phone::new(list.clone(), move |cmd, s: &Screen| {
+        if taps(cmd, s, "Menu") {
+            return Transition::Go(menu.clone());
+        }
+        match taps(cmd, s, "Close") {
+            true => Transition::Go(list.clone()),
+            false => Transition::Stay,
+        }
+    });
+    let (open, close) = (
+        r#"{"action":"tap","element":3}"#,
+        r#"{"action":"tap","element":1}"#,
+    );
+    let r = requests(phone, &[open, close, open, close]);
+    // At 1 and 3 the menu is open.
+    assert_eq!(offered_at(&r, open), [true, false, true, false, false]);
+    assert!(offers(&r[4], close), "the other rows stay");
+}
+
+/// The name of an app is a text, which no offer can keep from being written: opening the app in
+/// front is answered with what it is.
+#[test]
+fn opening_the_app_in_front_says_that_it_is_open() {
+    let mut c = held();
+    c.known_apps
+        .push(jarvis_proto::AppInfo::new("com.example.mail", "Mail"));
+    let run = run(
+        c,
+        "Find the bill",
+        MemoryStore::new(),
+        counting_phone(),
+        Script::model(&[
+            r#"{"action":"open_app","app":"Mail"}"#,
+            r#"{"action":"fail"}"#,
+        ]),
+    );
+    let told = run.last_user();
+    assert!(
+        told.contains("; it was open already: go on from this screen"),
+        "{told}"
+    );
+}
