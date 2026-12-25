@@ -573,6 +573,7 @@ fn session_config_and_progress_round_trip() {
         stale_plans: 2,
         screen_locked: true,
         screen_hidden: true,
+        private_end: true,
         owner_need: Some(OwnerNeed::Identity),
         owner_wait_ms: 4_000,
     });

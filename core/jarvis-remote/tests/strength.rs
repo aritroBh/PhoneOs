@@ -814,6 +814,56 @@ fn a_skill_without_a_usable_id_is_not_offered() {
     }
 }
 
+/// A skill's name is often the task as the owner typed it, and its id repeats the words. With
+/// a card number or a labelled code in either, no device is offered it, and none can run it.
+/// That a device asked for the list is in the log, once a minute.
+/// Failed before: name and id went out as they are, and the log said nothing.
+#[test]
+fn the_list_of_skills_is_masked_and_noted() {
+    let mut rig = Rig::new();
+    let number = "pay-with-4111-1111-1111-1111";
+    rig.local(LocalEvent::CatalogChanged {
+        skills: vec![
+            entry(number, "Pay with 4111 1111 1111 1111", ""),
+            // Renamed: the id still has the words.
+            entry("login-with-code-482913", "Log in", ""),
+            entry("timer", "Start timer", "Was: my code is 482913"),
+        ],
+        workflows: vec![
+            entry("w-1", "Card 4111 1111 1111 1111", "2 steps"),
+            entry("w-2", "Good morning", "3 steps"),
+        ],
+    });
+    let (mut mac, _) = rig.pair("Mac");
+    let (fx, msgs) = rig.request(&mut mac, ClientMessage::ListSkills);
+    let [ServerMessage::Skills { skills, workflows }] = &msgs[..] else {
+        panic!("{msgs:?}")
+    };
+    let names = |list: &[CatalogEntry]| -> Vec<String> {
+        list.iter()
+            .map(|e| format!("{}: {}", e.id, e.name))
+            .collect()
+    };
+    assert_eq!(names(skills), ["timer: Start timer"]);
+    assert_eq!(names(workflows), ["w-2: Good morning"]);
+    let told = format!("{msgs:?}");
+    assert!(!told.contains("4111") && !told.contains("482913"), "{told}");
+    let run = ClientMessage::RunSkill {
+        id: number.into(),
+        args: BTreeMap::new(),
+    };
+    assert_eq!(task_id(&rig.request(&mut mac, run).0), None);
+
+    let asked = |a: &AuditEvent| matches!(a, AuditEvent::Accepted { request, .. } if request == "list_skills");
+    assert_eq!(audits(&fx).iter().filter(|a| asked(a)).count(), 1);
+    let mut later = Vec::new();
+    for _ in 0..5 {
+        later.extend(rig.request(&mut mac, ClientMessage::ListSkills).0);
+    }
+    assert!(!audits(&later).iter().any(asked), "{later:?}");
+    assert_eq!(times_logged(&rig.a_minute_later(&mut mac), asked), 5);
+}
+
 /// A list too long for one frame loses entries from the end of the longer list, and still
 /// arrives: many skills never push the two workflows out, and a phone without workflows
 /// answers too.

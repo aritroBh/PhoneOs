@@ -120,8 +120,13 @@ pub enum TrustLevel {
 /// equally long ones the stricter does (`Denied`, `StepByStep`, `Guarded`, `Trusted`).
 ///
 /// A prefix matches a bundle id case-insensitively when the id equals it or continues it
-/// at a `.` (`com.example` matches `com.example.shop`, not `com.examples`); a trailing `.`
-/// or `*` on the prefix is ignored.
+/// at a `.` (`com.example` matches `com.example.shop`, not `com.examples`).
+///
+/// A prefix of three or more parts is one app's id, and a rule for one app never frees
+/// another: for an id that goes on after it (`com.example.shop.deals`, perhaps a stranger's
+/// app) the rule counts only where it is stricter than what counts without it. So `Denied`
+/// covers those apps too and `Trusted` does not. A prefix of one or two parts, or one with a
+/// `.` or `*` at its end (`com.example.shop.*`), stands for all ids that begin so.
 ///
 /// `name` is the display name the owner sees for the app (its home-screen icon,
 /// app-switcher card, Settings row). Optional and absent from older JSON. With a name, a

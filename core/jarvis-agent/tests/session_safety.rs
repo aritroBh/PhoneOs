@@ -780,10 +780,11 @@ fn return_on_a_send_key_asks_end_to_end() {
     );
     assert_eq!(run.confirms[0].category, RiskCategory::SendMessage);
     assert!(!pressed_return(&run), "declined: nothing sent");
-    // The model sees the key's label (a cue, not an element: numbering is unchanged).
+    // The model sees the key's label (a cue, not an element: numbering is unchanged), and since
+    // REAL-8 how it is pressed (was: `Keyboard: visible (Return key: "send")`).
     let user = &run.requests[0].user;
     assert!(
-        user.contains("Keyboard: visible (Return key: \"send\")"),
+        user.contains("Keyboard: visible, \"send\" = submit:true\n"),
         "{user}"
     );
     assert!(!user.contains("Button \"send\""), "{user}");
@@ -810,7 +811,8 @@ fn return_on_a_plain_return_key_does_not_ask() {
         "declined: nothing sent; {:?}",
         run.acts
     );
-    assert!(!run.requests[0].user.contains("Return key:"));
+    let user = &run.requests[0].user;
+    assert!(user.contains("\nKeyboard: visible\n"), "{user}");
 }
 
 /// UIKit names the key by its identifier `Return`; its label may be capitalised.

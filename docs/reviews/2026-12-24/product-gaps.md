@@ -15,18 +15,18 @@ One reader compared the plan, the checklist and the owner's requests with the co
 | GAP-9 | medium | "When you say goodnight" does not work when you say it | the microphone on Ask: fixed in `2a39a9ba` (ENT-2); open, voice: a phrase that was only heard ("Hey Jarvis, goodnight") runs as plain words |
 | GAP-10 | medium | Remote control: the controller cannot start skills or workflows, and nothing scans the QR code | open, remote control |
 | GAP-11 | medium | Filling in forms with the owner's data: the core has it, no screen and no bridge | open, backup |
-| GAP-12 | medium | Nothing can be forgotten or taken back: history, task log, apps once allowed | learned routines since e5330e5c (Activity, "What Jarvis does"), past tasks and the core's log of them since `385b341c` (`PastTasksTests`); open: apps once allowed (the bridge has it: `standing_approvals`), remote control |
+| GAP-12 | medium | Nothing can be forgotten or taken back: history, task log, apps once allowed | learned routines since e5330e5c (Activity, "What Jarvis does"), past tasks and the core's log of them since `385b341c` (`PastTasksTests`); apps, sites and tools once allowed since 56974f05 (Apps, "Allowed once": Ask again) |
 | GAP-13 | medium | "Show real screen in Live view" does nothing with Jarvis's own runner | built, its simulator test has not run yet: the runner takes the picture (`viewerScreenshot()`) |
 | GAP-14 | low | Nothing to start from: no built-in skill, no example workflow | fixed: Ask offers three examples since `25a81c8`; four built-in skills and two workflows to start from in bb3b4997 and ff7ec115 (`jarvis-sim/tests/built_in.rs`; `SkillLibraryTests`, `WorkflowLibraryTests`) |
 | GAP-15 | medium | Nothing says whether "Hey Jarvis" is being heard | open, wake word |
 | GAP-16 | low | Small promises: a queue for tasks, Face ID, battery and heat, export of the log, what to do before an iOS update | open, open: none of it is started |
 | GAP-17 | low | Nobody says whether the owner may touch the phone while Jarvis works | fixed in `25a81c8` |
 | GAP-18 | medium | Swiping a question down to look something up ends the whole task | open, open: not started |
-| GAP-19 | medium | After an answer Jarvis stays in front and the model spends a step on going back (after an approval it returns by itself) | open, typing and run |
+| GAP-19 | medium | After an answer Jarvis stays in front and the model spends a step on going back (after an approval it returns by itself) | fixed in `a3ec6b8f`: after an answer and after an approved tool the app comes back by itself |
 | GAP-20 | low | After a failed task the owner types everything again: "Change the words" is missing | fixed in `66df0218` |
 | GAP-21 | low | "No, the other Anna": the next request knows nothing of the run before | open, open |
 | GAP-22 | low | A workflow that waits for the unlock says "Doing" instead of "Unlock to continue" | fixed in b181b32d (`workflowNow`, `lockedWorkflow` in `ScreenDecisionTests`; picture `workflow-locked`) |
-| GAP-23 | medium | After a call the owner has to open Jarvis by hand, although the runner could bring it back | open, background, runner |
+| GAP-23 | medium | After a call the owner has to open Jarvis by hand, although the runner could bring it back | fixed (`SuspendedJarvisTests`): after 10 s without a word from a Jarvis at work, once a call is over; whether iOS lets the runner do it is for the phone to show |
 | GAP-24 | low | A skill that stays in its apps cannot answer an iOS alert over them ("Allow notifications?"): the alert counts as the home screen (`confine.rs`), and the second try ends the run as blocked | open, skills (found with GAP-14) |
 
 # The report

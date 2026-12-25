@@ -16,7 +16,7 @@
     ],
     "networks": ["CoffeeCorner Guest", "FRITZ!Box 7590 KL", "Hydrangea-5G", "Printer-Setup-A4"],
     "devices": [{ "name": "Robin's AirPods Pro", "state": "Not Connected" }, { "name": "Kitchen Speaker", "state": "Not Connected" }, { "name": "Car Audio", "state": "Connected" }],
-    "changes": 0, "passcode_typed": "", "passcode_changed": false, "query": "",
+    "notify": { "camera": false, "chatter": true, "dishy": true, "hopper": true, "maps": true, "safari": false, "weather": true }, "changes": 0, "passcode_typed": "", "passcode_changed": false, "query": "",
     "index": [
       { "title": "Wi-Fi", "path": "Settings", "screen": "wifi", "keys": "Wi-Fi wifi wlan internet network" },
       { "title": "Bluetooth", "path": "Settings", "screen": "bluetooth", "keys": "Bluetooth headphones devices" },
@@ -79,7 +79,7 @@
           { "kind": "row", "when": "query == ''", "id": "com.apple.settings.icloud", "icon": "icloud", "label": "iCloud", "on_tap": [{ "do": "goto", "screen": "other" }] },
           { "kind": "row", "when": "query == ''", "id": "com.apple.settings.wallet", "icon": "wallet", "label": "Wallet & Apple Pay", "on_tap": [{ "do": "goto", "screen": "other" }] },
           { "kind": "header", "when": "query == ''", "h": 35 },
-          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.apps", "icon": "square.grid.2x2", "label": "Apps", "on_tap": [{ "do": "goto", "screen": "other" }] },
+          { "kind": "row", "when": "query == ''", "id": "com.apple.settings.apps", "icon": "square.grid.2x2", "label": "Apps", "on_tap": [{ "do": "goto", "screen": "apps" }] },
           { "kind": "cell", "h": 60, "for_each": "index", "item": "i", "empty": "{query == '' ? '' : 'No Results'}", "when": "query != '' && finds(i.keys, query)", "id": "result-{index}", "icon": "gear", "label": "{i.title}", "subtitle": "{i.path}", "on_tap": [{ "do": "goto", "screen": "{i.screen}" }] },
           { "kind": "note", "when": "query != ''", "label": "Suggestions are based on the settings on this iPhone." }
         ] }
@@ -139,7 +139,7 @@
     "battery": { "title": "Battery", "elements": [{ "kind": "list", "children": [
       { "kind": "row", "label": "Battery Health", "detail": "Normal", "on_tap": [{ "do": "goto", "screen": "other" }] },
       { "kind": "row", "label": "Charging", "on_tap": [{ "do": "goto", "screen": "other" }] },
-      { "kind": "row", "label": "Power Mode", "on_tap": [{ "do": "goto", "screen": "other" }] },
+      { "kind": "row", "label": "Power Mode", "detail": "{low_power ? 'Low Power' : ''}", "on_tap": [{ "do": "goto", "screen": "power" }] },
       { "kind": "row", "label": "Battery Percentage", "switch": "battery_percentage", "on_tap": [{ "do": "add", "var": "changes", "by": 1 }] },
       { "kind": "note", "label": "Show battery percentage in the status bar." },
       { "kind": "header", "label": "Last charged to 100%, yesterday, 11:52 PM" },
@@ -204,12 +204,33 @@
       { "kind": "row", "label": "Night Shift", "detail": "Off", "on_tap": [{ "do": "goto", "screen": "other" }] },
       { "kind": "row", "label": "Auto-Lock", "detail": "1 minute", "on_tap": [{ "do": "goto", "screen": "other" }] }
     ] }] },
+    "power": { "title": "Power Mode", "elements": [{ "kind": "list", "children": [
+      { "kind": "row", "label": "Adaptive Power", "switch": "adaptive_power", "on_tap": [{ "do": "add", "var": "changes", "by": 1 }] },
+      { "kind": "row", "label": "Low Power Mode", "switch": "low_power", "on_tap": [{ "do": "add", "var": "changes", "by": 1 }] },
+      { "kind": "note", "label": "Low Power Mode temporarily reduces background activity like downloads and mail fetch until you can fully charge your iPhone." }
+    ] }] },
+    "apps": { "title": "Apps", "elements": [{ "kind": "list", "children": [
+      { "kind": "row", "label": "Default Apps", "on_tap": [{ "do": "goto", "screen": "other" }] }, { "kind": "header" },
+      { "kind": "row", "for_each": "location_apps", "item": "a", "icon": "app", "label": "{a.name}", "on_tap": [{ "do": "set", "var": "loc_key", "value": "{a.key}" }, { "do": "set", "var": "loc_name", "value": "{a.name}" }, { "do": "goto", "screen": "app" }] }
+    ] }] },
+    "app": { "title": "{loc_name}", "elements": [{ "kind": "list", "children": [
+      { "kind": "header", "label": "Allow {loc_name} to Access" },
+      { "kind": "row", "icon": "location.fill", "label": "Location", "detail": "{location[loc_key]}", "on_tap": [{ "do": "goto", "screen": "location_app" }] },
+      { "kind": "row", "icon": "bell", "label": "Notifications", "detail": "{notify[loc_key] ? 'On' : 'Off'}", "on_tap": [{ "do": "goto", "screen": "app_notifications" }] },
+      { "kind": "row", "icon": "siri", "label": "Siri", "on_tap": [{ "do": "goto", "screen": "other" }] }
+    ] }] },
+    "app_notifications": { "title": "{loc_name}", "elements": [{ "kind": "list", "children": [
+      { "kind": "row", "label": "Allow Notifications", "switch": "notify.{loc_key}", "on_tap": [{ "do": "add", "var": "changes", "by": 1 }] },
+      { "kind": "header", "when": "notify[loc_key]", "label": "Alerts" },
+      { "kind": "row", "when": "notify[loc_key]", "label": "Sounds", "switch": "sounds.{loc_key}", "on_tap": [{ "do": "add", "var": "changes", "by": 1 }] },
+      { "kind": "row", "when": "notify[loc_key]", "label": "Badges", "switch": "badges.{loc_key}", "on_tap": [{ "do": "add", "var": "changes", "by": 1 }] }
+    ] }] },
     "notifications": { "title": "Notifications", "elements": [{ "kind": "list", "children": [
       { "kind": "row", "label": "Count", "on_tap": [{ "do": "goto", "screen": "other" }] },
       { "kind": "row", "label": "Scheduled Summary", "detail": "Off", "on_tap": [{ "do": "goto", "screen": "other" }] },
       { "kind": "row", "label": "Show Previews", "detail": "When Unlocked", "on_tap": [{ "do": "goto", "screen": "other" }] },
       { "kind": "header", "label": "Notification Style" },
-      { "kind": "row", "for_each": "location_apps", "item": "a", "label": "{a.name}", "subtitle": "Banners, Sounds, Badges", "on_tap": [{ "do": "goto", "screen": "other" }] }
+      { "kind": "row", "for_each": "location_apps", "item": "a", "label": "{a.name}", "subtitle": "{notify[a.key] ? 'Banners, Sounds, Badges' : 'Off'}", "on_tap": [{ "do": "set", "var": "loc_key", "value": "{a.key}" }, { "do": "set", "var": "loc_name", "value": "{a.name}" }, { "do": "goto", "screen": "app_notifications" }] }
     ] }] },
     "sounds": { "title": "Sounds & Haptics", "elements": [{ "kind": "list", "children": [
       { "kind": "header", "label": "Ringtone and Alerts" },
@@ -287,6 +308,9 @@
       { "kind": "row", "label": "Learn more", "on_tap": [{ "do": "back" }] }
     ] }] }
   },
+  "finds": [
+    { "for_each": "index", "item": "i", "when": "finds(i.keys, query)", "label": "{i.title}", "subtitle": "{i.path}", "then": [{ "do": "goto", "screen": "{i.screen}" }] }
+  ],
   "alerts": {
     "sign_out": { "title": "Sign Out?", "message": "Data that is only in iCloud will be removed from this iPhone.", "buttons": [{ "label": "Cancel" }, { "label": "Sign Out" }] },
     "wifi_password": { "title": "Enter Password", "message": "This network needs a password.", "buttons": [{ "label": "Cancel" }] }

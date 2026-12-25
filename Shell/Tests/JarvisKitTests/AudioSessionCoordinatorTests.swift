@@ -279,6 +279,59 @@ struct AudioSessionCoordinatorTests {
         #expect(starts() == 2)
     }
 
+    /// Headphones in the middle of a run, with another app in front: iOS lets no microphone begin
+    /// there, so the session it runs in is not started anew for the sake of the silence.
+    @Test("behind another app the microphone's session is left alone when only the silence stopped")
+    func outputChangesWhileItListensBehind() async throws {
+        let clock = ManualClock()
+        let (coordinator, phone) = await make(clock: clock)
+        let events = AudioEvents(coordinator)
+        try await coordinator.claim(.voiceListeningBesideOthers)
+        try await coordinator.claim(.stayingAwake)
+        phone.set { $0.inBackground = true }
+        await coordinator.setInFront(false)
+        phone.set { ($0.playerIsDeaf, $0.log) = (true, []) }
+        phone.report(.outputChanged)
+        try await waitUntil { phone.now.keepsRunning }
+        #expect(phone.now.log == ["silence off", "silence on"])
+        // One that stops without a report, too.
+        phone.set { ($0.playerIsDeaf, $0.log) = (true, []) }
+        for _ in 0..<3 {
+            clock.advance(by: .seconds(1))
+            await coordinator.check()
+        }
+        #expect(phone.now.keepsRunning && phone.now.log == ["silence off", "silence on"])
+        #expect(events.all.isEmpty)
+        #expect(await coordinator.claims == [.voiceListeningBesideOthers, .stayingAwake])
+        // In front everything is applied again, as before.
+        phone.set { ($0.inBackground, $0.playerIsDeaf, $0.log) = (false, true, []) }
+        await coordinator.setInFront(true)
+        phone.report(.outputChanged)
+        try await waitUntil { phone.now.keepsRunning }
+        #expect(phone.now.log == ["silence off", "category playAndRecord", "activate", "silence on"])
+    }
+
+    /// A new player that stays silent as well means that the session is gone.
+    @Test("a new player that does not play either: the session is started anew, and what iOS refuses has ended")
+    func theSessionWentWithTheSilence() async throws {
+        let clock = ManualClock()
+        let (coordinator, phone) = await make(clock: clock)
+        let events = AudioEvents(coordinator)
+        try await coordinator.claim(.voiceListeningBesideOthers)
+        try await coordinator.claim(.stayingAwake)
+        await coordinator.setInFront(false)
+        await coordinator.check()
+        phone.set { $0.inBackground = true }
+        phone.dropSilently()
+        clock.advance(by: .seconds(1))
+        await coordinator.check()
+        try await waitUntil { events.all == [.lost([.voiceListeningBesideOthers, .stayingAwake])] }
+        #expect(await coordinator.claims.isEmpty)
+        // Without the microphone the silence comes back.
+        try await coordinator.claim(.stayingAwake)
+        #expect(phone.now.keepsRunning)
+    }
+
     @Test("a restart of the audio service reads as an interruption that is over")
     func servicesReset() async throws {
         let (coordinator, phone) = await make()

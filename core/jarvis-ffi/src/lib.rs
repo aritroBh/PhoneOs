@@ -116,8 +116,7 @@ pub use backup::{
 };
 pub use error::JarvisError;
 pub use history::{
-    kept_task, memory_without_approvals, memory_without_tasks, standing_approvals, KeptTask,
-    StandingApprovals,
+    kept_task, memory_without_approvals, memory_without_tasks, KeptTask, StandingApprovals,
 };
 pub use live_remote::{CoreDeltaApplied, CoreResyncReason, CoreViewerFed};
 pub use llm::{

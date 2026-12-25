@@ -316,6 +316,8 @@ fn forbidden_categories_cannot_be_approved_but_can_be_declined() {
             }]
         );
         rig.resolve_to(&mut link, false);
+        // Within a minute the second of a kind would only be counted (SEC-12).
+        rig.a_minute_later(&mut link);
     }
 }
 
@@ -608,6 +610,8 @@ fn invalid_task_text_is_rejected() {
         assert!(audits(&fx)
             .iter()
             .any(|a| matches!(a, AuditEvent::Rejected { .. })));
+        // Within a minute the second of a kind would only be counted (SEC-12).
+        rig.a_minute_later(&mut link);
     }
 }
 

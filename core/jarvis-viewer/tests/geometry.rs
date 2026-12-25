@@ -386,6 +386,7 @@ fn cursor_continuity() {
         elements_truncated: false,
         frame_key: None,
         focused_input_secure: None,
+        withheld: false,
     };
     let gestures = [
         Gesture::Tap(pt(30.0, 40.0)),
