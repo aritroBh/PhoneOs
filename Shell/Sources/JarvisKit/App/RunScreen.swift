@@ -19,6 +19,8 @@ public final class RunScreen {
     public private(set) var approvalTarget: CoreApprovalTarget?
     /// The Live view's logic; a new one for every run.
     public private(set) var viewer = LiveViewModel()
+    /// The workflow run this task belongs to; `nil` for a task of its own and for the empty view.
+    public private(set) var workflowRun: String?
 
     /// Where the run stands, also while nothing is shown.
     @ObservationIgnored private var newest = LiveRun()
@@ -29,12 +31,21 @@ public final class RunScreen {
 
     /// A run starts, or its view goes: `run` with the empty Live view `viewer`
     /// (`JarvisCoordinator.makeLiveView`: one made without the app's own ids would show
-    /// Jarvis's own screen, here and on the devices that watch).
-    public func reset(to run: LiveRun = LiveRun(), viewer: LiveViewModel) {
+    /// Jarvis's own screen, here and on the devices that watch). `workflowRun`: the one the task
+    /// is a step of.
+    public func reset(to run: LiveRun = LiveRun(), of workflowRun: String? = nil, viewer: LiveViewModel) {
         newest = run
         log = RunLog()
         self.viewer = viewer
+        if self.workflowRun != workflowRun { self.workflowRun = workflowRun }
         show()
+    }
+
+    /// Whether the page of `workflow` shows this task: a step of it that runs, or the one that ran
+    /// last, to play again. Not a task of its own that began over that page, nothing of a run the
+    /// owner has left, and no task that never got to a step: there is nothing to look at.
+    public func belongs(to workflow: WorkflowRunner.Progress) -> Bool {
+        workflowRun == workflow.runId && (live.result == nil || !live.steps.isEmpty)
     }
 
     /// One event of the run. `feed` hands it to the Live view and says whether that changed (while

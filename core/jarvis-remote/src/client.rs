@@ -173,6 +173,8 @@ pub struct RemoteClient {
     credentials: Option<ClientCredentials>,
     /// The check string of a pairing made on this connection (see [`confirm_check`]).
     pairing_check: Option<String>,
+    /// See [`RemoteClient::phone_shows_code`].
+    phone_shows_code: Option<bool>,
     viewer: ViewerStream,
 }
 
@@ -219,6 +221,7 @@ impl RemoteClient {
             reader: RecordReader::new(),
             credentials: None,
             pairing_check: None,
+            phone_shows_code: None,
             viewer: ViewerStream::default(),
         })
     }
@@ -240,6 +243,16 @@ impl RemoteClient {
     /// the owner compare). `None` for a connect with stored credentials.
     pub fn pairing_check(&self) -> Option<&str> {
         self.pairing_check.as_deref()
+    }
+
+    /// Whether the phone was showing a pairing code when this connection opened: its first
+    /// message then carries the commitment a pairing needs. `None` before that message.
+    /// `Some(false)` after a pairing that failed: the code's time had run out, or it had been
+    /// used or withdrawn; `Some(true)`: it was not the code the phone shows. The phone's refusal
+    /// itself says neither, on purpose. (The first message is not authenticated. A host in
+    /// between can cut it, which ends the pairing anyway.)
+    pub fn phone_shows_code(&self) -> Option<bool> {
+        self.phone_shows_code
     }
 
     /// Feeds bytes from the phone. On `Err` the connection is unusable: close it. Live view
@@ -335,6 +348,7 @@ impl RemoteClient {
             CONFIRM_LEN => Some(commitment.try_into().map_err(|_| ClientError::Auth)?),
             _ => return Err(ClientError::Auth),
         };
+        self.phone_shows_code = Some(commitment.is_some());
         let np: [u8; NONCE_LEN] = np.try_into().map_err(|_| ClientError::Auth)?;
         let ep: [u8; PUBLIC_LEN] = ep.try_into().map_err(|_| ClientError::Auth)?;
         // The ephemeral is used exactly once; dropping it zeroizes the secret.
@@ -696,6 +710,7 @@ mod tests {
             reader: RecordReader::new(),
             credentials: None,
             pairing_check: None,
+            phone_shows_code: None,
             viewer: ViewerStream::default(),
         };
         (client, phone)

@@ -165,6 +165,21 @@ struct RemoteFindPhoneTests {
         _ = c
     }
 
+    @Test("a phone that looks for others leaves itself out, by its mark: most phones have the same name")
+    func ownAnnouncement() async throws {
+        let r = phone("find-own")
+        defer { r.cleanUp() }
+        r.service.setEnabled(true)
+        try await eventually("the listener") { network.phone(Self.home)?.port != nil }
+        let mark = try #require(network.phone(Self.home)?.mark)
+        #expect(r.service.announcedMark == mark)
+        let found: [(name: String, mark: String?)] = [("iPhone (2)", "another phone's"), ("iPhone", mark), ("iPad", nil)]
+        #expect(RemoteAnnouncement.others(found, own: r.service.announcedMark) == ["iPad", "iPhone (2)"])
+        r.service.setEnabled(false)
+        #expect(r.service.announcedMark == nil)
+        #expect(RemoteAnnouncement.others(found, own: nil).count == 3)
+    }
+
     @Test("a port that cannot be stored costs nothing but the port")
     func portNotStored() async throws {
         let r = phone("find-unstored")
