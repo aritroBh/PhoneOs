@@ -243,6 +243,8 @@ final class AppModel: ObservableObject {
     private(set) var remoteError: String?
     /// A change could not be saved: remote control is paused until it is.
     private(set) var remoteUnsaved = false
+    /// The saved list of paired devices cannot be used; the owner may go on without it.
+    private(set) var remoteDevicesRefused = false
     private(set) var remoteAudit: [RemoteAuditRecord] = []
     /// Seconds until pairing is possible again after wrong codes (0: it is).
     private(set) var pairingLockedForSeconds = 0
@@ -918,7 +920,7 @@ final class AppModel: ObservableObject {
     /// layout).
     private func showRun(_ event: RunEvent) {
         run.apply(event) { viewer, event in
-            remote.isOn ? remote.feedLiveView(viewer, event) : viewer.apply(event)
+            remote.feedLiveView(viewer, event)
         }
     }
 
@@ -1313,6 +1315,7 @@ final class AppModel: ObservableObject {
         update(\.remotePairing, to: remote.pairing)
         update(\.remoteError, to: remote.lastError)
         update(\.remoteUnsaved, to: remote.changesUnsaved)
+        update(\.remoteDevicesRefused, to: remote.savedStateRefused)
         update(\.remoteAudit, to: remote.audit.entries)
         update(\.remoteConnected, to: Set(remote.connected.values))
         update(\.remoteWatching, to: remote.watching)
@@ -1352,6 +1355,11 @@ final class AppModel: ObservableObject {
         guard let offer = remotePairing else { return 0 }
         let now = remote.nowMs()
         return offer.expiresAtMs > now ? Int((offer.expiresAtMs - now + 999) / 1_000) : 0
+    }
+
+    /// Goes on without the paired devices whose saved list cannot be used.
+    func startRemoteAgainWithoutDevices() -> String? {
+        remoteAction { try remote.startAgainWithoutDevices() }
     }
 
     func renameDevice(_ id: String, to name: String) -> String? {

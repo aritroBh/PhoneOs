@@ -513,7 +513,13 @@ fn f06_revoking_a_device_never_cancels_the_owners_task() {
         .any(|c| matches!(c, HubEffect::CancelTask { task_id: None, .. })));
     // And with no request outstanding, nothing at all.
     let (mut b, cb) = rig.pair("B");
-    rig.local(finished(None, OutcomeStatus::Success, ""));
+    // B was told that a task runs when it connected, so it is told the end as well (before:
+    // only a device that had subscribed was, and one that was about to never learned it).
+    let told = rig.local_to(&mut b, finished(None, OutcomeStatus::Success, ""));
+    assert!(
+        matches!(told[..], [ServerMessage::Finished { .. }]),
+        "{told:?}"
+    );
     rig.local(finished(Some(a_task), OutcomeStatus::Cancelled, ""));
     rig.local(started(None));
     let _ = rig.request(&mut b, ClientMessage::Ping);

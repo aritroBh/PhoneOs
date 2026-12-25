@@ -190,6 +190,22 @@ struct ControllerConnectionLifeTests {
         #expect(!c.state.isBusy)
     }
 
+    /// The Stop was for its own task, which the phone refused: it is busy with one this device
+    /// is not told about. That one is stopped, and its end is not told here either.
+    @Test("a Stop behind a task the phone refused does not stay on a device that is not told what runs")
+    func stopBehindARefusedTask() async throws {
+        let (r, c, _, hold) = try await busyPhone("life-stop-refused", heartbeat: .never)
+        defer { r.cleanUp(); hold.release() }
+        try await r.allow(c, try #require(r.service.devices.first?.id), .device(progress: false))
+        try await eventually("a device that does not know what runs") { c.state.canStartTask }
+        try c.startTask("Turn off Wi-Fi")
+        try c.stop()
+        try await eventually("the refusal") { c.state.returnedTask != nil }
+        try await eventually("the phone's word on the Stop") { entries(c).contains("The phone is stopping the task") }
+        #expect(c.state.stop == nil && c.state.canStartTask, "\(c.state.statusTitle)")
+        try await eventually("the end on the phone") { r.base.center.session == nil }
+    }
+
     @Test("a task that did not reach the phone comes back to the composer, once")
     func lostTask() async throws {
         let r = RemoteHarness("life-lost-task")
@@ -339,6 +355,61 @@ struct ControllerConnectionLifeTests {
         // The next task's end is news, also when it ends in the same words.
         try c.startTask("Turn off Wi-Fi")
         try await eventually("the second end") { outcomes(c).count == 2 }
+    }
+
+    @Test("an end the device has shown is not shown again as that of the task that runs by the time it is back")
+    func shownEnd() async throws {
+        let hold = Latch()
+        defer { hold.release() }
+        let phone = StagedPhone()
+        let r = RemoteHarness("life-shown-end", demoRunner: { _, _ in phone })
+        defer { r.cleanUp() }
+        let c = r.controller()
+        try await r.pair(c)
+        try c.startTask("Turn off Wi-Fi")
+        try await eventually("its end") { outcomes(c).count == 1 }
+        phone.holdLooks(hold)
+        try r.ownerStarts()
+        try await eventually("the owner's task") { c.state.canStop }
+        c.dropConnectionForTesting()
+        try await eventually("the loss") { !c.state.isConnected }
+        let mark = c.received.count
+        try await reconnected(c)
+        #expect(c.received.dropFirst(mark).contains { if case .finished = $0 { true } else { false } }, "the scenario")
+        #expect(outcomes(c).count == 1, "\(entries(c))")
+        #expect(c.state.statusTitle == "Task running")
+    }
+
+    @Test("after Forget nothing the phone said is left on the device")
+    func forgotten() async throws {
+        let r = RemoteHarness("life-forgotten")
+        defer { r.cleanUp() }
+        let c = r.controller()
+        let id = try await r.pair(c)
+        try await r.allow(c, id, .device(text: true))
+        try c.startTask("Turn off Wi-Fi")
+        try await eventually("its end") { outcomes(c).count == 1 }
+        #expect(!c.received.isEmpty)
+        c.forget()
+        #expect(c.received.isEmpty && c.state == RemoteControllerModel.State())
+        #expect(c.live.model.timeline == .empty)
+    }
+
+    @Test("a connection given up before its attempt began is never opened, and is not in the way of a new pairing")
+    func givenUpBeforeItBegan() async throws {
+        let r = RemoteHarness("life-given-up")
+        defer { r.cleanUp() }
+        let line = CuttableDialer(r.transport)
+        let c = r.controller(dialer: line)
+        let old = try await r.pair(c)
+        // An attempt begins with a later turn of the main actor: each of these is taken back first.
+        c.reconnect()
+        c.disconnect()
+        c.reconnect()
+        try r.service.revoke(deviceId: old)
+        c.forget()
+        try await r.pair(c)
+        #expect(c.state.isConnected && line.dials == 2, "\(line.dials) connections for two pairings")
     }
 
     /// The end comes before the welcome, so its words are not yet known to be the phone's own.

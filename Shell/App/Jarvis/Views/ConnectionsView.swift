@@ -317,7 +317,7 @@ private struct ShortcutEditorView: View {
                         .accessibilityIdentifier("shortcut.edit.save")
                 }
             }
-            .confirmationDialog("Take it off the list?", isPresented: $confirmingRemoval, titleVisibility: .visible) {
+            .alert("Take it off the list?", isPresented: $confirmingRemoval) {
                 Button("Take off the list", role: .destructive) {
                     model.removeShortcut(draft.id)
                     dismiss()

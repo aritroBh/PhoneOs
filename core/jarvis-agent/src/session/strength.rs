@@ -6,6 +6,9 @@ use super::*;
 use crate::rounds::same_layout;
 use jarvis_proto::{AppRule, ModelProfile, Policy, Rect, Role, TrustLevel};
 
+mod steps;
+mod turns;
+
 /// A change made to a screen, and its name.
 type Change<'a, T> = (&'a str, &'a dyn Fn(&mut T));
 
@@ -371,8 +374,106 @@ fn an_app_name_that_reads_like_the_question_is_seen() {
         "Mail; Notes",
         "Jarvis cannot tell its parts apart",
         "All web content",
+        "Another party",
     ] {
         assert!(name_reads_as_list(name), "{name}");
     }
     assert!(!name_reads_as_list("Notes"));
+}
+
+/// Typing `text`, chosen on `before` for the element `into` (the focused field without one).
+fn typing(before: CompactScreen, into: Option<u32>, text: &str) -> Pending {
+    let action = Action::Type {
+        element: into,
+        text: text.into(),
+        submit: false,
+    };
+    let screen = Arc::new(before);
+    Pending {
+        gate: action.clone(),
+        action,
+        stage: Stage::Whole,
+        source: Source::Model,
+        before: screen.clone(),
+        before_safe: screen.clone(),
+        bound: screen.clone(),
+        bound_safe: screen,
+        before_digest: Default::default(),
+        position: 0,
+        before_target_source: None,
+        described: String::new(),
+        expect_change: true,
+        exec: Exec::Runner(VecDeque::new()),
+        check: None,
+        clear: None,
+        only_return: false,
+        note: None,
+        sends: None,
+        covers_return: None,
+        flow: None,
+        places: Vec::new(),
+        settle_looked: false,
+        asked: None,
+        unanswered: false,
+    }
+}
+
+/// From the moment a text is sent it is known which field it went to and what it was, in
+/// the app in front and in the one the step was chosen in. A secret is not kept. Once the
+/// text is seen in a field, that field's entry is the one kept.
+#[test]
+fn a_typed_text_is_kept_with_its_field() {
+    let field = |index: u32, label: &str, focused: bool| {
+        let c = with_element(|e| {
+            e.index = index;
+            e.role = Role::TextField;
+            e.label = label.into();
+            e.focused = focused;
+            e.fingerprint = 40 + u64::from(index);
+        });
+        c.screen.elements[0].clone()
+    };
+    let page = |secure: bool| {
+        let mut s = (*look().screen).clone();
+        let mut pressed = field(1, "Menu", true);
+        pressed.role = Role::Button;
+        let mut second = field(3, "Message", true);
+        second.secure = secure;
+        s.elements = vec![pressed, field(2, "Name", false), second];
+        s
+    };
+    let app = page(false).app_bundle_id;
+    let send = || RunnerCommand::TypeText {
+        text: "hello".into(),
+        expect: None,
+    };
+    let kept = |state: &TypedState, app: &str| -> Vec<(u64, String)> {
+        let here = state.here(app);
+        here.iter().map(|t| (t.field, t.text.clone())).collect()
+    };
+    let entry = |field: u64, text: &str| (field, text.to_owned());
+
+    let mut state = TypedState::default();
+    state.emit(send(), Some(&typing(page(false), Some(2), "hello")), &app);
+    assert_eq!(kept(&state, &app), [entry(42, "hello")]);
+    // Without a named field, the focused field and not the focused button.
+    state.emit(send(), Some(&typing(page(false), None, "hello")), &app);
+    assert_eq!(kept(&state, &app), [entry(42, "hello"), entry(43, "hello")]);
+    // Another app came in front in between: both know it.
+    let other = "com.example.other";
+    state.emit(send(), Some(&typing(page(false), Some(2), "bye")), other);
+    assert_eq!(kept(&state, other), [entry(42, "bye")]);
+    assert_eq!(kept(&state, &app).last(), Some(&entry(42, "bye")));
+
+    let mut secret = TypedState::default();
+    secret.emit(send(), Some(&typing(page(true), None, "hunter2")), &app);
+    assert_eq!(kept(&secret, &app), [entry(43, "")]);
+
+    // Seen in the field: this text, and nothing older of the same field.
+    state.remember(&typing(page(false), Some(2), "hello you"), Some(42), &app);
+    let now = kept(&state, &app);
+    assert_eq!(now, [entry(43, "hello"), entry(42, "hello you")]);
+    state.remember(&typing(page(false), Some(2), "  "), Some(43), &app);
+    state.remember(&typing(page(false), Some(2), "x"), None, &app);
+    assert_eq!(kept(&state, &app), now);
 }

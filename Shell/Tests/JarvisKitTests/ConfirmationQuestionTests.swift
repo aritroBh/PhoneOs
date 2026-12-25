@@ -99,8 +99,9 @@ struct ConfirmationQuestionTests {
         #expect(asked(#"{"action":"open_app","app":"Maps","element":2}"#, about: nil) == nil)
         #expect(asked(#"{"action":"open_url","url":"https://example.com","element":2}"#, about: nil) == nil)
         #expect(asked(#"{"action":"tap","element":2}"#, about: 2) == "Button \u{201C}Show on the map\u{201D}")
-        #expect(asked(#"{"action":"type","element":3,"text":"x"}"#, about: 3) == "TextField \u{201C}Search\u{201D}")
-        #expect(asked(#"{"action":"tap","element":4}"#, about: 4) == "Image")
+        #expect(asked(#"{"action":"type","element":3,"text":"x"}"#, about: 3) == "Text field \u{201C}Search\u{201D}")
+        // The owner's words for a control (`OwnerText.control`); it was the tree's name, "Image".
+        #expect(asked(#"{"action":"tap","element":4}"#, about: 4) == "Picture")
         // A question about another control than the one the reply named (a learned step asks
         // with the numbers of a screen the model was not shown).
         #expect(asked(#"{"action":"tap","element":2}"#, about: 3) == nil)
