@@ -354,7 +354,8 @@ fn a_tool_with_no_app_asks_once_and_one_that_reaches_nothing_never() {
     );
     assert_eq!(
         questions(&r),
-        ["Let Jarvis use the tool lights_on? What it does: Turns the lights on"]
+        // Review pass 41 (F4): what a tool says of itself stands in quotes (was without).
+        ["Let Jarvis use the tool lights_on? What it does: \"Turns the lights on\""]
     );
     assert_eq!(r.confirms[0].category, RiskCategory::FirstUse);
     assert_eq!(r.confirms[0].verb, ConfirmVerb::CallTool);
@@ -402,9 +403,10 @@ fn a_tool_that_asks_anyway_asks_one_question() {
         Script::model(&[&call("note", r#"{"text":"feed the cat"}"#), DONE]).decisions(&[true]),
     );
     assert_eq!(categories(&r), [RiskCategory::SendMessage]);
+    // Review pass 41 (F4): the model's text in quotes (was without).
     assert!(r.confirms[0]
         .summary
-        .contains("Run note (text: feed the cat)"));
+        .contains("Run note (text: \"feed the cat\")"));
     assert!(!r.memory.is_tool_approved("note"));
 }
 
@@ -555,7 +557,8 @@ fn a_shortcut_asks_by_its_own_name() {
     assert_eq!(first.len(), 1, "{:?}", questions(&r));
     assert_eq!(
         first[0],
-        "Let Jarvis run the Shortcut \"Plants\"? What it does: Turns the lights on"
+        // Review pass 41 (F4): the description in quotes (was without).
+        "Let Jarvis run the Shortcut \"Plants\"? What it does: \"Turns the lights on\""
     );
     assert_eq!(r.confirms[0].app, "com.apple.shortcuts");
     // The second one is asked about in the question it has anyway (the first one's result was
@@ -621,7 +624,9 @@ fn a_long_argument_says_how_much_is_not_shown() {
     assert!(short.contains(hundred.trim()), "{short}");
     assert!(!short.contains("not shown"), "{short}");
     let long = ask(&"milk and bread ".repeat(20));
-    assert!(long.contains("more characters not shown"), "{long}");
+    // Review pass 41 (F2): both ends are shown (was the start alone, `N more characters`).
+    assert!(long.contains("bread\" ("), "{long}");
+    assert!(long.contains(" characters not shown)"), "{long}");
 }
 
 // ---- a tool's place (Rule T) ------------------------------------------------------------------

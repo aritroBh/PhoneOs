@@ -608,7 +608,9 @@ fn every_place_an_approval_allows_is_named() {
     let apps: Vec<(String, String)> = (0..N)
         .map(|i| {
             (
-                format!("com.example.long{i}"),
+                // Review pass 41 (F4): a name of more than a few words is not plain, so a
+                // flow question names the app by its bundle id: that one is as long now.
+                format!("com.example.app-of-long-name-number-{i}"),
                 format!("Application With A Very Long Name Number {i}"),
             )
         })
@@ -653,7 +655,7 @@ fn every_place_an_approval_allows_is_named() {
             .cloned()
             .collect()
     };
-    let first = "Number 0";
+    let first = "number-0";
     let r = go(&[true, false]);
     let fq = flows(&r);
     assert_eq!(fq.len(), 2, "{:?}", r.confirms);
@@ -664,7 +666,7 @@ fn every_place_an_approval_allows_is_named() {
         fq[0].summary
     );
     for i in 1..N {
-        let n = format!("Number {i}");
+        let n = format!("number-{i}");
         assert!(fq[0].summary.contains(&n), "{}", fq[0].summary);
     }
     assert!(fq[1].summary.contains(first), "{}", fq[1].summary);

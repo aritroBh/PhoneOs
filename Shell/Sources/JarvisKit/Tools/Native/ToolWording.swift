@@ -2,7 +2,7 @@ import Foundation
 import JarvisCore
 
 /// How the sheet asks about a tool: the core's line names the tool as the model calls it
-/// (`Run calendar_delete (day: 2026-12-28, title: Dentist)`), the owner reads a question. The
+/// (`Run calendar_delete (day: "2026-12-28", title: "Dentist")`), the owner reads a question. The
 /// core's line stays below it, with every value the call has.
 struct ToolWording: Equatable {
     /// "Delete an event from your calendar?"
@@ -27,15 +27,16 @@ struct ToolWording: Equatable {
 
     /// The question of a call that does more than the tool's own question says: it ends an alarm
     /// for all days, or other people hear of it. The core lists the values of a call by their
-    /// names, and these stand before a title, so nothing in a title can pose as one of them.
+    /// names, a text in quotes (with none inside it), and these stand before a title, so nothing
+    /// in a title can pose as one of them.
     private static func wider(_ call: String) -> String? {
         let ends = [AlarmDays.daily: "every day", .weekdays: "Monday to Friday", .weekends: "Saturday and Sunday", .weekly: "every week"]
-        for (often, words) in ends where call.hasPrefix("\(S.alarmCancel.name) (repeats: \(often.rawValue)") {
+        for (often, words) in ends where call.hasPrefix("\(S.alarmCancel.name) (repeats: \"\(often.rawValue)\"") {
             return "Cancel this alarm for \(words)?"
         }
         // The day is ten characters long: the core has checked it.
-        let start = "\(S.calendarDelete.name) (day: "
-        if call.hasPrefix(start), call.dropFirst(start.count + 10).hasPrefix(", notify: true") {
+        let start = "\(S.calendarDelete.name) (day: \""
+        if call.hasPrefix(start), call.dropFirst(start.count + 10).hasPrefix("\", notify: true") {
             return "Delete this event and tell everyone invited?"
         }
         return nil
@@ -47,7 +48,13 @@ struct ToolWording: Equatable {
     /// The question of a first use, from the core's text: its first sentence, or what it
     /// means for a tool whose name says nothing to the owner.
     static func firstUse(in summary: String) -> String {
-        let sentence = summary.firstIndex(of: "?").map { String(summary[...$0]) } ?? summary
+        // The question mark of the core's sentence: one inside quotes is part of a name.
+        var quoted = false
+        let end = summary.indices.first { index in
+            if summary[index] == "\"" { quoted.toggle() }
+            return summary[index] == "?" && !quoted
+        }
+        let sentence = end.map { String(summary[...$0]) } ?? summary
         let tool = "Let Jarvis use the tool "
         if sentence.hasPrefix(tool), let known = firstUses[String(sentence.dropFirst(tool.count).dropLast())] { return known }
         return sentence

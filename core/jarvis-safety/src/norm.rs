@@ -48,6 +48,13 @@
 //! emoji ([`crate::compat::EMOJI_RANGES`], emoji-data.txt 15.1.0), not every wide symbol;
 //! (d) a word with no ASCII letter whose letters fold to ASCII beside letters of another
 //! script family ([`crate::compat::SCRIPT_RANGES`]) holds an intruder.
+//!
+//! Review pass 41: (a) a right-to-left character inside a word is a direction change
+//! whatever the pass folds it to (an NKo digit is read as an ASCII one, but turns the
+//! digits after it around); what such a character turns around it is decided by the order
+//! the text is drawn in ([`crate::drawn`]); (b) a digit of another script inside a Latin
+//! word is read by its value for the numbers, but is not known there: it is drawn as
+//! something else (the Arabic-Indic five as a circle).
 
 use std::borrow::Cow;
 
@@ -99,6 +106,8 @@ const HAS_BASE: u8 = 2;
 const HAS_MARK: u8 = 4;
 const HAS_SCRIPT: u8 = 8;
 const HAS_EMOJI: u8 = 16;
+/// Review pass 41: decimal digits ([`crate::text::DIGIT_ZEROS`]).
+const HAS_DIGIT: u8 = 32;
 
 /// Number of 256-code-point blocks (U+0000..U+10FFFF).
 const BLOCKS: usize = 0x1100;
@@ -141,6 +150,15 @@ const fn block_table() -> [u8; BLOCKS] {
         let mut k = crate::compat::EMOJI_RANGES[i].0 >> 8;
         while k <= crate::compat::EMOJI_RANGES[i].1 >> 8 {
             b[k as usize] |= HAS_EMOJI;
+            k += 1;
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < crate::text::DIGIT_ZEROS.len() {
+        let mut k = crate::text::DIGIT_ZEROS[i] >> 8;
+        while k <= (crate::text::DIGIT_ZEROS[i] + 9) >> 8 {
+            b[k as usize] |= HAS_DIGIT;
             k += 1;
         }
         i += 1;
@@ -423,8 +441,8 @@ fn folds_to_ascii_letter(c: char) -> bool {
 ///   apostrophe), ASCII after it (letters, digits, ASCII punctuation and symbols: the
 ///   compatibility fold and the decomposition included), or a letter the fold table reads
 ///   as an ASCII letter ([`folds_to_ascii_letter`]);
-/// * a decimal digit, or a look-alike symbol the sets read (`¡ € ¢ ¥ £`; `@ $ | !` are
-///   ASCII);
+/// * a decimal digit (review pass 41: ASCII's or one of its forms), or a look-alike symbol
+///   the sets read (`¡ € ¢ ¥ £`; `@ $ | !` are ASCII);
 /// * word punctuation ([`is_word_punctuation`]), or a currency sign next to a digit;
 /// * at the word's edge only (no letter or digit of the word on both sides): an arrow,
 ///   chevron, check mark or cross ([`is_edge_symbol`]), an emoji ([`is_edge_pictograph`],
@@ -447,6 +465,13 @@ fn folds_to_ascii_letter(c: char) -> bool {
 ///
 /// Review pass 40 (F1): a text drawn in another order than it is stored is an intruder too
 /// ([`Intruder::Direction`]).
+///
+/// Review pass 41: a decimal digit is known only as an ASCII one or one of its own forms
+/// (fullwidth, mathematical, superscript: [`compat_fold`]). A digit of another script
+/// ([`is_other_digit`]) keeps its value for the readings, but is drawn as something else —
+/// the Arabic-Indic five is a circle (`L<U+0665>g Out`), the Bengali four an 8 — so inside a
+/// Latin word it is an intruder; a number of that script beside the word is not.
+#[cfg(any(test, feature = "reference"))]
 pub(crate) fn has_intruder(text: &str) -> bool {
     intruder_of(text).is_some()
 }
@@ -455,13 +480,13 @@ pub(crate) fn has_intruder(text: &str) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Intruder {
     /// A character the tables do not know inside a Latin word (a multi-letter form beside
-    /// letters, a drawn format character included).
+    /// letters, a drawn format character, review pass 41: a digit of another script
+    /// included).
     Unknown,
     /// A word of look-alike letters beside letters of another script family.
     MixedScripts,
     /// Review pass 40 (F1): the text may be drawn with its Latin letters or words in
-    /// another order than they are stored — not by simulating the bidirectional algorithm, but
-    /// by what could reorder them:
+    /// another order than they are stored. By what could reorder them, whatever it reads as:
     ///
     /// * a directional override (U+202D LRO, U+202E RLO) anywhere: the letters after it are
     ///   drawn in the override's direction (`U+202E tnuoccA eteleD` is drawn "Delete Account");
@@ -474,7 +499,15 @@ pub(crate) enum Intruder {
     ///   order too), a right-to-left mark (U+200F, U+061C) or a right-to-left letter or sign
     ///   (Bidi_Class R, AL): with them, whole words can be drawn in another order (`out sign`
     ///   drawn "sign out"). One Latin word cannot be reordered against itself that way, and
-    ///   phrase matches depend on word order, so the count is two.
+    ///   phrase matches depend on word order, so the count is two;
+    /// * review pass 41: a character of Bidi_Class R or AL between the first and the last letter
+    ///   or digit of a word that reads as Latin, whatever the normalisation folds it to
+    ///   (`De<U+07C3>1te` is drawn `De1<U+07C3>te`), and a right-to-left digit at such a word's
+    ///   ends or in one word with ASCII digits.
+    ///
+    /// And by what is drawn (review pass 41, `classify::drawn_otherwise`): a text whose drawn
+    /// order says something to the gate that the stored one does not (`<U+200F>|Cal` is drawn
+    /// `Cal|`).
     ///
     /// A pop (U+202C, U+2069) or a left-to-right mark (U+200E) alone, and a control at the edge
     /// of a single word, do not reorder Latin letters: read as drawn.
@@ -492,8 +525,8 @@ pub(crate) fn intruder_of(text: &str) -> Option<Intruder> {
     if text.is_ascii() {
         return None;
     }
-    let (override_, opener) = direction_controls(text);
-    if override_ {
+    let holds = direction_controls(text);
+    if holds.override_ {
         return Some(Intruder::Direction);
     }
     // One normalisation per character: the words' own reading counts the Latin words too.
@@ -505,36 +538,91 @@ pub(crate) fn intruder_of(text: &str) -> Option<Intruder> {
             word_intruder(w)
         };
         latin += usize::from(reads_latin);
-        if opener && latin >= 2 {
+        if (holds.opener && latin >= 2) || got == Some(Intruder::Direction) {
             return Some(Intruder::Direction);
         }
         if found.is_none() && got.is_some() {
             found = got;
-            if !opener {
+            if !holds.opener {
                 return found;
             }
         }
     }
+    if found.is_none() && holds.other_digit && other_digit_beside_a_word(text) {
+        found = Some(Intruder::Unknown);
+    }
     found
 }
 
-/// Review pass 40: whether `text` holds a directional override (U+202D, U+202E), and
-/// whether it holds an embedding or isolate opener (U+202A, U+202B, U+2066..U+2068) or a
-/// character of Bidi_Class R or AL ([`is_rtl`]: right-to-left letters, signs and marks).
-fn direction_controls(text: &str) -> (bool, bool) {
-    let (mut override_, mut opener) = (false, false);
+/// What a text holds that the direction rules read ([`direction_controls`]).
+#[derive(Debug, Clone, Copy, Default)]
+struct Holds {
+    /// A directional override (U+202D, U+202E).
+    override_: bool,
+    /// An embedding or isolate opener (U+202A, U+202B, U+2066..U+2068) or a character of
+    /// Bidi_Class R or AL ([`is_rtl`]: right-to-left letters, digits, signs and marks).
+    opener: bool,
+    /// Review pass 41: a decimal digit of another script ([`is_other_digit`]).
+    other_digit: bool,
+}
+
+/// Review pass 40: what of [`Holds`] `text` holds.
+fn direction_controls(text: &str) -> Holds {
+    let mut holds = Holds::default();
     for c in text.chars() {
         let u = u32::from(c);
         if u < 0x590 {
             continue;
         }
         match u {
-            0x202D | 0x202E => override_ = true,
-            0x202A | 0x202B | 0x2066..=0x2068 => opener = true,
-            _ => opener |= is_rtl(c),
+            0x202D | 0x202E => holds.override_ = true,
+            0x202A | 0x202B | 0x2066..=0x2068 => holds.opener = true,
+            _ => {
+                holds.opener |= is_rtl(c);
+                holds.other_digit |= is_other_digit(c);
+            }
         }
     }
-    (override_, opener)
+    holds
+}
+
+/// Review pass 41: whether `c` is a decimal digit of a script other than ASCII's that is not
+/// one of the ASCII digits' own forms ([`compat_fold`]: fullwidth, mathematical, circled,
+/// superscript): read by its value ([`fold_digit`]), drawn as something else.
+fn is_other_digit(c: char) -> bool {
+    let u = u32::from(c);
+    u >= 0x660 && in_block(u, HAS_DIGIT) && is_digit(c) && compat_fold(c).is_none()
+}
+
+/// Review pass 41: whether a digit of another script stands beside a letter the readings take
+/// as an ASCII one, over nothing but what the look-alike sets join a word across (a narrow
+/// space, punctuation): as in one word ([`word_unknown`]), it is not drawn as its value's
+/// ASCII digit (`Cal<U+2009><U+0661>`).
+fn other_digit_beside_a_word(text: &str) -> bool {
+    let (mut latin, mut digit) = (false, false);
+    for raw in text.chars() {
+        match piece(raw) {
+            _ if is_other_digit(raw) => digit = true,
+            _ if compat_letters(raw).is_some() => latin = true,
+            Some(Piece::Char(c)) if c.is_alphabetic() => {
+                latin |= c.is_ascii() || folds_to_ascii_letter(c);
+            }
+            None | Some(Piece::Narrow) => {}
+            Some(Piece::Char(c))
+                if c.is_numeric()
+                    || is_currency_symbol(c)
+                    || c.is_ascii_punctuation()
+                    || c == '\u{A1}'
+                    || is_word_punctuation(c)
+                    || is_drawn_format(c) => {}
+            // What separates words for both readings.
+            _ => (latin, digit) = (false, false),
+        }
+        if latin && digit {
+            return true;
+        }
+    }
+    false
 }
 
 /// Review pass 40: a Bidi_Control character ([`crate::compat::BIDI_CONTROLS`], PropList.txt
@@ -586,7 +674,11 @@ fn word_intruder_in(
     let (mut own_letters, mut multi) = (false, 0usize);
     let (mut family, mut mixed) = (None::<u8>, false);
     let (mut first, mut last) = (usize::MAX, 0usize);
+    // Review pass 41: ASCII digits, and right-to-left ones among them.
+    let (mut digits, mut turned) = (false, false);
     for (k, raw) in word.chars().enumerate() {
+        digits |= raw.is_ascii_digit();
+        turned |= is_rtl(raw) && is_digit(raw);
         if compat_letters(raw).is_some() {
             buf.push((raw, None, true));
             ascii = true;
@@ -633,7 +725,8 @@ fn word_intruder_in(
         return (Some(Intruder::MixedScripts), latin);
     }
     if !latin {
-        return (None, false);
+        // A number that is drawn as another one (`5-<U+07C3>2`).
+        return ((digits && turned).then_some(Intruder::Direction), false);
     }
     (
         word_unknown(buf, first, last, multi == 1 && !own_letters),
@@ -663,12 +756,19 @@ fn word_unknown(
             continue;
         }
         // Review pass 40 (F1): a bidi control between two letters or digits of the word.
-        if k > first && k < last && is_bidi_control(raw) {
+        // Review pass 41 (F1): any right-to-left character there, whatever the
+        // normalisation folds it to, and a right-to-left digit at the word's ends too: it
+        // is drawn at the other end in a right-to-left paragraph, which a leading one makes.
+        if (k > first && k < last && (is_bidi_control(raw) || is_rtl(raw)))
+            || (is_rtl(raw) && is_digit(raw))
+        {
             return Some(Intruder::Direction);
         }
         let known = match p {
             None | Some(Piece::Narrow) => true,
             Some(Piece::Emoji(_)) => edge,
+            // Review pass 41: a digit of another script is not drawn as its value's.
+            Some(Piece::Char(_)) if is_other_digit(raw) => false,
             Some(Piece::Char(c)) => {
                 c.is_ascii()
                     || (c.is_alphabetic() && folds_to_ascii_letter(c))

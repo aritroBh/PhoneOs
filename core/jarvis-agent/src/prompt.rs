@@ -590,6 +590,12 @@ pub(crate) const RESULT_OWN_APP: &str =
 /// this place.
 pub(crate) const RESULT_FLOW_DECLINED: &str =
     "not done: the owner did not allow what you read elsewhere in this task to reach this place. Do not act here again; use fail or ask the owner";
+/// Review pass 41: an input whose flow question cannot name every place it covers is not asked.
+pub(crate) const RESULT_FLOW_UNNAMED: &str =
+    "not done: one question to the owner cannot name every place what you read could reach from here. Do not act here again; use another app or fail";
+/// The same for the Return after a typing.
+pub(crate) const RESULT_RETURN_UNNAMED: &str =
+    "not done: the text was typed; Return was not pressed: one question to the owner cannot name every place it would reach";
 /// History result when vision is not available.
 pub(crate) const RESULT_NO_VISION: &str = "not available: this model reads the element list only";
 /// History result when `look` takes a screenshot.

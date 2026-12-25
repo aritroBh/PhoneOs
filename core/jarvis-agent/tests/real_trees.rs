@@ -768,6 +768,10 @@ fn safari_vc() -> Screen {
 
 const JARVIS_UNREADABLE: &str =
     "a screen in Jarvis that Jarvis cannot read (it may show another party's page)";
+/// Review pass 41 (F4): how a question names it: an app that calls itself "Jarvis" (a word of
+/// the questions') is named by its bundle id (was [`JARVIS_UNREADABLE`]).
+const ASKED_UNREADABLE: &str =
+    "a screen in dev.jarvis.app that Jarvis cannot read (it may show another party's page)";
 
 /// The real tree with `SFSafariViewController` up is thin (the vision fallback's predicate)
 /// and every input on it goes to the screen Jarvis cannot read, not to the app's place
@@ -864,7 +868,7 @@ fn every_input_on_an_unreadable_screen_asks() {
     let taps: Vec<&String> = fq.iter().filter(|q| q.starts_with("Tap")).collect();
     assert_eq!(taps.len(), 2, "{fq:#?}");
     for q in &taps {
-        assert!(q.contains(JARVIS_UNREADABLE), "{q}");
+        assert!(q.contains(ASKED_UNREADABLE), "{q}");
         assert!(q.contains("screen pictures"), "{q}");
         assert!(q.contains("Jarvis has read"), "{q}");
     }
@@ -872,7 +876,7 @@ fn every_input_on_an_unreadable_screen_asks() {
     // once approved, is taken.
     assert!(
         fq.iter()
-            .any(|q| q.starts_with("Look") && q.contains(JARVIS_UNREADABLE)),
+            .any(|q| q.starts_with("Look") && q.contains(ASKED_UNREADABLE)),
         "{fq:#?}"
     );
     assert!(r.all_prompt_text().contains("look -> screenshot taken"));
@@ -886,9 +890,12 @@ fn the_unreadable_screens_name_is_guarded() {
     let name = format!("{UNREADABLE_SCREEN_PREFIX}{long}{UNREADABLE_SCREEN_SUFFIX}");
     let (row, _, _) = jarvis_safety::flow_note_into(&["Messages".into()], &[name]);
     assert!(row.text.contains(UNREADABLE_SCREEN_SUFFIX), "{}", row.text);
+    // Review pass 41 (F4): the name is not plain: quoted, and its cut says how much (was
+    // bare and cut without a count).
     assert!(
         row.text
-            .contains(&format!(", into {UNREADABLE_SCREEN_PREFIX}An App")),
+            .contains(&format!(", into {UNREADABLE_SCREEN_PREFIX}\"An App"))
+            && row.text.contains(" not shown)"),
         "{}",
         row.text
     );

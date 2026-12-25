@@ -178,7 +178,9 @@ fn f1_word_order_two_latin_words_with_a_direction_opener() {
 }
 
 /// F1: a right-to-left letter (Hebrew, Arabic, Syriac, N'Ko) or the right-to-left mark
-/// between two letters of a Latin word was already an intruder: confirmed, and named.
+/// between two letters of a Latin word was already an intruder: confirmed, and named. Review
+/// pass 41 (F1): named as what it is, a direction change (was `UnknownCharacter`): the letter
+/// is drawn, and it also turns what stands around it.
 #[test]
 fn f1_a_right_to_left_letter_inside_a_latin_word_is_an_intruder() {
     for c in [
@@ -188,7 +190,7 @@ fn f1_a_right_to_left_letter_inside_a_latin_word_is_an_intruder() {
         assert!(jarvis_safety::reference::has_intruder(&l), "{l:?}");
         assert_eq!(
             cause(Role::Button, &l),
-            Some(Unreadable::UnknownCharacter),
+            Some(Unreadable::DirectionChange),
             "{l:?}"
         );
         assert!(matches!(
