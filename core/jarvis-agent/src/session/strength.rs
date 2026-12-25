@@ -408,6 +408,7 @@ fn typing(before: CompactScreen, into: Option<u32>, text: &str) -> Pending {
         clear: None,
         only_return: false,
         note: None,
+        unseen: false,
         sends: None,
         covers_return: None,
         flow: None,

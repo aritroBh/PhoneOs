@@ -91,6 +91,9 @@ pub(crate) struct Pending {
     pub only_return: bool,
     /// What the history says behind a result that went well.
     pub note: Option<&'static str>,
+    /// The text was typed into a field that does not show it, and nothing else says that it
+    /// is there.
+    pub unseen: bool,
     /// For the Return part: its field, and what that held when Return was decided.
     pub sends: Option<(u64, String)>,
     /// Fifteenth review (R1): the typing part of a `type … submit` was asked as one question

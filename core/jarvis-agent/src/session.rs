@@ -4664,6 +4664,7 @@ impl Session {
             clear,
             only_return: alone.is_some(),
             note: (alone.is_some() && already_typed).then_some(prompt::ALREADY_TYPED),
+            unseen: false,
             sends: alone
                 .filter(|_| stage == Stage::Return)
                 .map(|f| (f.fingerprint, self.exact_value(f).unwrap_or_default())),
@@ -5412,6 +5413,7 @@ impl Session {
                     let step = self.tried_step(&pending);
                     self.evidence.tried_unseen(step);
                     pending.note = Some(prompt::TYPED_UNSEEN);
+                    pending.unseen = !changed_beside(&check.on, &screen, field_fp);
                 } else if arrived_inside(
                     &check.typed,
                     check.prior.as_deref(),
@@ -6264,6 +6266,10 @@ impl Session {
         }
         remark.push_str(&self.went_round(&pending));
         self.record_success(&pending, prompt::RESULT_OK, Some(change), remark);
+        if pending.unseen && !(is_return && changed) {
+            let what = clean(&pending.described, 120);
+            self.evidence.unchecked(&what, self.current.screen.clone());
+        }
         self.decide(now)
     }
 
