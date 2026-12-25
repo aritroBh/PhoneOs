@@ -60,6 +60,7 @@ public final class LocalModelRuntime: Sendable {
     private let engine: any LocalModelEngine
     private let memory: any ModelMemoryReading
     private let worker = BlockingWorker(name: LocalModelRuntime.threadName)
+    private let beat = ModelBeat()
     private let idle: Duration
     private let clock: any MonotonicClock
     /// An injected pause (tests); nil sleeps on the continuous clock.
@@ -157,6 +158,7 @@ public final class LocalModelRuntime: Sendable {
             s.loaded = Loaded(entry: entry, model: opened)
             opened.setInFront(inFront: s.inFront)
         }
+        opened.setBeat(beat: beat)
         // Nobody may be waiting any more (stopped while it loaded): then it is idle already.
         if state.withLock({ $0.leases.isEmpty }) { becameIdle() }
     }
@@ -251,6 +253,10 @@ public final class LocalModelRuntime: Sendable {
     func call<T: Sendable>(_ lease: UUID, _ body: @escaping @Sendable (any LoadedModel) throws -> T) async throws -> T {
         let call = Call()
         let answer = FirstAnswer<T>()
+        // From now on, not from when its turn has come: what the model does before is what the
+        // caller waits for too (the warm-up).
+        let ear = beat.listen(WorkBeat.current)
+        defer { beat.stopListening(ear) }
         return try await withTaskCancellationHandler {
             worker.add { [self] in
                 let model = state.withLock { s -> (any LoadedModel)? in
@@ -291,6 +297,24 @@ public final class LocalModelRuntime: Sendable {
             running.model.cancel()
             return true
         }
+    }
+}
+
+/// Passes on that the model works to everybody who waits for it. Has a lock of its own, held only
+/// for its list: the model calls this in the middle of its work.
+private final class ModelBeat: LocalModelBeat {
+    private let listeners = Mutex<[UUID: @Sendable () -> Void]>([:])
+
+    func listen(_ listener: (@Sendable () -> Void)?) -> UUID {
+        let id = UUID()
+        listeners.withLock { $0[id] = listener }
+        return id
+    }
+
+    func stopListening(_ id: UUID) { listeners.withLock { $0[id] = nil } }
+
+    func beat() {
+        for listener in listeners.withLock({ Array($0.values) }) { listener() }
     }
 }
 

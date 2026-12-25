@@ -120,7 +120,10 @@ extension AppModel {
         // Only a change redraws the screen, which costs the processor time that is measured.
         if state != phoneTestState { phoneTestState = state }
         // "Hey Jarvis" uses the microphone and the same audio session.
-        if wasRunning != state.isRunning { voiceSettingsChanged() }
+        if wasRunning != state.isRunning {
+            voiceSettingsChanged()
+            followProblem()
+        }
     }
 
     /// From RootView (`PhoneTestScene`).
