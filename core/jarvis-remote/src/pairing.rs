@@ -22,6 +22,8 @@ use crate::error::CodeError;
 pub const PAIRING_TTL_MS: u64 = 5 * 60 * 1000;
 /// Prefix of the QR payload.
 pub const QR_PREFIX: &str = "jarvis-remote:2:";
+/// What the QR payload of every version begins with; its number and a colon follow.
+const QR_NAME: &str = "jarvis-remote:";
 /// Characters per group in the displayed code.
 pub const CODE_GROUP_LEN: usize = 4;
 /// Base32 characters in a code (160 bits / 5).
@@ -97,6 +99,50 @@ pub fn parse_code(input: &str) -> Result<PairingSecret, CodeError> {
     Ok(PairingSecret::from_bytes(arr))
 }
 
+/// What the text of a scanned QR code is.
+#[derive(Clone, PartialEq, Eq)]
+pub enum ScannedCode {
+    /// A pairing code, in the form it is typed in (`ABCD-EFGH-…`).
+    Code(Zeroizing<String>),
+    /// The pairing code of another version of Jarvis.
+    OtherVersion,
+    /// Anything else.
+    NotJarvis,
+}
+
+impl fmt::Debug for ScannedCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Code(_) => "Code(<redacted>)",
+            Self::OtherVersion => "OtherVersion",
+            Self::NotJarvis => "NotJarvis",
+        })
+    }
+}
+
+/// Reads the text of a QR code. Whoever holds one in front of the camera chooses its text, so
+/// only what [`qr_payload`] writes counts, to the letter. The code in it is read by
+/// [`parse_code`], like a typed one. (What is typed may be sloppier: small letters, spaces, no
+/// prefix.)
+pub fn scanned_code(text: &str) -> ScannedCode {
+    if text.starts_with(QR_PREFIX) {
+        return match parse_code(text) {
+            Ok(secret) if *qr_payload(&secret) == text => ScannedCode::Code(format_code(&secret)),
+            _ => ScannedCode::NotJarvis,
+        };
+    }
+    let version = text
+        .strip_prefix(QR_NAME)
+        .and_then(|rest| rest.split_once(':'))
+        .map(|(version, _)| version);
+    match version {
+        Some(v) if !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()) => {
+            ScannedCode::OtherVersion
+        }
+        _ => ScannedCode::NotJarvis,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,5 +182,47 @@ mod tests {
             Err(CodeError::WrongLength)
         );
         assert_eq!(parse_code(&format!("  {}\n", code.as_str())).unwrap(), s);
+    }
+
+    #[test]
+    fn a_scanned_code_is_what_the_phone_shows_and_nothing_else() {
+        let s = secret();
+        let ours = qr_payload(&s);
+        let ScannedCode::Code(code) = scanned_code(&ours) else {
+            panic!("the phone's own payload was refused");
+        };
+        assert_eq!(
+            code,
+            format_code(&s),
+            "in the form the phone shows below it"
+        );
+        assert_eq!(parse_code(&code).unwrap(), s);
+        assert_eq!(format!("{:?}", scanned_code(&ours)), "Code(<redacted>)");
+        let strangers = [
+            String::new(),
+            "https://example.org/menu".into(),
+            "WIFI:S:Guest;T:WPA;P:secret;;".into(),
+            // Fine to type, but no QR code of Jarvis's.
+            format_code(&s).to_string(),
+            ours.trim_start_matches(QR_PREFIX).to_owned(),
+            ours.to_lowercase(),
+            ours.to_uppercase(),
+            format!(" {}", ours.as_str()),
+            format!("{}\n", ours.as_str()),
+            format!("{}A", ours.as_str()),
+            format!("{}?address=203.0.113.9", ours.as_str()),
+            format!("{QR_PREFIX}{}", format_code(&s).as_str()),
+            QR_PREFIX.to_owned(),
+            format!("{QR_PREFIX}HELLO"),
+            "jarvis-remote:".into(),
+            "jarvis-remote::x".into(),
+            "jarvis-remote:two:x".into(),
+        ];
+        for text in strangers {
+            assert_eq!(scanned_code(&text), ScannedCode::NotJarvis, "{text:?}");
+        }
+        for text in ["jarvis-remote:3:whatever comes then", "jarvis-remote:1:"] {
+            assert_eq!(scanned_code(text), ScannedCode::OtherVersion, "{text:?}");
+        }
     }
 }
