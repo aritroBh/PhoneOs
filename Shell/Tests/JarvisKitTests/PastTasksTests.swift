@@ -48,7 +48,8 @@ struct PastTasksTests {
         defer { h.cleanUp() }
         guard case .success(let task) = h.center.start("Delete my account. \(words)") else { Issue.record("refused"); return }
         try await eventually("the question") { h.owner.confirmCategories.contains(.delete) }
-        #expect(names(in: h.coordinator.paths.running).count == 1)
+        // While it is written a second file is beside it.
+        try await eventually("the file of the run") { names(in: h.coordinator.paths.running).count == 1 }
         #expect(files(in: h.dir, with: Self.secrets) == [], "while the task runs")
         h.center.cancelSession()
         _ = try await value(of: task, "the task")
