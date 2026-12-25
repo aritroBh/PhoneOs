@@ -212,6 +212,7 @@ struct GalleryStates {
     var regularTabs: Bool
     var demoSlow = false
     var ownerRefuses = false
+    var startsSoon = false
     var demoPictures = false
 
     init(arguments: [String]) { regularTabs = arguments.contains("-jarvis-regular-tabs") }
