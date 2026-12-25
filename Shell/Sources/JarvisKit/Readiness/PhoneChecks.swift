@@ -337,7 +337,7 @@ public struct BackupCheck: ReadinessCheck {
     private let now: @Sendable () -> Date
 
     /// `last`: when the owner made one last.
-    public init(last: @escaping @Sendable () async -> Date?, now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(last: @escaping @Sendable () async -> Date?, now: @escaping @Sendable () -> Date = Date.init) {
         self.last = last
         self.now = now
     }
