@@ -226,10 +226,19 @@ pub struct FlowStep {
     pub screen_hash_before: u64,
     /// Seventeenth review: the place the step's input went to when it was recorded (the
     /// app and the site, as `jarvis_safety::FlowContext::key` writes it; several joined
-    /// with `|`). `None` for steps recorded before it was stored: such a step is replayed
-    /// as an input into a place it may not have been recorded in (Rule T applies).
+    /// with `|`), as [`place_hash`]: which sites the owner uses is not kept. `None` for
+    /// steps recorded before it was stored: such a step is replayed as an input into a
+    /// place it may not have been recorded in (Rule T applies).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<String>,
+}
+
+/// [`FlowStep::place`] of the place with this key; of what is such a hash already, itself.
+pub(crate) fn place_hash(key: &str) -> String {
+    if key.len() == 16 && key.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return key.to_owned();
+    }
+    format!("{:016x}", fnv1a64(key.as_bytes()))
 }
 
 impl FlowStep {
@@ -288,6 +297,11 @@ pub struct Flow {
     /// found for a run under exactly the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<u64>,
+    /// The id of the skill it was learned under, whether or not that decided more than the
+    /// words did. When the owner deletes the skill or switches it off, the flow is forgotten
+    /// ([`crate::FlowStore::of_skill`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill: Option<String>,
     /// Per slot, what its values held beyond a plain phrase (a time, a number, a second
     /// request...): another value holding more goes to the model.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -336,6 +350,7 @@ impl Flow {
             intent_key,
             request: String::new(),
             context: None,
+            skill: None,
             takes: BTreeMap::new(),
             asks: false,
             steps,
@@ -358,6 +373,7 @@ impl Flow {
     pub(crate) fn is_small(&self) -> bool {
         let text = self.intent_key.len()
             + self.request.len()
+            + self.skill.as_ref().map_or(0, String::len)
             + self.app_bundle_id.len()
             + self.steps.iter().map(FlowStep::text_len).sum::<usize>();
         text <= MAX_FLOW_TEXT && self.values() <= MAX_FLOW_VALUES
@@ -365,7 +381,7 @@ impl Flow {
 
     /// At least as many values as the flow holds when it is stored.
     pub(crate) fn values(&self) -> usize {
-        16 + self.takes.len()
+        17 + self.takes.len()
             + self.steps.iter().map(FlowStep::values).sum::<usize>()
             + self.end.as_ref().map_or(0, End::values)
     }
@@ -428,10 +444,13 @@ impl Flow {
     /// Whether this flow goes to the page `other` begins on: `other` was learned with the app
     /// left there, and knows less of the way.
     pub(crate) fn leads_to_where(&self, other: &Flow) -> bool {
+        // An alert is no page: it comes once, in front of one.
         let pages = |f: &Flow| -> Vec<(String, Option<u64>)> {
             let on_screen = f.steps.iter().filter(|s| s.action.acts_on_screen());
             on_screen
-                .filter_map(|s| Some((s.app_bundle_id.clone(), s.seen.as_ref()?.page.title)))
+                .filter_map(|s| Some((s, &s.seen.as_ref()?.page)))
+                .filter(|(_, page)| !page.is_in_front())
+                .map(|(s, page)| (s.app_bundle_id.clone(), page.name()))
                 .chain(f.end.iter().map(End::place))
                 .collect()
         };

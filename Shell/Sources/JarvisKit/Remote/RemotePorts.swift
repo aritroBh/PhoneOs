@@ -45,6 +45,8 @@ public enum RemoteTransportEvent: Sendable, Equatable {
     case listening(detail: String?, port: UInt16?)
     /// The listener stopped with an error.
     case failed(String)
+    /// iOS keeps Jarvis out of the local network (`LocalNetwork.isRefusal`).
+    case networkRefused
     /// A connection opened; `id` is unique while it is open.
     case opened(UInt64)
     /// Bytes arrived (any chunking: framing is the hub's job).

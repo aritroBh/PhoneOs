@@ -271,15 +271,19 @@ impl Backend for Fake {
                 reason: "expecting ')'".to_owned(),
             });
         }
+        // In llama.cpp's notation (`root ::= "yes" | "no"`) the engine can read them as well.
+        let words = text.strip_prefix("root ::= ").unwrap_or(text).split('|');
         Ok(OneOf {
-            words: text.split('|').map(|w| w.as_bytes().to_vec()).collect(),
+            words: words
+                .map(|w| w.trim().trim_matches('"').as_bytes().to_vec())
+                .collect(),
             said: Vec::new(),
             checked: 0,
         })
     }
 }
 
-/// A grammar that allows a few words: `yes|no`.
+/// A grammar that allows a few words: `yes|no`, or `root ::= "yes" | "no"`.
 #[derive(Debug)]
 pub(crate) struct OneOf {
     words: Vec<Vec<u8>>,

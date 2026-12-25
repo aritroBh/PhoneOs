@@ -6,18 +6,18 @@ Somebody who did not write `memory-replay.md` ran or traced each of its findings
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| FLOW-18 | high | A step that the owner's own rules refuse is left out of the learned routine: after the rule is lifted nothing is ordered and the answer is "Done" | reported |
-| FLOW-19 | high | Text that arrived in another form ("1,500", an expanded shortcut) counts as failed and is missing from the routine: every later run saves an empty entry and reports "Done" | reported |
-| FLOW-20 | high | Swipes on a wheel or slider are replayed from wherever it stands: the alarm is set for the wrong hour, without a question | reported |
-| FLOW-21 | high | The website a routine was learned on is never compared: the booking for one site is typed into another | reported |
-| FLOW-22 | medium | When a control is gone it is taken by its name alone, whatever row it stands in: cat food instead of oat milk | reported |
-| FLOW-23 | medium | Links are stored word for word: a sign-in token stays in clear text, and yesterday's tracking link opens again | reported |
-| FLOW-24 | medium | A message sent by a routine loses what follows its last word: question mark, euro sign, emoji | reported |
-| FLOW-25 | medium | One run that starts on the page already open ruins a good routine | reported |
-| FLOW-26 | medium | A routine with 40 successes that an app update broke has to fail 41 times before it is given up | reported |
-| FLOW-27 | medium | The history keeps the task as typed, with a password in it, although the core's own log blacks it out | reported |
-| FLOW-28 | medium | Saving a learned task as a skill copies a secret in its words into the skill | reported |
-| FLOW-29 | low | The same words learned in two apps switch the routine off for good, and the owner can delete neither | reported |
+| FLOW-18 | high | A step that the owner's own rules refuse is left out of the learned routine: after the rule is lifted nothing is ordered and the answer is "Done" | fixed in 4d0dfbd8 (`flow_18_a_step_the_owners_rules_refused_is_not_left_out`) |
+| FLOW-19 | high | Text that arrived in another form ("1,500", an expanded shortcut) counts as failed and is missing from the routine: every later run saves an empty entry and reports "Done" | fixed in 4d0dfbd8 (`flow_19_a_text_the_field_writes_in_its_own_way_is_typed_again`) |
+| FLOW-20 | high | Swipes on a wheel or slider are replayed from wherever it stands: the alarm is set for the wrong hour, without a question | fixed in 4d0dfbd8 (`flow_20_a_wheel_is_not_turned_from_where_it_stands_today`) |
+| FLOW-21 | high | The website a routine was learned on is never compared: the booking for one site is typed into another | fixed in cc7d1d45 (`flow_21_a_routine_of_one_website_types_nothing_into_another`) |
+| FLOW-22 | medium | When a control is gone it is taken by its name alone, whatever row it stands in: cat food instead of oat milk | fixed in 4d0dfbd8 (`flow_22_a_button_is_not_taken_by_its_name_alone`) |
+| FLOW-23 | medium | Links are stored word for word: a sign-in token stays in clear text, and yesterday's tracking link opens again | fixed in 4d0dfbd8 (`flow_23_a_link_of_the_model_is_not_stored_and_not_opened_again`) |
+| FLOW-24 | medium | A message sent by a routine loses what follows its last word: question mark, euro sign, emoji | fixed in 4d0dfbd8 (`flow_24_a_message_keeps_what_follows_its_last_word`) |
+| FLOW-25 | medium | One run that starts on the page already open ruins a good routine | fixed in 4d0dfbd8 (`flow_25_a_run_from_the_open_page_does_not_ruin_a_good_routine`) |
+| FLOW-26 | medium | A routine with 40 successes that an app update broke has to fail 41 times before it is given up | fixed in 4d0dfbd8 (`flow_26_a_routine_an_update_broke_is_given_up_soon`): three misses in a row |
+| FLOW-27 | medium | The history keeps the task as typed, with a password in it, although the core's own log blacks it out | open, backup (with PRIV-1) |
+| FLOW-28 | medium | Saving a learned task as a skill copies a secret in its words into the skill | fixed in 4d0dfbd8: such a routine is not stored, and dropped from an old file (`a_private_routine_of_an_old_memory_is_not_made_a_skill`) |
+| FLOW-29 | low | The same words learned in two apps switch the routine off for good, and the owner can delete neither | fixed in cc7d1d45 (`flow_29_the_same_words_in_two_apps_are_not_the_models_for_good`) |
 | FLOW-30 | low | Routines Jarvis has given up are still listed as running without the model | reported |
 
 **FLOW-18.** High. core/jarvis-agent/src/session.rs:3797 (with 3480-3493 and 5277): a step that the owner's own rules refuse is left out of the learned routine, like a declined one. Purchases are forbidden in Control; for 'Order my usual coffee' the model opens Shop, 'Place order' is refused, it presses Home and ends with done. Learned: [open Shop, press Home]. Later the owner allows purchases and gives the same task: 0 model calls, no question, nothing ordered, 'Done (saved routine).' (probe). Fix: set the flag of the declined-step finding there too.

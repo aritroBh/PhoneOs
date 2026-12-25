@@ -191,6 +191,23 @@ pub fn is_slotted(key: &str) -> bool {
         .any(|p| matches!(p, Part::Slot(_)))
 }
 
+/// Whether the key `a` holds the literal words of the key `b`, in their order, and more of its
+/// own: "text anna weber {1}" and "text anna {1}".
+pub(crate) fn says_more(a: &str, b: &str) -> bool {
+    let words = |key: &str| -> Vec<String> {
+        parse_template(key)
+            .into_iter()
+            .filter_map(|p| match p {
+                Part::Lit(word) => Some(word),
+                Part::Slot(_) => None,
+            })
+            .collect()
+    };
+    let (a, b) = (words(a), words(b));
+    let mut rest = a.iter();
+    a.len() > b.len() && b.iter().all(|w| rest.any(|x| x == w))
+}
+
 /// Number of literal (non-slot) tokens in a slotted key.
 pub fn literal_count(key: &str) -> usize {
     parse_template(key)

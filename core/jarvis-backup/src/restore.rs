@@ -310,7 +310,8 @@ impl Backup {
                 id: flow.id.clone(),
                 words: describe::words_of(flow),
                 app: flow.app_bundle_id.clone(),
-                steps: describe::steps_of(flow),
+                // By its id: a name from here would make a foreign file look familiar.
+                steps: describe::steps_of(flow, &|_| None),
                 fate: add_routine(&mut phone.memory.flows, flow, now_ms),
             });
         }

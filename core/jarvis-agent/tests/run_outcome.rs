@@ -406,7 +406,16 @@ fn an_owner_who_does_not_ask_about_sending_is_asked_about_sending_twice() {
     assert_eq!(r.confirms[0].category, RiskCategory::SendMessage);
     assert!(r.confirms[0].summary.contains(MAY_HAVE_HAPPENED));
     assert_eq!(tries.get(), 1);
-    assert_eq!(r.outcome.status, OutcomeStatus::Blocked);
+    // The "no" was to doing it twice, so it does not say that nothing was sent (before: Blocked,
+    // "Not done: the owner declined"). Nobody knows about the first try, and that is what is told.
+    assert_eq!(r.outcome.status, OutcomeStatus::Failed);
+    assert!(
+        r.outcome
+            .summary
+            .starts_with("Not confirmed: the owner declined a second try"),
+        "{}",
+        r.outcome.summary
+    );
 }
 
 #[test]
