@@ -847,7 +847,7 @@ public final class RemoteControlService {
             case .runWorkflow(let taskId, let deviceId, let id):
                 guard !closing else { continue }
                 let origin = TaskOrigin.remote(taskId: taskId, deviceId: deviceId, deviceName: deviceName(deviceId))
-                if case .failure(let refusal) = runner.start(id: id, origin: origin) {
+                if case .failure(let refusal) = runner.start(id: id, origin: origin, unasked: .device) {
                     enqueue(.local(.sessionFinished(taskId: taskId, outcome: Self.failed(refusal.description))))
                 }
             case .cancelTask(_, let taskId):
@@ -904,7 +904,7 @@ public final class RemoteControlService {
 
     private func startRemote(taskId: UInt64, deviceId: String, text: String, skill: SkillContext?) {
         let origin = TaskOrigin.remote(taskId: taskId, deviceId: deviceId, deviceName: deviceName(deviceId))
-        if case .failure(let refusal) = center.start(text, skill: skill, origin: origin) {
+        if case .failure(let refusal) = center.start(text, skill: skill, origin: origin, unasked: .device) {
             enqueue(.local(.sessionFinished(taskId: taskId, outcome: Self.failed(refusal.description))))
         }
     }

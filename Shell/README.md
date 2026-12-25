@@ -297,9 +297,12 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
 ## TaskCenter, workflows, remote control (JarvisKit side, Linux-tested)
 
 - **`TaskCenter`** (`App/TaskCenter.swift`, main actor): the one entry every task takes —
-  Ask, Siri, Run now, a workflow step, a paired device — `start(text, skill:, origin:)` →
-  `JarvisCoordinator.run` with the owner's settings, the one `HumanPromptBroker` and the same
-  `OwnerAttention`, so nothing skips first use, a confirmation or the lock handling. One
+  Ask, Siri, Run now, a workflow step, a paired device — `start(text, skill:, origin:,
+  unasked:)` → `JarvisCoordinator.run` with the owner's settings, the one `HumanPromptBroker`
+  and the same `OwnerAttention`, so nothing skips first use, a confirmation or the lock
+  handling. `unasked` says what began the run when no touch did (`UnaskedRun`; no default).
+  Before such a run looks at the screen, the driver brings Jarvis's own page to the front,
+  unless the run means what is on the screen (`Entrance`, `SessionDriver.enter`). One
   session at a time; while a workflow holds the slot only its own steps start. Observers get
   `sessionStarted / session(RunEvent) / sessionFinished / workflowStarted / workflowFinished`
   in order on the main actor (the run view and remote control both listen). `TaskOrigin`
@@ -317,7 +320,8 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
   message (`name`, `trigger…`, `steps[i]…`) to its place on the form. A draft may hold values
   of a skill chosen earlier; saving (and `warnings`) leaves out those the chosen skill does not take.
 - **`WorkflowRunner`** (main actor): drives one `JarvisWorkflowRun` — `startSession` →
-  `TaskCenter.run` (origin `.workflow`), `askOwner` → the broker's yes/no prompt
+  `TaskCenter.run` (origin `.workflow`; each begins on Jarvis's own page unless its step has
+  `onScreen`), `askOwner` → the broker's yes/no prompt
   (`HumanPrompt.yesNo`; at most `askLimit`, as a question inside a task, then `notAnswered` and
   the run stops), `notify` → `WorkflowNotifier`, `wait` → a cancellable sleep on the
   monotonic clock, `finished` → `recordRun` plus an Activity entry (`TaskRecord.isWorkflow`,

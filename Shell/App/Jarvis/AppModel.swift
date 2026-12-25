@@ -409,7 +409,7 @@ final class AppModel: ObservableObject {
                                               settings: { [weak self] in self?.settings ?? JarvisSettings() },
                                               settingsProblem: { [weak self] in self?.phoneTest.refusal ?? self?.settingsGate.refusal },
                                               modelProblem: { [weak self] in self?.modelProblem },
-                                              missing: { [weak self] in await self?.missingBeforeStart($0) })
+                                              missing: { [weak self] in await self?.missingBeforeStart($0, unasked: $1) })
     @ObservationIgnored private(set) lazy var workflowRunner: WorkflowRunner = {
         let runner = WorkflowRunner(library: workflows, center: center,
                                     notifier: launch.playground ? SilentWorkflowNotifier() as any WorkflowNotifier : UserNotificationWorkflowNotifier())
@@ -868,11 +868,12 @@ final class AppModel: ObservableObject {
                             mayReadAnswers: settings.voiceSpeakAnswers == .whenUnlocked && background.keepAlive.scene == .front)
     }
 
-    /// Starts a task through `TaskCenter`; the run view follows its events.
+    /// Starts a task that a touch on this phone asked for, through `TaskCenter`; the run view
+    /// follows its events.
     @discardableResult
     private func startRun(_ text: String, skill: SkillContext?) -> Task<TaskRunOutcome, Never>? {
         standingProblem = nil
-        switch center.start(text, skill: skill, origin: .owner) {
+        switch center.start(text, skill: skill, origin: .owner, unasked: nil) {
         case .success(let task):
             update(\.isRunning, to: center.isBusy)
             return task
@@ -1245,12 +1246,12 @@ final class AppModel: ObservableObject {
         return check().map { line in FormProblem.warning(line) { id in skills.first { $0.id == id }?.name } }
     }
 
-    /// "Run now", a phrase on Ask or a schedule: starts workflow `id`. Returns why it did
-    /// not start.
+    /// "Run now", or the owner's choice between workflows: starts workflow `id` for a touch.
+    /// Returns why it did not start.
     @discardableResult
     func startWorkflow(_ id: String) -> String? {
         standingProblem = nil
-        switch workflowRunner.start(id: id) {
+        switch workflowRunner.start(id: id, unasked: nil) {
         case .success:
             update(\.isRunning, to: center.isBusy)
             return nil

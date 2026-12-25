@@ -207,7 +207,7 @@ private struct IslandStep: View {
     }
 
     var body: some View {
-        text
+        let number = text
             .font(Theme.mono.weight(.semibold))
             .foregroundStyle(look.color)
             .multilineTextAlignment(.center)
@@ -215,8 +215,13 @@ private struct IslandStep: View {
             .minimumScaleFactor(0.7)
             .frame(width: Self.width, height: Theme.iconDisplay)
             .dynamicTypeSize(.large)
-            .accessibilityHidden(!isPhoneTest)
+        // Two views, not one with both modifiers: a label brings a hidden view back into the tree,
+        // and every run had "Test 2" on the home screen (iOS 26.5, run 51686808243).
+        if isPhoneTest {
             // `PhoneTestRunner.activityText`.
-            .accessibilityLabel("Test \(look.step)")
+            number.accessibilityLabel("Test \(look.step)")
+        } else {
+            number.accessibilityHidden(true)
+        }
     }
 }

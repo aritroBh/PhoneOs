@@ -42,7 +42,9 @@ public struct ScheduledFire: Sendable, Equatable {
 /// A clock that ran ahead does not block a schedule either: a recorded minute more than an hour
 /// from now has not been, so the workflow counts as fired up to now and the next minutes run as
 /// usual (`believedAheadMinutes`), also the one that the wrong clock showed when it fired. A
-/// workflow "saved" later than now is not caught up, and runs at its minute.
+/// workflow "saved" later than now is not caught up, and runs at its minute. While Jarvis runs,
+/// real time stands beside the wall clock: no workflow starts twice within an hour, however the
+/// clock is moved (`againAfterMs`).
 ///
 /// A fire is on the disk before the workflow starts. When it cannot be written (a full disk)
 /// the workflow waits, inside its window, and `problem` says why: started without a record it
@@ -64,6 +66,7 @@ public final class WorkflowScheduler: Sendable {
     private let stateURL: URL?
     private let files: any FileLayer
     private let now: @Sendable () -> Date
+    private let clock: any MonotonicClock
 
     /// How far ahead of now a recorded minute is still believed: an hour. Neither time zones nor
     /// daylight saving move the UTC minute, but an ordinary correction of the clock moves it by
@@ -71,6 +74,12 @@ public final class WorkflowScheduler: Sendable {
     /// is a clock that was set wrong. A day, the first value here, lost a daily workflow's next
     /// run when the date had been set ahead by one day.
     private static let believedAheadMinutes: Int64 = 60
+
+    /// The schedule starts no workflow a second time within an hour of real time: none comes round
+    /// that soon, so it would be the clock's doing (set back for a while and put right, or put
+    /// right in the very minute). Known only while Jarvis runs; after a relaunch the recorded
+    /// minutes have to do. A workflow that was saved again since may run at its new time.
+    private static let againAfterMs: UInt64 = 3_600_000
 
     /// For how many minutes after the schedule started a workflow an automation set to the same
     /// time may still come: iOS starts it within seconds, or both when the phone is unlocked.
@@ -150,8 +159,11 @@ public final class WorkflowScheduler: Sendable {
         var behind = false
         /// The run id of the schedule's last start.
         var ownRun: String?
-        /// What was recorded about that workflow before it.
-        var before: (fired: Int64?, slot: Int64?)
+        /// Workflow id → when it last had the run of a scheduled minute (real time, `clock`), and
+        /// when it had been saved last by then.
+        var began: [String: (atMs: UInt64, savedMs: UInt64)] = [:]
+        /// What was recorded about the workflow of the schedule's last start before it.
+        var before: (fired: Int64?, slot: Int64?, began: (atMs: UInt64, savedMs: UInt64)?)
         /// The workflow whose start came to nothing and is tried again: after the others that
         /// are due, which may need nothing of what it lacks.
         var triedAgain: String?
@@ -160,16 +172,19 @@ public final class WorkflowScheduler: Sendable {
     private let guarded: Mutex<Guarded>
 
     public convenience init(library: WorkflowLibrary, stateURL: URL? = nil, catchUpMinutes: UInt32 = 15,
+                            clock: any MonotonicClock = SystemMonotonicClock(),
                             now: @escaping @Sendable () -> Date = Date.init) {
-        self.init(library: library, stateURL: stateURL, catchUpMinutes: catchUpMinutes, files: DiskFiles(), now: now)
+        self.init(library: library, stateURL: stateURL, catchUpMinutes: catchUpMinutes, files: DiskFiles(), clock: clock, now: now)
     }
 
     init(library: WorkflowLibrary, stateURL: URL?, catchUpMinutes: UInt32 = 15, files: any FileLayer,
+         clock: any MonotonicClock = SystemMonotonicClock(),
          now: @escaping @Sendable () -> Date = Date.init) {
         self.library = library
         self.stateURL = stateURL
         self.files = files
         self.catchUpMinutes = max(1, catchUpMinutes)
+        self.clock = clock
         self.now = now
         var g = Guarded()
         if stateURL == nil { g.state = State() }
@@ -227,8 +242,12 @@ public final class WorkflowScheduler: Sendable {
     /// The scheduled minutes due at `time` that have not fired, ordered by workflow id.
     /// Empty while the state file cannot be read.
     public func due(at time: LocalTime) -> [ScheduledFire] {
+        let nowMs = clock.nowMs()
+        var justRan: [String: UInt64] = [:]
         let current = guarded.withLock { g -> State? in
             loadIfNeeded(&g)
+            g.began = g.began.filter { nowMs &- $0.value.atMs < Self.againAfterMs }
+            justRan = g.began.mapValues(\.savedMs)
             guard var state = g.state else { return nil }
             if state.correct(now: time.epochMinute) || g.behind || g.unsaved != nil {
                 g.state = state
@@ -245,6 +264,7 @@ public final class WorkflowScheduler: Sendable {
         guard let state = current else { return [] }
         return candidates(at: time).filter { fire in
             let workflow = fire.workflow, minute = fire.scheduledMinute
+            if justRan[workflow.id] == workflow.updatedMs { return false }
             if let last = state.fired[workflow.id], last >= minute { return false }
             // The same local date and minute fired already (clocks went back, flew west).
             if let lastSlot = state.firedSlot[workflow.id], lastSlot == fire.localSlot { return false }
@@ -299,13 +319,15 @@ public final class WorkflowScheduler: Sendable {
     private func record(_ fire: ScheduledFire, startedBy starter: Starter) -> Bool {
         // Read before taking this scheduler's lock (the library has its own).
         let existing = Set(library.workflows.map(\.id))
+        let began = (atMs: clock.nowMs(), savedMs: fire.workflow.updatedMs)
         return guarded.withLock { g -> Bool in
             loadIfNeeded(&g)
             guard var s = g.state else {
                 g.pending.mark(fire.workflow.id, minute: fire.scheduledMinute, slot: fire.localSlot)
+                if starter == .others { g.began[fire.workflow.id] = began }
                 return false
             }
-            g.before = (s.fired[fire.workflow.id], s.firedSlot[fire.workflow.id])
+            g.before = (s.fired[fire.workflow.id], s.firedSlot[fire.workflow.id], g.began[fire.workflow.id])
             s.mark(fire.workflow.id, minute: fire.scheduledMinute, slot: fire.localSlot)
             if case .schedule(let minute) = starter { s.ownStart[fire.workflow.id] = minute }
             let keep = existing.union([fire.workflow.id])
@@ -318,6 +340,7 @@ public final class WorkflowScheduler: Sendable {
                 if starter == .others {
                     g.state = s
                     g.behind = true
+                    g.began[fire.workflow.id] = began
                     return false
                 }
                 g.unsaved = "Scheduled workflows are on hold: Jarvis cannot save which of them ran "
@@ -327,6 +350,7 @@ public final class WorkflowScheduler: Sendable {
             g.unsaved = nil
             g.behind = false
             g.state = s
+            g.began[fire.workflow.id] = began
             return true
         }
     }
@@ -355,6 +379,7 @@ public final class WorkflowScheduler: Sendable {
             if triedAgain {
                 s.fired[slot.workflowId] = g.before.fired
                 s.firedSlot[slot.workflowId] = g.before.slot
+                g.began[slot.workflowId] = g.before.began
                 g.triedAgain = slot.workflowId
             }
             g.state = s
@@ -405,7 +430,7 @@ public final class WorkflowScheduler: Sendable {
             guard runner.blocked == nil, record(fire, startedBy: .schedule(minute: time.epochMinute)) else { return nil }
             // Whether the next minute is still inside the window.
             let hasAnotherTry = time.epochMinute + 1 - fire.scheduledMinute < Int64(wallWindow(at: time))
-            if case .success = runner.start(id: fire.workflow.id, origin: .owner, hasAnotherTry: hasAnotherTry) {
+            if case .success = runner.start(id: fire.workflow.id, origin: .owner, unasked: .schedule, hasAnotherTry: hasAnotherTry) {
                 let run = runner.progress?.runId
                 guarded.withLock { $0.ownRun = run }
                 return fire.workflow.id

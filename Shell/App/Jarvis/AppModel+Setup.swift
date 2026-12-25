@@ -44,9 +44,8 @@ extension AppModel {
             self.setup.taskEvent(event)
             switch event {
             case .sessionStarted, .workflowStarted: self.askedText = nil
-            case .sessionRefused(let session, _): self.didNotStart(session.origin)
-            case .workflowRefused(let slot, let block):
-                if !slot.isTriedAgain(after: block) { self.didNotStart(slot.origin) }
+            case .sessionRefused(let session, _): self.didNotStart(session.origin, session.unasked)
+            case .workflowRefused(let slot, _): self.didNotStart(slot.origin, slot.unasked)
             default: break
             }
         }
@@ -57,11 +56,12 @@ extension AppModel {
     }
 
     /// Something is missing, and the card on Ask says what. Nothing may lie over it: the result
-    /// of the run before goes ("Run again"), and typed words are back in the field. (A paired
-    /// device's start changes nothing on this screen. A step of a workflow that runs is told on
-    /// the workflow's own screen.)
-    private func didNotStart(_ origin: TaskOrigin) {
-        guard !origin.isRemote, origin.workflow == nil else { return }
+    /// of the run before goes ("Run again"), and typed words are back in the field. (What a paired
+    /// device, a schedule or an automation could not start changes nothing on this screen: the
+    /// owner may be reading a result. A step of a workflow that runs is told on the workflow's
+    /// own screen.)
+    private func didNotStart(_ origin: TaskOrigin, _ unasked: UnaskedRun?) {
+        guard !origin.isRemote, origin.workflow == nil, unasked == nil || unasked == .siri else { return }
         if let words = askedText { unstartedText = words }
         askedText = nil
         if showingRun { dismissRun() }
@@ -187,15 +187,16 @@ extension AppModel {
     // MARK: - Starting a task
 
     /// What a task lacks, looked at before every start, whoever asked for it (`TaskCenter`).
-    func missingBeforeStart(_ origin: TaskOrigin) async -> ReadinessBlock? {
+    func missingBeforeStart(_ origin: TaskOrigin, unasked: UnaskedRun?) async -> ReadinessBlock? {
         // The owner may leave Jarvis right after Start: it goes on looking, and then begins.
         background.keepAlive.set(.look, true)
         defer { background.keepAlive.set(.look, false) }
         if let block = await setup.list.block(for: .task) { return block }
         // The first task: iOS's question about notifications is answered before the task begins,
-        // so it never lies over the screen that Jarvis reads. Only after a touch on this phone;
-        // not for a spoken request that was just confirmed, which has to start within seconds.
-        if origin == .owner, voicePhase == .idle { await askForNotifications() }
+        // so it never lies over the screen that Jarvis reads. Only after a touch on this phone (a
+        // schedule or an automation would wait for an answer that nobody gives); not for a spoken
+        // request that was just confirmed, which has to start within seconds.
+        if origin == .owner, unasked == nil, voicePhase == .idle { await askForNotifications() }
         return nil
     }
 

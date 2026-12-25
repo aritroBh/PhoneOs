@@ -508,6 +508,41 @@ fn flow(key: &str, app: &str) -> Flow {
     )
 }
 
+/// A routine's key says which signs were asked for, and so does the trigger made from it. The
+/// skill is taken for the words the routine was learned from, and not for another sign.
+#[test]
+fn a_skill_made_from_a_routine_matches_the_words_it_was_learned_from() {
+    for (task, key, other) in [
+        (
+            "Set the brightness to 50%",
+            jarvis_memory::intent_key("Set the brightness to 50%"),
+            "Set the brightness to 50",
+        ),
+        (
+            "Open Disney+",
+            jarvis_memory::intent_key("Open Disney+"),
+            "Open Disney",
+        ),
+        (
+            "Search for C++ in the notes of Sam",
+            "search for c++ in notes of {1}".to_owned(),
+            "Search for C# in the notes of Sam",
+        ),
+        (
+            "Set the freezer to -20",
+            jarvis_memory::intent_key("Set the freezer to -20"),
+            "Set the freezer to 20",
+        ),
+    ] {
+        let mut s = SkillStore::new();
+        s.promote_flow(&flow(&key, SETTINGS), "Learned", 1).unwrap();
+        let m = s.match_task(task);
+        assert!(m.len() == 1 && m[0].exact, "{task:?}: {m:?}");
+        let m = s.match_task(other);
+        assert!(m.iter().all(|m| !m.exact), "{other:?}: {m:?}");
+    }
+}
+
 #[test]
 fn promote_flow_builds_a_learned_skill_that_matches_its_task() {
     let mut s = store_with(vec![wifi_skill()]);

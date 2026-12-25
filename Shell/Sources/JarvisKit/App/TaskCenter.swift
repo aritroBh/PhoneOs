@@ -78,6 +78,18 @@ public final class TaskCenter {
         /// events with it); nil for every other start. Only a start with it is the voice
         /// task.
         public let voiceRequest: UInt64?
+        /// What began it when no touch did.
+        public let unasked: UnaskedRun?
+        /// It means the app in front as it is ("save this page"): Jarvis does not come to the
+        /// front first.
+        public let onScreen: Bool
+
+        /// Whether it begins on Jarvis's own page. A run that a paired device or a workflow asked
+        /// for does not mean what happens to be on the screen, unless the step says so. A typed or
+        /// spoken request can ("answer this"), and a typed one begins in Jarvis anyway.
+        var startsOnOwnPage: Bool {
+            !onScreen && (origin.workflow != nil || origin.isRemote)
+        }
     }
 
     /// The workflow run holding the slot.
@@ -87,14 +99,17 @@ public final class TaskCenter {
         public let name: String
         /// Who started it (`.owner` or `.remote`).
         public let origin: TaskOrigin
+        /// What began it when no touch did.
+        public let unasked: UnaskedRun?
         /// Its schedule started it, and has another check left to try it again.
         public let hasAnotherTry: Bool
 
-        public init(runId: String, workflowId: String, name: String, origin: TaskOrigin, hasAnotherTry: Bool = false) {
+        public init(runId: String, workflowId: String, name: String, origin: TaskOrigin, unasked: UnaskedRun?, hasAnotherTry: Bool = false) {
             self.runId = runId
             self.workflowId = workflowId
             self.name = name
             self.origin = origin
+            self.unasked = unasked
             self.hasAnotherTry = hasAnotherTry
         }
 
@@ -148,7 +163,7 @@ public final class TaskCenter {
     private let settings: @MainActor () -> JarvisSettings
     private let settingsProblem: @MainActor () -> String?
     private let modelProblem: @MainActor () -> String?
-    private let missing: (@MainActor (TaskOrigin) async -> ReadinessBlock?)?
+    private let missing: (@MainActor (TaskOrigin, UnaskedRun?) async -> ReadinessBlock?)?
 
     public private(set) var session: Session? { didSet { isStopping = isStopping && isBusy } }
     public private(set) var workflow: WorkflowSlot? { didSet { isStopping = isStopping && isBusy } }
@@ -161,6 +176,10 @@ public final class TaskCenter {
     /// Waited for by every run before the first thing that can bring another app to the front
     /// (`BackgroundRunning` sets it).
     var beforeLeaving: (@MainActor @Sendable () async -> Void)?
+    /// Asked by every run that no touch began, and by every run that goes on after the owner had
+    /// the phone, right before it looks at the screen: tells the owner and returns when they had
+    /// the time to stop it (`Entrance.tellFirst`). `nil`: nobody is told, and nothing waits.
+    var tellFirst: (@MainActor @Sendable (UnaskedRun) async -> Told)?
     private var observers: [UUID: @MainActor (Event) -> Void] = [:]
     private var observerOrder: [UUID] = []
 
@@ -174,14 +193,15 @@ public final class TaskCenter {
     ///
     /// `missing` looks at everything a task needs (`ReadinessList.block(for: .task)`), the model
     /// included, and says what is missing. It is asked at every start, whoever asked for the
-    /// task, before anything of it runs or shows; what was true a minute ago does not count.
+    /// task and whatever began it, before anything of it runs or shows; what was true a minute
+    /// ago does not count.
     /// With it `modelProblem` refuses no start (the owner would hear of the model alone, and
     /// without a button); schedules still wait for it (`modelRefusal`). `nil`: nothing is looked at.
     public init(coordinator: JarvisCoordinator, broker: HumanPromptBroker, attention: any OwnerAttention = NoOwnerAttention(),
                 settings: @escaping @MainActor () -> JarvisSettings,
                 settingsProblem: @escaping @MainActor () -> String? = { nil },
                 modelProblem: @escaping @MainActor () -> String? = { nil },
-                missing: (@MainActor (TaskOrigin) async -> ReadinessBlock?)? = nil) {
+                missing: (@MainActor (TaskOrigin, UnaskedRun?) async -> ReadinessBlock?)? = nil) {
         self.coordinator = coordinator
         self.broker = broker
         self.attention = attention
@@ -232,14 +252,16 @@ public final class TaskCenter {
     /// used, while a session runs, while a workflow runs unless the session is one of its
     /// steps, and while no model can run it. The returned task ends after
     /// `.sessionFinished` went to every observer. `voiceRequest`: voice's id for its request
-    /// when voice asks (kept on the session).
+    /// when voice asks (kept on the session). `unasked`: what began it when no touch on this
+    /// phone did. It has no default: whoever forgets it would start a run as the owner's own tap.
+    /// `onScreen`: it means the app in front (`Session.onScreen`).
     ///
     /// When something the task needs is missing, the observers get `.sessionRefused` in place of
     /// every other event, and the returned task ends with `.notStarted` and the sentence that
     /// says what it is. The session holds its slot while Jarvis looks (a second start is
     /// refused as busy).
     public func start(_ text: String, skill: SkillContext? = nil, origin: TaskOrigin = .owner,
-                      voiceRequest: UInt64? = nil)
+                      voiceRequest: UInt64? = nil, unasked: UnaskedRun?, onScreen: Bool = false)
         -> Result<Task<TaskRunOutcome, Never>, Refusal> {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // One rule for whoever asks, the one a paired device's text has: something visible, and
@@ -255,12 +277,13 @@ public final class TaskCenter {
             return .failure(.workflowRunning(workflow.name))
         }
         if missing == nil, let why = modelProblem() { return .failure(.modelUnavailable(why)) }
-        let current = Session(id: UUID(), text: trimmed, skill: skill, origin: origin, voiceRequest: voiceRequest)
+        let current = Session(id: UUID(), text: trimmed, skill: skill, origin: origin, voiceRequest: voiceRequest,
+                              unasked: unasked, onScreen: onScreen)
         session = current
         let task: Task<TaskRunOutcome, Never>
         if let missing {
             task = Task { @MainActor [weak self] () -> TaskRunOutcome in
-                if let block = await missing(origin) {
+                if let block = await missing(origin, unasked) {
                     self?.sessionRefused(current, block)
                     return .notStarted(block.sentence.text)
                 }
@@ -293,9 +316,11 @@ public final class TaskCenter {
         let attention = attention
         let settings = settings()
         let beforeLeaving = beforeLeaving
+        let entrance = Entrance(unasked: current.unasked, startsOnOwnPage: current.startsOnOwnPage, tellFirst: tellFirst)
         return Task { @MainActor [weak self] () -> TaskRunOutcome in
             let outcome = await coordinator.run(task: current.text, settings: settings, skill: current.skill, origin: current.origin,
-                                                human: broker, attention: attention, beforeLeaving: beforeLeaving) { _ = sink.yield($0) }
+                                                human: broker, attention: attention, beforeLeaving: beforeLeaving,
+                                                entrance: entrance) { _ = sink.yield($0) }
             sink.finish()
             await consumer.value
             self?.sessionEnded(current, outcome)
@@ -305,8 +330,9 @@ public final class TaskCenter {
 
     /// Runs a session to the end (a workflow step). Cancelling the calling task stops the
     /// session.
-    public func run(_ text: String, skill: SkillContext?, origin: TaskOrigin) async -> Result<TaskRunOutcome, Refusal> {
-        switch start(text, skill: skill, origin: origin) {
+    public func run(_ text: String, skill: SkillContext?, origin: TaskOrigin, unasked: UnaskedRun?,
+                    onScreen: Bool = false) async -> Result<TaskRunOutcome, Refusal> {
+        switch start(text, skill: skill, origin: origin, unasked: unasked, onScreen: onScreen) {
         case .failure(let refusal):
             return .failure(refusal)
         case .success(let task):
@@ -371,8 +397,8 @@ public final class TaskCenter {
     var looksForMissing: Bool { missing != nil }
 
     /// What a task for `origin` lacks now.
-    func missingForTask(_ origin: TaskOrigin) async -> ReadinessBlock? {
-        await missing?(origin)
+    func missingForTask(_ origin: TaskOrigin, unasked: UnaskedRun?) async -> ReadinessBlock? {
+        await missing?(origin, unasked)
     }
 
     func announceWorkflow(_ slot: WorkflowSlot) {

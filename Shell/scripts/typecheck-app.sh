@@ -50,7 +50,7 @@ module() {
   local name="$1"; shift
   local from=()
   while [ "$1" != "--" ]; do from+=("$1"); shift; done; shift
-  files "${from[@]}" > "$out/$name.files"
+  files ${from[@]+"${from[@]}"} > "$out/$name.files"
   "${swift[@]}" "${package[@]}" ${1+"$@"} -module-name "$name" -emit-module \
     -emit-module-path "$out/$name.swiftmodule" \
     -Xfrontend -experimental-skip-non-inlinable-function-bodies-without-types \
@@ -62,7 +62,7 @@ check() {
   local name="$1" module="$2" started="$SECONDS" rc=0; shift 2
   local from=()
   while [ "$1" != "--" ]; do from+=("$1"); shift; done; shift
-  files "${from[@]}" > "$out/$name.files"
+  files ${from[@]+"${from[@]}"} > "$out/$name.files"
   "${swift[@]}" ${1+"$@"} -module-name "$module" -enable-batch-mode -j 2 -emit-sil \
     "@$out/$name.files" > /dev/null 2> "$out/$name.log" || rc=$?
   echo "$rc $((SECONDS - started))" > "$out/$name.result"
@@ -72,10 +72,10 @@ check() {
 report() {
   local name="$1"
   grep -E '^[^ ].*: error: |^error: |^<unknown>:0: error|Stack dump|While running pass' "$out/$name.log" \
-    | sed "s|^$shell/||" | sort -u | head -n 60 > "$out/$name.errors" || true
+    | sed -E "s|^$shell/||; s|^([A-Za-z]+/[^:]*\.swift:)|Shell/\1|" | sort -u | head -n 60 > "$out/$name.errors" || true
   cat "$out/$name.errors"
   if [ -n "${GITHUB_ACTIONS:-}" ]; then
-    sed -nE 's|^([^:]+\.swift):([0-9]+):([0-9]+): error: (.*)$|::error file=Shell/\1,line=\2,col=\3::\4|p' "$out/$name.errors"
+    sed -nE 's|^([^:]+\.swift):([0-9]+):([0-9]+): error: (.*)$|::error file=\1,line=\2,col=\3::\4|p' "$out/$name.errors"
   fi
 }
 

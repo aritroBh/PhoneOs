@@ -2083,11 +2083,16 @@ impl From<Condition> for sk::Condition {
 impl From<sk::Step> for Step {
     fn from(v: sk::Step) -> Self {
         match v {
-            sk::Step::RunSkill { skill_id, args } => Step::RunSkill {
+            sk::Step::RunSkill {
+                skill_id,
+                args,
+                on_screen,
+            } => Step::RunSkill {
                 skill_id,
                 args: args.into_iter().collect(),
+                on_screen,
             },
-            sk::Step::RunTask { text } => Step::RunTask { text },
+            sk::Step::RunTask { text, on_screen } => Step::RunTask { text, on_screen },
             sk::Step::AskOwner { question } => Step::AskOwner { question },
             sk::Step::Notify { text } => Step::Notify { text },
             sk::Step::Wait { ms } => Step::Wait { ms },
@@ -2101,11 +2106,16 @@ impl From<sk::Step> for Step {
 impl From<Step> for sk::Step {
     fn from(v: Step) -> Self {
         match v {
-            Step::RunSkill { skill_id, args } => sk::Step::RunSkill {
+            Step::RunSkill {
+                skill_id,
+                args,
+                on_screen,
+            } => sk::Step::RunSkill {
                 skill_id,
                 args: args.into_iter().collect(),
+                on_screen,
             },
-            Step::RunTask { text } => sk::Step::RunTask { text },
+            Step::RunTask { text, on_screen } => sk::Step::RunTask { text, on_screen },
             Step::AskOwner { question } => sk::Step::AskOwner { question },
             Step::Notify { text } => sk::Step::Notify { text },
             Step::Wait { ms } => sk::Step::Wait { ms },
@@ -2333,9 +2343,14 @@ impl From<WorkflowEvent> for sk::WorkflowEvent {
 impl From<sk::WorkflowEffect> for WorkflowEffect {
     fn from(v: sk::WorkflowEffect) -> Self {
         match v {
-            sk::WorkflowEffect::StartSession { task, skill } => WorkflowEffect::StartSession {
+            sk::WorkflowEffect::StartSession {
+                task,
+                skill,
+                on_screen,
+            } => WorkflowEffect::StartSession {
                 task,
                 skill: skill.map(Into::into),
+                on_screen,
             },
             sk::WorkflowEffect::AskOwner { question } => WorkflowEffect::AskOwner { question },
             sk::WorkflowEffect::Notify { text } => WorkflowEffect::Notify { text },
@@ -2350,9 +2365,14 @@ impl From<sk::WorkflowEffect> for WorkflowEffect {
 impl From<WorkflowEffect> for sk::WorkflowEffect {
     fn from(v: WorkflowEffect) -> Self {
         match v {
-            WorkflowEffect::StartSession { task, skill } => sk::WorkflowEffect::StartSession {
+            WorkflowEffect::StartSession {
+                task,
+                skill,
+                on_screen,
+            } => sk::WorkflowEffect::StartSession {
                 task,
                 skill: skill.map(Into::into),
+                on_screen,
             },
             WorkflowEffect::AskOwner { question } => sk::WorkflowEffect::AskOwner { question },
             WorkflowEffect::Notify { text } => sk::WorkflowEffect::Notify { text },

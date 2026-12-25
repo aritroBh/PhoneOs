@@ -273,6 +273,13 @@ pub struct RawNode {
     /// `jarvis-observe` says which nodes these are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub yields_to: Option<u32>,
+    /// Review of 2026-12-24 (OBS-6): it scrolls in a page, and this is one past the page's
+    /// last node. The node never takes a touch meant for a control the tree lists after the
+    /// page: a button that floats over a list, Safari's own buttons over a web page.
+    /// `jarvis-observe` says what a page is; `None` for everything else, and inside a menu
+    /// or a sheet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_end: Option<u32>,
     /// Audit of real trees (C2): the risk its **identifier** names as an SF Symbol
     /// (`jarvis_safety::identifier_symbol_risk`: `trash`, `paperplane.fill`,
     /// `creditcard`); real trees give a symbol its localizable description as the label and

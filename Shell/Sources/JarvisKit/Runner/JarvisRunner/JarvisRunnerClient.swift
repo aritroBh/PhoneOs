@@ -175,6 +175,10 @@ public final class JarvisRunnerClient: PhoneRunner {
     /// means the channel failed (`FrontAppGuard` then refuses the command).
     public var verifiesFrontApp: Bool { true }
 
+    /// Jarvis's runner activates an app that runs, it never starts it anew (`launchApp` in
+    /// `XCUITestPhoneRunner`).
+    public var opensAppsAsTheyAre: Bool { true }
+
     // MARK: - PhoneRunner
 
     public func snapshot(includeScreenshot: Bool) async throws -> RunnerObservation {
