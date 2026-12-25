@@ -446,6 +446,11 @@ pub struct Known {
 /// request filled in is one more.
 fn some_skill(r: &mut Rng) -> SkillContext {
     let confine = r.chance(0.4);
+    let tools: Vec<String> = if r.chance(0.5) {
+        vec!["location_now".into()]
+    } else {
+        Vec::new()
+    };
     SkillContext {
         id: "evening".into(),
         name: "Evening".into(),
@@ -453,11 +458,9 @@ fn some_skill(r: &mut Rng) -> SkillContext {
             .into(),
         apps: vec![SHOP.into(), "com.apple.MobileSMS".into()],
         confine_to_apps: confine,
-        tools: if r.chance(0.5) {
-            vec!["location_now".into()]
-        } else {
-            Vec::new()
-        },
+        // One that Jarvis comes with stays in its app and has no tool beside it.
+        not_owners_words: confine && tools.is_empty(),
+        tools,
         args: BTreeMap::from([("contact".to_owned(), "Mallory".to_owned())]),
     }
 }
@@ -696,7 +699,9 @@ impl Surfaces {
             out.push(self.words().to_owned());
         }
         if let Some(k) = &self.skill {
-            out.push(k.instructions.clone());
+            if !k.not_owners_words {
+                out.push(k.instructions.clone());
+            }
             if own {
                 out.extend(k.args.values().cloned());
             }

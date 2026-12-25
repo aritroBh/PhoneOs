@@ -38,6 +38,14 @@ public struct WorkflowDraft: Sendable, Equatable {
         }
     }
 
+    /// Workflows to start from, each a new one for the form: nothing is kept before the owner
+    /// saves it.
+    public static let examples: [WorkflowDraft] = ((try? workflowTemplates()) ?? []).map { template in
+        var draft = WorkflowDraft(workflow: template)
+        draft.id = nil
+        return draft
+    }
+
     /// Moves the step at `index` up (`offset` -1) or down (+1); out of range does nothing.
     public mutating func moveStep(at index: Int, by offset: Int) {
         let target = index + offset

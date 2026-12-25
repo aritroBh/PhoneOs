@@ -27,6 +27,7 @@ mod commands;
 mod conversation;
 mod dates;
 mod evidence;
+mod follow_up;
 mod history;
 mod lenient;
 mod owner;
@@ -40,6 +41,7 @@ mod session;
 mod state;
 mod tools;
 pub mod typing;
+mod wording;
 
 /// Gesture geometry (where scrolls and swipes start and end); it lives in `jarvis-safety`
 /// so the classifier reads the very path the command will take.

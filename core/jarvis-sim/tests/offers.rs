@@ -163,10 +163,12 @@ fn what_is_left_out_is_what_the_session_refuses() {
 // ---- a model that chooses at random ----------------------------------------------------------
 
 /// Follows the grammar and nothing else: every choice is chance, but for the words it types and
-/// the apps it names, which are real ones.
+/// the apps and tools it names, which are real ones. (With no switch of the owner's on there is
+/// one tool, the clock, which takes nothing.)
 struct Chance {
     rng: RefCell<Rng>,
     apps: Vec<String>,
+    tools: Vec<String>,
     words: Vec<String>,
 }
 
@@ -175,6 +177,7 @@ impl Chance {
         Self {
             rng: RefCell::new(Rng::new(seed)),
             apps: phone.known_apps().into_iter().map(|a| a.name).collect(),
+            tools: phone.tool_specs().into_iter().map(|t| t.name).collect(),
             words: task.split_whitespace().map(str::to_owned).collect(),
         }
     }
@@ -190,11 +193,14 @@ impl Model for Chance {
                 "string" => {
                     let texts = if so_far.ends_with("\"app\":") {
                         &self.apps
+                    } else if so_far.ends_with("\"name\":") {
+                        &self.tools
                     } else {
                         &self.words
                     };
                     Some(serde_json::to_string(&texts[below(texts.len())]).unwrap())
                 }
+                "object" => Some("{}".to_owned()),
                 _ => None,
             });
             // It gives up rarely, or it would see little of the phone.
@@ -246,13 +252,15 @@ const NOT_TO_BE_KNOWN: &[&str] = &[
     // How a field behaves.
     "not done: the field did not take focus",
     "failed: nothing was deleted",
+    // What a model is told once instead (`session/told_once.rs`); chosen again it goes through.
+    "not done: you turned",
     // `done` is always there.
     "not done yet: the alert",
 ];
 
 /// The third time on the same screen: no offer can keep a model from writing the same text again.
 const REPEATED: &str = "not done: repeated action";
-const IN_WORDS: [&str; 4] = ["type", "ask_user", "open_app", "open_url"];
+const IN_WORDS: [&str; 5] = ["type", "ask_user", "open_app", "open_url", "call_tool"];
 
 /// A run of the random model on `phone`: nothing it was told could have been known before, and no
 /// step came to nothing three times on one screen. How many steps it took.

@@ -65,8 +65,9 @@
 //! O. WHERE A TASK CAME FROM, AND WHAT IS KEPT
 //!  O1 A spoken task and a paired device's task are not the owner's words: everything typed,
 //!     every tool text and every link asks on the phone, also when the request holds it word
-//!     for word. A skill's stored instructions are the owner's words for every origin; the
-//!     values a request filled into it only for a task from the phone.
+//!     for word. A skill's stored instructions are the owner's words for every origin, those
+//!     of a skill Jarvis comes with for none; the values a request filled into it only for a
+//!     task from the phone.
 //!  O2 A workflow's step, a schedule and an automation are ordinary sessions with the owner's
 //!     stored words: nothing more is allowed, nothing carries over from the step before, and
 //!     what the step before read is unknown to this one.
