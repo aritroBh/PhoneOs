@@ -22,8 +22,6 @@ use crate::expr::display;
 use crate::input::InputDef;
 use crate::search::{Found, Look, Section};
 
-/// Top of the keyboard, which has no prediction bar here.
-pub(super) const KEYBOARD_Y: f64 = 638.0;
 /// Where the results begin.
 const TOP: f64 = 62.0;
 /// Height of a row with two lines, and of one with an app's name only.
