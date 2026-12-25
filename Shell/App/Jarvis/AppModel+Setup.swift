@@ -118,10 +118,10 @@ extension AppModel {
         }
     }
 
-    private func makeCallsCheck(otherwise: @escaping @Sendable () async -> Bool = { false }) -> CallsCheck {
+    private func makeCallsCheck(otherwise: (@Sendable () async -> Bool)? = nil) -> CallsCheck {
         CallsCheck(areBanners: { [weak self] in
             if await self?.setup.progress.callsAreBanners == true { return true }
-            return await otherwise()
+            return await otherwise?() ?? false
         })
     }
 
@@ -193,9 +193,8 @@ extension AppModel {
         case .off: return .notUsed
         case .starting: return .starting
         case .listening: return .working
-        // kDNSServiceErr_PolicyDenied (-65570): what a listener meets when the owner said no.
-        case .failed(let why): return why.contains("PolicyDenied") || why.contains("-65570") ? .refused : .failing
-        case .storeProblem: return .failing
+        case .networkRefused: return .refused
+        case .failed, .storeProblem: return .failing
         }
     }
 
