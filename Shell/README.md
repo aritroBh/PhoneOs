@@ -109,8 +109,10 @@ Swift side has not followed fails there in a few minutes. The tests run in group
 process of its own (`scripts/swift-tests.py` says why). A second job compiles JarvisKit with
 the compilers of the two Xcodes (Swift 6.3.3 and 6.4.3), plain and optimised: 6.3.3 has crashed
 on code the other compilers took. The app and UI tests under `App/` are compiled only on a
-macOS runner (`ios.yml`, `ios27.yml`, `ios-build.yml`); `ios.yml` runs the same script on the
-Mac host first.
+macOS runner. `app-types.yml` answers first: `scripts/typecheck-app.sh` checks the app, the
+Live Activity, the UI tests and the runner against the simulator's SDK without building
+anything, with bindings made on Linux. The whole builds are `ios-build.yml`, `ios.yml` and
+`ios27.yml`; `ios.yml` runs the same script as Linux on the Mac host first.
 
 `scripts/host-test.sh`, when the tests fail or the test process dies, reruns every suite
 alone, then every test of a failing suite alone, and on a Mac prints the newest crash report
