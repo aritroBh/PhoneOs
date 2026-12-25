@@ -69,7 +69,8 @@ final class ShellRun {
     /// Ten minutes before the daily workflows of the runs are due (2026-11-18, 7:20).
     private var wall = Date(timeIntervalSince1970: 1_794_986_400)
     private var prompts: Set<Int> = []
-    private var fired: Set<String> = []
+    /// The scheduled minutes that ran, with the workflow they ran for.
+    private var fired: [String: Int64] = [:]
     private var credentials: Redacted<String>?
     private var calendar = Calendar(identifier: .gregorian)
     private var workflows: [String] = []
@@ -209,14 +210,17 @@ final class ShellRun {
 
     private func schedule(_ minutes: Int) {
         wall += Double(minutes) * 60
-        // A clock that ran a day or more ahead was wrong: minutes from before may come again.
-        if minutes < -1_440 { fired.removeAll() }
         let time = LocalTime(date: wall, calendar: calendar)
+        // A clock that ran more than an hour ahead was wrong (it was a day before a clock that was
+        // ahead by exactly one run lost that run, WF-22): its minutes have not been and may come.
+        fired = fired.filter { $0.value <= time.epochMinute + 60 }
         world.time = time
         let due = world.scheduler.due(at: time)
         guard let id = world.scheduler.tick(at: time, runner: world.app.runner) else { return }
         guard let fire = due.first(where: { $0.workflow.id == id }) else { return problem("a workflow started that was not due") }
-        if !fired.insert("\(id) \(fire.scheduledMinute)").inserted { problem("the scheduled minute \(fire.scheduledMinute) of \(id) ran twice") }
+        if fired.updateValue(fire.scheduledMinute, forKey: "\(id) \(fire.scheduledMinute)") != nil {
+            problem("the scheduled minute \(fire.scheduledMinute) of \(id) ran twice")
+        }
     }
 
     private func pair() async {
@@ -476,6 +480,7 @@ struct ShellRandomTests {
 
     /// What the random runs found, as short as it gets.
     nonisolated static let found: [(String, [ShellStep], ownerStays: Bool)] = [
+        ("the clock was a day ahead when it ran: that minute comes again and is no second run (WF-22)", [.clock(10), .clock(-1440), .breathe(20), .clock(1440)], false),
         ("a workflow refused because something is missing left its file: the next launch told of it as interrupted", [.missing(true), .workflow(0)], true),
     ]
 
