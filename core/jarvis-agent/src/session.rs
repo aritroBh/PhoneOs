@@ -1451,7 +1451,11 @@ impl Session {
         match purpose {
             ObservePurpose::Owner(wait) => self.owner_look(now, wait),
             ObservePurpose::Decide => self.decide(now),
-            ObservePurpose::Vision => self.infer(now, RequestKind::Vision),
+            // A look was a step too, and took its time.
+            ObservePurpose::Vision => match self.budget_stop(now) {
+                Some(stop) => stop,
+                None => self.infer(now, RequestKind::Vision),
+            },
             ObservePurpose::Verify(pending) => self.verify(now, *pending),
             ObservePurpose::Reconsider(pending) => self.reconsider(now, *pending),
             ObservePurpose::Approved(look) => self.act_approved(now, *look),
