@@ -29,9 +29,10 @@ final class BackgroundHarness {
     init(_ name: String, rules: ScriptedOwner.Rules = ScriptedOwner.Rules(), delay: Duration = .zero,
          phone: SimulatedAudioSession = SimulatedAudioSession(),
          settingsProblem: @escaping @MainActor () -> String? = { nil }, gate: StartGate? = nil,
-         demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil) {
+         demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
+         demoModel: (@Sendable (String) -> any ModelProvider)? = nil, away: AwayModeController? = nil) {
         self.phone = phone
-        app = AppHarness(name, rules: rules, settingsProblem: settingsProblem, gate: gate, demoRunner: demoRunner)
+        app = AppHarness(name, rules: rules, settingsProblem: settingsProblem, gate: gate, demoRunner: demoRunner, demoModel: demoModel)
         notices = SimulatedNotices(delay: delay)
         screen = SimulatedRunActivity(delay: delay)
         audio = AudioSessionCoordinator(port: phone)
@@ -43,7 +44,7 @@ final class BackgroundHarness {
             settings: { box.harness?.settings ?? JarvisSettings() },
             stopRun: { if app.runner.isRunning { app.runner.cancel() } else { app.center.cancelSession() } },
             workflowNotified: { app.runner.progress?.notes.isEmpty == false },
-            model: model, clock: clock, beats: false
+            model: model, away: away, clock: clock, beats: false
         )
         box.harness = self
         running.start()
