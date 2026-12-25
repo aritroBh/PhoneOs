@@ -135,7 +135,7 @@ use std::sync::Arc;
 use jarvis_memory::{Around, LogEntry, LogStep, MemoryStore, RecordedStep, Recorder, Replayer};
 use jarvis_observe::{
     compact_view, diff, estimate_tokens, marks, screen_digest, screen_digest_any_case, screen_hash,
-    InputText, ScreenDigest,
+    InputText, ScreenDigest, TypingKey,
 };
 use std::collections::VecDeque;
 
@@ -166,8 +166,9 @@ use jarvis_safety::{
 use crate::act::{Out, TypedState};
 use crate::changes::{describe_change, describe_return, place};
 use crate::commands::{
-    home_launch, is_widget, launcher_launch, launches, plan, resolve_app, should_change,
-    spotlight_launch, type_commands, AppTarget, HomeLaunch, PlanError, MAX_CLEAR_DELETES,
+    by_keys, home_launch, is_widget, launcher_launch, launches, plan, resolve_app, should_change,
+    spotlight_launch, type_commands, AppTarget, HomeLaunch, PlanError, MAX_BY_KEYS,
+    MAX_CLEAR_DELETES,
 };
 use crate::conversation::Conversation;
 use crate::evidence::{changed_beside, weight, Before, Doubt, Evidence, Silence, Tried, Weight};
@@ -328,6 +329,8 @@ pub(crate) struct Current {
     texts: Vec<InputText>,
     /// Where the content of what scrolls stands (`jarvis_observe::CompactView::position`).
     position: u64,
+    /// The keys on screen that a text can be typed with (`jarvis_observe::CompactView::keys`).
+    keys: Vec<TypingKey>,
     /// Where the tree came from: a typed tree, or runner text (unverified, see
     /// `jarvis_safety::ScreenSource`).
     source: ScreenSource,
@@ -419,6 +422,7 @@ impl Default for Current {
             around: routine::nothing_around(),
             texts: Vec::new(),
             position: 0,
+            keys: Vec::new(),
             source: ScreenSource::Typed,
             hash: 0,
             digest: ScreenDigest::default(),
@@ -655,6 +659,9 @@ pub struct Session {
     evidence: Evidence,
     /// What Jarvis typed last, as long as nothing else was typed.
     in_field: Option<InField>,
+    /// On this phone a text that is sent as a whole loses characters, also when it is sent
+    /// again: what is missing is typed key by key (`next_repair_by_keys`).
+    loses_text: bool,
     /// The one "reply was cut off" retry of this decision was used.
     truncation_retried: bool,
     /// The current wait for an unlock so far (forward time only).
@@ -978,6 +985,7 @@ impl Session {
             asked_times,
             evidence: Evidence::default(),
             in_field: None,
+            loses_text: false,
             truncation_retried: false,
             lock_wait_ms: 0,
             lock_last_ms: 0,
@@ -1449,7 +1457,11 @@ impl Session {
         match purpose {
             ObservePurpose::Owner(wait) => self.owner_look(now, wait),
             ObservePurpose::Decide => self.decide(now),
-            ObservePurpose::Vision => self.infer(now, RequestKind::Vision),
+            // A look was a step too, and took its time.
+            ObservePurpose::Vision => match self.budget_stop(now) {
+                Some(stop) => stop,
+                None => self.infer(now, RequestKind::Vision),
+            },
             ObservePurpose::Verify(pending) => self.verify(now, *pending),
             ObservePurpose::Reconsider(pending) => self.reconsider(now, *pending),
             ObservePurpose::Approved(look) => self.act_approved(now, *look),
@@ -3319,8 +3331,8 @@ impl Session {
         } = check;
         self.follow_field(&mut pending);
         // Review pass 30 (M3): the text (or Deletes, or Return) of a step goes only to the
-        // place it was decided and approved on: the field's places on this look must be the
-        // step's (`Pending::places`: app, host, frame or page place, picker, top layer).
+        // place it was decided and approved on: the field's places on this look must be among
+        // the step's (`Pending::places`: app, host, frame or page place, picker, top layer).
         // Otherwise nothing more of the step is sent, as for focus that moved: the model is
         // told and decides again, through the full gate on this screen (whose question names
         // the new place).
@@ -3399,8 +3411,8 @@ impl Session {
     /// The focusing tap brings up the keyboard: the rows under it leave the list, and a field
     /// below them (a search field or a message composer at the bottom of the screen, where
     /// iOS 26 has them) is listed under another number. The number is only the line it stands
-    /// on: when exactly one input is the planned one (its fingerprint, from the same raw node),
-    /// `gate` names it by its number on this screen. Anything else stays as it is, for
+    /// on: when exactly one input is the planned one ([`Self::is_planned_field`]), `gate` names
+    /// it by its number on this screen. Anything else stays as it is, for
     /// [`Self::focus_holds`] to refuse.
     fn follow_field(&self, pending: &mut Pending) {
         let Some(planned) = typed_into(&pending.action).and_then(|i| pending.before.get(i)) else {
@@ -3425,9 +3437,41 @@ impl Session {
             Action::Tap { element: number } if pending.only_return => *number = field.index,
             _ => return,
         }
-        if self.target_source(&gate) == pending.before_target_source {
+        if self.is_planned_field(pending, &gate, field) {
             pending.gate = gate;
         }
+    }
+
+    /// Whether `field`, which `gate` names on the current screen, is the field the step of
+    /// `pending` was planned for: the same name, row and roles around it (the fingerprint), and
+    /// the same raw node.
+    ///
+    /// A raw node is known by how many nodes stand before it, and iOS puts nodes there by
+    /// itself: the tap into Safari's address field opens or closes the edit menu ("Cut, Copy"),
+    /// whose two nodes come before the field (REAL-3: `clear` never worked there). So from
+    /// another raw node it is still the planned field when no other can be meant: on both
+    /// screens it is the only control of its fingerprint, listed or not (`Around::twins`), the
+    /// app is the same and the focus is in it. Of two with the same name only the raw node
+    /// tells which is which, and a tree that was cut may hide the second one.
+    fn is_planned_field(&self, pending: &Pending, gate: &Action, field: &Element) -> bool {
+        let planned = typed_into(&pending.action).and_then(|i| pending.before.get(i));
+        let Some(planned) = planned.filter(|e| e.fingerprint == field.fingerprint) else {
+            return false;
+        };
+        if self.target_source(gate) == pending.before_target_source {
+            return true;
+        }
+        let (then, now) = (&pending.before, &self.current.screen);
+        let app = |s: &CompactScreen| s.app_bundle_id.trim().to_ascii_lowercase();
+        let alone = |around: &jarvis_memory::Around, e: &Element| {
+            around.twins.binary_search(&e.index).is_err()
+        };
+        field.focused
+            && app(then) == app(now)
+            && !then.cues.truncated
+            && !now.cues.truncated
+            && alone(&pending.around, planned)
+            && alone(&self.current.around, field)
     }
 
     /// Run 147: the typing's field did not take focus: a failed step, nothing typed.
@@ -3477,9 +3521,10 @@ impl Session {
         }
     }
 
-    /// Review pass 30 (M3): whether the step's input goes to the places it was decided on —
-    /// the gate's places on the current screen equal `pending.places` (a step that is no
-    /// input, or names none, passes).
+    /// Review pass 30 (M3): whether the step's input goes only to places it was decided on:
+    /// every place of the gate on the current screen is one of `pending.places` (a step that is
+    /// no input, or names none, passes). A place that is gone since the decision is no reason to
+    /// stop, nothing reaches it any more; a new one is, the owner has not allowed it.
     fn same_places(&self, pending: &Pending) -> bool {
         if pending.places.is_empty() {
             return true;
@@ -3487,7 +3532,7 @@ impl Session {
         let now = self.flow_targets(&pending.gate, None, None).0;
         let a: BTreeSet<String> = now.iter().map(|p| format!("{p:?}")).collect();
         let b: BTreeSet<String> = pending.places.iter().map(|p| format!("{p:?}")).collect();
-        a == b
+        a.is_subset(&b)
     }
 
     /// Run 147: the reply to the settle wait or the repeated focusing tap of a typing whose
@@ -3534,8 +3579,9 @@ impl Session {
     }
 
     /// Whether the typing of `pending` may go to the focused field of the current screen:
-    /// its target (a `type`'s or `clear`'s element) is the same control as planned (the same
-    /// identity and raw node, see [`Self::follow_field`]), and no other text input has focus.
+    /// its target (a `type`'s or `clear`'s element) is the same control as planned
+    /// ([`Self::is_planned_field`], see [`Self::follow_field`]), and no other text input has
+    /// focus.
     /// A screen that shows no focused input at all (focus not readable) does not refuse: the
     /// runner's own typing check and the typed-text check after typing stay.
     fn focus_holds(&self, pending: &Pending) -> bool {
@@ -3547,11 +3593,7 @@ impl Session {
             return false;
         };
         // `action` numbers the field as it was planned, `gate` as this screen lists it.
-        let same = typed_into(&pending.action)
-            .and_then(|planned| pending.before.get(planned))
-            .is_some_and(|e| e.fingerprint == field.fingerprint)
-            && self.target_source(&pending.gate) == pending.before_target_source;
-        same && focus_is(screen, field.fingerprint)
+        self.is_planned_field(pending, &pending.gate, field) && focus_is(screen, field.fingerprint)
     }
 
     // ---------------------------------------------------------------------------------
@@ -3819,6 +3861,7 @@ impl Session {
             around,
             texts: view.texts,
             position: view.position,
+            keys: view.keys,
             source,
             screen: Arc::new(screen),
             raw: Some(Arc::new(obs.screen)),
@@ -6266,12 +6309,25 @@ impl Session {
         let told = after.is_some() || check.keeps.is_some();
         // Nor is anything mended where the field's end cannot be read: Delete works there.
         let end_known = !may_go_on(&reading);
-        if stable && told && end_known && focused_here && check.repairs < MAX_REPAIRS {
-            if let Some((queue, came, keeps)) =
-                next_repair(&check, &reading, placeholder.as_deref())
-            {
+        if stable && told && end_known && focused_here {
+            // Sent as a whole it came up short again: on this phone that loses characters.
+            self.loses_text |= check.retyped > 0;
+            let keys: &[TypingKey] = if self.loses_text {
+                &self.current.keys
+            } else {
+                &[]
+            };
+            let fix = next_repair_by_keys(&mut check, &reading, placeholder.as_deref(), keys)
+                .or_else(|| {
+                    let may = !check.by_keys && check.repairs < MAX_REPAIRS;
+                    let fix = may
+                        .then(|| next_repair(&check, &reading, placeholder.as_deref()))
+                        .flatten()?;
+                    check.retyped = check.retyped.saturating_add(u32::from(fix.2.is_none()));
+                    Some(fix)
+                });
+            if let Some((queue, came, keeps)) = fix {
                 check.repairs = check.repairs.saturating_add(1);
-                check.retyped = check.retyped.saturating_add(u32::from(keeps.is_none()));
                 check.came = Some(came);
                 check.keeps = keeps;
                 // The verification after the repair starts its readings afresh.
@@ -6461,6 +6517,8 @@ impl Session {
                     on: screen.clone(),
                     repairs: 0,
                     retyped: 0,
+                    by_keys: false,
+                    turned: 0,
                     came: None,
                     keeps: None,
                     last: None,
@@ -7543,7 +7601,7 @@ fn tried(gate: &Action, stage: Stage, risk: RiskCategory, screen: &CompactScreen
         key,
         risk,
         app: match gate {
-            Action::CallTool { name, .. } => format!("tool {name}"),
+            Action::CallTool { name, .. } => Tried::tool(name),
             _ => screen.app_bundle_id.clone(),
         },
     }
@@ -7752,6 +7810,64 @@ fn deletes(n: usize) -> VecDeque<RunnerCommand> {
         expect: None,
     };
     std::iter::repeat_n(press, n).collect()
+}
+
+/// [`next_repair`] with the `keys` on screen instead of a text sent as a whole: a wrong end is
+/// deleted as usual, what is missing is typed key by key. `None` when the keys cannot do it, the
+/// last ones brought nothing, or more is missing than is typed this way.
+///
+/// The first key goes alone, to see that it does what it should before dozens follow.
+fn next_repair_by_keys(
+    check: &mut TypeCheck,
+    reading: &str,
+    placeholder: Option<&str>,
+    keys: &[TypingKey],
+) -> Option<(VecDeque<RunnerCommand>, Came, Option<String>)> {
+    if keys.is_empty() {
+        return None;
+    }
+    let max = MAX_CLEAR_DELETES;
+    let Repair::TypeRest(rest) = repair(
+        &check.typed,
+        check.prior.as_deref(),
+        reading,
+        placeholder,
+        max,
+    )?
+    else {
+        // (Deleting works as it is; only then the rest is typed.)
+        return next_repair(check, reading, placeholder).filter(|fix| fix.2.is_some());
+    };
+    let missing = rest.chars().count();
+    let came = (
+        check.typed.chars().count().saturating_sub(missing),
+        Reverse(0),
+    );
+    let first = !check.by_keys;
+    let further = first || check.turned > 0 || check.came.is_none_or(|last| came > last);
+    if !further || (first && missing > MAX_BY_KEYS) {
+        return None;
+    }
+    let next: String = rest.chars().take(if first { 1 } else { missing }).collect();
+    let (taps, typed) = by_keys(&next, keys, check.turned)?;
+    if first && check.turned == 0 {
+        check.retyped = check.retyped.saturating_add(1);
+    }
+    if typed == 0 {
+        // Other keys are brought up: the text stands where it stood.
+        check.turned = check.turned.saturating_add(1);
+        return Some((taps, came, Some(reading.to_owned())));
+    }
+    check.turned = 0;
+    check.by_keys = true;
+    let shows = next
+        .chars()
+        .take(typed)
+        .fold(reading.to_owned(), |mut s, c| {
+            s.push(c);
+            s
+        });
+    Some((taps, came, Some(shows)))
 }
 
 /// The next repair of a typing whose field shows `reading`: its commands, how far the text had

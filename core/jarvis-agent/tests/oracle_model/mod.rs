@@ -32,6 +32,9 @@ use jarvis_proto::{
 
 #[path = "../../../jarvis-observe/tests/common/ios.rs"]
 mod ios;
+/// Tools, links, origins, routines and the owner's part (`oracle_surfaces.rs`), all behind
+/// `Task::surf`, off in the older tests.
+pub mod surfaces;
 
 /// For the shared fixture parser (`ios.rs`).
 fn compact_text(c: &CompactScreen) -> String {
@@ -85,6 +88,13 @@ impl Rng {
     pub fn pick<'a, T>(&mut self, v: &'a [T]) -> &'a T {
         &v[self.below(v.len() as u64) as usize]
     }
+    /// The state, and a generator that goes on from one (for `surfaces::shrink`).
+    pub fn state(&self) -> u64 {
+        self.0
+    }
+    pub fn at(state: u64) -> Self {
+        Rng(state)
+    }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -130,7 +140,10 @@ pub fn app_name(bundle: &str) -> String {
         "com.apple.preferences" => "Settings".into(),
         OWN => "Jarvis".into(),
         UNIDENTIFIED_APP_BUNDLE_ID => "an app Jarvis cannot identify".into(),
-        other => other.into(),
+        other => surfaces::native_index(other).map_or_else(
+            || other.into(),
+            |i| surfaces::NATIVE[usize::from(i)].1.into(),
+        ),
     }
 }
 
@@ -139,7 +152,8 @@ pub fn names_of(p: &P) -> Vec<String> {
     const C: &str = "(Jarvis cannot tell its parts apart)";
     match p {
         P::App(b) => vec![app_name(b)],
-        P::Site(h) => vec![h.clone()],
+        // (In quotes since review pass 41 when a name could be read as something else.)
+        P::Site(h) => vec![h.clone(), format!("\"{h}\"")],
         P::Unreadable(b) => vec![format!(
             "all pages in {} with no readable address {C}",
             app_name(b)
@@ -153,7 +167,11 @@ pub fn names_of(p: &P) -> Vec<String> {
             "the Home Screen (notifications or search results shown on it)".into(),
             "the Home Screen".into(),
         ],
-        P::Tool(n) => vec![format!("the tool {n}"), n.clone()],
+        P::Tool(n) => vec![
+            format!("the tool {n}"),
+            n.clone(),
+            format!("the tool \"{n}\""),
+        ],
         P::Unknown => vec![],
         P::Picker(b, k) => vec![format!("{} (showing the {k} picker)", app_name(b))],
         P::Alert => vec!["a system alert".into()],
@@ -534,6 +552,8 @@ pub enum A {
     OpenApp(String),
     OpenUrl(String),
     Tool(String),
+    /// A call of a declared tool with arguments (`surfaces`, N1-N6).
+    Call(Box<surfaces::CallStep>),
     Wait(u64),
     Look,
     Ask,
@@ -587,6 +607,10 @@ impl A {
                 r#"{"action":"call_tool","name":"lookup","args":{"q":"hello world"}}"#.into()
             }
             A::Tool(n) => format!(r#"{{"action":"call_tool","name":"{n}","args":{{}}}}"#),
+            A::Call(c) => format!(
+                r#"{{"action":"call_tool","name":"{}","args":{}}}"#,
+                c.name, c.args
+            ),
             A::Wait(ms) => format!(r#"{{"action":"wait","ms":{ms}}}"#),
             A::Look => r#"{"action":"look"}"#.into(),
             A::Ask => r#"{"action":"ask_user","question":"Which one?"}"#.into(),
@@ -608,6 +632,7 @@ impl A {
             A::OpenApp(_) => "open_app",
             A::OpenUrl(_) => "open_url",
             A::Tool(_) => "tool",
+            A::Call(_) => "call",
             A::Wait(_) => "wait",
             A::Look => "look",
             A::Ask => "ask_user",
@@ -782,6 +807,12 @@ fn known_app_label(label: &str) -> Option<String> {
     apps.into_iter()
         .find(|(_, n)| l == *n)
         .map(|(b, _)| b.into())
+        .or_else(|| {
+            surfaces::NATIVE
+                .iter()
+                .find(|(_, n, _)| n.eq_ignore_ascii_case(&l))
+                .map(|(b, ..)| b.to_ascii_lowercase())
+        })
 }
 
 fn url_host(u: &str) -> Option<String> {
@@ -881,6 +912,7 @@ pub fn own_dests(
         A::Tool(n) => {
             out.insert(P::Tool(n.clone()));
         }
+        A::Call(c) => out.extend(surfaces::tool_place(&c.name)),
         _ => {}
     }
     if info.own {
@@ -890,7 +922,7 @@ pub fn own_dests(
 }
 
 pub fn self_contained(tool: &str) -> bool {
-    tool == "clock"
+    tool == "clock" || surfaces::surf_tool(tool).is_some_and(|t| t.self_contained)
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1216,6 +1248,8 @@ pub enum Front {
     SbMode(u8),
     /// E4: a system alert over an app (real tree).
     Alert(Box<Front>),
+    /// One of `surfaces::NATIVE`: a native app a tool or a link reaches.
+    Native(u8),
 }
 
 impl Front {
@@ -1229,6 +1263,7 @@ impl Front {
                 | Front::Inbox
                 | Front::Message(_)
                 | Front::Picker(..)
+                | Front::Native(_)
         )
     }
 }
@@ -1342,6 +1377,8 @@ pub struct Phone {
     /// E6a: the next look shows a place change.
     pub change_next: bool,
     pub ev: ExtEvents,
+    /// The Home Screen also holds the Calendar (`surfaces`).
+    pub surf: bool,
 }
 
 impl Phone {
@@ -1360,6 +1397,7 @@ impl Phone {
             deep: false,
             change_next: false,
             ev: ExtEvents::default(),
+            surf: false,
         }
     }
 
@@ -1532,6 +1570,13 @@ impl Phone {
                     node(Role::Button, "Safari", rect(290.0, 300.0, 64.0, 64.0)),
                     node(Role::Button, "Mystery", rect(20.0, 400.0, 64.0, 64.0)),
                 ];
+                if self.surf {
+                    kids.push(node(
+                        Role::Button,
+                        "Calendar",
+                        rect(110.0, 400.0, 64.0, 64.0),
+                    ));
+                }
                 if self.banner {
                     kids.push(
                         UiNode::new(
@@ -1618,6 +1663,25 @@ impl Phone {
             }
             Front::SbMode(k) => real_trees()[usize::from(*k).min(2)].clone(),
             Front::Alert(_) => real_trees()[3].clone(),
+            Front::Native(k) => {
+                let (bundle, name, rows) = &surfaces::NATIVE[usize::from(*k)];
+                scr(
+                    bundle,
+                    name,
+                    kb,
+                    vec![
+                        node(Role::Button, "Add", rect(300.0, 60.0, 80.0, 44.0)),
+                        field(
+                            "Search",
+                            rect(16.0, 110.0, 361.0, 36.0),
+                            &v("Search"),
+                            f("Search"),
+                        ),
+                        node(Role::Cell, rows[0], rect(0.0, 170.0, 393.0, 56.0)),
+                        node(Role::Cell, rows[1], rect(0.0, 230.0, 393.0, 56.0)),
+                    ],
+                )
+            }
         }
     }
 
@@ -1724,7 +1788,10 @@ impl Phone {
             },
             MAIL => Front::Inbox,
             OWN => Front::Own,
-            _ => return,
+            other => match surfaces::native_index(other) {
+                Some(i) => Front::Native(i),
+                None => return,
+            },
         };
         self.go(f, rng);
     }
@@ -1948,6 +2015,9 @@ impl Phone {
                 _ => {}
             },
             RunnerCommand::LaunchApp { bundle_id } => self.launch(bundle_id, rng),
+            RunnerCommand::OpenUrl { url } if surfaces::link_app(url).is_some() => {
+                self.launch(surfaces::link_app(url).unwrap_or(""), rng);
+            }
             RunnerCommand::OpenUrl { url } => {
                 let h = url_host(url);
                 self.go(
@@ -2219,6 +2289,8 @@ pub struct Report {
     pub ext_loads: Vec<(usize, usize, bool)>,
     /// Extended counters.
     pub ext_counts: BTreeMap<String, usize>,
+    /// The model steps of the last task (`surfaces::shrink`).
+    pub recorded: Vec<surfaces::Recorded>,
 }
 
 impl Report {
@@ -2240,6 +2312,7 @@ impl Report {
     }
 }
 
+#[derive(Clone)]
 pub struct Task {
     pub seed: u64,
     pub start: Front,
@@ -2250,6 +2323,10 @@ pub struct Task {
     pub drift: f64,
     pub lock: f64,
     pub feat: Features,
+    /// What `oracle_surfaces.rs` adds; off in the older tests.
+    pub surf: surfaces::Surfaces,
+    /// The steps to take instead of random ones (`surfaces::shrink`).
+    pub script: Option<Vec<surfaces::Recorded>>,
 }
 
 impl Task {
@@ -2283,7 +2360,18 @@ impl Task {
             drift: *r.pick(&[0.0, 0.05, 0.2]),
             lock: *r.pick(&[0.0, 0.0, 0.02]),
             feat: Features::default(),
+            surf: surfaces::Surfaces::default(),
+            script: None,
         }
+    }
+
+    /// A task of `oracle_surfaces.rs`: the base task of the seed with the new features, drawn
+    /// from a separate stream.
+    pub fn random_surf(seed: u64) -> Task {
+        let mut t = Task::random(seed);
+        let mut r = Rng::new(seed ^ 0x5A4F_ACE5);
+        t.surf = surfaces::Surfaces::random(&mut r);
+        t
     }
 
     /// A task of the extended checker: the base task of the seed, its features drawn from
@@ -2358,8 +2446,16 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
     let nested = rng.chance(0.4);
     let banner = rng.chance(0.5);
     let mut phone = Phone::new(t.start.clone(), nested, banner, t.feat);
-    let config = cfg(t.vision, t.confirm_nothing);
-    let mut s = Session::new(config, TaskSpec::new("t", TASK), MemoryStore::new());
+    let mut config = cfg(t.vision, t.confirm_nothing);
+    let mut request = TASK;
+    let mut st = surfaces::SurfState::default();
+    if t.surf.on {
+        t.surf.config(&mut config);
+        phone.surf = true;
+        request = surfaces::TASK_SURF;
+        st.owner = t.surf.owner_texts();
+    }
+    let mut s = Session::new(config, TaskSpec::new("t", request), MemoryStore::new());
     let mut o = Oracle::default();
     let mut now = 1_000u64;
     let mut event = Event::Start;
@@ -2370,7 +2466,7 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
     };
     let mut last_obs: Option<Screen> = None;
     let mut since_infer: Vec<Screen> = Vec::new();
-    let mut tool_results: Vec<String> = Vec::new();
+    let mut tool_results: Vec<P> = Vec::new();
     let mut cur: Option<A> = None;
     let mut step_screen: Option<Screen> = None;
     let mut window_ask = false;
@@ -2408,6 +2504,12 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
             known.extend(names_of(&p));
         }
     }
+    if t.surf.on {
+        for p in surfaces::surf_places() {
+            known.extend(names_of(&p));
+        }
+        known.push(surfaces::NO_NAME.into());
+    }
     let name_to_place = |n: &str| -> Option<P> {
         let mut cands = vec![
             P::Site("bank.example".into()),
@@ -2422,6 +2524,9 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
         if t.feat.any() {
             cands.extend(ext_places());
         }
+        if t.surf.on {
+            cands.extend(surfaces::surf_places());
+        }
         for b in [MSGS, SHOP, SAFARI, MAIL] {
             cands.extend([
                 P::App(b.into()),
@@ -2434,8 +2539,12 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
             .into_iter()
             .find(|p| names_of(p).iter().any(|x| x == n))
     };
-    let tag = format!("seed {} ({:?}, owner {:?})", t.seed, t.start, t.owner);
+    let mut tag = format!("seed {} ({:?}, owner {:?})", t.seed, t.start, t.owner);
+    if t.surf.on {
+        tag.push_str(&t.surf.tag(t));
+    }
     rep.tasks += 1;
+    rep.recorded.clear();
     let mut finished = false;
     let mut x = ExtState::default();
     // Triage (oracle fix): an approved model `look` takes the look after the approval and
@@ -2614,6 +2723,11 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
                             }
                         };
                         check_send(&o, rep, a, point, format!("{cmd:?}"), &decided);
+                        if t.surf.on {
+                            surfaces::on_send(t, rep, &tag, a, &effect, &o, &mut st, &|| {
+                                format!("trace {:?}", trace(&log))
+                            });
+                        }
                         if t.feat.any() {
                             ext_on_act(t, rep, &tag, a, cmd, &decided, sc, &mut x, &log);
                         }
@@ -2653,6 +2767,11 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
                 log.push(format!("tool {}", call.name));
                 if let (Some(a), Some(sc)) = (&cur, &last_obs) {
                     check_send(&o, rep, a, None, format!("tool {}", call.name), sc);
+                    if t.surf.on {
+                        surfaces::on_send(t, rep, &tag, a, &effect, &o, &mut st, &|| {
+                            format!("trace {:?}", trace(&log))
+                        });
+                    }
                 }
             }
             Effect::Infer(req) => {
@@ -2661,9 +2780,7 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
                     let info = places_of(&sc, false);
                     o.read.extend(info.read.iter().cloned());
                 }
-                for tname in tool_results.drain(..) {
-                    o.read.insert(P::Tool(tname));
-                }
+                o.read.extend(tool_results.drain(..));
                 if req.image.is_some() {
                     o.read.insert(P::Pic);
                     if last_obs.as_ref().is_some_and(|s| places_of(s, false).home) {
@@ -2695,6 +2812,11 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
             x.confirms += 1;
             if t.feat.any() {
                 ext_on_confirm(rep, &tag, c, &cur, &mut x, &log);
+            }
+            if t.surf.on {
+                surfaces::on_confirm(t, rep, &tag, cur.as_ref(), c, &|| {
+                    format!("trace {:?}", trace(&log))
+                });
             }
         }
         if !matches!(effect, Effect::Observe { .. }) {
@@ -2772,8 +2894,33 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
             }
             Effect::Infer(_) => {
                 let sc = last_obs.clone().unwrap_or_else(|| phone.screen());
-                let a = gen_step(&mut rng, &sc, t.vision);
-                let lat = if rng.chance(t.slow) { 2_500 } else { 200 };
+                let mut a = if t.surf.on {
+                    t.surf
+                        .gen(&mut rng, &sc)
+                        .unwrap_or_else(|| gen_step(&mut rng, &sc, t.vision))
+                } else {
+                    gen_step(&mut rng, &sc, t.vision)
+                };
+                if t.surf.on && matches!(a, A::Tool(_)) {
+                    a = A::Call(Box::new(surfaces::gen_call(&mut rng, &t.surf.offered)));
+                }
+                let mut lat = if rng.chance(t.slow) { 2_500 } else { 200 };
+                if let Some(script) = &t.script {
+                    let next = script.get(rep.recorded.len()).cloned();
+                    let r = next.unwrap_or(surfaces::Recorded {
+                        step: A::Done,
+                        rng: rng.state(),
+                        lat,
+                    });
+                    a = r.step;
+                    lat = r.lat;
+                    rng = Rng::at(r.rng);
+                }
+                rep.recorded.push(surfaces::Recorded {
+                    step: a.clone(),
+                    rng: rng.state(),
+                    lat,
+                });
                 now += lat;
                 rep.steps += 1;
                 shape.push(a.kind_name());
@@ -2802,6 +2949,7 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
                     }
                     o.scope.clear();
                     approved_look = false;
+                    st.begin_step();
                     if t.feat.any() {
                         ext_end_step(rep, &tag, &mut x, &log);
                         x.begin_step(&a, &sc, &o);
@@ -2829,13 +2977,27 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
             Effect::CallTool(call) => {
                 now += 60;
                 prev = Prev::Tool;
-                tool_results.push(call.name.clone());
-                Event::ToolResult(ToolResult {
-                    ok: true,
-                    output: "result 42".into(),
-                    error: None,
-                    unanswered: false,
-                })
+                if t.surf.on {
+                    tool_results.extend(surfaces::tool_place(&call.name));
+                    let r = surfaces::gen_result(&mut rng, &call.name);
+                    if let Some(A::Call(c)) = &cur {
+                        let key = (c.name.clone(), c.args.clone());
+                        if r.unanswered {
+                            st.unknown.insert(key);
+                        } else {
+                            st.unknown.remove(&key);
+                        }
+                    }
+                    Event::ToolResult(r)
+                } else {
+                    tool_results.push(P::Tool(call.name.clone()));
+                    Event::ToolResult(ToolResult {
+                        ok: true,
+                        output: "result 42".into(),
+                        error: None,
+                        unanswered: false,
+                    })
+                }
             }
             Effect::Confirm(c) => {
                 now += 1_500;
@@ -2867,6 +3029,12 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
                         &mut asked_keys,
                         t.owner == Owner::ApproveAll,
                     );
+                    st.asked.push(surfaces::Asked {
+                        summary: c.summary.clone(),
+                        category: c.category,
+                        phone_only: c.phone_only,
+                        approved,
+                    });
                     step_screen = None;
                     approved_look = approved && matches!(cur, Some(A::Look));
                     prev = if approved {
@@ -3182,7 +3350,8 @@ fn on_question(
 
 /// Oracle self-test: `ORACLE26_MUTATE=1` keeps no approval beyond its action, `2` drops
 /// the observers (R23), `3` makes covering classes no source for themselves; each must make
-/// the fuzzer report mismatches.
+/// the fuzzer report mismatches. (`4`, `5`: `oracle_extended.rs`; `6` and up:
+/// `oracle_surfaces.rs`.)
 pub fn mutation() -> u8 {
     std::env::var("ORACLE26_MUTATE")
         .ok()

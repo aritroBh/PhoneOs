@@ -41,7 +41,7 @@ impl RoutineInfo {
 }
 
 /// An empty text is an empty memory, as for `JarvisSession`.
-fn read(memory_json: &str) -> Result<MemoryStore, JarvisError> {
+pub(crate) fn read(memory_json: &str) -> Result<MemoryStore, JarvisError> {
     if memory_json.trim().is_empty() {
         return Ok(MemoryStore::new());
     }
@@ -50,7 +50,7 @@ fn read(memory_json: &str) -> Result<MemoryStore, JarvisError> {
     })
 }
 
-fn write(memory: &MemoryStore) -> Result<String, JarvisError> {
+pub(crate) fn write(memory: &MemoryStore) -> Result<String, JarvisError> {
     memory.to_json().map_err(|e| JarvisError::Internal {
         message: e.to_string(),
     })
