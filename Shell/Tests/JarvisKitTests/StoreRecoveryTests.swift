@@ -210,9 +210,9 @@ struct TwoSaversTests {
         let loaderHasRead = Latch()
         let saverIsDone = DispatchSemaphore(value: 0)
         let files = FaultyFiles()
-        files.before.withLock {
-            $0 = { call in
-                guard case .rename = call else { return }
+        // (Before the rename was too late: the renaming takes the file's lock itself.)
+        files.afterRead.withLock {
+            $0 = {
                 loaderHasRead.release()
                 _ = saverIsDone.wait(timeout: .now() + .milliseconds(200))
             }
