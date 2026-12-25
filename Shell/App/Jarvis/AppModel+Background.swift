@@ -72,6 +72,7 @@ extension AppModel {
         backgroundSceneChanged(phase)
         voiceSceneChanged(phase)
         background.onStartsAt = { [weak self] in self?.startsAt = $0 }
+        if launch.gallery.startsSoon { startsAt = Date.now + 60 }
         background.start()
         if !launch.playground {
             let taps = NoticeTaps(opened: { [weak self] in self?.noticeTapped() },

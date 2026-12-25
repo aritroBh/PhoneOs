@@ -21,9 +21,25 @@ final class PhoneTestUITests: QATestCase {
         return steps
     }
 
+    /// Safari's first start in a new simulator shows its Start Page for longer than the phone test
+    /// waits for a page (20 s: iOS 26, run 109; iOS 27.2, run 51694700935). A phone that is in use
+    /// has started it before.
+    @MainActor
+    private func startSafariOnce() async throws {
+        let server = try FormCaptureServer()
+        defer { server.stop() }
+        XCUIDevice.shared.system.open(server.baseURL)
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        try await wait("the first page in Safari", timeout: 180) {
+            let page = safari.staticTexts["Contact form"].firstMatch
+            return (safari.state == .runningForeground && page.exists, "Safari's state \(safari.state.rawValue), \(server.log)")
+        }
+    }
+
     @MainActor
     func testTheHarmlessPartOnce() async throws {
         executionTimeAllowance = 900
+        try await startSafariOnce()
         let app = XCUIApplication(bundleIdentifier: Self.appBundleId)
         app.launchArguments = ["-jarvis-reset", "-jarvis-phone-test-quick"]
         app.launch()

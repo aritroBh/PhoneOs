@@ -21,7 +21,7 @@ It works better when you name the app and the person, put exact words in quotati
 
 For ten minutes after a task you can go on from it in a few words: "No, the other Anna", "And tell Ben too", "Do it again for Friday".
 
-Other ways in: Siri ("Ask Jarvis"), the Action Button, a Lock Screen widget, a button in Control Centre, the Shortcuts app, another device you paired. "Hey Jarvis" is off until you switch it on (Control > Voice). It then listens while Jarvis is open; a second switch, "Listen while I use other apps", costs battery, shows the orange dot all the time and ends when the phone locks. Others can say it too, and nobody can tell from a voice whose it is: a task started that way asks before it types anything, before every Shortcut, and also where you have switched a question off.
+Other ways in: Siri ("Ask Jarvis"), the Action Button, a Lock Screen widget, a button in Control Centre, the Shortcuts app, another device you paired. "Hey Jarvis" is off until you switch it on (Control > Voice). It then listens while Jarvis is open; a second switch, "Listen while I use other apps", costs battery, shows the orange dot all the time and ends when the phone locks. The line under the first switch says whether Jarvis hears you now, and why not; "Try it" beside it shows how clearly it hears "Hey Jarvis", and starts nothing. Others can say it too, and nobody can tell from a voice whose it is: a task started that way asks before it types anything, before every Shortcut, and also where you have switched a question off.
 
 ## Vocal Shortcuts
 

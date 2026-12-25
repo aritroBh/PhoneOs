@@ -237,6 +237,7 @@ struct GalleryStates {
     var regularTabs: Bool
     var demoSlow = false
     var ownerRefuses = false
+    var startsSoon = false
     var demoPictures = false
     var ownerRefuses = false
 
