@@ -1,6 +1,6 @@
 # Real tasks on iOS 27.2: what stopped them, 25 December 2026
 
-Qwen3.5-4B (Q4_K_M, on the Mac's processor, 13 tokens per second for reading) did 15 tasks in Apple's own apps on an iPhone simulator with iOS 27.2: run `51685546007` of `real-model.yml`, on `bfe393b`. **3 of 15 finished.** Every step of every failed task was read. The model made mistakes of its own, but most of the runs were stopped by Jarvis. The same will happen on the owner's phone, because these are Apple's real screens.
+Qwen3.5-4B (Q4_K_M, on the Mac's processor, 13 tokens per second for reading) did 15 tasks in Apple's own apps on an iPhone simulator with iOS 27.2: run `51685546007` of `real-model.yml`, on `bfe393b`. **2 of 15 finished** (the run counted a third that was right for the wrong reason). Every step of every failed task was read. The model made mistakes of its own, but most of the runs were stopped by Jarvis. The same will happen on the owner's phone, because these are Apple's real screens.
 
 The screens these findings are about are in `core/jarvis-agent/tests/fixtures/ios27_tasks/` (what the core received, without XCTest's own dump).
 
