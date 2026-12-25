@@ -16,6 +16,15 @@
 //! | many elements changed | `screen changed: 9 new, 7 gone` |
 //! | nothing | `screen unchanged` |
 //!
+//! What became of the control the step was on comes first in all of them but the first
+//! ([`own_change`]): a switch that takes a whole list with it says that it is off now.
+//!
+//! | Situation | Suffix |
+//! |---|---|
+//! | another title | `changed: Switch "Wi-Fi" on -> off; now in Settings > Not Connected` |
+//! | `type`, and another title | `field now "Dinner"; now in Mail > Dinner` |
+//! | many elements changed | `changed: Switch "Wi-Fi" on -> off; 7 gone` |
+//!
 //! The whole suffix is capped at [`MAX_CHANGE_CHARS`] characters.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -149,8 +158,149 @@ pub(crate) fn describe_return(last: &CompactScreen, after: &CompactScreen) -> St
     cap(format!("; since last time there: {}", items.join("; ")))
 }
 
-/// Element-level changes from `before` to `after`, in screen order.
-fn element_changes(before: &CompactScreen, after: &CompactScreen) -> (Vec<String>, usize) {
+/// The value or state of the control `was` that reads differently on `is`, a later look at it.
+fn new_state(was: &Element, is: &Element) -> Option<String> {
+    let what = if is.value != was.value {
+        format!("{} -> {}", shown_value(was), shown_value(is))
+    } else if is.selected != was.selected {
+        let selected = if is.selected {
+            "selected"
+        } else {
+            "unselected"
+        };
+        selected.to_owned()
+    } else if is.enabled != was.enabled {
+        let enabled = if is.enabled { "enabled" } else { "disabled" };
+        enabled.to_owned()
+    } else {
+        return None;
+    };
+    Some(format!("{} {what}", name(is)))
+}
+
+/// Another label on the same control.
+fn new_label(was: &Element, is: &Element) -> String {
+    format!(
+        "{} {} -> {}",
+        role_name(&is.role),
+        quoted(&was.label),
+        quoted(&is.label)
+    )
+}
+
+/// Whether `a` stands where `b` stood on another look: each has the middle of the other inside.
+/// A button that reads "Following" now is wider than it was with "Follow".
+fn same_spot(a: &Element, b: &Element) -> bool {
+    a.role == b.role && a.frame.contains(b.frame.center()) && b.frame.contains(a.frame.center())
+}
+
+/// What the control `was` on `before` is on `after`, where that is certain: it reads the same
+/// and stands where it stood, or, on the same page, elsewhere with a name no other one has. With
+/// another label it is the same control only in its place between the neighbours it had.
+fn same_control<'a>(
+    was: &Element,
+    before: &CompactScreen,
+    after: &'a CompactScreen,
+) -> Option<&'a Element> {
+    let alike = |e: &&Element| e.role == was.role && e.label == was.label;
+    let still = |e: &Element| listed(after).any(|o| o.label == e.label && same_spot(o, e));
+    // Where one of several that read alike came or went, the others may have moved up.
+    let count = listed(after).filter(alike).count();
+    if count > 0 && count == listed(before).filter(alike).count() {
+        let there = listed(after).filter(alike).find(|e| same_spot(e, was));
+        let one = || listed(after).find(alike).filter(|_| count == 1);
+        return there.or_else(|| one().filter(|_| title(before) == title(after)));
+    }
+    let is = listed(after).find(|e| same_spot(e, was) && e.label != was.label)?;
+    // A row that moved up into its place is another one.
+    let moved = |e: &Element| e.role == is.role && e.label == is.label && !still(e);
+    let rows: Vec<&Element> = listed(before).collect();
+    let at = rows.iter().position(|e| e.index == was.index)?;
+    let beside: Vec<&Element> = [at.checked_sub(1), at.checked_add(1)]
+        .into_iter()
+        .flatten()
+        .filter_map(|i| rows.get(i).copied())
+        .collect();
+    let between_the_same = !beside.is_empty() && beside.into_iter().all(still);
+    (between_the_same && !rows.into_iter().any(moved)).then_some(is)
+}
+
+/// What became of the control a step was on.
+struct OwnChange<'a> {
+    /// `Switch "Wi-Fi" on -> off`, `Button "Follow" -> "Following"`.
+    words: String,
+    was: &'a Element,
+    is: &'a Element,
+}
+
+/// What became of the control `action` was chosen on. `None` when it reads as before, when it is
+/// gone or not to be told from others, and for a typing (told as what its field holds).
+fn own_change<'a>(
+    action: &Action,
+    before: &'a CompactScreen,
+    after: &'a CompactScreen,
+) -> Option<OwnChange<'a>> {
+    if matches!(action, Action::Type { .. }) {
+        return None;
+    }
+    let was = before.get(action.element()?)?;
+    if was.secure || volatile(was) {
+        return None;
+    }
+    let is = same_control(was, before, after)?;
+    let words = if is.label == was.label {
+        new_state(was, is)?
+    } else {
+        new_label(was, is)
+    };
+    Some(OwnChange { words, was, is })
+}
+
+/// The same as [`describe_change`] would begin with, for a prompt that shows the other changes
+/// themselves: `changed: Switch "Wi-Fi" on -> off`.
+pub(crate) fn describe_own_change(
+    action: &Action,
+    before: &CompactScreen,
+    after: &CompactScreen,
+) -> Option<String> {
+    if !same_app(before, after) {
+        return None;
+    }
+    own_change(action, before, after).map(|own| cap(format!("changed: {}", own.words)))
+}
+
+fn same_app(before: &CompactScreen, after: &CompactScreen) -> bool {
+    before
+        .app_bundle_id
+        .eq_ignore_ascii_case(&after.app_bundle_id)
+}
+
+/// Takes the control `own` out of `rows`. Where another one that reads alike has its identity
+/// now (they are told apart by their order), that one stands for it.
+fn take_own(rows: &mut Vec<&Element>, own: &Element) {
+    let alike = |e: &&Element| e.role == own.role && e.label == own.label;
+    let itself = rows.iter().position(|e| e.index == own.index);
+    if let Some(at) = itself.or_else(|| rows.iter().rposition(alike)) {
+        rows.remove(at);
+    }
+}
+
+/// What [`element_changes`] found.
+#[derive(Debug, PartialEq, Eq)]
+struct Changes {
+    /// Each in words.
+    items: Vec<String>,
+    /// Elements that came and that went.
+    counts: (usize, usize),
+}
+
+/// Element-level changes from `before` to `after`, in screen order, without those of the
+/// control the step was on (`own`).
+fn element_changes(
+    before: &CompactScreen,
+    after: &CompactScreen,
+    own: Option<&OwnChange<'_>>,
+) -> Changes {
     let before_fp: BTreeSet<u64> = listed(before).map(|e| e.fingerprint).collect();
     let after_fp: BTreeSet<u64> = listed(after).map(|e| e.fingerprint).collect();
     // The first listed element of `before` with each fingerprint.
@@ -160,32 +310,23 @@ fn element_changes(before: &CompactScreen, after: &CompactScreen) -> (Vec<String
     }
     let mut items = Vec::new();
     // Same control, new value or state.
-    for a in listed(after) {
-        let Some(b) = first_before.get(&a.fingerprint).copied() else {
-            continue;
-        };
-        if a.value != b.value {
-            items.push(format!(
-                "{} {} -> {}",
-                name(a),
-                shown_value(b),
-                shown_value(a)
-            ));
-        } else if a.selected != b.selected {
-            let s = if a.selected { "selected" } else { "unselected" };
-            items.push(format!("{} {s}", name(a)));
-        } else if a.enabled != b.enabled {
-            let s = if a.enabled { "enabled" } else { "disabled" };
-            items.push(format!("{} {s}", name(a)));
+    let mine = own.map(|o| o.is.index);
+    for a in listed(after).filter(|a| Some(a.index) != mine) {
+        if let Some(b) = first_before.get(&a.fingerprint) {
+            items.extend(new_state(b, a));
         }
     }
-    let gone: Vec<&Element> = listed(before)
+    let mut gone: Vec<&Element> = listed(before)
         .filter(|e| !after_fp.contains(&e.fingerprint))
         .collect();
-    let new: Vec<&Element> = listed(after)
+    let mut new: Vec<&Element> = listed(after)
         .filter(|e| !before_fp.contains(&e.fingerprint))
         .collect();
-    let churn = gone.len() + new.len();
+    if let Some(own) = own.filter(|o| o.is.label != o.was.label) {
+        take_own(&mut gone, own.was);
+        take_own(&mut new, own.is);
+    }
+    let counts = (new.len(), gone.len());
     // A control whose label changed is one element gone and one new of the same role:
     // pair them in order and show the relabel.
     let mut paired_new = vec![false; new.len()];
@@ -208,12 +349,7 @@ fn element_changes(before: &CompactScreen, after: &CompactScreen) -> (Vec<String
                 if let Some(slot) = paired_new.get_mut(i) {
                     *slot = true;
                 }
-                items.push(format!(
-                    "{} {} -> {}",
-                    role_name(&n.role),
-                    quoted(&g.label),
-                    quoted(&n.label)
-                ));
+                items.push(new_label(g, n));
             }
             None => unpaired_gone.push(*g),
         }
@@ -226,7 +362,7 @@ fn element_changes(before: &CompactScreen, after: &CompactScreen) -> (Vec<String
     for g in unpaired_gone {
         items.push(format!("gone {}", name(g)));
     }
-    (items, churn)
+    Changes { items, counts }
 }
 
 fn cap(s: String) -> String {
@@ -267,13 +403,10 @@ pub(crate) fn describe_change(
     before: &CompactScreen,
     after: &CompactScreen,
 ) -> String {
-    if !before
-        .app_bundle_id
-        .eq_ignore_ascii_case(&after.app_bundle_id)
-    {
+    if !same_app(before, after) {
         return cap(format!("now in {}", place(after)));
     }
-    let title_changed = title(before) != title(after);
+    let new_title = title(before) != title(after) && title(after).is_some();
     if let Action::Type { element, .. } = action {
         let target = match element {
             Some(i) => before.get(*i),
@@ -283,34 +416,69 @@ pub(crate) fn describe_change(
             .filter(|t| !t.secure)
             .and_then(|t| after.find_by_fingerprint(t.fingerprint))
             .filter(|f| !f.secure);
-        if let (Some(f), false) = (field, title_changed) {
+        if let Some(f) = field {
             let now = match f.value.as_deref().filter(|v| !v.is_empty()) {
                 Some(v) => format!("field now {}", quoted(v)),
                 None => "field now empty".to_owned(),
             };
-            return cap(now + &besides_the_field(before, after, f.fingerprint));
+            return cap(if new_title {
+                format!("{now}; now in {}", place(after))
+            } else {
+                now + &besides_the_field(before, after, f.fingerprint)
+            });
         }
     }
-    let (items, churn) = element_changes(before, after);
-    if title_changed && title(after).is_some() {
-        return cap(format!("now in {}", place(after)));
+    let own = own_change(action, before, after);
+    if new_title {
+        let there = format!("now in {}", place(after));
+        return cap(match own {
+            Some(own) => format!("changed: {}; {there}", own.words),
+            None => there,
+        });
     }
-    if items.is_empty() {
+    let Changes {
+        items,
+        counts: (new, gone),
+    } = element_changes(before, after, own.as_ref());
+    let mut parts: Vec<String> = own.into_iter().map(|own| own.words).collect();
+    if parts.is_empty() && items.is_empty() {
         return "screen unchanged".to_owned();
     }
-    if churn > MANY_CHANGES {
-        let before_fp: HashSet<u64> = listed(before).map(|e| e.fingerprint).collect();
-        let new = listed(after)
-            .filter(|a| !before_fp.contains(&a.fingerprint))
-            .count();
-        return format!("screen changed: {new} new, {} gone", churn - new);
+    if new + gone > MANY_CHANGES {
+        if parts.is_empty() {
+            return format!("screen changed: {new} new, {gone} gone");
+        }
+        let counted = [(new, "new"), (gone, "gone")];
+        let some = counted.iter().filter(|(n, _)| *n > 0);
+        let some: Vec<String> = some.map(|(n, what)| format!("{n} {what}")).collect();
+        parts.push(some.join(", "));
+    } else {
+        parts.extend(items);
+        let more = parts.len().saturating_sub(MAX_ITEMS);
+        parts.truncate(MAX_ITEMS);
+        if more > 0 {
+            parts.push(format!("+{more} more"));
+        }
     }
-    let shown: Vec<&str> = items.iter().take(MAX_ITEMS).map(String::as_str).collect();
-    let mut out = format!("changed: {}", shown.join("; "));
-    if items.len() > MAX_ITEMS {
-        out.push_str(&format!("; +{} more", items.len() - MAX_ITEMS));
+    cap(format!("changed: {}", parts.join("; ")))
+}
+
+/// [`describe_change`] since the look `since`, on which the same step was chosen as on `before`:
+/// its control may have another number there.
+pub(crate) fn describe_change_since(
+    action: &Action,
+    before: &CompactScreen,
+    since: &CompactScreen,
+    after: &CompactScreen,
+) -> String {
+    let mut action = action.clone();
+    if let Some(i) = action.element_mut() {
+        let there = before.get(*i).map(|e| e.fingerprint);
+        let there = there.and_then(|fp| since.find_by_fingerprint(fp));
+        // No row has the number 0.
+        *i = there.map_or(0, |e| e.index);
     }
-    cap(out)
+    describe_change(&action, since, after)
 }
 
 /// The change description as it was before elements were looked up by fingerprint in a map:
@@ -322,11 +490,15 @@ mod reference {
     pub(super) fn element_changes(
         before: &CompactScreen,
         after: &CompactScreen,
-    ) -> (Vec<String>, usize) {
+        own: Option<&OwnChange<'_>>,
+    ) -> Changes {
         let before_fp: BTreeSet<u64> = listed(before).map(|e| e.fingerprint).collect();
         let after_fp: BTreeSet<u64> = listed(after).map(|e| e.fingerprint).collect();
         let mut items = Vec::new();
         for a in listed(after) {
+            if own.is_some_and(|o| o.is.index == a.index) {
+                continue;
+            }
             let Some(b) = listed(before).find(|b| b.fingerprint == a.fingerprint) else {
                 continue;
             };
@@ -345,13 +517,19 @@ mod reference {
                 items.push(format!("{} {s}", name(a)));
             }
         }
-        let gone: Vec<&Element> = listed(before)
+        let mut gone: Vec<&Element> = listed(before)
             .filter(|e| !after_fp.contains(&e.fingerprint))
             .collect();
-        let new: Vec<&Element> = listed(after)
+        let mut new: Vec<&Element> = listed(after)
             .filter(|e| !before_fp.contains(&e.fingerprint))
             .collect();
-        let churn = gone.len() + new.len();
+        if let Some(own) = own {
+            if own.is.label != own.was.label {
+                take_own(&mut gone, own.was);
+                take_own(&mut new, own.is);
+            }
+        }
+        let counts = (new.len(), gone.len());
         let mut paired_new = vec![false; new.len()];
         let mut unpaired_gone = Vec::new();
         for g in &gone {
@@ -382,7 +560,7 @@ mod reference {
         for g in unpaired_gone {
             items.push(format!("gone {}", name(g)));
         }
-        (items, churn)
+        Changes { items, counts }
     }
 
     pub(super) fn describe_change(
@@ -397,6 +575,9 @@ mod reference {
             return cap(format!("now in {}", place(after)));
         }
         let title_changed = title(before) != title(after);
+        let there = title(after)
+            .filter(|_| title_changed)
+            .map(|_| format!("now in {}", place(after)));
         if let Action::Type { element, .. } = action {
             let target = match element {
                 Some(i) => before.get(*i),
@@ -406,26 +587,39 @@ mod reference {
                 .filter(|t| !t.secure)
                 .and_then(|t| after.find_by_fingerprint(t.fingerprint))
                 .filter(|f| !f.secure);
-            if let (Some(f), false) = (field, title_changed) {
+            if let Some(f) = field {
                 let now = match f.value.as_deref().filter(|v| !v.is_empty()) {
                     Some(v) => format!("field now {}", quoted(v)),
                     None => "field now empty".to_owned(),
                 };
-                return cap(now + &besides_the_field(before, after, f.fingerprint));
+                let rest = match there {
+                    Some(there) => format!("; {there}"),
+                    None => besides_the_field(before, after, f.fingerprint),
+                };
+                return cap(now + &rest);
             }
         }
-        let (items, churn) = element_changes(before, after);
-        if title_changed && title(after).is_some() {
-            return cap(format!("now in {}", place(after)));
+        let own = own_change(action, before, after);
+        let first = own.as_ref().map(|o| o.words.clone());
+        if let Some(there) = there {
+            return cap(match first {
+                Some(first) => format!("changed: {first}; {there}"),
+                None => there,
+            });
         }
+        let found = element_changes(before, after, own.as_ref());
+        let (new, gone) = found.counts;
+        if new + gone > MANY_CHANGES {
+            return match (first, new, gone) {
+                (None, _, _) => format!("screen changed: {new} new, {gone} gone"),
+                (Some(first), 0, _) => cap(format!("changed: {first}; {gone} gone")),
+                (Some(first), _, 0) => cap(format!("changed: {first}; {new} new")),
+                (Some(first), _, _) => cap(format!("changed: {first}; {new} new, {gone} gone")),
+            };
+        }
+        let items: Vec<String> = first.into_iter().chain(found.items).collect();
         if items.is_empty() {
             return "screen unchanged".to_owned();
-        }
-        if churn > MANY_CHANGES {
-            let new = listed(after)
-                .filter(|a| !listed(before).any(|b| b.fingerprint == a.fingerprint))
-                .count();
-            return format!("screen changed: {new} new, {} gone", churn - new);
         }
         let shown: Vec<&str> = items.iter().take(MAX_ITEMS).map(String::as_str).collect();
         let mut out = format!("changed: {}", shown.join("; "));
@@ -464,9 +658,10 @@ mod differential {
                 },
             };
             for (b, a) in [(&before, &after), (&after, &before), (&before, &before)] {
+                let own = own_change(&action, b, a);
                 assert_eq!(
-                    element_changes(b, a),
-                    reference::element_changes(b, a),
+                    element_changes(b, a, own.as_ref()),
+                    reference::element_changes(b, a, own.as_ref()),
                     "seed {seed}"
                 );
                 assert_eq!(
@@ -688,5 +883,229 @@ mod tests {
         );
         let other = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
         assert_eq!(describe_return(&then, &list(&other)), "");
+    }
+
+    /// The Wi-Fi page with its switch and, while it is on, the networks around.
+    fn wifi(title: &str, on: bool, networks: u32) -> CompactScreen {
+        let state = if on { "1" } else { "0" };
+        let mut all = vec![
+            el(1, Role::StaticText, title, None, 100.0, fp(title)),
+            el(2, Role::Switch, "Wi-Fi", Some(state), 160.0, 2),
+        ];
+        for n in 0..networks {
+            let name = format!("Network {n}");
+            let y = 220.0 + 44.0 * f64::from(n);
+            all.push(el(3 + n, Role::Cell, &name, None, y, fp(&name)));
+        }
+        let mut s = screen("com.apple.Preferences", all);
+        s.app_name = Some("Settings".into());
+        s
+    }
+
+    /// A fingerprint that the words alone make, for controls that change their label.
+    fn fp(label: &str) -> u64 {
+        label
+            .bytes()
+            .fold(7u64, |h, b| h.wrapping_mul(31).wrapping_add(u64::from(b)))
+    }
+
+    /// SMA-3. Seen: "ok; screen changed: 0 new, 7 gone" after Wi-Fi went off with the list of
+    /// networks, so the switch was turned on again. What became of the control the step was on
+    /// comes first, however much else changed.
+    #[test]
+    fn the_control_a_step_was_on_comes_first() {
+        let tap = Action::Tap { element: 2 };
+        let on = wifi("Wi-Fi", true, 7);
+        assert_eq!(
+            describe_change(&tap, &on, &wifi("Wi-Fi", false, 0)),
+            "changed: Switch \"Wi-Fi\" on -> off; 7 gone"
+        );
+        assert_eq!(
+            describe_change(&tap, &wifi("Wi-Fi", false, 0), &on),
+            "changed: Switch \"Wi-Fi\" off -> on; 7 new"
+        );
+        // Also with another title, and before what stands above it.
+        assert_eq!(
+            describe_change(&tap, &on, &wifi("Not Connected", false, 0)),
+            "changed: Switch \"Wi-Fi\" on -> off; now in Settings > Not Connected"
+        );
+        let with_rows = |names: [&str; 4], state: &str| {
+            let mut all: Vec<Element> = (0u32..)
+                .zip(names)
+                .map(|(i, name)| {
+                    el(
+                        i + 1,
+                        Role::StaticText,
+                        name,
+                        None,
+                        300.0 + 40.0 * f64::from(i),
+                        fp(name),
+                    )
+                })
+                .collect();
+            all.push(el(5, Role::Switch, "Automatic", Some(state), 500.0, 5));
+            screen("com.example.app", all)
+        };
+        assert_eq!(
+            describe_change(
+                &Action::Tap { element: 5 },
+                &with_rows(["1", "2", "3", "4"], "1"),
+                &with_rows(["5", "6", "7", "4"], "0"),
+            ),
+            "changed: Switch \"Automatic\" on -> off; StaticText \"1\" -> \"5\"; StaticText \"2\" -> \"6\"; +1 more"
+        );
+        // Nothing of its own: as before.
+        assert_eq!(
+            describe_change(&Action::Tap { element: 1 }, &on, &wifi("Wi-Fi", true, 0)),
+            "screen changed: 0 new, 7 gone"
+        );
+    }
+
+    /// A button that reads differently now is the same button: it stands where it stood, among
+    /// the same neighbours.
+    #[test]
+    fn a_new_label_is_a_change_of_the_control() {
+        let person = |button: &str, suggested: u32| {
+            let mut follow = el(3, Role::Button, button, None, 200.0, fp(button));
+            // The longer word makes it wider.
+            follow.frame = Rect::new(
+                300.0 - 8.0 * button.len() as f64,
+                200.0,
+                8.0 * button.len() as f64,
+                32.0,
+            );
+            let mut all = vec![
+                el(1, Role::NavigationBar, "Profile", None, 60.0, 1),
+                el(2, Role::StaticText, "Nadia", None, 200.0, 2),
+                follow,
+                el(4, Role::StaticText, "20 followers", None, 240.0, 4),
+            ];
+            for n in 0..suggested {
+                let name = format!("Suggested {n}");
+                all.push(el(
+                    5 + n,
+                    Role::Cell,
+                    &name,
+                    None,
+                    300.0 + 40.0 * f64::from(n),
+                    fp(&name),
+                ));
+            }
+            screen("com.example.app", all)
+        };
+        assert_eq!(
+            describe_change(
+                &Action::Tap { element: 3 },
+                &person("Follow", 0),
+                &person("Following", 8)
+            ),
+            "changed: Button \"Follow\" -> \"Following\"; 8 new"
+        );
+    }
+
+    /// What stands in the place of the control is told as its new state only where it is that
+    /// control for certain: not the row that moved up after a deletion, not a row of another
+    /// page, not one of several that read alike.
+    #[test]
+    fn another_control_in_its_place_is_no_change_of_it() {
+        let list = |title: &str, rows: &[(&str, Option<&str>)]| {
+            let mut all = vec![el(1, Role::StaticText, title, None, 100.0, fp(title))];
+            for (n, (label, value)) in (0u32..).zip(rows) {
+                let y = 160.0 + 44.0 * f64::from(n);
+                // Rows that read alike are told apart by their order.
+                let nth = rows
+                    .iter()
+                    .take(n as usize)
+                    .filter(|r| r.0 == *label)
+                    .count() as u64;
+                all.push(el(2 + n, Role::Cell, label, *value, y, fp(label) + nth));
+            }
+            screen("com.example.app", all)
+        };
+        let hold = Action::Tap { element: 2 };
+        let mails = ["A", "B", "C", "D", "E", "F", "G", "H", "I"].map(|m| (m, None));
+        // The next row moved up, and the other rows are gone from the page.
+        let moved = describe_change(
+            &hold,
+            &list("Inbox", &mails),
+            &list("Inbox", &[("B", None)]),
+        );
+        assert_eq!(moved, "screen changed: 0 new, 8 gone");
+        // Another page that has the same title.
+        let other = ["K", "L", "M", "N"].map(|m| (m, None));
+        let page = describe_change(&hold, &list("Files", &mails), &list("Files", &other));
+        assert_eq!(page, "screen changed: 4 new, 9 gone");
+        // Another page with another title.
+        let page = describe_change(&hold, &list("Files", &mails), &list("Pictures", &other));
+        assert_eq!(page, "now in Shop > Pictures");
+        // The first of two alarms went, and the second one stands there now.
+        let alarms = [
+            ("Alarm", Some("7:00")),
+            ("Alarm", Some("8:00")),
+            ("B", None),
+            ("C", None),
+            ("D", None),
+            ("E", None),
+            ("F", None),
+            ("G", None),
+        ];
+        let left = describe_change(
+            &hold,
+            &list("Alarms", &alarms),
+            &list("Alarms", &alarms[1..2]),
+        );
+        assert_eq!(left, "screen changed: 0 new, 7 gone");
+    }
+
+    /// The field a text went into is told first as well when the page got another title with it:
+    /// a mail is titled by its subject while one types.
+    #[test]
+    fn a_typed_field_is_told_with_the_new_title() {
+        let draft = |title: &str, subject: Option<&str>| {
+            screen(
+                "com.apple.mobilemail",
+                vec![
+                    el(1, Role::NavigationBar, title, None, 60.0, fp(title)),
+                    el(2, Role::TextField, "Subject", subject, 200.0, 2),
+                ],
+            )
+        };
+        let typed = Action::Type {
+            element: Some(2),
+            text: "Dinner".into(),
+            submit: false,
+        };
+        assert_eq!(
+            describe_change(
+                &typed,
+                &draft("New Message", None),
+                &draft("Dinner", Some("Dinner"))
+            ),
+            "field now \"Dinner\"; now in Shop > Dinner"
+        );
+    }
+
+    /// The same step chosen again after rows came above its control: the number it has now is
+    /// another control's on the screen the circle began on.
+    #[test]
+    fn a_change_since_an_earlier_look_finds_the_control_there() {
+        let list = |rows: u32, more: &str| {
+            let mut all: Vec<Element> = (0..rows)
+                .map(|n| {
+                    let label = format!("Song {n}");
+                    let y = 100.0 + 44.0 * f64::from(n);
+                    el(n + 1, Role::Switch, &label, Some("1"), y, fp(&label))
+                })
+                .collect();
+            all.push(el(rows + 1, Role::Button, "More", Some(more), 700.0, 99));
+            screen("com.example.app", all)
+        };
+        let (first, last, mut now) = (list(2, "2"), list(4, "4"), list(5, "5"));
+        // Another switch went off meanwhile: it is not what the step is on.
+        now.elements[0].value = Some("0".into());
+        assert_eq!(
+            describe_change_since(&Action::Tap { element: 5 }, &last, &first, &now),
+            "changed: Button \"More\" \"2\" -> \"5\"; Switch \"Song 0\" on -> off; new Switch \"Song 2\"; +2 more"
+        );
     }
 }

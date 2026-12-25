@@ -27,8 +27,8 @@ struct LiveScreenView: View {
     var holdStill: Bool = false
     /// The run has ended: what is shown is its replay, and nothing is live any more.
     var isOver: Bool = false
-    /// The accessibility identifiers' prefix: `run.live` on the Run screen, `controller.live`
-    /// on the controller screen (both can be in the tree at once).
+    /// The accessibility identifiers' prefix: `run.live` on the Run screen, `workflow.run.live` on
+    /// a workflow's, `controller.live` on the controller screen (they can be in the tree at once).
     var identifierPrefix: String = "run.live"
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -41,6 +41,8 @@ struct LiveScreenView: View {
     @State private var settleTick = 0
     /// This view is on screen (between `onAppear` and `onDisappear`).
     @State private var appeared = false
+    /// This view, among those that show the same frames.
+    @State private var id = UUID()
     /// The phone screen's size in points (the scene maps into it); zero until laid out.
     @State private var screenArea = CGSize.zero
 
@@ -126,7 +128,7 @@ struct LiveScreenView: View {
     /// Tells the frame store whether this Live view is on screen (a run that ends unwatched
     /// drops its real-screen frames).
     private func reportShown() {
-        frames.isShown = appeared && scenePhase == .active
+        frames.show(appeared && scenePhase == .active, by: id)
     }
 
     /// The caption dot's colour: acting, failed, waiting on the owner, done.

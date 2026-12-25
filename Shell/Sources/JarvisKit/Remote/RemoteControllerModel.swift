@@ -98,6 +98,10 @@ public enum RemoteControllerError: Error, Sendable, Equatable, CustomStringConve
 @MainActor
 public final class RemoteControllerModel {
     public static let secretKey = "remote-controller"
+    /// Why a pairing failed when the phone that was asked shows no code. Which of the two it is only
+    /// the owner sees: most phones are called "iPhone", so another one is easily tapped, and then the
+    /// code is still good.
+    public static let codeOver = "That phone shows no pairing code now. If you still see one on the other phone, you tapped a different phone here. Otherwise its time has run out or it was used: tap Pair a device there for a new one."
     /// Status lines kept.
     public static let maxEntries = 100
     /// Messages kept in `received` (tests read them), and the most bytes of text they may
@@ -402,6 +406,12 @@ public final class RemoteControllerModel {
             }
         }
 
+        /// Under "Control another phone": the phone this device is paired with and how it stands
+        /// with it, so that one that is not reached is not only found out inside.
+        public var phoneLine: String? {
+            isPaired ? [phoneName, statusTitle].compactMap { $0 }.joined(separator: " \u{00B7} ") : nil
+        }
+
         /// Leaves out what "See what Jarvis sees" and "Approve for you" show, where this device
         /// does not (any more) have them. (The picture is not in the state: `apply` drops it.)
         mutating func keepOnlyWhatIsAllowed(_ allowed: RemotePermissions) {
@@ -610,7 +620,8 @@ public final class RemoteControllerModel {
     /// (`state.awaitingConfirmation`); it gives it nothing until its owner confirms it there.
     /// A wrong code is refused by the phone the same way as any other failure (the protocol
     /// says nothing more); after 5 wrong codes the phone pauses that pairing code for a
-    /// while. Nothing is retried by itself.
+    /// while. Only that the phone shows no code at all is known, and said (`codeOver`).
+    /// Nothing is retried by itself.
     public func pair(code: Redacted<String>, address: RemotePhoneAddress, name: String? = nil) async throws {
         guard record == nil else { throw RemoteControllerError.busy("This device is already paired with a phone. Forget it first.") }
         guard state.phase == .notPaired else { throw RemoteControllerError.busy("A pairing is under way.") }
@@ -964,8 +975,11 @@ public final class RemoteControllerModel {
             if case .notKept(let error) = link?.closing {
                 state.lastError = error.description
             } else {
-                state.lastError = unreachable?.text
-                    ?? "The phone did not accept the code. Check it on the phone and try again; after 5 wrong codes the phone pauses pairing for a while."
+                // The phone's refusal says nothing more. Whether it still showed a code, its
+                // first message had said.
+                let isOver = (try? link?.client.phoneShowsCode()) == false
+                state.lastError = unreachable?.text ?? (isOver ? Self.codeOver
+                    : "The phone did not accept the code. Use the one that phone shows now; after 5 wrong codes it pauses pairing for a while.")
             }
             note(.connection, "Pairing failed")
             resume()

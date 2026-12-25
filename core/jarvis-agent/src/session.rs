@@ -166,7 +166,9 @@ use jarvis_safety::{
 };
 
 use crate::act::{Out, TypedState};
-use crate::changes::{describe_change, describe_return, place};
+use crate::changes::{
+    describe_change, describe_change_since, describe_own_change, describe_return, place,
+};
 use crate::commands::{
     by_keys, home_launch, is_widget, launcher_launch, launches, plan, resolve_app, should_change,
     spotlight_launch, type_commands, AppTarget, HomeLaunch, PlanError, MAX_BY_KEYS,
@@ -2610,6 +2612,7 @@ impl Session {
         let look = ApprovalLook {
             pending: Box::new(pending),
             approved,
+            on: self.places.every(),
             asks_next: None,
             activated: false,
             settled: false,
@@ -2639,6 +2642,7 @@ impl Session {
         let look = ApprovalLook {
             pending: Box::new(pending),
             approved: answered,
+            on: self.places.every(),
             asks_next: Some(Box::new(basis)),
             activated: false,
             settled: false,
@@ -2738,7 +2742,7 @@ impl Session {
             if self.plan_holds(basis).is_none() {
                 return self.ask_next(now, look);
             }
-        } else if let Some(fresh) = self.recheck_approved(&look.pending, look.approved.as_ref()) {
+        } else if let Some(fresh) = self.recheck_approved(&look) {
             // Twenty-third review (R23): an approved look is taken on the screen it was asked
             // about (the look after the approval found it unchanged).
             if matches!(fresh.action, Action::Look) {
@@ -2885,18 +2889,16 @@ impl Session {
     /// tolerance, so live-updating text voids the approval); (A2) the compact screen's
     /// content is equal, frames only ignored, with the target at the same position
     /// (`jarvis_safety::ApprovalContext::holds_on`); (A3) that element comes from the same
-    /// raw node (`pending.before_target_source`), so a twin cannot take its place; (A4) the
+    /// raw node (`pending.before_target_source`), so a twin cannot take its place, and the
+    /// places on the screen are the same (`look.on`); (A4) the
     /// gate on the fresh screen asks for nothing new: no denial, and the same category with
     /// the identical summary recomputed for this target ([`Self::risk_summary`]); the
     /// target's fresh frame contains the re-planned point; and on the home screen a launch
     /// that cannot be named still finds no denied app among the results. The digest hashes
     /// every node's frame (seventh review), so anything that moved voids the approval; the
     /// settle retry covers an animation still finishing. `None` otherwise.
-    fn recheck_approved(
-        &self,
-        pending: &Pending,
-        approved: Option<&ConfirmRequest>,
-    ) -> Option<Pending> {
+    fn recheck_approved(&self, look: &ApprovalLook) -> Option<Pending> {
+        let (pending, approved) = (&*look.pending, look.approved.as_ref());
         let screen = &self.current.screen;
         // What was gated and bound (for a `type … submit`, its typing or its Return part).
         let gate = pending.gate.clone();
@@ -2931,8 +2933,9 @@ impl Session {
             return Some(fresh);
         }
         // A1: the raw digest; A2: the compact content (and the target's position, the app,
-        // and the Return key); A3: the target is the same raw node.
-        if !self.as_asked(pending) {
+        // and the Return key); A3: the target is the same raw node. FLO-5: and the places on
+        // the screen are those the question named.
+        if !self.as_asked(pending) || self.places.every() != look.on {
             return None;
         }
         if is_launcher(&screen.app_bundle_id)
@@ -7282,6 +7285,7 @@ impl Session {
         }
         let is = &self.current.safe;
         let change = describe_change(&pending.action, &pending.before_safe, is);
+        let own_change = describe_own_change(&pending.action, &pending.before_safe, is);
         let mut remark = String::new();
         let unsent = pending.note.is_none() && left_unsent(&pending.action, &change);
         let here = place(is);
@@ -7296,6 +7300,7 @@ impl Session {
         }
         remark.push_str(&self.went_round(&pending));
         self.record_success(&pending, prompt::RESULT_OK, Some(change), remark);
+        self.history.mark_own_change(own_change);
         self.history.mark_unsent(unsent);
         if pending.unseen && !(is_return && changed) {
             let what = clean(&pending.described, 120);
@@ -7468,6 +7473,7 @@ impl Session {
         action: &Action,
     ) -> Option<String> {
         let what = described.to_owned();
+        let chosen_on = Arc::clone(&before);
         if self.rounds.took(step, what, before, &self.current.screen) {
             // What works on this screen may come again in the next round of a task that goes
             // on. What did nothing here stays counted: it will do nothing again.
@@ -7486,7 +7492,8 @@ impl Session {
         };
         let (note, words) = match circle.steps.as_slice() {
             [one] => {
-                let since = describe_change(action, circle.since, &self.current.safe);
+                let now = &self.current.safe;
+                let since = describe_change_since(action, &chosen_on, circle.since, now);
                 let note = prompt::repeat_note(one, times, &since, last);
                 (note, format!(" (done {times} times in a row)"))
             }
@@ -7519,6 +7526,7 @@ impl Session {
             action: pending.described.clone(),
             result: result.to_owned(),
             change,
+            own_change: None,
             remark,
             unsent: false,
             replayed: pending.source == Source::Replay,
