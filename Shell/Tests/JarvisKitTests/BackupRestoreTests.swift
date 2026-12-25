@@ -153,7 +153,7 @@ struct BackupItemTests {
         func step(_ step: Step) -> String {
             switch step {
             case .runSkill(let id, _, _): preview.skillName(id) { _ in nil } ?? "?"
-            case .notify(let text): text
+            case .notify(let text, _): text
             default: "?"
             }
         }

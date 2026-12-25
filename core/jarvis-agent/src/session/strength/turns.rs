@@ -195,10 +195,14 @@ fn a_tap_on_an_icon_goes_into_its_app() {
 
 /// Return is pressed in the field the text went into; when that is not found any more, in
 /// the focused one. A greyed-out field gets none.
+///
+/// Review pass 41 (e): after a yes that covered a part of it the look is already taken when
+/// this is decided (it was asked for here): on the screen the question was about Return is
+/// pressed, on another one the session waits and looks once more.
 #[test]
 fn return_goes_into_the_field_of_the_text() {
     let field = |label: &str, at: u32| row(Role::TextField, label, at).with_value("hello");
-    let pressed = |controls: Vec<UiNode>, field: Option<u32>, approved: bool| {
+    let pressed = |controls: Vec<UiNode>, field: Option<u32>, same_screen: Option<bool>| {
         let mut s = at(page(SHOP, controls));
         // An owner who is asked about nothing.
         s.config.policy.confirm.clear();
@@ -206,10 +210,21 @@ fn return_goes_into_the_field_of_the_text() {
             .and_then(|i| s.current.screen.get(i))
             .map(|e| e.fingerprint);
         let step = typing((*s.current.screen).clone(), None, "hello");
-        let next = s
-            .gate_return_after(0, step, fp, approved)
-            .into_effect()
-            .name();
+        let after = same_screen.map(|same| {
+            let mut asked = step.clone();
+            if same {
+                asked.before_digest = s.current.digest;
+                asked.before_target_source = s.target_source(&asked.gate);
+            }
+            ApprovalLook {
+                pending: Box::new(asked),
+                approved: None,
+                asks_next: None,
+                activated: false,
+                settled: false,
+            }
+        });
+        let next = s.gate_return_after(0, step, fp, after).into_effect().name();
         let into = match &s.state {
             State::AwaitingAct { pending, .. } => pending.gate.element(),
             State::AwaitingObservation {
@@ -227,13 +242,14 @@ fn return_goes_into_the_field_of_the_text() {
             field("City", 2).focused(true),
         ]
     };
-    assert_eq!(pressed(page(), Some(2), false), ("act", Some(2), None));
-    assert_eq!(pressed(page(), None, false), ("act", Some(3), None));
-    // After a yes that covered a part of it, the session looks before it presses.
-    assert_eq!(pressed(page(), Some(2), true), ("observe", Some(2), None));
+    assert_eq!(pressed(page(), Some(2), None), ("act", Some(2), None));
+    assert_eq!(pressed(page(), None, None), ("act", Some(3), None));
+    assert_eq!(pressed(page(), Some(2), Some(true)), ("act", Some(2), None));
+    // (The step sent is the wait.)
+    assert_eq!(pressed(page(), Some(2), Some(false)), ("act", None, None));
     let grey = vec![field("Name", 0).enabled(false)];
     let held = Some(prompt::RESULT_RETURN_HELD.to_owned());
-    assert_eq!(pressed(grey, Some(1), false), ("infer", None, held));
+    assert_eq!(pressed(grey, Some(1), None), ("infer", None, held));
 }
 
 /// The text is looked for in the field it was typed into: without a named one, the focused
@@ -264,9 +280,12 @@ fn typed_text_is_looked_for_in_the_focused_field() {
 
 /// A page that shows a page that shows a page: three places see that Jarvis waits there. The
 /// question names as many as fit, and its yes is for those; the rest is asked next.
+///
+/// Review pass 41 (F4): a place whose app's name is no plain one is named by its bundle id, so
+/// it is a long id, not a long name, that leaves no room for the third place.
 #[test]
 fn a_question_that_cannot_name_all_places_is_asked_in_parts() {
-    let asked = |app_name: &str| {
+    let asked = |app: &str, name: &str| {
         let web = |y: f64, inside: Vec<UiNode>| {
             let title = text("Offer", rect(20.0, y, 100.0, 20.0));
             let mut children = vec![title];
@@ -275,22 +294,23 @@ fn a_question_that_cannot_name_all_places_is_asked_in_parts() {
             UiNode::new(Role::WebView, frame).with_children(children)
         };
         let mut shown = page(
-            SHOP,
+            app,
             vec![button("Menu", 0), web(200.0, vec![web(400.0, vec![])])],
         );
-        shown.app_name = Some(app_name.into());
+        shown.app_name = Some(name.into());
         let mut s = at(shown);
         s.confine.read(FlowContext::app("com.apple.mobilenotes"));
         let wait = Action::Wait { ms: 1_000 };
-        match s.flow_for(&wait, None, true, None, Source::Model) {
+        match s.flow_for(&wait, None, true, None, Source::Model, FlowRoom::WIDEST) {
             Ok(Some(flow)) => (flow.targets.len(), flow.dests.len(), flow.partial),
             _ => (0, 0, false),
         }
     };
-    assert_eq!(asked("Shop"), (3, 3, false));
-    // As long as a question shows a name.
-    let long = "Shop $1000.00 $2000.00 $3000.00 $4000.00";
-    assert_eq!(asked(long), (3, 2, true));
+    assert_eq!(asked(SHOP, "Shop"), (3, 3, false));
+    let name = "Shop $1000.00 $2000.00 $3000.00 $4000.00";
+    assert_eq!(asked(SHOP, name), (3, 3, false));
+    let long = "com.example.shop-of-a-hundred-and-one-thousand-things-and-more.app";
+    assert_eq!(asked(long, name), (3, 2, true));
 }
 
 /// Of a long text in a field the model sees the beginning and more of the end, which is

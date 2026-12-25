@@ -1105,8 +1105,13 @@ pub enum Step {
     },
     /// Ask the owner a yes/no question.
     AskOwner { question: String },
-    /// Post a notification.
-    Notify { text: String },
+    /// Post a notification. `withResult`: after the text it says what the last task answered, or
+    /// that it did not work.
+    Notify {
+        text: String,
+        #[uniffi(default = false)]
+        with_result: bool,
+    },
     /// Wait this many milliseconds (1 to 1 800 000).
     Wait { ms: u64 },
     /// End the run (`stopped`) unless the condition holds.
@@ -1220,8 +1225,14 @@ pub enum WorkflowEffect {
     },
     /// Ask a yes/no question; answer `ownerAnswered`.
     AskOwner { question: String },
-    /// Post a notification; answer `notified`.
-    Notify { text: String },
+    /// Post a notification; answer `notified`. `lockedText`: the same without what a task
+    /// answered, for a place where others may read it; `nil` when `text` holds the owner's words
+    /// only.
+    Notify {
+        text: String,
+        #[uniffi(default = None)]
+        locked_text: Option<String>,
+    },
     /// Answer `waitElapsed` once the shell's clock reaches `untilMs`.
     Wait { until_ms: u64 },
     /// The run is over; record it with `JarvisWorkflows.recordRun`.

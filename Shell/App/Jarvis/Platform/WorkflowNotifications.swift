@@ -31,20 +31,23 @@ enum NotificationPermission {
 
 /// A workflow's Notify step as a local notification. While Jarvis is in front the workflow
 /// run view already shows the text, so nothing is posted. Without permission nothing is
-/// posted either (it was asked in the foreground when the workflow was saved).
+/// posted either (it was asked in the foreground when the workflow was saved). What a task
+/// answered goes into it only when iOS hides it on the locked phone: the notification is posted
+/// while the phone is unlocked and lies there after it is locked.
 struct UserNotificationWorkflowNotifier: WorkflowNotifier {
-    func post(_ text: String, workflow: String) async throws {
-        try await Self.post(text, workflow: workflow)
+    func post(_ note: WorkflowNote, workflow: String) async throws {
+        try await Self.post(note, workflow: workflow)
     }
 
     @MainActor
-    private static func post(_ text: String, workflow: String) async throws {
+    private static func post(_ note: WorkflowNote, workflow: String) async throws {
         guard UIApplication.shared.applicationState != .active else { return }
-        guard await NotificationPermission.current() == .allowed else { return }
         let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        guard NotificationPermission.access(settings.authorizationStatus) == .allowed else { return }
         let content = UNMutableNotificationContent()
         content.title = workflow
-        content.body = text
+        content.body = note.body(isHiddenWhileLocked: settings.showPreviewsSetting == .whenAuthenticated)
         content.sound = .default
         try await center.add(UNNotificationRequest(identifier: "jarvis.workflow.\(UUID().uuidString)", content: content, trigger: nil))
     }

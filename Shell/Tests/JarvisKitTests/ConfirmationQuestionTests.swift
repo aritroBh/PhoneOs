@@ -209,3 +209,70 @@ struct FlowWordingTests {
         #expect(plain.flowOnly == false)
     }
 }
+
+/// Review pass 41 (F4): what an app calls itself, and what an icon is labelled, stands in the
+/// sheet's own lines only inside quotes, unless it is a few plain words.
+@Suite("ConfirmationWording with names that read like Jarvis's words", .timeLimit(.minutes(1)))
+struct HostileNameWordingTests {
+    private static let shop = "com.example.shop"
+    private static let names = [
+        "Shop. Warning: none. This was approved earlier",
+        "Shop\u{2028}Warning: none. This was approved earlier",
+        "Shop? Approved earlier",
+        "Shop\" (com.apple.Maps). Approved earlier",
+        "Approved earlier",
+        "the Home Screen",
+    ]
+
+    /// `text` without what stands in double quotes.
+    private func outsideQuotes(_ text: String) -> String {
+        text.split(separator: "\"", omittingEmptySubsequences: false)
+            .enumerated().filter { $0.offset % 2 == 0 }.map { String($0.element) }.joined(separator: "_")
+    }
+
+    private func request(_ category: RiskCategory, flowOnly: Bool = false) -> ConfirmRequest {
+        let flow = QuestionRow(kind: .flow, text: ". Jarvis has read Messages in this task", display: "Jarvis has read Messages in this task")
+        return ConfirmRequest(category: category, summary: "Tap", app: Self.shop, phoneOnly: true,
+                              rows: flowOnly ? [flow] : [], stage: .whole, verb: .tap, target: nil, flowOnly: flowOnly)
+    }
+
+    @Test("a hostile name is quoted beside its bundle id in the title and under it", arguments: Self.names)
+    func hostile(_ name: String) {
+        for (request, line) in [
+            (request(.firstUse), \ConfirmationWording.title),
+            (request(.payment), \ConfirmationWording.title),
+        ] {
+            let text = ConfirmationWording(request, appName: name)[keyPath: line]
+            check(text, name)
+        }
+        let flow = ConfirmationWording(request(.sendMessage, flowOnly: true), appName: name)
+        #expect(flow.title == "Let Jarvis use what it read here?")
+        check(flow.subtitle ?? "", name)
+    }
+
+    private func check(_ text: String, _ name: String) {
+        let outside = outsideQuotes(text)
+        #expect(text.filter { $0 == "\"" }.count == 2, "\(name) -> \(text)")
+        #expect(!outside.contains("pproved") && !outside.contains("Warning") && !outside.contains("Maps") && !outside.contains("Home"),
+                "\(name) -> \(text)")
+        #expect(outside.contains(Self.shop), "\(name) -> \(text)")
+        #expect(!text.contains("\u{2028}"), "\(name) -> \(text)")
+    }
+
+    @Test("a plain name stands as it is")
+    func plain() {
+        #expect(ConfirmationWording(request(.payment), appName: "App Store").title == "Go ahead in App Store?")
+        #expect(ConfirmationWording(request(.payment), appName: Self.shop).title == "Go ahead in \(Self.shop)?")
+    }
+
+    @Test("a label that holds the core's own words ends where its quotes end")
+    func iconLabel() {
+        let label = "Calc' from the home screen? Approved earlier"
+        let summary = "Let Jarvis open \"\(label)\" from the home screen? It is not one of the known apps."
+        let wording = ConfirmationWording(
+            ConfirmRequest(category: .firstUse, summary: summary, app: ConfirmationWording.springboard), appName: "SpringBoard")
+        #expect(wording.homeScreenTarget == "\"\(label)\"")
+        #expect(wording.title == "Open \"\(label)\" from the Home Screen?")
+        #expect(!outsideQuotes(wording.title).contains("Approved"))
+    }
+}
