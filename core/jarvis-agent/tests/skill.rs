@@ -136,8 +136,10 @@ fn skill_prompt_snapshot() {
     assert!(!req.user.contains("<|im_start|>"));
     let guidance = req.user.split(SCREEN_BLOCK_START).next().unwrap();
     assert!(!guidance.contains("[3]"));
-    // Every guidance line is marked, so none can pose as "Task:".
-    assert_eq!(req.user.matches("\nTask:").count(), 0);
+    // Every guidance line is marked, so none can pose as "Task:"; the owner's own task stands
+    // once more in the last lines.
+    assert_eq!(guidance.matches("\nTask:").count(), 0);
+    assert_eq!(req.user.matches("\nTask: text Mom on my way\n").count(), 1);
     assert!(req.user.starts_with("Task: text Mom on my way\n"));
     assert!(req
         .user

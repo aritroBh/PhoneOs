@@ -10,6 +10,12 @@ final class RealToolsProbeTests: ConnectionsTestCase {
     private static let springboardId = "com.apple.springboard"
     private static let shortcutsId = "com.apple.shortcuts"
 
+    /// On a slow Mac with iOS 27 the calendar's eleven tasks were not through after three minutes.
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        executionTimeAllowance = 480
+    }
+
     /// `resource`: its permission is forgotten first, so that iOS has to ask.
     @MainActor
     private func launchReal(forgetting resource: XCUIProtectedResource? = nil) -> XCUIApplication {
@@ -38,8 +44,29 @@ final class RealToolsProbeTests: ConnectionsTestCase {
             let all = XCUIApplication(bundleIdentifier: "com.apple.ContactsUI.LimitedAccessPromptView")
                 .buttons.matching(NSPredicate(format: "label BEGINSWITH 'Share All' OR label BEGINSWITH 'Allow Full'")).firstMatch
             if group == "contacts", all.waitForExistence(timeout: 15) { all.tap() }
+        } else if app.buttons["connections.\(group).settings"].firstMatch.exists {
+            allowInSettings(group, in: app, line: line)
         }
         waitForSwitch(group, at: "1", in: app, line: line)
+    }
+
+    /// iOS said no without asking. The iOS 27 simulator does that with alarms (run 51694659042;
+    /// others report the same, developer.apple.com/forums/thread/849449). The way Jarvis shows then
+    /// leads through Settings; iOS may end the app when a permission changes there.
+    @MainActor
+    private func allowInSettings(_ group: String, in app: XCUIApplication, line: UInt) {
+        tap("connections.\(group).settings", in: app, line: line)
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        // "Alarms", or whatever iOS adds to it.
+        let toggle = settings.switches.matching(NSPredicate(format: "label CONTAINS[c] %@", String(group.dropLast()))).firstMatch
+        let isThere = toggle.waitForExistence(timeout: 20)
+        record("settings-\(group)", settings.debugDescription)
+        XCTAssertTrue(isThere, "Settings has no switch for \(group)", line: line)
+        // The switch stands at the row's right end.
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        app.launch()
+        openConnections(in: app, line: line)
+        touchSwitch(group, in: app, line: line)
     }
 
     /// Keeps what iOS showed, for whoever reads the run.

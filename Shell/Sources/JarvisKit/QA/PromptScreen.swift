@@ -20,7 +20,8 @@ public struct PromptScreen: Sendable, Equatable {
         /// A switch's state as the core renders it (`(on)` / `(off)`); `nil` for anything
         /// that is not a switch. The raw `0`/`1` of the tree is not in the prompt any more.
         public var isOn: Bool?
-        /// Other flags (`focused`, `selected`, `disabled`), without the switch state.
+        /// Other flags (`focused`, `selected`, `disabled`, `back` for the navigation bar's back
+        /// button), without the switch state.
         public var flags: [String]
         /// What the core says covers the element, when the line ends in its cover marker: a tap
         /// would be refused, so the model must scroll first. The role the core names

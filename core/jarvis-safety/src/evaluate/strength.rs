@@ -173,72 +173,113 @@ fn an_amount_is_a_number_and_nothing_else() {
 }
 
 /// A long name of a button is cut in the middle: its start, its end and the largest amounts
-/// stay, in their order; what else is an amount is counted, so that small ones cannot push
-/// the real charge out.
+/// stay, in their order; how much is left out is counted, amounts too, so that small ones
+/// cannot push the real charge out.
+///
+/// Review pass 41 (F2): quoted, with the count of what is missing right after the quote (it
+/// was cut without a word but for the amounts); a cut that would be no shorter than the whole
+/// name is not made.
 #[test]
 fn a_cut_name_keeps_its_amounts() {
     let all = "Pay $1.00 $2.00 $3.00 $4.00 $5.00 for the five things in your basket and the \
                other five things you may also like today";
     let trial = "Subscribe and save every month, first delivery $12.99 then $24.99 and $24.99 \
                  again, cancel at any time from your account page or by calling us";
+    let apart = "Ab $1 one cd $2 two ef $3 three gh $4 four ij $5 five kl $6 six mn $7 seven op \
+                 $8 eight qr $9 nine st";
     for (name, room, shown) in [
-        ("Pay $5 now", 40, "Pay $5 now"),
-        ("Pay $5 now", 10, "Pay $5 now"),
+        ("Pay $5 now", 40, "\"Pay $5 now\""),
+        ("Pay $5 now", 10, "\"Pay $5 now\""),
         (
             "Confirm and pay for everything in your basket and for the delivery to your home \
              tomorrow $500",
             40,
-            "Confirm and \u{2026} tomorrow $500",
+            "\"Confirm and \u{2026} tomorrow $500\" (69 not shown)",
         ),
         (
             "Confirm and pay USD 1,000 for everything in your basket, the delivery to your home",
             40,
-            "Confirm and \u{2026} USD 1,000 \u{2026} to your home",
+            "\"Confirm and \u{2026} USD 1,000 \u{2026} to your home\" (50 not shown)",
         ),
         (
             all,
             60,
-            "Pay $1.00 \u{2026} $3.00 \u{2026} $4.00 \u{2026} $5.00 \u{2026} and 1 more amount \
-             \u{2026} like today",
+            "\"Pay $1.00 $2.00 $3.00 $4.00 $5.00 \u{2026} also like today\" (70 not shown)",
         ),
         (
             trial,
             60,
-            "Subscribe and \u{2026} $12.99 \u{2026} $24.99 \u{2026} by calling us",
+            "\"Subscribe and \u{2026} $12.99 \u{2026} $24.99 \u{2026} by calling us\" (104 not shown)",
         ),
         (
             trial,
             90,
-            "Subscribe and save every \u{2026} $12.99 \u{2026} $24.99 \u{2026} account page or \
-             by calling us",
+            "\"Subscribe and save every \u{2026} $12.99 \u{2026} $24.99 \u{2026} account page or \
+             by calling us\" (77 not shown)",
         ),
+        (
+            apart,
+            30,
+            "\"Ab $1 one \u{2026} $6 \u{2026} $7 \u{2026} $8 \u{2026} $9 nine st\" (76 not shown, 4 more \
+             amounts among them)",
+        ),
+        // As long as a cut with its count.
         (
             "Ab $1 cd $2 ef $3 gh $4 ij $5 kl $6 mn $7 op $8 qr $9 st",
             30,
-            "Ab $1 cd $2 \u{2026} $5 \u{2026} $6 \u{2026} $7 \u{2026} and 2 more amounts \
-             \u{2026} $8 qr $9 st",
+            "\"Ab $1 cd $2 ef $3 gh $4 ij $5 kl $6 mn $7 op $8 qr $9 st\"",
         ),
     ] {
-        assert_eq!(clean_label(name, room), shown, "{name:?} in {room}");
+        let q = Quote::new(name, 0).render(Room::brief(room));
+        assert_eq!(q, shown, "{name:?} in {room}");
     }
-    let one_word = clean_label(&"a".repeat(90), 40);
-    assert_eq!(n_chars(&one_word), 40, "{one_word:?}");
+    let one_word = Quote::new(&"a".repeat(90), 0).render(Room::brief(40));
+    assert_eq!(
+        n_chars(&one_word),
+        40 + n_chars("\"\" (53 not shown)"),
+        "{one_word:?}"
+    );
+}
+
+/// A text of a page that is listed among the amounts.
+fn fact(text: &str) -> AmountFact {
+    AmountFact {
+        text: text.to_owned(),
+        beyond: 0,
+        field: None,
+        value: -1.0,
+        charge: false,
+        total: false,
+        exact: false,
+        near: Closeness {
+            off_row: true,
+            container: usize::MAX,
+            distance: f64::MAX,
+        },
+    }
 }
 
 /// An amount glued into a long run of letters is shown as its digits and what touches them.
+///
+/// Review pass 41 (F4): in quotes, with the count of the rest (was `…bcde12wxyz…`); a short
+/// text is shown whole, without quotes when it is a plain word and an amount.
 #[test]
 fn an_amount_in_a_long_word_is_shown_with_what_touches_it() {
+    let a = "a".repeat(20);
     for (word, shown) in [
         ("$5", "$5"),
+        ("It costs $5.00.", "$5.00"),
         ("abcd12wxyz", "abcd12wxyz"),
-        ("abcde12wxyzq", "\u{2026}bcde12wxyz\u{2026}"),
         ("no digits", "no digits"),
+        ("no; digits", "\"no; digits\""),
         (
-            "1 2 3 4 5 6 7 8 9 10 11 12 13",
-            "1 2 3 4 5 6 7 8 9 10 11\u{2026}",
+            &format!("{a}bcde12wxyzq{a}"),
+            "\"bcde12wxyz\" (41 not shown)",
         ),
+        (&format!("{a}$5{a}"), "\"aaa$5aaaa\" (33 not shown)"),
+        ("1 2 3 4 5 6 7 8 9 10 11 12 13", "\"1 (redacted card)\""),
     ] {
-        assert_eq!(amount_core(word, 24), shown, "{word:?}");
+        assert_eq!(amount_alone(&fact(word)), shown, "{word:?}");
     }
 }
 
@@ -288,17 +329,22 @@ fn a_cut_recipient_keeps_what_tells_it_apart() {
         assert_eq!(email_parts(value), parts, "{value}");
         assert_eq!(min_value_cap(value), least, "{value}");
     }
-    for (head, short) in [
-        ("To: \"", "To: \""),
-        ("Exactly12chr: \"", "Exactly12chr: \""),
-        ("Exactly13char: \"", "Exactly13ch\u{2026}: \""),
-        ("'Recipient's email address': \"", "'Recipient\u{2026}': \""),
+    // Review pass 41 (F2, F4): the field's name at its shortest. A cut is counted and made only
+    // when it saves room (was `Exactly13ch\u{2026}` for 13 characters, `'Recipient\u{2026}'`).
+    for (name, short) in [
+        ("To", "To"),
+        ("Exactly13char", "Exactly13char"),
         (
-            "\"Recipient's email address\": \"",
-            "\"Recipient\u{2026}\": \"",
+            "Recipient's email address",
+            "'Recipient\u{2019}s email address'",
+        ),
+        ("Sends to this address", "\"Sends to this address\""),
+        (
+            "The e-mail address of the recipient, if you know it",
+            "'The e-mail a\u{2026}' (39 not shown)",
         ),
     ] {
-        assert_eq!(short_field_head(head), short, "{head}");
+        assert_eq!(FieldName::new(name).short, short, "{name}");
     }
 }
 
@@ -442,7 +488,7 @@ fn on(kids: Vec<UiNode>) -> Page {
 fn amounts(p: &Page, target: Option<&str>) -> Vec<String> {
     let tree = p.tree();
     let anchor = Anchor::new(target.map(|t| p.find(t)), Some(&tree));
-    let facts = amount_facts(&p.screen, &anchor);
+    let facts = amount_facts(&p.screen, &anchor, &LeftOut::default());
     facts.into_iter().map(|f| f.text).collect()
 }
 
@@ -498,7 +544,7 @@ fn a_baskets_amounts_stand_with_their_words() {
 fn slot(p: &Page, target: &str, room: usize) -> String {
     let tree = p.tree();
     let anchor = Anchor::new(Some(p.find(target)), Some(&tree));
-    let line = amounts_slot(&amount_facts(&p.screen, &anchor), room);
+    let line = amounts_slot(&amount_facts(&p.screen, &anchor, &LeftOut::default()), room);
     line.strip_prefix(". Amounts on screen").unwrap().to_owned()
 }
 
@@ -557,19 +603,21 @@ fn the_total_and_the_largest_amount_stay() {
     kids.push(line("Order total $42.10", 410.0));
     kids.push(button("Pay", 450.0));
     let p = on(kids);
+    // Review pass 41 (F2, F4): a text of the page that is more than a plain name and its amount
+    // stands in quotes, and a cut is counted (was `Shipping \u{2026} $99.00` without either), so
+    // the long ones give way to their amounts sooner; the total keeps its words.
     for (room, shown) in [
         (
             400,
-            ": Order total $42.10; Shipping insurance and handling $99.00; Item number 8 in \
-             your long list $8.50; Item number 7 in your long list $7.50; Item number 6 in your \
-             long list $6.50 and 6 more",
+            ": Order total $42.10; \"Shipping insurance and handling $99.00\"; \"Item number 8 in \
+             your long list $8.50\"; \"Item number 7 in your long list $7.50\"; \"Item number 6 in \
+             your long list $6.50\" and 6 more",
         ),
         (
             150,
-            ": Order total $42.10; Shipping \u{2026} $99.00; Item number \u{2026} list $8.50; \
-             Item number \u{2026} list $7.50; Item number \u{2026} list $6.50 and 6 more",
+            ": Order total $42.10; $99.00; $8.50; $7.50; $6.50 and 6 more",
         ),
-        (100, ": $42.10; $99.00; $8.50; $7.50; $6.50 and 6 more"),
+        (70, ": $42.10; $99.00; $8.50; $7.50; $6.50 and 6 more"),
         (60, ": $42.10; $99.00; $8.50; $7.50 and 7 more"),
         (50, ": $42.10; $99.00 and 9 more"),
     ] {
@@ -627,8 +675,11 @@ fn chosen_options_are_named_by_what_they_cost() {
         node(Role::TabBar, "", [0.0, 780.0, 393.0, 72.0], tabs),
     ]);
     let tree = p.tree();
+    let left = LeftOut::default();
+    let chosen = selected_facts(&p.screen, Some(p.find("Buy")), Some(&tree), &left);
+    let shown = |f: &Fact| fact_entry(&f.text, f.beyond, 40);
     assert_eq!(
-        selected_facts(&p.screen, Some(p.find("Buy")), Some(&tree)),
+        chosen.iter().map(shown).collect::<Vec<_>>(),
         [
             "Monthly",
             "Annual plan $99",
@@ -661,8 +712,9 @@ fn a_fields_value_is_quoted_only_when_jarvis_typed_it() {
         text: words.into(),
     };
     let facts = |typed: &[TypedText]| {
-        let sent = [p.find("City")];
-        field_facts(&p.screen, &p.screen, Some(p.find("Go")), typed, &sent).0
+        let sent = [p.find("City").index];
+        let (found, _) = field_facts(&p.screen, &p.screen, Some(p.find("Go")), typed, &sent);
+        found.iter().map(|f| f.render(40)).collect::<Vec<_>>()
     };
     assert_eq!(
         facts(&[typed(" my own words ")]),
@@ -670,7 +722,8 @@ fn a_fields_value_is_quoted_only_when_jarvis_typed_it() {
             "Name (filled)",
             "Phone (empty)",
             "Password hint (hidden)",
-            "Note: my own words",
+            // Review pass 41 (F4): the page's text in quotes (was without).
+            "Note: \"my own words\"",
             "A field (filled)",
             "\"Sends\" (filled)",
             "CVV (hidden)"
@@ -711,7 +764,8 @@ fn a_page_names_a_recipient_in_a_line_or_two() {
     let tree = p.tree();
     let about = |target: Option<&str>| {
         let anchor = Anchor::new(target.map(|t| p.find(t)), Some(&tree));
-        recipient_facts(&p.screen, &anchor)
+        let found = recipient_facts(&p.screen, &anchor, &LeftOut::default());
+        found.into_iter().map(|f| f.text).collect::<Vec<_>>()
     };
     assert_eq!(
         about(Some("To: the button")),
@@ -1017,7 +1071,8 @@ fn a_very_long_page_is_read_around_the_button() {
     let q = render_rows(&q);
     for part in [
         "Amounts on screen: Order total $77.10; Row 326 costs $326.25",
-        "Screen says: Pay to: Mallory",
+        // Review pass 41 (F4): the page's text in quotes (was without).
+        "Screen says: \"Pay to: Mallory\"",
         "Facts from the 250 nearest elements",
     ] {
         assert!(q.contains(part), "{part}: {q}");
@@ -1063,7 +1118,8 @@ fn very_long_texts_are_read_in_part() {
         vec![field("Name", &huge, 60.0)],
         vec![unnamed],
     ] {
-        let e = read_capped(&on(kids).screen).elements.remove(0);
+        let mut left = LeftOut::default();
+        let e = read_capped(on(kids).screen, &mut left).elements.remove(0);
         let longest = [e.label, e.value.unwrap_or_default()]
             .iter()
             .chain(&e.placeholder)
@@ -1263,9 +1319,10 @@ fn a_link_is_shown_by_the_site_that_answers() {
             "shop.example:8443/x",
             "shop.example:8443, path and query \"/x\"".into(),
         ),
-        ("shop.example:80a", "shop.example:80a".into()),
-        ("shop.example:", "shop.example:".into()),
-        ("a::80", "a::80".into()),
+        // Review pass 41 (F4): what is not shaped like a host stands in quotes (was without).
+        ("shop.example:80a", "\"shop.example:80a\"".into()),
+        ("shop.example:", "\"shop.example:\"".into()),
+        ("a::80", "\"a::80\"".into()),
         (
             "shop.example:x@evil.example:81",
             format!("evil.example:81 {user}"),
@@ -1278,7 +1335,11 @@ fn a_link_is_shown_by_the_site_that_answers() {
             "sh\u{f3}p.example",
             "sh\u{f3}p.example (look-alike letters)".into(),
         ),
-        (long, "a-very-long-\u{2026}-and-on.payments.example".into()),
+        // Review pass 41 (F2): and counts what it leaves out.
+        (
+            long,
+            "a-very-long-\u{2026}-and-on.payments.example (22 not shown)".into(),
+        ),
         ("", "no host".into()),
     ] {
         assert_eq!(link_place(link, 12), shown, "{link:?}");

@@ -16,6 +16,9 @@
       { "before_act": 0 }
     ]
   },
+  "human": {
+    "yes_to": ["Turn off \"Wi-Fi\""]
+  },
   "script": [
     "{\"thought\":\"open Wi-Fi\",\"action\":\"tap\",\"element\":\"@Cell:Wi-Fi\"}"
   ]

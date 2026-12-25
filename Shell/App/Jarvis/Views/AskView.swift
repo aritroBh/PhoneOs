@@ -75,6 +75,7 @@ struct AskView: View {
                         .id(Self.errorPlace)
                     }
                     StorageCard()
+                    AutoLockReminder()
                     SetupCard().id(SetupCard.place)
                     if !model.suggestions.isEmpty {
                         VStack(spacing: 10) {

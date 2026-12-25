@@ -282,7 +282,13 @@ fn a_secret_is_found_wherever_a_text_can_be() {
                 on_screen: false,
             }),
         ),
-        ("a notice", with_step(Step::Notify { text: secret() })),
+        (
+            "a notice",
+            with_step(Step::Notify {
+                text: secret(),
+                with_result: false,
+            }),
+        ),
         (
             "a question",
             with_step(Step::AskOwner { question: secret() }),

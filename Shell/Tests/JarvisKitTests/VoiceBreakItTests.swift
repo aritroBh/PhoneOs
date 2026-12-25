@@ -306,13 +306,12 @@ struct VoiceBreakItTests {
         await h.service.start()
         try await eventually("armed") { h.wake.armed != nil }
         h.wake.hear("Hey Jarvis, turn off Wi-Fi")
+        let isAnswer = { (said: String) in said.hasPrefix("Done. ") && said != "Done. The answer is on your phone." }
         try await eventually("the answer is being read") {
-            if h.synth.texts.contains(where: { $0.hasPrefix("Done. ") && $0 != "Done. The answer is on your phone." }) {
-                return true
-            }
-            // Earlier lines (status) end so the task goes on.
-            h.synth.finishAll()
-            return false
+            // Earlier lines (status) end so the task goes on. The answer can begin at any moment
+            // and must not end with them: there would be nothing left to stop.
+            h.synth.finishAll(but: isAnswer)
+            return h.synth.texts.contains(where: isAnswer)
         }
         let stops = h.synth.stops.withLock { $0 }
         h.service.setLocked(true)

@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Rect, Role, Size};
+use crate::{Point, Rect, Role, Size};
 
 /// One actionable or informative element of the current screen.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -100,10 +100,15 @@ pub struct ScreenCues {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub return_key_unknown: bool,
     /// Listed controls a tap would be refused for because something covers them (no free
-    /// tap spot: `jarvis_safety::tap_spot` returns `Err`), by ascending element index.
+    /// tap spot: `jarvis_safety::tap_spot` returns `Err`), and every listed element its
+    /// scroll view does not show ([`CoverKind::OutOfView`]), by ascending element index.
     /// Roles only, never screen text. The rendered line says so (`jarvis_observe::render`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub covered: Vec<CoveredControl>,
+    /// Listed elements of which their scroll view shows only a part ([`Element::frame`] is
+    /// that part), by ascending element index. See [`CompactScreen::reaches`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cut: Vec<CutElement>,
     /// Probe run 134 (iOS 26.5): listed elements whose frame is not known in screen
     /// coordinates — they sit inside another process's remote container (the share sheet's
     /// `ShareSheet.RemoteContainerView`, whose rows report frames local to it), by ascending
@@ -124,6 +129,12 @@ pub struct ScreenCues {
     /// action on it asks, phone only, and none runs while the owner denies a category.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub truncated: bool,
+    /// The navigation bar's back button, by element index, unless its label says "Back".
+    /// iOS labels it with the previous page's title and names it only in its identifier
+    /// (`Button "Settings" id=BackButton`): without this it reads like a link to that page.
+    /// A fact, never screen text; no rule reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back: Option<u32>,
     /// Listed elements that are iOS's own suggestions in the bar above the keyboard — a saved
     /// password, a passkey, a one-time code — by ascending element index. Recognised by where
     /// the system draws them (`jarvis_safety::signin`), never by a label a page can write. The
@@ -186,9 +197,11 @@ impl ScreenCues {
             && self.return_key_type.is_none()
             && !self.return_key_unknown
             && self.covered.is_empty()
+            && self.cut.is_empty()
             && self.unplaced.is_empty()
             && self.named_by.is_empty()
             && !self.truncated
+            && self.back.is_none()
             && self.offers.is_empty()
             && self.maybe_offers.is_empty()
             && self.filled.is_empty()
@@ -261,6 +274,21 @@ pub enum CoverKind {
     Keyboard,
     /// Another control or node (a sheet, a banner, a floating button, ...).
     Other,
+    /// Nothing covers it: the list, page or other scroll view it is in does not show it
+    /// (review of 2026-12-24, OBS-7). It is listed for its words; it comes into view by
+    /// scrolling.
+    OutOfView,
+}
+
+/// A listed element that its scroll view does not show whole (see [`ScreenCues::cut`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CutElement {
+    /// The element's index in the screen.
+    pub index: u32,
+    /// Where it begins on the screen by its own frame, in points from the top, rounded outwards.
+    pub from: i32,
+    /// Where it ends, likewise.
+    pub to: i32,
 }
 
 /// A listed control and the element that names its row (see [`ScreenCues::named_by`]).
@@ -272,7 +300,7 @@ pub struct NamedBy {
     pub by: u32,
 }
 
-/// A listed control that a tap would be refused for (see [`ScreenCues::covered`]).
+/// A listed element that a tap would be refused for (see [`ScreenCues::covered`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CoveredControl {
     /// The element's index in the screen.
@@ -432,6 +460,19 @@ impl CompactScreen {
         at.and_then(|i| self.elements.get(i))
             .filter(|e| e.index == index)
             .or_else(|| self.elements.iter().find(|e| e.index == index))
+    }
+
+    /// Whether `e` is at `p` by its own frame: also where its scroll view does not show it
+    /// ([`ScreenCues::cut`]). What a touch at `p` may do is judged by every such element,
+    /// because an app can draw what a scroll view holds beyond its edges.
+    pub fn reaches(&self, e: &Element, p: Point) -> bool {
+        let whole = || {
+            let cut = &self.cues.cut;
+            let c = cut.get(cut.binary_search_by_key(&e.index, |c| c.index).ok()?)?;
+            let (from, to) = (f64::from(c.from), f64::from(c.to));
+            Some(Rect::new(e.frame.x, from, e.frame.width, to - from))
+        };
+        e.frame.contains(p) || whole().is_some_and(|f| f.contains(p))
     }
 
     /// The first element with this fingerprint, if present.

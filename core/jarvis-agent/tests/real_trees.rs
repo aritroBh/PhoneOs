@@ -768,6 +768,10 @@ fn safari_vc() -> Screen {
 
 const JARVIS_UNREADABLE: &str =
     "a screen in Jarvis that Jarvis cannot read (it may show another party's page)";
+/// Review pass 41 (F4): how a question names it: an app that calls itself "Jarvis" (a word of
+/// the questions') is named by its bundle id (was [`JARVIS_UNREADABLE`]).
+const ASKED_UNREADABLE: &str =
+    "a screen in dev.jarvis.app that Jarvis cannot read (it may show another party's page)";
 
 /// The real tree with `SFSafariViewController` up is thin (the vision fallback's predicate)
 /// and every input on it goes to the screen Jarvis cannot read, not to the app's place
@@ -864,7 +868,7 @@ fn every_input_on_an_unreadable_screen_asks() {
     let taps: Vec<&String> = fq.iter().filter(|q| q.starts_with("Tap")).collect();
     assert_eq!(taps.len(), 2, "{fq:#?}");
     for q in &taps {
-        assert!(q.contains(JARVIS_UNREADABLE), "{q}");
+        assert!(q.contains(ASKED_UNREADABLE), "{q}");
         assert!(q.contains("screen pictures"), "{q}");
         assert!(q.contains("Jarvis has read"), "{q}");
     }
@@ -872,7 +876,7 @@ fn every_input_on_an_unreadable_screen_asks() {
     // once approved, is taken.
     assert!(
         fq.iter()
-            .any(|q| q.starts_with("Look") && q.contains(JARVIS_UNREADABLE)),
+            .any(|q| q.starts_with("Look") && q.contains(ASKED_UNREADABLE)),
         "{fq:#?}"
     );
     assert!(r.all_prompt_text().contains("look -> screenshot taken"));
@@ -886,9 +890,12 @@ fn the_unreadable_screens_name_is_guarded() {
     let name = format!("{UNREADABLE_SCREEN_PREFIX}{long}{UNREADABLE_SCREEN_SUFFIX}");
     let (row, _, _) = jarvis_safety::flow_note_into(&["Messages".into()], &[name]);
     assert!(row.text.contains(UNREADABLE_SCREEN_SUFFIX), "{}", row.text);
+    // Review pass 41 (F4): the name is not plain: quoted, and its cut says how much (was
+    // bare and cut without a count).
     assert!(
         row.text
-            .contains(&format!(", into {UNREADABLE_SCREEN_PREFIX}An App")),
+            .contains(&format!(", into {UNREADABLE_SCREEN_PREFIX}\"An App"))
+            && row.text.contains(" not shown)"),
         "{}",
         row.text
     );
@@ -1284,4 +1291,46 @@ fn a_real_switch_row_is_tapped_on_its_switch() {
     assert_eq!((f.x, f.y, f.width, f.height), (339.0, 757.7, 63.0, 28.0));
     // The label stays the row's, once.
     assert!(render(&v.screen, u32::MAX).contains("] Switch \"Probe switch\" (off)"));
+}
+
+/// Review of 2026-12-24, OBS-7: a list that ends in the middle of the screen has rows below
+/// its edge in the tree. A tap there went to whatever lies under the list. It is not sent, the
+/// model reads why, and the list names the row with a mark.
+#[test]
+fn a_session_does_not_tap_a_row_its_list_does_not_show() {
+    let s = ios::capture("ios27/p13h-uikit-01-table-trailing-rest");
+    let (below, last) = (index_of(&s, "Table row 7"), index_of(&s, "Table row 6"));
+    let r = run(
+        config(),
+        "Open the seventh row",
+        MemoryStore::new(),
+        Phone::still(s),
+        Script::model(&[
+            &format!(r#"{{"action":"tap","element":{below}}}"#),
+            &format!(r#"{{"action":"tap","element":{last}}}"#),
+            r#"{"action":"done","summary":"ok"}"#,
+        ])
+        .decisions(&[true; 3]),
+    );
+    let all = r.all_prompt_text();
+    assert!(
+        all.contains("Cell \"Table row 7\" (under the edge of its list: scroll)"),
+        "{all}"
+    );
+    assert!(
+        all.contains("(Table row 7) is covered by the edge of its list"),
+        "{all}"
+    );
+    let taps: Vec<_> = r
+        .acts
+        .iter()
+        .filter_map(|a| match a {
+            RunnerCommand::Tap { y, .. } => Some(*y),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        !taps.is_empty() && taps.iter().all(|y| (148.3..468.3).contains(y)),
+        "{taps:?}"
+    );
 }

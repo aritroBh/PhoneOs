@@ -8,21 +8,21 @@ use jarvis_proto::{
 };
 
 use crate::gestures::{drag_gesture, finger_direction, GestureKind};
-use crate::norm::{has_intruder, intruder_of, Intruder};
+use crate::norm::{intruder_of, Intruder};
 use crate::phrases::{
     action_tables, covers_all, in_app, match_label, match_label_read, match_tokens, match_whole,
-    max_risk, severity, sf_symbol_risk, LabelRisk, Phrase, RuleTarget, ACTION_PHRASES, APP_RULES,
-    COMPOSE_FIELD_PHRASES, CONTEXT_PHRASES, CREDENTIAL_FIELD_PHRASES, NAVIGATION_PHRASES,
-    PRICE_VERB_PHRASES, SETTINGS_ACTION_PHRASES, SETTINGS_BUNDLE_ID, SETTINGS_CONTEXT_PHRASES,
-    SHARE_SAFE_PHRASES, SIGN_IN_PHRASES, WHOLE_LABEL_PHRASES,
+    max_risk, severity, sf_symbol_risk, Categories, LabelRisk, Phrase, RuleTarget, ACTION_PHRASES,
+    APP_RULES, COMPOSE_FIELD_PHRASES, CONTEXT_PHRASES, CREDENTIAL_FIELD_PHRASES,
+    NAVIGATION_PHRASES, PRICE_VERB_PHRASES, SETTINGS_ACTION_PHRASES, SETTINGS_BUNDLE_ID,
+    SETTINGS_CONTEXT_PHRASES, SHARE_SAFE_PHRASES, SIGN_IN_PHRASES, WHOLE_LABEL_PHRASES,
 };
 use crate::redact::contains_secret;
 use crate::sets::{any_units, hard_words, match_sets_whole, match_units, whole_units, with_units};
 use crate::text::{
-    bounded, has_foreign_word, has_non_english_letters, label_is_unreadable, tokens,
-    CURRENCY_WORDS, MAX_LABEL_CHARS,
+    bounded, has_foreign_word, has_non_english_letters, label_is_unreadable, tokens, CURRENCY_WORDS,
 };
 use crate::validate::{looks_like_url, url_scheme};
+use crate::words::Words;
 use jarvis_proto::SPRINGBOARD_BUNDLE_ID;
 
 /// "Many controls" under one `tap_point` or on one drag's path. The elements are filtered to
@@ -72,10 +72,11 @@ pub(crate) const MAX_TOOL_STRINGS: usize = 64;
 ///   wording such as "Total" or "Card ending"), every pressable element that is not
 ///   plainly navigation is a `Payment`. Rows of a share sheet (a screen with AirDrop, but
 ///   not one of Settings, where that is a setting) send.
-///   "Save" on an account or settings screen is `AccountChange`. A pressable element (not a
-///   tab or key) that is unlabeled, named by an unknown SF Symbol, or whose label the
+///   "Save" on an account or settings screen is `AccountChange`. An element whose label the
 ///   tables cannot read (see `label_is_unreadable` and `label_is_foreign`) is at least
-///   `Unverified`.
+///   `Unverified`, whatever its role (review pass 41: tabs, keys, texts and images too; a
+///   long free-text row is content), and so is a pressable one that is unlabeled or named by
+///   an unknown SF Symbol.
 /// * `Type` is `Credential` for secure fields, credential-labelled fields or secret-looking
 ///   text; with `submit` it also takes the compose field's, the keyboard Return key's and
 ///   the screen's risk, so Return in a message field next to a Send button is
@@ -566,9 +567,12 @@ fn own_label_risk(
     if let Some(cat) = sf_symbol_risk(&el.label) {
         // A symbol name: its meaning, or "unlabeled" when unknown.
         let generic = cat == RiskCategory::None;
+        let mut all = Categories::default();
+        all.insert(cat);
         return (
             LabelRisk {
                 category: cat,
+                all,
                 generic,
             },
             generic,
@@ -583,6 +587,7 @@ fn own_label_risk(
             None => match_whole(&tokens(&el.label), &[WHOLE_LABEL_PHRASES]),
         };
         lr.category = max_risk(lr.category, whole.category);
+        lr.all = lr.all.with(whole.all);
     }
     (lr, toks.is_empty())
 }
@@ -609,26 +614,50 @@ fn is_priced_item_row(el: &Element, toks: &[String], lr: LabelRisk) -> bool {
 /// ([`element_risk_read`]) and of their look-alike character sets ([`element_risk_sets`],
 /// review pass 36). Computed once per element per look (review pass 36, F8).
 pub(crate) fn element_risk(el: &Element, r: &Reader<'_>) -> RiskCategory {
-    let (plain, sets, _) = element_risks(el, r);
-    max_risk(plain, sets)
+    let found = element_risks(el, r);
+    max_risk(found.plain, found.sets)
 }
 
-/// `el`'s category by its own words and by their look-alike sets, and whether it is a
-/// control the tables cannot read (`Unverified` raised by its label: another script or
-/// language, no label, too long), cached per look.
-fn element_risks(el: &Element, r: &Reader<'_>) -> (RiskCategory, RiskCategory, bool) {
+/// What a press of an element is ([`element_risks`]).
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct ElementRisks {
+    /// Its category by its own words, the screen around it and the app's rules.
+    pub plain: RiskCategory,
+    /// Its category by the look-alike sets of its words.
+    pub sets: RiskCategory,
+    /// A control the tables cannot read (`Unverified` raised by its label: another script or
+    /// language, no label, too long).
+    pub unverified: bool,
+    /// Review pass 41: every category its own words give, by either reading (a verb whose
+    /// meaning the screen settles — `Book` beside a price, `Save` on an account screen —
+    /// included), not only the riskiest: `Pay and delete everything` is refused under a
+    /// denial of `Delete` too, and the question shows the words of each.
+    pub words: Categories,
+}
+
+/// `el`'s [`ElementRisks`], cached per look.
+fn element_risks(el: &Element, r: &Reader<'_>) -> ElementRisks {
     let at = position(r.screen, el);
     if let Some(hit) = at.and_then(|k| look_get(r.screen, |c| c.risks.get(&k).copied()).flatten()) {
         return hit;
     }
-    let (plain, content_row, unverified) = element_risk_plain(el, r);
-    let sets = element_risk_sets(el, r, content_row);
+    let mut found = ElementRisks::default();
+    let content_row = element_risk_plain(el, r, &mut found);
+    element_risk_sets(el, r, content_row, &mut found);
     if let Some(k) = at {
         look_put(r.screen, |c| {
-            c.risks.insert(k, (plain, sets, unverified));
+            c.risks.insert(k, found);
         });
     }
-    (plain, sets, unverified)
+    found
+}
+
+/// Review pass 41 (F2): every category the words of `el` give a press of it (not
+/// `Unverified`, which the sets say of a text they do not read).
+pub(crate) fn word_categories(el: &Element, screen: &CompactScreen) -> Categories {
+    let mut words = element_risks(el, &Reader::new(screen)).words;
+    words.remove(UNREADABLE_RISK);
+    words
 }
 
 /// Review pass 39: the tokens of `text` (`el`'s [`element_text`]), read once per look.
@@ -651,17 +680,21 @@ fn intruder_cached(el: &Element, r: &Reader<'_>) -> bool {
     intruder_why(el, r).is_some()
 }
 
-/// Review pass 40: [`intruder_cached`] with its reason.
-fn intruder_why(el: &Element, r: &Reader<'_>) -> Option<Intruder> {
+/// Review pass 40: [`intruder_cached`] with its reason, review pass 41: and the text it is in.
+fn intruder_why(el: &Element, r: &Reader<'_>) -> Option<(Intruder, TextPart)> {
     let at = position(r.screen, el);
     if let Some(hit) =
         at.and_then(|k| look_get(r.screen, |c| c.intruders.get(&k).copied()).flatten())
     {
         return hit;
     }
-    let found = intruder_in(el);
+    let turns = crate::drawn::may_turn(&el.label)
+        || el.value.as_deref().is_some_and(crate::drawn::may_turn);
+    let drawn = !turns || look_get(r.screen, |c| c.drawn < MAX_DRAWN).unwrap_or(true);
+    let found = intruder_in(el, &r.screen.app_bundle_id, drawn);
     if let Some(k) = at {
         look_put(r.screen, |c| {
+            c.drawn += usize::from(turns);
             c.intruders.insert(k, found);
         });
     }
@@ -697,6 +730,9 @@ pub(crate) struct PressReadings {
     /// gate carries them all). Review pass 39 (F6): every control under a `tap_point`, a
     /// swipe's element and the controls its path crosses, not only a tap's target.
     pub risks: Vec<RiskCategory>,
+    /// Review pass 41: every category the words of these elements give, not only the
+    /// riskiest ("Pay and delete everything": a denial of either refuses).
+    pub words: Categories,
     /// Review pass 37 (F5): such an element's label the tables cannot read as English
     /// (another language, an accented letter on a button, another script) while its words
     /// now give a definite category (`Sėnd` reads `SendMessage` after the canonical
@@ -704,10 +740,9 @@ pub(crate) struct PressReadings {
     /// stripped reading adds a category and never takes the phone-only `Unverified` away.
     pub unread_beside: bool,
     /// Review pass 39 (F3, F4): something whose words the gate reads cannot be read
-    /// ([`cannot_be_read`]).
-    pub unreadable: bool,
-    /// Review pass 40 (F2): why, the first reason found (`Some` exactly when `unreadable`).
-    pub why: Option<Unreadable>,
+    /// ([`cannot_be_read`]); review pass 40 (F2): why, review pass 41: whose text and which
+    /// part of it ([`CannotRead`]).
+    pub unreadable: Option<CannotRead>,
 }
 
 /// Review pass 39: [`PressReadings`] for `action` on `screen`.
@@ -718,25 +753,87 @@ pub(crate) fn press_readings(action: &Action, screen: &CompactScreen) -> PressRe
         element, submit, ..
     } = action
     {
-        out.why = typing_unreadable(*element, *submit, screen);
-        out.unreadable = out.why.is_some();
+        out.unreadable = typing_unreadable(*element, *submit, screen);
         return out;
     }
-    for (el, tap) in read_targets(action, screen) {
-        if let Some(why) = cannot_read_in(el, &r) {
-            out.unreadable = true;
-            out.why.get_or_insert(why);
+    let targets = read_targets(action, screen);
+    let mut unread: Vec<(&Element, Unreadable, TextPart)> = Vec::new();
+    for &(el, tap) in &targets {
+        if let Some((why, part)) = cannot_read_in(el, &r) {
+            unread.push((el, why, part));
         }
         if !tap {
             continue;
         }
-        let (plain, sets, unverified) = element_risks(el, &r);
-        if sets != RiskCategory::None {
-            out.risks.extend([plain, sets]);
+        let found = element_risks(el, &r);
+        if found.sets != RiskCategory::None {
+            out.risks.extend([found.plain, found.sets]);
         }
-        out.unread_beside |= unverified && plain != UNREADABLE_RISK;
+        out.words = out.words.with(found.words);
+        out.unread_beside |= found.unverified && found.plain != UNREADABLE_RISK;
     }
+    if unread.is_empty() {
+        return out;
+    }
+    // Review pass 41 (F3): the control the question's action line names, when it is one of
+    // them: the warning and the action line then speak of the same control.
+    let named = named_control(action, &r).map(|e| e.index);
+    let pick = unread
+        .iter()
+        .find(|(el, _, _)| Some(el.index) == named)
+        .or_else(|| unread.first());
+    out.unreadable = pick.map(|&(el, why, part)| CannotRead {
+        why,
+        element: Some(el.index),
+        part,
+        chars: part_chars(el, part),
+        controls: targets.len(),
+        unread: unread.len(),
+    });
     out
+}
+
+/// Review pass 41 (F3): the control the action line of a question about `action` names: its
+/// element, or for a `tap_point` the riskiest pressable one under the point.
+fn named_control<'a>(action: &Action, r: &Reader<'a>) -> Option<&'a Element> {
+    match action {
+        Action::TapPoint { x, y } => tap_point_in(*x, *y, r).1,
+        other => other.element().and_then(|i| r.screen.get(i)),
+    }
+}
+
+/// Review pass 41 (F3): the index of the element the action line of a question about `action`
+/// names ([`named_control`]; for typing the field typed into).
+pub(crate) fn named_index(action: &Action, screen: &CompactScreen) -> Option<u32> {
+    match action {
+        Action::Type { element, .. } => type_target(*element, screen),
+        _ => named_control(action, &Reader::new(screen)),
+    }
+    .map(|e| e.index)
+}
+
+/// Review pass 41 (F2): whether the gate leaves words of `el` unread, for their length
+/// ([`MAX_CONTROL_LABEL_CHARS`]) or because they are broken up ([`too_soft`]).
+pub(crate) fn is_unread(el: &Element) -> bool {
+    too_long(&el.label) || el.value.as_deref().is_some_and(too_long) || too_soft(&element_text(el))
+}
+
+/// [`is_unread`] for a text that is no control's (a field's label and placeholder).
+pub(crate) fn text_is_unread(text: &str) -> bool {
+    too_long(text) || too_soft(text)
+}
+
+/// How many characters `part` of `el` has.
+fn part_chars(el: &Element, part: TextPart) -> usize {
+    let n = |s: &str| s.chars().count();
+    let value = el.value.as_deref().map_or(0, n);
+    match part {
+        TextPart::Label => n(&el.label),
+        TextPart::Value => value,
+        TextPart::LabelAndValue => n(&el.label).saturating_add(value),
+        TextPart::Placeholder => el.placeholder.as_deref().map_or(0, n),
+        TextPart::ReturnKey => 0,
+    }
 }
 
 /// Review pass 36: the category of a tap on `el` by the look-alike character sets of its
@@ -746,22 +843,22 @@ pub(crate) fn press_readings(action: &Action, screen: &CompactScreen) -> PressRe
 /// that does not depend on the words are left to the plain reading, whose category is
 /// carried beside this one. `None` for text inputs (a tap only focuses them), SF Symbol
 /// names, and a label or value longer than [`MAX_CONTROL_LABEL_CHARS`] (that control is
-/// unverified already).
-fn element_risk_sets(el: &Element, r: &Reader<'_>, content_row: bool) -> RiskCategory {
+/// unverified already). Writes `found.sets` and adds to `found.words`.
+fn element_risk_sets(el: &Element, r: &Reader<'_>, content_row: bool, found: &mut ElementRisks) {
     let screen = r.screen;
     if el.role.is_text_input()
         || too_long(&el.label)
         || el.value.as_deref().is_some_and(too_long)
         || sf_symbol_risk(&el.label).is_some()
     {
-        return RiskCategory::None;
+        return;
     }
     let tables = action_tables(&screen.app_bundle_id);
     let text = element_text(el);
     let pressable = is_pressable(&el.role);
     if pressable && too_soft(&text) {
         // Unverified by the plain reading, without either reading (review pass 37, F8).
-        return RiskCategory::None;
+        return;
     }
     // One reading of the units per text (review pass 36, F8). A long free-text row is
     // content (see `element_risk_read`). Its words are counted between separators here:
@@ -771,7 +868,9 @@ fn element_risk_sets(el: &Element, r: &Reader<'_>, content_row: bool) -> RiskCat
     let read = |u: &[crate::sets::Unit], beyond: bool, whole_here: bool| {
         let mut lr = match_units(u, &tables, beyond);
         if whole_here {
-            lr.category = max_risk(lr.category, whole_units(u, &[WHOLE_LABEL_PHRASES]).category);
+            let whole = whole_units(u, &[WHOLE_LABEL_PHRASES]);
+            lr.category = max_risk(lr.category, whole.category);
+            lr.all = lr.all.with(whole.all);
         }
         crate::lang::add_lookalikes(&mut lr, &text, u, beyond, whole_here);
         (
@@ -795,7 +894,7 @@ fn element_risk_sets(el: &Element, r: &Reader<'_>, content_row: bool) -> RiskCat
             let first = label.split(',').next().unwrap_or("");
             let command = match_sets_whole(first, &tables);
             if command.category == RiskCategory::None && !command.generic {
-                return RiskCategory::None;
+                return;
             }
             with_units(first, |u| read(u, false, false))
         }
@@ -803,12 +902,14 @@ fn element_risk_sets(el: &Element, r: &Reader<'_>, content_row: bool) -> RiskCat
     if pressable && !beyond && !(label_is_text && !content_row) {
         let whole = match_sets_whole(&el.label, &[WHOLE_LABEL_PHRASES]);
         lr.category = max_risk(lr.category, whole.category);
+        lr.all = lr.all.with(whole.all);
     }
     let mut risk = lr.category;
     if el.role == Role::Key && risk == RiskCategory::Delete {
         // The keyboard's backspace key is labelled "delete".
         risk = RiskCategory::None;
     }
+    let mut words = lr.all;
     // A price beside the words, as the plain reading takes it (a cell that only names an
     // item and its price is left to the plain reading's priced-row rule).
     let priced_row =
@@ -830,12 +931,18 @@ fn element_risk_sets(el: &Element, r: &Reader<'_>, content_row: bool) -> RiskCat
         let settings = ctx.settings_words || in_app(&screen.app_bundle_id, SETTINGS_BUNDLE_ID);
         if settings && settings_verb {
             risk = max_risk(risk, RiskCategory::AccountChange);
+            words.insert(RiskCategory::AccountChange);
         }
         if (ctx.money || ctx.foreign_price || ctx.purchase_words) && !content_row && price_verb {
             risk = max_risk(risk, RiskCategory::Purchase);
+            words.insert(RiskCategory::Purchase);
         }
     }
-    risk
+    if el.role == Role::Key {
+        words.remove(RiskCategory::Delete);
+    }
+    found.sets = risk;
+    found.words = found.words.with(words);
 }
 
 /// Review pass 37 (F8): whether `text`'s look-alike units hold more soft boundaries than
@@ -861,7 +968,7 @@ pub(crate) fn sign_in_words(label: &str) -> bool {
     let b = bounded(label);
     // Review pass 38: a label the tables cannot read may be a sign-in word.
     let toks = tokens(&b);
-    has_intruder(label)
+    intruder(label, "").is_some()
         || match_whole(&toks, &[SIGN_IN_PHRASES]).category != RiskCategory::None
         || match_sets_whole(&b, &[SIGN_IN_PHRASES]).category != RiskCategory::None
         || crate::lang::signs_in(&b, &toks)
@@ -878,16 +985,19 @@ pub(crate) fn lookalike_label_risk(text: &str) -> RiskCategory {
 /// look-alike sets).
 #[cfg(test)]
 fn element_risk_read(el: &Element, r: &Reader<'_>) -> RiskCategory {
-    element_risk_plain(el, r).0
+    let mut found = ElementRisks::default();
+    element_risk_plain(el, r, &mut found);
+    found.plain
 }
 
-/// [`element_risk_read`], whether `el` is a long free-text row (content), and whether its
-/// label made it `Unverified` (see [`reading_risks`]).
-fn element_risk_plain(el: &Element, r: &Reader<'_>) -> (RiskCategory, bool, bool) {
+/// [`element_risk_read`] into `found.plain`, whether its label made it `Unverified` (see
+/// [`reading_risks`]) into `found.unverified` and its words' categories into `found.words`;
+/// returns whether `el` is a long free-text row (content).
+fn element_risk_plain(el: &Element, r: &Reader<'_>, found: &mut ElementRisks) -> bool {
     let screen = r.screen;
     if el.role.is_text_input() {
         // Tapping a field only focuses it.
-        return (RiskCategory::None, false, false);
+        return false;
     }
     let pressable = is_pressable(&el.role);
     // Review pass 36 (F8): a control named by more than a control's name holds is asked
@@ -895,13 +1005,17 @@ fn element_risk_plain(el: &Element, r: &Reader<'_>) -> (RiskCategory, bool, bool
     // more than measuring them). Review pass 37: tabs and keys too (their labels were read
     // truncated, and the sets skip such a label).
     if pressable && (too_long(&el.label) || el.value.as_deref().is_some_and(too_long)) {
-        return (UNREADABLE_RISK, false, true);
+        found.plain = UNREADABLE_RISK;
+        found.unverified = true;
+        return false;
     }
     let text = element_text(el);
     // Review pass 37 (F8): so is one whose words hold more soft boundaries than any real
     // label (`a1a1…`): asked without reading them, by neither reading.
     if pressable && too_soft(&text) {
-        return (UNREADABLE_RISK, false, true);
+        found.plain = UNREADABLE_RISK;
+        found.unverified = true;
+        return false;
     }
     let all_toks = element_tokens(el, r, &text);
     // A long free-text row is content: its words only count when its first segment is a
@@ -923,10 +1037,12 @@ fn element_risk_plain(el: &Element, r: &Reader<'_>) -> (RiskCategory, bool, bool
     // The words of other languages (`crate::lang`): they only add.
     let said = crate::lang::own(el, &text, &text_toks, content_row, &screen.app_bundle_id);
     lr.category = max_risk(lr.category, said.category);
+    lr.all = lr.all.with(said.all);
     lr.generic |= said.confirms;
     if content_row {
         no_label = false;
     }
+    let mut words = lr.all;
     let mut risk = lr.category;
     if el.role == Role::Key && risk == RiskCategory::Delete {
         // The keyboard's backspace key is labelled "delete".
@@ -978,12 +1094,14 @@ fn element_risk_plain(el: &Element, r: &Reader<'_>) -> (RiskCategory, bool, bool
         let settings = ctx.settings_words || in_app(&screen.app_bundle_id, SETTINGS_BUNDLE_ID);
         if settings && (said.commits || matches_any(&toks, SETTINGS_ACTION_PHRASES)) {
             risk = max_risk(risk, RiskCategory::AccountChange);
+            words.insert(RiskCategory::AccountChange);
         }
         if (ctx.money || ctx.foreign_price || ctx.purchase_words)
             && !content_row
             && (said.price_verb || matches_any(&toks, PRICE_VERB_PHRASES))
         {
             risk = max_risk(risk, RiskCategory::Purchase);
+            words.insert(RiskCategory::Purchase);
         }
         // Review pass 37 (F7): on a share sheet a row stays on the device only when its
         // label is share-safe words alone (`Copy`, `Save Image`); a row naming a person or
@@ -1021,7 +1139,13 @@ fn element_risk_plain(el: &Element, r: &Reader<'_>) -> (RiskCategory, bool, bool
         || el.value.as_deref().is_some_and(label_is_unreadable)
         || foreign
         || said.category != RiskCategory::None;
-    let asked = pressable && !content_row && !matches!(el.role, Role::Tab | Role::Key);
+    // Review pass 41 (b): whatever the role, which the page or app chooses. A tab, a key and
+    // a menu item are pressed as a button is; a text or an image that no listed control holds
+    // is pressed by whatever it is drawn on (a page's `<div>` with a click handler is a
+    // `StaticText`), and its English words already ask. (Tabs, keys, texts and images were
+    // left out: `削除` on one was pressed unasked, under a deny of Delete too.) A long
+    // free-text row stays content.
+    let asked = !content_row;
     if asked && (unread_words || unlabeled) {
         risk = max_risk(risk, UNREADABLE_RISK);
     }
@@ -1033,17 +1157,132 @@ fn element_risk_plain(el: &Element, r: &Reader<'_>) -> (RiskCategory, bool, bool
     if intruder {
         risk = max_risk(risk, UNREADABLE_RISK);
     }
+    if el.role == Role::Key {
+        words.remove(RiskCategory::Delete);
+    }
     // A control without a label is `Unverified` alone, asked on the phone only. Words of
     // another language around it give it a category; they do not take that away.
     let unread = unread_words || (unlabeled && foreign_context);
-    (risk, content_row, (asked && unread) || intruder)
+    found.plain = risk;
+    found.unverified = (asked && unread) || intruder;
+    found.words = found.words.with(words);
+    content_row
 }
 
 /// Review pass 38: whether `el`'s label or value holds an intruder
-/// ([`crate::norm::has_intruder`]).
-fn intruder_in(el: &Element) -> Option<Intruder> {
-    intruder_of(&el.label).or_else(|| el.value.as_deref().and_then(intruder_of))
+/// ([`crate::norm::has_intruder`]), and which of them (the label first).
+fn intruder_in(el: &Element, app: &str, drawn: bool) -> Option<(Intruder, TextPart)> {
+    intruder_or_drawn(&el.label, app, drawn)
+        .map(|i| (i, TextPart::Label))
+        .or_else(|| {
+            let i = intruder_or_drawn(el.value.as_deref()?, app, drawn)?;
+            Some((i, TextPart::Value))
+        })
 }
+
+/// Review pass 41 (F1): [`intruder_of`] for a text of an app, and besides: a text whose drawn
+/// order says something its stored order does not ([`drawn_otherwise`]).
+fn intruder(text: &str, app: &str) -> Option<Intruder> {
+    intruder_or_drawn(text, app, true)
+}
+
+/// [`intruder`]; without `drawn` a text that may turn is not read in its drawn order, and so
+/// cannot be read.
+fn intruder_or_drawn(text: &str, app: &str, drawn: bool) -> Option<Intruder> {
+    match intruder_of(text) {
+        Some(Intruder::Direction) => Some(Intruder::Direction),
+        _ if crate::drawn::may_turn(text) && (!drawn || drawn_otherwise(text, app)) => {
+            Some(Intruder::Direction)
+        }
+        other => other,
+    }
+}
+
+/// What the gate takes from the words and numbers of a text, whatever it is the text of: a
+/// control, a field's name, a key.
+struct Said {
+    words: LabelRisk,
+    /// The amounts, when it shows a price.
+    amounts: Option<Vec<f64>>,
+    phone_number: bool,
+}
+
+impl Said {
+    fn of(text: &str, app: &str) -> Said {
+        let toks = tokens(text);
+        let words = Words::Any { app }.said_by(text, &toks);
+        let price = text.contains(crate::text::is_digit)
+            && (crate::text::has_money_in(text, Some(&toks))
+                || crate::lang::shows_price_in(text, &toks));
+        let amounts = price.then(|| {
+            // As a question shows them: without the marks a price of a right-to-left language
+            // is written with.
+            let drawn = |c: &char| !crate::text::is_invisible(*c);
+            let chars: Vec<char> = text.chars().filter(drawn).collect();
+            crate::evaluate::amount_ranges(&chars)
+                .into_iter()
+                .filter_map(|(a, b)| {
+                    let amount: String = chars.get(a..b)?.iter().collect();
+                    crate::evaluate::amount_value(&amount)
+                })
+                .collect()
+        });
+        Said {
+            words,
+            amounts,
+            phone_number: has_phone_number(text),
+        }
+    }
+
+    /// Whether it says nothing.
+    fn is_empty(&self) -> bool {
+        self.words.all.is_empty()
+            && !self.words.generic
+            && !self.phone_number
+            && self.amounts.is_none()
+    }
+
+    /// Whether it says something `stored` does not.
+    fn adds_to(&self, stored: &Said) -> bool {
+        let another_amount = match (&self.amounts, &stored.amounts) {
+            (Some(seen), Some(known)) => seen
+                .iter()
+                .any(|a| !known.iter().any(|b| a.total_cmp(b).is_eq())),
+            (seen, _) => seen.is_some(),
+        };
+        self.words.all.only(stored.words.all) != self.words.all
+            || (self.words.generic && !stored.words.generic)
+            || (self.phone_number && !stored.phone_number)
+            || another_amount
+    }
+}
+
+/// Review pass 41 (F1): whether `text`, a text of app `app`, is drawn in an order that says
+/// something to the gate that the order it is stored in does not — a category, a generic
+/// confirmation, an amount — in a paragraph of either direction ([`crate::drawn`]): `<U+200F>
+/// |Cal` is drawn `Cal|`, `<U+200F>1|5` as `5|1` (a look-alike of the Turkish "sil", delete),
+/// `-.<U+07C1>` as `1.-`, a price. (Of a text that turns nothing, or longer than a control's
+/// name is read at all, nothing has to be asked.)
+fn drawn_otherwise(text: &str, app: &str) -> bool {
+    if too_long(text) {
+        return false;
+    }
+    let mut seen = crate::drawn::by_eye(text)
+        .into_iter()
+        .map(|s| Said::of(&s, app))
+        .filter(|s| !s.is_empty())
+        .peekable();
+    // (What is stored is read only when what is drawn says anything.)
+    seen.peek().is_some() && {
+        let stored = Said::of(text, app);
+        seen.any(|s| s.adds_to(&stored))
+    }
+}
+
+/// How many controls' texts one decision reads in the order they are drawn as well: a tap
+/// presses one, a point or a drag a few. Beyond that a text that may turn cannot be read
+/// ([`intruder_why`]), so that a page of stacked controls does not cost more than others.
+const MAX_DRAWN: usize = 64;
 
 /// Review pass 39: the elements whose words the gate reads to decide `action`, each with
 /// whether it is read as a tap of it ([`element_risk`]: a tap, a long press, every control
@@ -1069,7 +1308,7 @@ pub(crate) fn read_targets<'a>(
             let hits: Vec<&Element> = screen
                 .elements
                 .iter()
-                .filter(|e| e.frame.contains(p) && !screen.cues.is_unplaced(e.index))
+                .filter(|e| screen.reaches(e, p) && !screen.cues.is_unplaced(e.index))
                 .collect();
             let pressable: Vec<(&Element, bool)> = hits
                 .iter()
@@ -1112,39 +1351,107 @@ pub(crate) fn read_targets<'a>(
     }
 }
 
+/// Review pass 41: whether `action` drags a listed row sideways ([`is_list_row`]). That may
+/// delete it, whatever its words say, and a riskier category of theirs is the only one the
+/// classification names ([`swipe_risk`]).
+pub(crate) fn drags_listed_row(action: &Action, screen: &CompactScreen) -> bool {
+    let (kind, direction) = match action {
+        Action::Swipe { direction, .. } => (GestureKind::Swipe, *direction),
+        Action::Scroll { direction, .. } => (GestureKind::Scroll, *direction),
+        _ => return false,
+    };
+    if !matches!(
+        finger_direction(kind, direction),
+        Direction::Left | Direction::Right
+    ) {
+        return false;
+    }
+    let r = Reader::new(screen);
+    read_targets(action, screen)
+        .iter()
+        .any(|(el, _)| is_list_row(el, &r))
+}
+
 /// Review pass 39: whether `action` presses or types into something whose words cannot be
 /// read ([`cannot_read_in`] for every [`read_targets`] element; for typing, the field's label
 /// or placeholder — the credential test reads them — and, with Return, the Return key's
 /// labels). The gate asks such an action on the phone only at every trust level, never
 /// covered by a relaxed category, and refuses it while the owner denies any category.
 pub(crate) fn cannot_be_read(action: &Action, screen: &CompactScreen) -> bool {
+    cannot_read(action, screen).is_some()
+}
+
+/// Review pass 41: [`cannot_be_read`] with why, whose text and which part of it.
+pub(crate) fn cannot_read(action: &Action, screen: &CompactScreen) -> Option<CannotRead> {
     press_readings(action, screen).unreadable
 }
 
-/// Review pass 40 (F2): why [`cannot_be_read`] holds for `action` on `screen` (the first
-/// reason found, in the order the gate reads the targets), `None` when it does not. The
+/// Review pass 40 (F2): why [`cannot_be_read`] holds for `action` on `screen` (of the control
+/// the action line names, else of the first the gate reads), `None` when it does not. The
 /// question for such an action says it first (`crate::evaluate::unreadable_warning`).
 pub(crate) fn unreadable_cause(action: &Action, screen: &CompactScreen) -> Option<Unreadable> {
-    press_readings(action, screen).why
+    cannot_read(action, screen).map(|c| c.why)
 }
 
-/// Review pass 40 (F2): the element the question's "cannot be read" warning describes: for
-/// typing, the field typed into; otherwise the first element the gate reads for `action`
-/// whose text cannot be read, else the first it reads at all (its role and place are told).
-pub(crate) fn unreadable_element<'a>(
+/// Review pass 41: [`CannotRead`] for `action` on `screen` with a reason known already (a
+/// question composed on a copy of the screen the gate decided on, where masking may have
+/// changed the text): whose text it is on this one, else the control the action line names.
+pub(crate) fn cannot_read_as(
+    why: Unreadable,
     action: &Action,
-    screen: &'a CompactScreen,
-) -> Option<&'a Element> {
-    if let Action::Type { element, .. } = action {
-        return type_target(*element, screen);
+    screen: &CompactScreen,
+) -> CannotRead {
+    if let Some(c) = cannot_read(action, screen) {
+        return CannotRead { why, ..c };
     }
     let r = Reader::new(screen);
     let targets = read_targets(action, screen);
-    targets
-        .iter()
-        .find(|(el, _)| cannot_read_in(el, &r).is_some())
-        .or_else(|| targets.first())
-        .map(|(el, _)| *el)
+    let el = match action {
+        Action::Type { element, .. } => type_target(*element, screen),
+        _ => named_control(action, &r).or_else(|| targets.first().map(|(e, _)| *e)),
+    };
+    CannotRead {
+        why,
+        element: el.map(|e| e.index),
+        part: TextPart::Label,
+        chars: el.map_or(0, |e| part_chars(e, TextPart::Label)),
+        controls: targets.len(),
+        unread: 1,
+    }
+}
+
+/// Review pass 41 (F3, a): what the gate cannot read ([`cannot_read`]): why, whose text and
+/// which part of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CannotRead {
+    /// Why.
+    pub why: Unreadable,
+    /// The element whose text it is (its index), the one the action line names when that
+    /// one cannot be read; `None` for the keyboard's Return key.
+    pub element: Option<u32>,
+    /// Which of its texts.
+    pub part: TextPart,
+    /// How many characters that text has.
+    pub chars: usize,
+    /// How many controls the action's point or path touches that the gate reads.
+    pub controls: usize,
+    /// How many of those cannot be read.
+    pub unread: usize,
+}
+
+/// Review pass 41 (a): one of a control's texts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TextPart {
+    /// Its label.
+    Label,
+    /// Its value.
+    Value,
+    /// Its label and value together (neither alone is past the bound).
+    LabelAndValue,
+    /// A field's placeholder.
+    Placeholder,
+    /// The label of the keyboard's Return key.
+    ReturnKey,
 }
 
 /// Review pass 40 (F2): why the gate cannot read a control's text (the flag of
@@ -1196,22 +1503,42 @@ fn long_chars(text: &str) -> usize {
 /// soft boundaries than [`crate::sets::MAX_SOFT_BOUNDARIES`]. Every role whose words are
 /// read (a text input's are not: a tap only focuses it). Not the merely unknown (another
 /// script, an unknown symbol name): that is `Unverified` alone. Review pass 40: with its
-/// reason. Once per element per look.
-fn cannot_read_in(el: &Element, r: &Reader<'_>) -> Option<Unreadable> {
+/// reason, review pass 41: and with the text it is (its label first). Once per element per
+/// look.
+fn cannot_read_in(el: &Element, r: &Reader<'_>) -> Option<(Unreadable, TextPart)> {
     let at = position(r.screen, el);
     if let Some(hit) = at.and_then(|k| look_get(r.screen, |c| c.unread.get(&k).copied()).flatten())
     {
         return hit;
     }
+    let value = el.value.as_deref().unwrap_or_default();
     let unread = if el.role.is_text_input() {
         None
-    } else if let Some(i) = intruder_why(el, r) {
-        Some(Unreadable::from(i))
-    } else if too_long(&el.label) || el.value.as_deref().is_some_and(too_long) {
-        let chars = long_chars(&el.label).max(el.value.as_deref().map_or(0, long_chars));
-        Some(Unreadable::TooLong { chars })
+    } else if let Some((why, part)) = intruder_why(el, r) {
+        Some((Unreadable::from(why), part))
+    } else if too_long(&el.label) || too_long(value) {
+        // The longer of the two.
+        let (label, value) = (long_chars(&el.label), long_chars(value));
+        let part = if label >= value {
+            TextPart::Label
+        } else {
+            TextPart::Value
+        };
+        Some((
+            Unreadable::TooLong {
+                chars: label.max(value),
+            },
+            part,
+        ))
     } else if too_soft(&element_text(el)) {
-        Some(Unreadable::TooBrokenUp)
+        let part = if too_soft(&el.label) {
+            TextPart::Label
+        } else if too_soft(value) {
+            TextPart::Value
+        } else {
+            TextPart::LabelAndValue
+        };
+        Some((Unreadable::TooBrokenUp, part))
     } else {
         None
     };
@@ -1225,44 +1552,59 @@ fn cannot_read_in(el: &Element, r: &Reader<'_>) -> Option<Unreadable> {
 
 /// Review pass 39: typing into `element` (the focused field without one), and Return with
 /// `submit`: the field's label or placeholder holds an intruder or is longer than the
-/// matcher reads, or a Return key label holds an intruder. Review pass 40: with its reason.
+/// matcher reads, or a Return key label does. Review pass 40: with its reason. Review pass
+/// 41: with the part it is; and (c) longer than [`MAX_CONTROL_LABEL_CHARS`], as for a tapped
+/// control (it was 1,024 characters here: what a tap of it refuses, typing into it let by).
 fn typing_unreadable(
     element: Option<u32>,
     submit: bool,
     screen: &CompactScreen,
-) -> Option<Unreadable> {
-    let over = |s: &str| s.len() > MAX_LABEL_CHARS && s.chars().count() > MAX_LABEL_CHARS;
+) -> Option<CannotRead> {
+    let app = &screen.app_bundle_id;
+    let unread = |text: &str| {
+        intruder(text, app).map(Unreadable::from).or_else(|| {
+            too_long(text).then(|| Unreadable::TooLong {
+                chars: long_chars(text),
+            })
+        })
+    };
+    let found = |why, element, part, chars| CannotRead {
+        why,
+        element,
+        part,
+        chars,
+        controls: 1,
+        unread: 1,
+    };
     if let Some(t) = type_target(element, screen) {
-        let intruder =
-            intruder_of(&t.label).or_else(|| t.placeholder.as_deref().and_then(intruder_of));
-        if let Some(i) = intruder {
-            return Some(Unreadable::from(i));
-        }
-        if over(&t.label) || t.placeholder.as_deref().is_some_and(over) {
-            let chars = t
-                .label
-                .chars()
-                .count()
-                .max(t.placeholder.as_deref().map_or(0, |p| p.chars().count()));
-            return Some(Unreadable::TooLong { chars });
+        let parts = [
+            (t.label.as_str(), TextPart::Label),
+            (
+                t.placeholder.as_deref().unwrap_or_default(),
+                TextPart::Placeholder,
+            ),
+        ];
+        if let Some((why, part)) = parts
+            .iter()
+            .find_map(|(text, part)| unread(text).map(|why| (why, *part)))
+        {
+            return Some(found(why, Some(t.index), part, part_chars(t, part)));
         }
     }
     if !submit {
         return None;
     }
-    screen
-        .cues
-        .return_key_words()
+    let cues = screen.cues.return_key_words();
+    let keys = screen
+        .elements
         .iter()
-        .find_map(|l| intruder_of(l))
-        .or_else(|| {
-            screen
-                .elements
-                .iter()
-                .filter(|e| e.role == Role::Key)
-                .find_map(|e| intruder_of(&e.label))
-        })
-        .map(Unreadable::from)
+        .filter(|e| e.role == Role::Key)
+        .map(|e| e.label.as_str());
+    cues.iter()
+        .map(String::as_str)
+        .chain(keys)
+        .find_map(|l| unread(l).map(|why| (why, l.chars().count())))
+        .map(|(why, chars)| found(why, None, TextPart::ReturnKey, chars))
 }
 
 /// The element `Type` lands in: the given one, or the focused text input.
@@ -1292,7 +1634,7 @@ fn type_risk(element: Option<u32>, text: &str, submit: bool, r: &Reader<'_>) -> 
             || crate::lang::names_secret(&field)
         {
             risk = RiskCategory::Credential;
-        } else if field_intruder(t) {
+        } else if field_intruder(t, &r.screen.app_bundle_id) {
             // Review pass 38: a field label the tables cannot read may name a password.
             risk = UNREADABLE_RISK;
         }
@@ -1310,8 +1652,9 @@ fn type_risk(element: Option<u32>, text: &str, submit: bool, r: &Reader<'_>) -> 
 }
 
 /// Review pass 38: whether a field's label or placeholder holds an intruder.
-fn field_intruder(t: &Element) -> bool {
-    has_intruder(&t.label) || t.placeholder.as_deref().is_some_and(has_intruder)
+fn field_intruder(t: &Element, app: &str) -> bool {
+    let unread = |text: &str| intruder(text, app).is_some();
+    unread(&t.label) || t.placeholder.as_deref().is_some_and(unread)
 }
 
 /// Return-key labels (`UIReturnKeyType`, English) that submit something rather than insert
@@ -1358,7 +1701,7 @@ fn return_key_risk(target: Option<&Element>, r: &Reader<'_>) -> RiskCategory {
         let mut lr = match_label(label, &tables);
         let said = crate::lang::risk_of(label, &screen.app_bundle_id);
         lr.category = max_risk(lr.category, said);
-        if has_intruder(label) {
+        if intruder(label, &screen.app_bundle_id).is_some() {
             // Review pass 38: a key label the tables cannot read.
             lr.category = max_risk(lr.category, UNREADABLE_RISK);
         }
@@ -1413,10 +1756,10 @@ fn submit_risk(target: Option<&Element>, text: &str, r: &Reader<'_>) -> RiskCate
         let named = max_risk(field_words(&t.label), field_words(placeholder));
         // Review pass 37: a label or placeholder longer than the matcher reads is read
         // truncated (its head and tail): a risk word in the cut middle is lost, so such a
-        // field is `Unverified` at least (asked, never truncated and trusted).
-        let over = |s: &str| s.len() > MAX_LABEL_CHARS && s.chars().count() > MAX_LABEL_CHARS;
+        // field is `Unverified` at least (asked, never truncated and trusted). Review pass
+        // 41 (c): from the length a tapped control's label is not read at (was 1,024).
         // Review pass 38: so is one whose label or placeholder holds an intruder.
-        if over(&t.label) || over(placeholder) || field_intruder(t) {
+        if too_long(&t.label) || too_long(placeholder) || field_intruder(t, bundle) {
             max_risk(named, UNREADABLE_RISK)
         } else {
             named
@@ -1937,16 +2280,18 @@ fn swipe_risk(el: &Element, direction: Direction, r: &Reader<'_>) -> RiskCategor
 pub(crate) struct LookCache {
     screen: usize,
     tally: Option<Tally>,
-    risks: HashMap<usize, (RiskCategory, RiskCategory, bool)>,
+    risks: HashMap<usize, ElementRisks>,
     points: HashMap<(u64, u64), (RiskCategory, Option<usize>)>,
     /// Review pass 39: each element's [`cannot_read_in`] (review pass 40: with its reason).
-    unread: HashMap<usize, Option<Unreadable>>,
+    unread: HashMap<usize, Option<(Unreadable, TextPart)>>,
     /// Review pass 39: each element's signal to the context (with `tally`).
     signals: Option<std::rc::Rc<Vec<Signal>>>,
     /// Review pass 39: each element's tokens ([`element_tokens`]).
     toks: HashMap<usize, std::rc::Rc<Vec<String>>>,
     /// Review pass 39: whether each element holds an intruder ([`intruder_cached`]).
-    intruders: HashMap<usize, Option<Intruder>>,
+    intruders: HashMap<usize, Option<(Intruder, TextPart)>>,
+    /// Review pass 41: how many controls' texts may turn ([`MAX_DRAWN`]).
+    drawn: usize,
     /// Whether a word of another language ([`crate::lang`]) may have changed a reading.
     foreign: bool,
 }
@@ -2120,7 +2465,7 @@ fn tap_point_uncached<'a>(x: f64, y: f64, r: &Reader<'a>) -> (RiskCategory, Opti
     let hits: Vec<&Element> = screen
         .elements
         .iter()
-        .filter(|e| e.frame.contains(p) && !screen.cues.is_unplaced(e.index))
+        .filter(|e| screen.reaches(e, p) && !screen.cues.is_unplaced(e.index))
         .collect();
     // Pressable elements first, smallest first (what a finger hits), then capped: texts
     // and containers under the point never use up the window.
@@ -2196,7 +2541,7 @@ pub(crate) fn many_controls<'a>(
             let hits: Vec<&Element> = screen
                 .elements
                 .iter()
-                .filter(|e| e.frame.contains(p) && !screen.cues.is_unplaced(e.index))
+                .filter(|e| screen.reaches(e, p) && !screen.cues.is_unplaced(e.index))
                 .collect();
             let pressable = hits.iter().filter(|e| is_pressable(&e.role)).count();
             if pressable > MAX_SCANNED_CONTROLS {
