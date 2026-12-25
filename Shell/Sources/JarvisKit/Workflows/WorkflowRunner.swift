@@ -245,10 +245,10 @@ public final class WorkflowRunner {
             switch effect {
             case .finished(let outcome):
                 return outcome
-            case .startSession(let text, let skill, let onScreen):
+            case .startSession(let text, let skill, let onScreen, let fromFile):
                 setActivity(.session(text))
                 let tag = WorkflowRunTag(runId: slot.runId, workflowId: slot.workflowId, name: slot.name,
-                                         step: progress?.current ?? 0)
+                                         step: progress?.current ?? 0, fromFile: fromFile)
                 let began = clock.nowMs()
                 // Not known: then the end is read, which costs one model call at most.
                 let wantsAnswer = (try? run.answerNeeded()) ?? true

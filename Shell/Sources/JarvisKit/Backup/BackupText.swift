@@ -52,6 +52,10 @@ public enum BackupText {
     public static let restoreRules: SetupText =
         "Restoring only adds. What is on this phone stays as it is, also when the file has another version of it. New skills and workflows arrive switched off."
 
+    /// Before a skill or workflow of a file is switched on for the first time (`FileWords`).
+    public static let becomeYours: SetupText =
+        "These words are from a file. Jarvis will treat them as yours."
+
     public static let loosens: SetupText =
         "With these settings Jarvis asks less or may do more than now. Each one changes only if you switch it on here."
 

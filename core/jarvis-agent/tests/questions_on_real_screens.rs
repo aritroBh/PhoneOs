@@ -40,6 +40,7 @@ fn folders() -> Vec<(&'static str, PathBuf)> {
         ("ios26_probes", here.join("tests/fixtures/ios26_probes")),
         ("ios26_probes3", here.join("tests/fixtures/ios26_probes3")),
         ("ios27", here.join("tests/fixtures/ios27")),
+        ("ios27_tasks", here.join("tests/fixtures/ios27_tasks")),
     ]
 }
 

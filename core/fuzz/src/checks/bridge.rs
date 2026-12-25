@@ -166,6 +166,7 @@ fn one_skill(s: &mut Src<'_>) -> f::Skill {
         runs: s.u32(),
         last_run_ms: s.chance(50).then(|| s.u64()),
         tools: (0..s.below(3)).map(|_| text(s)).collect(),
+        from_file: s.chance(20),
     }
 }
 

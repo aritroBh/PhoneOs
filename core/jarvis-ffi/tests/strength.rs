@@ -256,6 +256,7 @@ fn a_workflow_tells_whether_it_is_over() {
         runs: 0,
         last_run_ms: None,
         last_outcome: None,
+        from_file: false,
     };
     let run = JarvisWorkflowRun::new(ask, default_run_limits().unwrap()).unwrap();
     let skills = JarvisSkills::new(String::new()).unwrap();

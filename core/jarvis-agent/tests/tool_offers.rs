@@ -232,6 +232,7 @@ fn skill(instructions: &str, apps: &[&str], confine: bool) -> SkillContext {
         confine_to_apps: confine,
         tools: Vec::new(),
         args: Default::default(),
+        from_file: false,
         not_owners_words: false,
     }
 }

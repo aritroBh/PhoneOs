@@ -139,6 +139,10 @@ fn a_nameless_dead_control_is_not_listed() {
 /// `.accessibilityElement(children: .ignore)` with a label) has no text node. As soon as it
 /// also held a control, its label was in no element: the model could not read the row, and an
 /// "OK" in it was tapped without a question.
+///
+/// Since REAL-1 (2026-12-25) the label is the row's own line, a cell; before, it was a text
+/// beside the controls, or the name of the only one without a name. A tap on that name was one
+/// on the button, where the model meant the row.
 #[test]
 fn a_rows_own_label_is_not_lost_when_the_row_holds_controls() {
     let says = "Pay $500 to Mallory";
@@ -149,18 +153,12 @@ fn a_rows_own_label_is_not_lost_when_the_row_holds_controls() {
     let unnamed = |x: f64| UiNode::new(Role::Button, rect(x, 110.0, 40.0, 40.0));
     let ok = node(Role::Button, "OK", rect(340.0, 110.0, 40.0, 40.0));
 
-    // One unnamed control takes the row's words, as it takes the words of text nodes.
-    assert_eq!(
-        row(vec![unnamed(340.0)]),
-        vec![("button".into(), says.into())]
-    );
-    // Otherwise they are a text of their own.
+    let cell: (String, String) = ("cell".into(), says.into());
+    let button = |words: &str| -> (String, String) { ("button".into(), words.into()) };
+    assert_eq!(row(vec![unnamed(340.0)]), [cell.clone(), button("")]);
     let listed = row(vec![unnamed(290.0), unnamed(340.0)]);
-    assert_eq!(listed[0], ("static_text".into(), says.into()));
-    assert_eq!(listed.len(), 3);
-    let listed = row(vec![ok]);
-    assert_eq!(listed[0], ("static_text".into(), says.into()));
-    assert_eq!(listed[1], ("button".into(), "OK".into()));
+    assert_eq!(listed, [cell.clone(), button(""), button("")]);
+    assert_eq!(row(vec![ok]), [cell, button("OK")]);
     // A control that says the same already is enough (Spotlight's "Settings" row).
     let same = node(Role::Button, says, rect(0.0, 100.0, 393.0, 60.0));
     assert_eq!(row(vec![same]), vec![("button".into(), says.into())]);
