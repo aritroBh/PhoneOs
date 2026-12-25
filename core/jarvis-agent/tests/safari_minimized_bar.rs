@@ -354,13 +354,17 @@ fn the_form_fill_asks_only_the_tip_and_the_first_typing() {
         true,
     );
     let close = index_of(&s04, "Close");
-    // The elements the run's script typed into: [3] "Full name" on observation 6 and [5]
-    // "Email address" on observation 9, both text fields.
-    for (s, i, label) in [(&s06, 3u32, "Full name"), (&s09, 5, "Email address")] {
+    // The elements the run's script typed into: the text fields "Full name" on observation 6
+    // and "Email address" on observation 9. They are looked up (before: [3] and [5]), because
+    // each is one further down since the page's title, "Jarvis QA form", is listed (OBS-22).
+    let field = |s: &Screen, label: &str| {
         let c = jarvis_observe::compact(s);
-        let e = &c.elements[usize::try_from(i - 1).unwrap()];
-        assert_eq!((&e.role, e.label.as_str()), (&Role::TextField, label));
-    }
+        (c.elements.iter())
+            .find(|e| e.role == Role::TextField && e.label == label)
+            .unwrap()
+            .index
+    };
+    let (name, email) = (field(&s06, "Full name"), field(&s09, "Email address"));
     let mut waits = 0;
     let phone = Phone::new(home, move |cmd, s| match cmd {
         RunnerCommand::OpenUrl { .. } => Transition::Go(s02.clone()),
@@ -393,8 +397,12 @@ fn the_form_fill_asks_only_the_tip_and_the_first_typing() {
             r#"{"action":"wait","ms":1000}"#,
             r#"{"action":"wait","ms":1000}"#,
             &format!(r#"{{"action":"tap","element":{close}}}"#),
-            r#"{"action":"type","element":3,"text":"Ada Lovelace","submit":false}"#,
-            r#"{"action":"type","element":5,"text":"ada@example.com","submit":false}"#,
+            &format!(
+                r#"{{"action":"type","element":{name},"text":"Ada Lovelace","submit":false}}"#
+            ),
+            &format!(
+                r#"{{"action":"type","element":{email},"text":"ada@example.com","submit":false}}"#
+            ),
             r#"{"action":"done","summary":"Form filled"}"#,
         ])
         .decisions(&[true; 20]),

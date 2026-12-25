@@ -813,8 +813,9 @@ fn any_event(rng: &mut Rng, last_id: u64) -> VoiceEvent {
     }
 }
 
-/// After every step: no listening effect while locked, interrupted, or in the background
-/// without the owner's setting to listen there;
+/// After every step: no listening effect while locked, interrupted (until its end, the owner's
+/// next touch or coming back to Jarvis, or the next time the session is asked for by itself), or
+/// in the background without the owner's setting to listen there;
 /// no `Speak` during an interruption; the audio session is active before anything listens
 /// or speaks and alternates activate/deactivate; a `Voice` start never while one of
 /// those holds; a `Phone` start only for a touch; `Speak` ids strictly
@@ -847,9 +848,20 @@ fn sound_random_sequences_keep_the_microphone_and_audio_invariants() {
             let ctx = format!("seq {seq} step {step}: {e:?}");
             match &e {
                 VoiceEvent::LockChanged { locked: l } => locked = *l,
-                VoiceEvent::ForegroundChanged { active } => foreground = *active,
+                VoiceEvent::ForegroundChanged { active } => {
+                    foreground = *active;
+                    interrupted &= !*active;
+                }
                 VoiceEvent::SettingsChanged(s) => {
                     in_background = s.wake_word && s.listen_in_background;
+                    interrupted = false;
+                }
+                VoiceEvent::PushToTalk { pressed: true } => {
+                    let free = matches!(
+                        session.status().phase,
+                        VoicePhase::Idle | VoicePhase::Confirming { .. }
+                    );
+                    interrupted &= locked || !foreground || !free;
                 }
                 VoiceEvent::AudioInterrupted { began, .. } => {
                     interrupted = *began;
@@ -866,6 +878,12 @@ fn sound_random_sequences_keep_the_microphone_and_audio_invariants() {
             let mut deactivated = false;
             for effect in &out {
                 match effect {
+                    VoiceEffect::RetryAudioSession => {
+                        assert!(!audio, "{ctx}: activated twice {out:?}");
+                        assert!(e == VoiceEvent::Tick && foreground && !locked, "{ctx}");
+                        interrupted = false;
+                        audio = true;
+                    }
                     VoiceEffect::ActivateAudioSession => {
                         assert!(!audio, "{ctx}: activated twice {out:?}");
                         assert!(!interrupted, "{ctx}: activated while interrupted");

@@ -41,7 +41,11 @@ final class SetupUITests: QATestCase {
     private func expect(_ identifier: String, says text: String, in app: XCUIApplication, line: UInt = #line) {
         let wanted = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", identifier, text)).firstMatch
-        require(wanted, "\(identifier) saying \"\(text)\" (it says \"\(element(identifier, in: app).label)\")", in: app, line: line)
+        // Its label is only asked for when it is there: XCUITest fails the test otherwise.
+        let isThere = wanted.waitForExistence(timeout: 10)
+        let other = element(identifier, in: app)
+        let said = isThere ? text : other.exists ? other.label : "nothing: it is not there"
+        require(wanted, "\(identifier) saying \"\(text)\" (it says \"\(said)\")", timeout: 1, in: app, line: line)
     }
 
     // MARK: - The first run (F1)

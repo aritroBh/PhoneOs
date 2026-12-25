@@ -22,10 +22,17 @@ class ConnectionsTestCase: QATestCase {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 
-    /// Scrolls until `element` can be touched (the screen is about four pages long).
+    /// Scrolls until `element` can be touched (the screen is about four pages long). A row that
+    /// ends under the tab bar counts as hittable, but the touch goes to the bar (run 51686808243).
     @MainActor
     func bringIntoReach(_ element: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<12 where !element.isHittable {
+        let bar = app.tabBars.firstMatch
+        func isFree() -> Bool {
+            guard element.isHittable else { return false }
+            // Behind a sheet the bar takes no touch.
+            return !bar.exists || !bar.isHittable || element.frame.midY < bar.frame.minY - 12
+        }
+        for _ in 0..<12 where !isFree() {
             if element.frame.midY < app.frame.midY { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
         }
     }
