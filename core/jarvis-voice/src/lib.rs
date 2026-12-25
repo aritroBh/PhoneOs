@@ -63,11 +63,11 @@
 //!     apps are used. Never while the phone is locked, never while the audio session is
 //!     interrupted; the origin, the one-task rule and the stop words are the same.
 //! 11. The wake-word engine reports the phrase without words ([`VoiceEvent::WakeDetected`]).
-//!     The recogniser then hears the same sound, from shortly before the phrase on. When the
-//!     engine is sure the exchange opens at once; when it is not, the recogniser must find the
-//!     name in the sound too, within [`PHRASE_CHECK_MS`], and until then no cue is played and
-//!     nothing is shown. While a task started elsewhere runs, or Jarvis speaks, only the stop
-//!     words are read from it, for at most [`LISTEN_NO_SPEECH_MS`].
+//!     When it is sure the exchange opens at once, and the recogniser hears what follows the
+//!     phrase. When it is not, the recogniser hears the phrase too and must find the name in
+//!     it, within [`PHRASE_CHECK_MS`]; until then no cue is played and nothing is shown. While
+//!     a task started elsewhere runs, or Jarvis speaks, only the stop words are read, for at
+//!     most [`LISTEN_NO_SPEECH_MS`].
 //! 12. Nothing that takes the microphone away switches voice off for good, and nothing that
 //!     cannot listen is tried for ever. An interruption is over when its end is reported,
 //!     when the owner comes back or touches something, or when the audio session can be had

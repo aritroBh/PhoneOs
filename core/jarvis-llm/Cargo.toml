@@ -35,6 +35,11 @@ libc = { version = "0.2", optional = true }
 [build-dependencies]
 cc = { version = "1", optional = true }
 
+# Measures one model: speed, processor time, memory.
+[[example]]
+name = "measure"
+required-features = ["llama"]
+
 # Every token of a reply is chosen among up to 260 000 in Rust; without any optimisation that
 # is most of the time the tests with real models take.
 [profile.dev]

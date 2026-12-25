@@ -76,12 +76,13 @@ public struct LocalModelEntry: Sendable, Equatable, Codable, Identifiable {
         self.memoryBytes = memoryBytes
     }
 
-    /// The window the model is opened with. The core counts a token for every 4 bytes; these
-    /// models need more, most of all for lists full of numbers. Measured with their own
-    /// tokenizers on the system prompt and 17 simulated screens: up to 1.63 times the
-    /// estimate for a screen, 1.10 for the system prompt. A prompt planned to fill 4,096
-    /// tokens can so take about 6,230, and 4,096 x 25/16 = 6,400 holds it.
-    public var windowTokens: UInt32 { contextTokens / 16 * 25 }
+    /// The window the model is opened with. The core estimates the tokens of a prompt
+    /// (`jarvis_observe::estimate_tokens`). Counted with the models' own tokenizers on every
+    /// prompt of the simulator's 93 tasks a text takes at most 1.09 times its estimate, and
+    /// the system prompt 0.82 times. An eighth more than the core plans with holds that and
+    /// the template's marks: 4,608 for 4,096. (6,400 until 2026-12-24, while the core counted a
+    /// token for every 4 bytes, which was up to 1.63 times too few.)
+    public var windowTokens: UInt32 { contextTokens / 8 * 9 }
 
     /// How the engine opens it for a task.
     var engineOptions: LocalModelOptions {
@@ -102,7 +103,8 @@ public struct LocalModelEntry: Sendable, Equatable, Codable, Identifiable {
 ///   line of `cargo run --release --features llama --example measure -- FILE --context 6400` in
 ///   core/jarvis-llm), rounded up. It was asked on a Linux computer in a build like the
 ///   phone's: with a matrix library, prompts are read in pieces of 512 tokens (128 without
-///   one), and that takes more room. Not measured on a phone.
+///   one), and that takes more room. The window is 4,608 now, so this is the most it can
+///   need. Not measured on a phone.
 public enum LocalModelCatalog {
     public static let standard: [LocalModelEntry] = [
         LocalModelEntry(

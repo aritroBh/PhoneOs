@@ -136,20 +136,22 @@ struct Listen {
     released_ms: Option<u64>,
     /// The "listening" sound was played for it.
     cued: bool,
-    /// Opened after a report of the wake-word engine: the transcript holds the wake phrase too,
-    /// in whatever spelling.
-    after_report: bool,
+    /// The transcript holds the wake phrase too, in whatever spelling: the wake-word engine was
+    /// not sure, and the recogniser had to find it.
+    holds_phrase: bool,
     /// The words it had until a pause that came before any request.
     phrase: Vec<String>,
 }
 
-/// The recogniser hears the sound in which the wake-word engine has just heard the wake phrase.
+/// The recogniser hears on after the wake-word engine has just heard the wake phrase.
 #[derive(Debug, Clone, Copy)]
 struct Check {
     since_ms: u64,
     /// There was something to stop (a task started elsewhere, a line being said): only the
     /// stop words are read, and nothing opens.
     stops_only: bool,
+    /// The sound holds the wake phrase again: the engine was not sure of it.
+    holds_phrase: bool,
 }
 
 impl Listen {
@@ -163,7 +165,7 @@ impl Listen {
             heard_ms: now,
             released_ms: None,
             cued: false,
-            after_report: false,
+            holds_phrase: false,
             phrase: Vec::new(),
         }
     }
@@ -498,34 +500,38 @@ impl VoiceSession {
         }
         self.swap_to_recognizer(out);
         if sure && !stops_only {
-            self.open_after_report(out);
+            self.open_after_report(out, false);
         } else {
             // It can be wrong: nothing is said or shown before the recogniser agrees.
             self.check = Some(Check {
                 since_ms: self.now,
                 stops_only,
+                holds_phrase: !sure,
             });
         }
     }
 
     /// A report of the wake-word engine opens the exchange, on the recogniser that runs.
-    fn open_after_report(&mut self, out: &mut Out) {
+    /// `holds_phrase`: its sound begins before the wake phrase, not after it.
+    fn open_after_report(&mut self, out: &mut Out, holds_phrase: bool) {
         self.check = None;
         self.phase = Phase::Listening(Listen {
-            after_report: true,
+            holds_phrase,
             ..Listen::new(false, self.now)
         });
         self.cue(out);
     }
 
-    /// What was heard, read. What follows a report of the wake-word engine holds the wake
-    /// phrase, and may begin with words said before it.
+    /// What was heard, read. What the wake-word engine wanted a second witness for holds the
+    /// wake phrase, and may begin with words said before it.
     fn read(&self, text: &str) -> Utterance {
         let mut heard = match &self.phase {
-            Phase::Listening(l) if l.after_report => parse_reported(text, &l.phrase),
-            _ if self.check.is_some() => parse_after_report(text),
+            Phase::Listening(l) if l.holds_phrase => parse_reported(text, &l.phrase),
+            _ if self.check.is_some_and(|c| c.holds_phrase) => parse_after_report(text),
             _ => parse_utterance(text),
         };
+        // The engine heard the phrase for sure, and its sound is not repeated.
+        heard.wake |= self.check.is_some_and(|c| !c.holds_phrase);
         heard.too_long |= self.stream.is_cut();
         heard
     }
@@ -601,7 +607,7 @@ impl VoiceSession {
         if let Phase::Listening(l) = &mut self.phase {
             *l = Listen {
                 cued: l.cued,
-                after_report: l.after_report,
+                holds_phrase: l.holds_phrase,
                 phrase: l.last_partial.as_deref().map(word_list).unwrap_or_default(),
                 ..Listen::new(l.ptt, self.now)
             };
@@ -656,7 +662,7 @@ impl VoiceSession {
         let now = self.now;
         if self.check.is_some() && heard.wake && counts {
             // The recogniser agrees with the wake-word engine.
-            self.open_after_report(out);
+            self.open_after_report(out, true);
         }
         match &mut self.phase {
             Phase::Idle => {
@@ -780,8 +786,8 @@ impl VoiceSession {
     fn begin_at_wake_phrase(&mut self) {
         let reported = match &self.phase {
             Phase::Listening(l) if l.ptt => return,
-            Phase::Listening(l) => l.after_report && l.phrase.is_empty(),
-            _ => self.check.is_some(),
+            Phase::Listening(l) => l.holds_phrase && l.phrase.is_empty(),
+            _ => self.check.is_some_and(|c| c.holds_phrase),
         };
         let before = if reported { BEFORE_NAME - 1 } else { 0 };
         let said = self.stream.utterance();

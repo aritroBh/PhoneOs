@@ -37,8 +37,9 @@ public protocol SpeechRecognizing: Sendable {
     /// Every recognition's events, in order (one stream for the port's lifetime).
     func events() -> AsyncStream<SpeechRecognitionEvent>
     /// Starts recognition `id` (it ends with `.final` or `.failed`). It hears what is said from
-    /// now on. Only right after `WakeWordEvent.detected` it is given the sound from shortly
-    /// before the phrase on too: words of another moment would be taken for new ones.
+    /// now on. Only right after `WakeWordEvent.detected` it is given sound from before: from the
+    /// end of the phrase on, or with the phrase when the engine was not sure of it. Words of
+    /// another moment would be taken for new ones.
     func start(id: UInt64) async
     /// Ends the audio of recognition `id` and delivers its final result (push to talk
     /// released).

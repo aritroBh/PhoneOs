@@ -412,7 +412,20 @@ pub struct Mark {
     pub frame: Rect,
 }
 
+/// One exchange of the conversation a request goes on from.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChatTurn {
+    /// The user part, exactly as it was sent.
+    pub user: String,
+    /// The model's reply, exactly as it came.
+    pub reply: String,
+}
+
 /// One model call for the shell to run.
+///
+/// The prompt is `system`, then every exchange of `turns` in order, then `user`. Nothing before
+/// `user` is new to a runtime that answered the request before: it goes on from there and
+/// evaluates `user` only. A request without turns starts a conversation.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ModelRequest {
     pub system: String,
@@ -423,6 +436,10 @@ pub struct ModelRequest {
     pub grammar: Option<String>,
     pub json_schema: Option<String>,
     pub kind: RequestKind,
+    /// What was said before in this conversation, oldest first. Last, with a default, so that
+    /// a request built by hand may leave it out.
+    #[uniffi(default = [])]
+    pub turns: Vec<ChatTurn>,
 }
 
 /// The model's raw reply text.
@@ -691,6 +708,9 @@ pub struct ConfirmTarget {
     pub point: Option<Point>,
     /// The evaluated screen's digest.
     pub digest: String,
+    /// The number the model's prompts give the element, when one of them has.
+    #[uniffi(default = None)]
+    pub row: Option<u32>,
 }
 
 /// How a session ended.
@@ -768,6 +788,8 @@ pub enum Phase {
 pub struct SessionProgress {
     pub step: u32,
     pub phase: Phase,
+    /// The most recent action. Its element has the number the model's prompts give that row
+    /// (0: no prompt has named it).
     pub last_action: Option<Action>,
     pub app: Option<String>,
     /// Model requests sent so far (retries included).
@@ -813,6 +835,10 @@ pub struct TaskSpec {
     /// task is a remote one (equally strict).
     #[uniffi(default = false)]
     pub voice: bool,
+    /// The outcome's summary is read for something (a workflow step decides by it): it has
+    /// to come from the screen of this run, also when a learned routine did every step.
+    #[uniffi(default = false)]
+    pub wants_answer: bool,
 }
 
 /// An installed app the agent may open by name.

@@ -31,8 +31,8 @@ pub enum Recognizer {
     /// whole utterance once more, then its text starts from empty.
     ClosingRepeat,
     /// An engine of its own listens for the wake phrase and gives no text at all. The
-    /// recogniser that is then started (a `ClosingRepeat`) is given the sound from shortly
-    /// before the end of the phrase on.
+    /// recogniser that is then started (a `ClosingRepeat`) is given the sound from the end of
+    /// the phrase on, or from before the phrase on when the engine is not sure.
     KeywordEngine {
         /// The engine can be believed alone.
         sure: bool,
@@ -82,8 +82,8 @@ pub const RESULT_MS: u64 = 150;
 const FINAL_MS: u64 = 300;
 /// Starting the microphone: a word that began before it runs is lost.
 const START_MS: u64 = 100;
-/// The recogniser started for a phrase of the keyword engine hears from this long before the
-/// phrase's end on (`KeywordWakeWord.lead`).
+/// The recogniser started for a phrase the keyword engine is not sure of hears from this long
+/// before the phrase's end on (`KeywordWakeWord.lead`); for one it is sure of, from its end on.
 const LEAD_MS: u64 = 1_600;
 /// From `StopTask` to the task's end.
 const TASK_STOPS_MS: u64 = 200;
@@ -783,7 +783,11 @@ impl Phone {
         }
         // (Never from before the arming: `MicrophoneRoute` keeps its sound only.)
         let armed = self.wake.as_ref().unwrap();
-        let from = (self.now - LEAD_MS).max(armed.from_ms);
+        let from = if self.kind == (Recognizer::KeywordEngine { sure: true }) {
+            self.now
+        } else {
+            (self.now - LEAD_MS).max(armed.from_ms)
+        };
         let id = armed.id;
         self.report(RESULT_MS, Source::Wake, id, What::Detected(from));
     }

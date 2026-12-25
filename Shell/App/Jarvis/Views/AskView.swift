@@ -246,6 +246,11 @@ private struct Composer: View {
             model.askWantsKeyboard = false
         }
         .onChange(of: model.unstartedText, initial: true) { _, words in takeBack(words) }
+        .onChange(of: model.wordsToChange, initial: true) { _, words in
+            guard let words else { return }
+            text = words
+            model.wordsToChange = nil
+        }
     }
 
     /// The words of a task that did not start (something is missing, or the owner closed the

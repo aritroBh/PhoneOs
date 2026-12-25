@@ -172,6 +172,7 @@ pub fn task() -> TaskSpec {
         text: "Turn off Wi-Fi".to_owned(),
         remote: false,
         voice: false,
+        wants_answer: false,
     }
 }
 
@@ -182,14 +183,19 @@ pub enum Page {
     WifiOff,
 }
 
-/// The element number of the line `[N] <role> "<label>"` in a prompt.
-pub fn index_in_prompt(user: &str, role: &str, label: &str) -> Option<u32> {
-    let needle = format!("] {role} \"{label}\"");
-    user.lines().find(|l| l.contains(&needle)).and_then(|l| {
-        let l = l.trim_start();
-        let inner = l.strip_prefix('[')?;
-        inner.split(']').next()?.parse().ok()
-    })
+/// The user parts of a request's conversation, as the shell hands them to the Live view.
+pub fn conversation(request: &ModelRequest) -> String {
+    let mut parts: Vec<&str> = request.turns.iter().map(|t| t.user.as_str()).collect();
+    parts.push(&request.user);
+    parts.join("\n")
+}
+
+/// The number of the row `[N] <role> "<label>"` on the screen the model has in front of it.
+pub fn index_in_prompt(request: &ModelRequest, role: &str, label: &str) -> Option<u32> {
+    jarvis_viewer::prompt::prompt_elements(&conversation(request))
+        .iter()
+        .find(|e| e.role == role && e.label == label)
+        .map(|e| e.index)
 }
 
 /// What the scripted model answers, in order: (role, label) to tap, then done.
@@ -261,7 +267,7 @@ pub fn drive_with(
                 run.infers += 1;
                 let text = match script.pop_front().flatten() {
                     Some((role, label)) => {
-                        let i = index_in_prompt(&request.user, role, label)
+                        let i = index_in_prompt(&request, role, label)
                             .unwrap_or_else(|| panic!("no {role} {label:?} in\n{}", request.user));
                         format!(r#"{{"thought":"tap {label}","action":"tap","element":{i}}}"#)
                     }
@@ -360,11 +366,11 @@ pub fn drive_updates(
             },
             Effect::Infer { request } => {
                 feed(CoreViewerUpdate::Prompt {
-                    text: request.user.clone(),
+                    text: conversation(request),
                 });
                 let text = match script.pop_front().flatten() {
                     Some((role, label)) => {
-                        let i = index_in_prompt(&request.user, role, label).unwrap();
+                        let i = index_in_prompt(request, role, label).unwrap();
                         format!(r#"{{"thought":"tap","action":"tap","element":{i}}}"#)
                     }
                     None => {

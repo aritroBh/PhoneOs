@@ -10,7 +10,7 @@
 mod common;
 
 use common::*;
-use jarvis_agent::{action_gbnf_for, action_json_schema_for, Offer};
+use jarvis_agent::{action_gbnf_for, action_json_schema_for, Numbers, Offer};
 use jarvis_memory::{FlowAction, FlowText, MemoryStore};
 use jarvis_proto::fixtures::{login_screen, settings_screen};
 use jarvis_proto::{
@@ -129,14 +129,15 @@ fn every_request_fits_and_carries_the_contract() {
     // Was the grammar for any screen; now it names what is on this one and what this model
     // can do.
     let offer = Offer {
-        elements: u32::try_from(jarvis_observe::compact(&settings_screen()).elements.len())
-            .unwrap(),
+        elements: Numbers::up_to(
+            u32::try_from(jarvis_observe::compact(&settings_screen()).elements.len()).unwrap(),
+        ),
         tools: false,
         vision: false,
         picture: false,
     };
-    assert_eq!(r.grammar, Some(action_gbnf_for(offer)));
-    assert_eq!(r.json_schema, Some(action_json_schema_for(offer)));
+    assert_eq!(r.grammar, Some(action_gbnf_for(&offer)));
+    assert_eq!(r.json_schema, Some(action_json_schema_for(&offer)));
 }
 
 fn run_once(c: jarvis_proto::SessionConfig) -> Run {

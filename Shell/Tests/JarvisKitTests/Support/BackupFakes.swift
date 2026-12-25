@@ -116,7 +116,7 @@ final class BackupPhone {
         let flows = (0..<routines).map { i in
             """
             {"id":"x","app_bundle_id":"com.apple.Preferences","intent_key":"open page \(seed) \(i)","steps":[\
-            {"fingerprint":7,"role":"button","label":"Wi-Fi","app_bundle_id":"com.apple.Preferences","action":{"type":"tap"},"screen_hash_before":5,"place":"app:com.apple.Preferences"}],\
+            {"fingerprint":7,"role":"button","called":"Page","app_bundle_id":"com.apple.Preferences","action":{"type":"tap"},"screen_hash_before":5,"place":"app:com.apple.Preferences"}],\
             "successes":4,"failures":1,"last_used_ms":\(i),"retired":false}
             """
         }

@@ -911,6 +911,7 @@ impl From<p::ModelRequest> for ModelRequest {
     fn from(v: p::ModelRequest) -> Self {
         let p::ModelRequest {
             system,
+            turns,
             user,
             image,
             marks,
@@ -928,7 +929,22 @@ impl From<p::ModelRequest> for ModelRequest {
             grammar,
             json_schema,
             kind: kind.into(),
+            turns: turns.into_iter().map(Into::into).collect(),
         }
+    }
+}
+
+impl From<p::ChatTurn> for ChatTurn {
+    fn from(v: p::ChatTurn) -> Self {
+        let p::ChatTurn { user, reply } = v;
+        ChatTurn { user, reply }
+    }
+}
+
+impl From<ChatTurn> for p::ChatTurn {
+    fn from(v: ChatTurn) -> Self {
+        let ChatTurn { user, reply } = v;
+        p::ChatTurn { user, reply }
     }
 }
 
@@ -943,9 +959,11 @@ impl From<ModelRequest> for p::ModelRequest {
             grammar,
             json_schema,
             kind,
+            turns,
         } = v;
         p::ModelRequest {
             system,
+            turns: turns.into_iter().map(Into::into).collect(),
             user,
             image: image.map(Into::into),
             marks: marks.into_iter().map(Into::into).collect(),
@@ -1385,6 +1403,7 @@ impl From<p::ConfirmTarget> for ConfirmTarget {
             frame,
             point,
             digest,
+            row,
         } = v;
         ConfirmTarget {
             element,
@@ -1392,6 +1411,7 @@ impl From<p::ConfirmTarget> for ConfirmTarget {
             frame: frame.map(Into::into),
             point: point.map(Into::into),
             digest,
+            row,
         }
     }
 }
@@ -1404,6 +1424,7 @@ impl From<ConfirmTarget> for p::ConfirmTarget {
             frame,
             point,
             digest,
+            row,
         } = v;
         p::ConfirmTarget {
             element,
@@ -1411,6 +1432,7 @@ impl From<ConfirmTarget> for p::ConfirmTarget {
             frame: frame.map(Into::into),
             point: point.map(Into::into),
             digest,
+            row,
         }
     }
 }
@@ -1636,12 +1658,18 @@ impl TryFrom<SessionProgress> for p::Progress {
 
 impl From<p::TaskSpec> for TaskSpec {
     fn from(v: p::TaskSpec) -> Self {
-        let p::TaskSpec { id, text, origin } = v;
+        let p::TaskSpec {
+            id,
+            text,
+            origin,
+            wants_answer,
+        } = v;
         TaskSpec {
             id,
             text,
             remote: origin == p::TaskOrigin::Remote,
             voice: origin == p::TaskOrigin::Voice,
+            wants_answer,
         }
     }
 }
@@ -1653,10 +1681,12 @@ impl From<TaskSpec> for p::TaskSpec {
             text,
             remote,
             voice,
+            wants_answer,
         } = v;
         p::TaskSpec {
             id,
             text,
+            wants_answer,
             origin: if remote {
                 p::TaskOrigin::Remote
             } else if voice {

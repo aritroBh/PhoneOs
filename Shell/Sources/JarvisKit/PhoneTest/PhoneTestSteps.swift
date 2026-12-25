@@ -381,7 +381,9 @@ extension PhoneTest {
                 PhoneTestReading("deep_requests", look.requests ?? 1)
             )
             if let levels = look.levels { keep(PhoneTestReading("deep_request_levels", levels)) }
-        } catch let problem as PhoneTestProblem where [.refused, .failed, .tookTooLong].contains(problem) {
+        } catch {
+            // As a `where` of the catch this crashes the compiler of Xcode 26.6 (Swift 6.3.3).
+            guard [.refused, .failed, .tookTooLong].contains(error) else { throw error }
             keep(PhoneTestReading("deep_seen", 0), PhoneTestReading("deep_ms", seconds(since: began) * 1_000))
         }
         pad.show(.hidden)
