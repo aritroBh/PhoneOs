@@ -716,6 +716,7 @@ fn session_config_skill_is_optional_and_omitted_when_absent() {
             args: [("contact".to_owned(), "Mom".to_owned())]
                 .into_iter()
                 .collect(),
+            not_owners_words: true,
         }),
         ..SessionConfig::default()
     };

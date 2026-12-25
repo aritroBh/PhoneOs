@@ -1023,7 +1023,8 @@ impl Session {
     /// Fifteenth review: the text every egress of model text is held to (R1,
     /// `jarvis_safety::egress_owned`). A task started by a paired remote device (R2) adds
     /// neither its text nor the skill arguments it supplied: only the skill's instructions
-    /// stored on the phone count. The profile values the owner did not mark sensitive count
+    /// stored on the phone count, unless the owner has not written them either
+    /// (`SkillContext::not_owners_words`). The profile values the owner did not mark sensitive count
     /// (the owner stored them to be typed; an exemption resting on the owner's own flag).
     /// Voice: a task the microphone started without a touch (`TaskOrigin::Voice`) takes the
     /// remote branch (`TaskOrigin::is_owner_words`).
@@ -1034,7 +1035,9 @@ impl Session {
             out.push(self.task.text.as_str());
         }
         if let Some(skill) = &self.config.skill {
-            out.push(skill.instructions.as_str());
+            if !skill.not_owners_words {
+                out.push(skill.instructions.as_str());
+            }
             if phone {
                 out.extend(skill.args.values().map(String::as_str));
             }
