@@ -80,6 +80,7 @@ public enum BackupText {
         case .storage(let why): "\(why) Nothing was changed."
         case .outdated: "Something on this phone changed in the meantime. Look at the list again; nothing was changed yet."
         case .unfinished: unfinished
+        case .notOwner: OwnerCheck.refusedText
         case .file(let error):
             switch error {
             case .NotABackup: "This is not a Jarvis backup."

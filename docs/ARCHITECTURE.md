@@ -1162,6 +1162,25 @@ What only the owner's iPhone can answer, one test measures by itself: `docs/PHON
 - At every launch Jarvis asks MetricKit what iOS counted; that is where the reason for an end comes from a day later.
 - `Shell/scripts/phone-test-report.py` turns a report into the defaults to change.
 
+## The owner's check
+
+Whoever holds the unlocked phone for a minute could leave it open for good: pair a device, switch a question off, take a backup along (security review of 2026-12-24, SEC-16). What goes on when the phone is out of the hand again therefore takes the owner: `OwnerCheck` (JarvisKit) lets iOS ask for Face ID, Touch ID or the passcode (`LAPolicy.deviceOwnerAuthentication`; `SystemOwnerCheck` in the app). iOS draws the page and reads the code; Jarvis hears yes or no. A no, a cancelled page and an error are the same: everything stays as it was.
+
+| Takes the check | Where it cannot be passed by |
+|---|---|
+| A setting that loosens something | `SettingsChanges`: the one way the app's settings change. It compares the settings before and after, so a switch added later is covered without a line of its own. |
+| Letting a paired device in, a permission more for it, "Watch the screen layout" | `RemoteControlService`: the call throws `.notOwner` until the check has passed for this device |
+| Making a backup | `BackupService.make` |
+| Settings from a backup that loosen something | `BackupService.restore` |
+
+- **What loosens** is said by `SettingsChange.loosened`: the comparison a restore shows (*Backup*, 7), and what only the owner can do: take a level for an app back, change a listed Shortcut, send the screens to a model server or the taps to a text runner, or change the address of one in use. A test fails when a new setting is neither compared nor named as one that lets nobody do more; a random test holds the comparison to what the safety gate reads.
+- **Free of any check:** everything that makes Jarvis more careful, removing a device, taking a permission away, Stop, and what changes neither way. The check is not even prepared then (tested). Switching a connection on has iOS's own question.
+- **A phone without a passcode** goes on without it: whoever picks it up is in anyway. Only that error of iOS counts as "no passcode". A simulator has none.
+- **A yes counts for a minute, for the very same setting or device**, so "+" touched five times asks once. It counts for nothing else.
+- **The owner hears of a device** all the same. Ten minutes after one was let in or got a permission, a notice says so in fixed words (whoever did it would swipe an earlier one away), also while Jarvis is in front. And Ask says it (`DeviceNews`) until the owner opens Remote control twelve hours later or more, or the device is removed; a look at once does not count, because whoever did it can look there too. The entry is saved before the device is let in, so a kill cannot separate the two.
+
+Not covered: a guest who knows the passcode; Face ID for a single approval (GAP-16); what a skill or a workflow is made to do, since its runs keep to the rules and ask. **Not known before a phone has shown it:** how iOS's page looks and behaves while the runner's session is open.
+
 ## Backup
 
 One file with what is the owner's in Jarvis. A Jarvis signed with another Apple ID is a new app to iOS and starts empty; with the file the owner takes everything along, and has a copy when the phone breaks. **Nothing of this section has run on a phone yet.**
@@ -1224,7 +1243,7 @@ The content is the length of a JSON list (4 bytes), the list, and the parts one 
 
 A restore is refused while a task or a workflow runs. A backup and a restore are refused while one of the phone's own files cannot be read (an empty backup must not look like a good one) or the owner's last change of the rules is not on the disk (it would be missing in the backup, and gone after the restore).
 
-**Screens.** Control, Backup: what a backup made now holds, what is never in it, a switch for the past tasks, the passphrase twice, then the share sheet. The copy for the share sheet is unreadable while the phone is locked and goes with the page. Restoring begins at the row there, on the first page of the first run, or in another app: iOS knows the file type (`app.jarvis-phone-agent.backup`, `.jarvisbackup`) and offers "Open in Jarvis". A file only opens the sheet; the link rule of `LinkEntryTests` holds for it too. Tests and pictures: `BackupUITests`, `-jarvis-open-backup`, `-jarvis-open-damaged-backup` with `-jarvis-playground`.
+**Screens.** Making a file, and taking a setting from one that loosens something, takes *The owner's check*. Control, Backup: what a backup made now holds, what is never in it, a switch for the past tasks, the passphrase twice, then the share sheet. The copy for the share sheet is unreadable while the phone is locked and goes with the page. Restoring begins at the row there, on the first page of the first run, or in another app: iOS knows the file type (`app.jarvis-phone-agent.backup`, `.jarvisbackup`) and offers "Open in Jarvis". A file only opens the sheet; the link rule of `LinkEntryTests` holds for it too. Tests and pictures: `BackupUITests`, `-jarvis-open-backup`, `-jarvis-open-damaged-backup` with `-jarvis-playground`.
 
 **Not known before a phone has shown it**: how long the key derivation takes on an iPhone and whether iOS lets Jarvis have its 64 MiB beside a loaded model, how the share sheet and "Open in Jarvis" behave with the file from Messages, Mail and AirDrop, and two Jarvis of different signing accounts on one phone.
 
