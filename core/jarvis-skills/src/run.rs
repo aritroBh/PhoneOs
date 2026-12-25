@@ -604,11 +604,17 @@ impl WorkflowRun {
                         index += 1;
                         continue;
                     }
-                    let summary = format!(
-                        "Stopped at step {}: {} did not hold.",
-                        index + 1,
-                        describe_condition(&condition)
-                    );
+                    let (step, what) = (index + 1, describe_condition(&condition));
+                    // To go on would be to call it true, so the run ends here even where the
+                    // others go on after a step that failed.
+                    if self.may_stand_further_on(&condition) {
+                        self.record_failure(index);
+                        let summary = format!(
+                            "Step {step} failed: {what} could not be checked, the answer was cut off."
+                        );
+                        return self.finish(WorkflowStatus::Failed, &summary);
+                    }
+                    let summary = format!("Stopped at step {step}: {what} did not hold.");
                     return self.finish(WorkflowStatus::Stopped, &summary);
                 }
             };
@@ -667,6 +673,14 @@ impl WorkflowRun {
             }
             Condition::OwnerSaidYes => self.last_answer == Some(true),
         }
+    }
+
+    /// Whether `condition` looks for something in an answer that says itself that it went on: a
+    /// session ends an answer that was cut off with "…" (`jarvis_agent`, `cut_off_answer`).
+    fn may_stand_further_on(&self, condition: &Condition) -> bool {
+        let ends_early = |(_, summary): &(bool, String)| summary.ends_with('\u{2026}');
+        matches!(condition, Condition::LastSummaryContains { .. })
+            && self.last_result.as_ref().is_some_and(ends_early)
     }
 
     fn complete(&mut self) -> WorkflowEffect {

@@ -242,6 +242,56 @@ fn summary_condition_is_case_insensitive() {
     assert_eq!(finished(&e).status, WorkflowStatus::Stopped);
 }
 
+/// An answer that was cut off is given as far as it came, with "…" at its end. What the
+/// condition looks for may have stood behind that: the run ends and says so, instead of
+/// calling the condition false; and it does not go on either, whatever is chosen for a step
+/// that fails.
+#[test]
+fn a_condition_on_an_answer_that_was_cut_off_is_not_decided() {
+    for on_failure in [OnFailure::Stop, OnFailure::Continue] {
+        let wf = Workflow {
+            id: "umbrella".into(),
+            name: "Umbrella".into(),
+            on_failure,
+            steps: vec![
+                Step::RunTask {
+                    text: "Check the weather".into(),
+                    on_screen: false,
+                },
+                Step::StopUnless {
+                    condition: Condition::LastSummaryContains {
+                        text: "rain".into(),
+                    },
+                },
+                Step::Notify {
+                    text: "Take an umbrella".into(),
+                    with_result: false,
+                },
+            ],
+            ..Workflow::default()
+        };
+        let after = |answer: &str| {
+            let mut run = R::new(wf.clone(), &store_with(vec![]), RunLimits::default());
+            ok(&mut run, 0, WorkflowEvent::Start);
+            ok(&mut run, 1, session_done(true, answer))
+        };
+        let end = after("Sunny until noon, then \u{2026}");
+        let end = finished(&end);
+        assert_eq!(end.status, WorkflowStatus::Failed);
+        assert_eq!(end.failed_step, Some(1));
+        assert_eq!(
+            end.summary,
+            "Step 2 failed: \"the last result mentions rain\" could not be checked, the answer \
+             was cut off."
+        );
+        // What is there counts.
+        let told = after("Rain from noon, then \u{2026}");
+        assert!(matches!(told, WorkflowEffect::Notify { .. }));
+        let whole = after("Sunny until noon, then clouds");
+        assert_eq!(finished(&whole).status, WorkflowStatus::Stopped);
+    }
+}
+
 #[test]
 fn a_failed_session_stops_or_continues_per_on_failure() {
     let wf = |on_failure| Workflow {
