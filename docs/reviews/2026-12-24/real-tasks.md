@@ -6,8 +6,8 @@ The screens these findings are about are in `core/jarvis-agent/tests/fixtures/io
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| REAL-1 | high | In Contacts the rows vanish from what the model sees as soon as their photos have loaded: "Tove Lindqvist" is then a text and a photo button, no row to open | reported |
-| REAL-2 | high | On a contact card "Back" and "Edit" count as covered by the poster behind them and every tap on them is refused: Jarvis cannot change or leave a contact | reported |
+| REAL-1 | high | In Contacts the rows vanish from what the model sees as soon as their photos have loaded: "Tove Lindqvist" is then a text and a photo button, no row to open | fixed in `1608b7da` |
+| REAL-2 | high | On a contact card "Back" and "Edit" count as covered by the poster behind them and every tap on them is refused: Jarvis cannot change or leave a contact | fixed in `c148a52a` |
 | REAL-3 | high | `clear` never works in Safari's address field: the edit menu that the tap opens or closes makes the field look like another one, and the run gives up after four tries | fixed in `ab74b42b` |
 | REAL-4 | medium | A task that names a web address is done by typing into Safari's address field instead of `open_url`: 5 to 9 more replies of the model, and two tasks that never got there | reported |
 | REAL-5 | medium | After the owner's yes, a change that means nothing stops the step: a heading "A" that is now "a", a row that appeared above the right one | reported |
