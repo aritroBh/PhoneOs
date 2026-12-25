@@ -54,13 +54,20 @@ struct NextRequests: View {
 
     private func row(_ request: WaitingRequest, index: Int) -> some View {
         HStack(alignment: .center, spacing: Theme.gapSmall) {
-            Text(request.text)
-                .font(Theme.body)
-                .foregroundStyle(Theme.textPrimary)
-                .lineLimit(4)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("next.row.\(index)")
+            VStack(alignment: .leading, spacing: 3) {
+                Text(request.text)
+                    .font(Theme.body)
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(4)
+                    .accessibilityIdentifier("next.row.\(index)")
+                if request.isPrivate {
+                    Text("Gone when Jarvis is closed: it keeps no passwords or codes.")
+                        .font(Theme.meta)
+                        .foregroundStyle(Theme.textSecondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
             Button { problem = model.removeWaiting(request.id) } label: {
                 Image.decorative(.close, size: Theme.iconStandard)
                     .foregroundStyle(Theme.textSoft)

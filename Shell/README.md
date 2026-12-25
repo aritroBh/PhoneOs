@@ -233,7 +233,8 @@ deleted or overwritten, as `SkillLibrary` does) and the caller is told.
 - **`WaitingRequests`** (`waiting-requests.json`): what the owner typed to be done next, at most
   three. Read once after the launch, and again while it was unreadable; all of it then waits for a
   touch. A change that cannot be saved is not made, and the owner hears why. A request is taken out
-  of the file when its run has begun. Not part of a backup.
+  of the file when its run has begun. One with a password or a code in it is never written there.
+  Not part of a backup.
 - **`RunLogStore`** (`run-log.json`): what Jarvis did in the last 50 tasks (`RunLog`: the steps by
   the names of their controls, what it asked, and how the owner answered; typed words and answers
   in words as a length only, no pictures), for a task's page in Activity. `RunLogFile` makes the

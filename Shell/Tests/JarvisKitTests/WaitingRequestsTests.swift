@@ -399,6 +399,26 @@ struct WaitingRequestsTests {
         #expect(notices.count == 1 && notices.first?.text.contains("what you wanted done next") == true, "\(notices)")
     }
 
+    /// PRIV-1: Jarvis keeps no password, also not in what waits.
+    @Test("a request with a password in it waits like the others and is never written to the disk")
+    func privateWords() async throws {
+        let h = AppHarness("next-private", rules: Self.nobodyAnswers)
+        defer { h.cleanUp() }
+        let w = Waiting(h)
+        _ = try await running(h)
+        try w.list.add("Delete my account")
+        try w.list.add("Sign in with the password swordfish")
+        #expect(w.list.state.requests.map(\.isPrivate) == [false, true] && w.onFile == ["Delete my account"])
+        let written = try FileManager.default.subpathsOfDirectory(atPath: h.dir.path).compactMap { path in
+            try? String(contentsOf: h.dir.appendingPathComponent(path), encoding: .utf8)
+        }
+        #expect(!written.isEmpty && !written.contains { $0.contains("swordfish") })
+        h.kill()
+        let after = Waiting(AppHarness("next-private", rules: Self.nobodyAnswers, relaunchOf: h))
+        await after.list.load()
+        #expect(after.texts == ["Delete my account"])
+    }
+
     @Test("a full disk: what cannot be saved is not in the list, and the owner hears why")
     func fullDisk() async throws {
         let files = FaultyFiles()

@@ -5,10 +5,17 @@ import JarvisCore
 public struct WaitingRequest: Codable, Sendable, Equatable, Identifiable {
     public let id: String
     public let text: String
+    /// There is a password, a code or a number like that in the words (`keptTask`, the rule of the
+    /// past tasks): they are never written to the disk, so a restart loses this request.
+    public private(set) var isPrivate = false
+
+    private enum CodingKeys: CodingKey { case id, text }
 
     public init(id: String = UUID().uuidString, text: String) {
         self.id = id
         self.text = text
+        // Refused by the core: then nothing of it is kept.
+        isPrivate = (try? keptTask(words: text, answers: []).hides) ?? true
     }
 }
 
@@ -285,7 +292,7 @@ public final class WaitingRequests {
     }
 
     private func onFile(_ entries: [Entry]) -> [WaitingRequest] {
-        (starting.map { [$0.request] } ?? []) + entries.map(\.request)
+        ((starting.map { [$0.request] } ?? []) + entries.map(\.request)).filter { !$0.isPrivate }
     }
 }
 
