@@ -37,10 +37,11 @@ public final class SuspensionWatch: Sendable {
     /// `clock` must go on while the process is suspended (`SystemMonotonicClock` does).
     ///
     /// `threshold`: ten beats in a row. How late a beat comes on a busy iPhone has not been
-    /// measured. A false alarm costs one more look at the screen; a suspension shorter than
-    /// this is no worse than a slow answer of the runner, which may take 20 s
-    /// (`DriverConfiguration`), and meets the same checks (the core's age limit for a plan,
-    /// the runner's look at the app in front).
+    /// measured; `SteadyBeat` is a timer that iOS may not put off. A false alarm costs the reply
+    /// that is being computed, a look at the screen, and behind another app a notification that
+    /// is not true. A suspension shorter than this is no worse than a slow answer of the runner,
+    /// which may take 20 s (`DriverConfiguration`), and meets the same checks (the core's age
+    /// limit for a plan, the runner's look at the app in front).
     public init(clock: any MonotonicClock = SystemMonotonicClock(), beat: Duration = .seconds(1),
                 threshold: Duration = .seconds(10)) {
         self.clock = clock

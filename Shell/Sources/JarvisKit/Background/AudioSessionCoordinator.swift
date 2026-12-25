@@ -266,10 +266,11 @@ public actor AudioSessionCoordinator {
         if new, !claims.isEmpty, owed > .none { serveTheRest() }
     }
 
-    /// Applies everything again for the held claims. After iOS suspended Jarvis the session
-    /// may be gone without a report.
+    /// Applies everything again for the held claims, with a new player whatever the old one says
+    /// about itself. After iOS suspended Jarvis the session may be gone without a report.
     public func reapply() {
         guard !claims.isEmpty else { return }
+        port.stopSilence()
         applied.isActive = false
         serveTheRest()
     }
@@ -288,7 +289,6 @@ public actor AudioSessionCoordinator {
         }
         looked = (position, now)
         guard stands || !port.isPlayingSilence else { return }
-        port.stopSilence()
         reapply()
     }
 
@@ -316,9 +316,7 @@ public actor AudioSessionCoordinator {
         case .routeChanged:
             publish(.routeChanged)
         case .outputChanged:
-            // A new start, whatever the player says about itself.
             guard applied.playsSilence else { return }
-            port.stopSilence()
             reapply()
         case .silenceStopped:
             // Late news when nobody stays awake any more, or it was started again already.

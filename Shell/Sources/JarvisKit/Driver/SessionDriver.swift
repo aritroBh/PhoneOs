@@ -91,7 +91,8 @@ public struct DriverDependencies: Sendable {
 ///   open, since the core looks again after every answer. The time suspended does not count
 ///   against the task's time budget or the owner's time to answer; a suspension as long as the
 ///   owner lets a task wait for an unlock (`Policy.maxLockedWaitMs`) ends the run as
-///   Interrupted, so an old task does not start driving the phone hours later.
+///   Interrupted, so an old task does not start driving the phone hours later. So do several in
+///   a row before anything was finished.
 /// - Each IO has a deadline (`DriverConfiguration`).
 /// - `cancel()`, or cancelling the task that runs `run()`, delivers `Event.cancel` promptly,
 ///   also while an IO is in flight (the IO is abandoned).
@@ -166,6 +167,12 @@ public actor SessionDriver {
     private var suspendedTooLongMs: UInt64?
     private var endingTickIsDue = false
     private let maxSuspendedMs: UInt64
+    /// Suspensions with nothing finished between them: a reply, a command, a tool, an answer.
+    private var suspensionsInARow = 0
+    /// So many of them end the run. Each gives up what was in flight and counts no step and no
+    /// time, so a phone that never lets Jarvis finish a reply would have it computed again and
+    /// again without an end. Once may be a call and twice bad luck.
+    private static let mostSuspensionsInARow = 3
     /// The memory the run began with, to tell what it added.
     private let memoryAtStart: String
 
@@ -288,9 +295,16 @@ public actor SessionDriver {
             // next command (`CommandPermit`) or here again.
             let before = decidedAt
             decidedAt = deps.suspension.check()
-            event = decidedAt.count == before.count
-                ? next
-                : afterSuspension(ofMs: decidedAt.totalMs &- before.totalMs, during: effect, answered: next)
+            if decidedAt.count == before.count {
+                event = next
+                switch effect {
+                case .infer, .act, .callTool, .confirm, .askUser: suspensionsInARow = 0
+                // Each suspension is followed by one of these: it finishes nothing.
+                case .observe, .awaitUnlock, .finished: break
+                }
+            } else {
+                event = afterSuspension(ofMs: decidedAt.totalMs &- before.totalMs, during: effect, answered: next)
+            }
         }
         await endUnlockWait()
         let (memory, learned) = await persistMemory()
@@ -381,7 +395,7 @@ public actor SessionDriver {
                 guard retry else { break }
                 let delay = configuration.observeRetryDelay
                 do {
-                    try await io(.observe, nil) { try await Task.sleep(for: delay) }
+                    try await io(.observe, nil) { try await steadySleep(for: delay) }
                 } catch {
                     if isOurCancellation(error) { return stop(.cancelled) }
                     if error is Suspended { return .observeFailed(reason: Self.givenUp) }
@@ -543,7 +557,7 @@ public actor SessionDriver {
         }
         let delay = configuration.unlockPollInterval
         do {
-            try await io(.awaitUnlock, nil) { try await Task.sleep(for: delay) }
+            try await io(.awaitUnlock, nil) { try await steadySleep(for: delay) }
         } catch {
             if isOurCancellation(error) { return stop(.cancelled) }
         }
@@ -566,7 +580,7 @@ public actor SessionDriver {
             // 250 ms minimum) after the first, inside this one step (no effect per poll).
             let gap = max(configuration.lockWatchInterval ?? .milliseconds(250), .milliseconds(250))
             do {
-                try await io(.awaitUnlock, nil) { try await Task.sleep(for: gap) }
+                try await io(.awaitUnlock, nil) { try await steadySleep(for: gap) }
             } catch {
                 if isOurCancellation(error) { return stop(.cancelled) }
             }
@@ -636,12 +650,19 @@ public actor SessionDriver {
             // The owner has answered: whatever the time in between, they want it to go on,
             // and the core looks at the screen before it acts on the answer.
             excludedMs &+= ms
+            suspensionsInARow = 0
             return answer
         case .observe, .infer, .act, .callTool, .finished:
             excludedMs &+= ms
-            guard ms >= maxSuspendedMs else { return .deviceUnlocked }
-            (suspendedTooLongMs, endingTickIsDue) = (ms, true)
-            return .deviceLocked
+            suspensionsInARow += 1
+            if ms >= maxSuspendedMs {
+                (suspendedTooLongMs, endingTickIsDue) = (ms, true)
+                return .deviceLocked
+            }
+            guard suspensionsInARow < Self.mostSuspensionsInARow else {
+                return stop(.suspendedInARow(suspensionsInARow))
+            }
+            return .deviceUnlocked
         }
     }
 
@@ -675,6 +696,11 @@ public actor SessionDriver {
             outcome.summary = "Jarvis asked you something and got no answer, so it stopped."
         case .effectLimitReached(let count)?:
             outcome.summary = "Jarvis stopped: the task came to no end (\(count) steps of work)."
+        case .suspendedInARow(let times)?:
+            outcome.summary = "Stopped: iOS suspended Jarvis \(times) times in a row before a single step was done. "
+                + "Nothing went wrong with the task; run it again."
+            outcome.status = .interrupted
+            return .finished(outcome: outcome)
         case .cancelled?, .sessionFinished?, nil:
             return effect
         }
@@ -823,7 +849,7 @@ public actor SessionDriver {
         let runner = deps.runner
         let watcher = Task {
             while !Task.isCancelled {
-                do { try await Task.sleep(for: interval) } catch { return }
+                do { try await steadySleep(for: interval) } catch { return }
                 if (try? await runner.lockState()) == .locked {
                     race.resolve(.locked)
                     return

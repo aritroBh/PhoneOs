@@ -60,12 +60,14 @@ extension AppModel {
     /// At the end of `init`.
     func startBackground() {
         // Until the first scene phase comes. A Shortcut or the Live Activity's Stop can start
-        // Jarvis in the background, and then there is no scene to report one.
+        // Jarvis in the background, and then there is no scene to report one. Voice believes that
+        // it is in front until it hears otherwise, and would ask for the microphone, which iOS
+        // refuses there.
         switch UIApplication.shared.applicationState {
-        case .active: background.setScene(.front)
-        case .inactive: background.setScene(.covered)
-        case .background: background.setScene(.background)
-        @unknown default: background.setScene(.covered)
+        case .active: background.setScene(.front); voice.setScene(.active)
+        case .inactive: background.setScene(.covered); voice.setScene(.inactive)
+        case .background: background.setScene(.background); voice.setScene(.background)
+        @unknown default: background.setScene(.covered); voice.setScene(.inactive)
         }
         background.start()
         if !launch.playground {

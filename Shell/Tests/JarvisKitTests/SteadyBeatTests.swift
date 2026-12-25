@@ -33,6 +33,28 @@ struct SteadyBeatTests {
         beat.stop()
     }
 
+    /// What the driver's time limits and pauses are made of.
+    @Test("a sleep on it lasts as long as asked, and ends at once when its task is cancelled")
+    func sleep() async throws {
+        let began = ContinuousClock.now
+        try await steadySleep(for: .milliseconds(30))
+        #expect(ContinuousClock.now - began >= .milliseconds(30))
+        try await steadySleep(for: .zero)
+
+        for beforeItBegins in [true, false] {
+            let begun = Ticks()
+            let task = Task<Bool, Never> {
+                if beforeItBegins { while !Task.isCancelled { await Task.yield() } }
+                begun.add()
+                do { try await steadySleep(for: .seconds(3_600)) } catch { return error is CancellationError }
+                return false
+            }
+            if !beforeItBegins { try await waitUntil { begun.count == 1 } }
+            task.cancel()
+            #expect(try await value(of: task, "the sleep"))
+        }
+    }
+
     @Test("ends when it is stopped, and when nobody holds it any more", arguments: [true, false])
     func ends(stopped: Bool) async throws {
         let (ticks, other) = (Ticks(), Ticks())

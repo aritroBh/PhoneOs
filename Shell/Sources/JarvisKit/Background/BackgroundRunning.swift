@@ -38,8 +38,11 @@ public final class BackgroundRunning {
     private let settings: @MainActor () -> JarvisSettings
     private let stopRun: @MainActor () -> Void
     private let workflowNotified: @MainActor () -> Bool
+    private let clock: any MonotonicClock
 
     private var tracker = RunActivityTracker()
+    /// When the run that `tracker` names ended.
+    private var endedAtMs: UInt64 = 0
     /// The question the owner was notified about.
     private var notifiedQuestion: Int?
     private var observer: UUID?
@@ -55,6 +58,7 @@ public final class BackgroundRunning {
         self.settings = settings
         self.stopRun = stopRun
         self.workflowNotified = workflowNotified
+        self.clock = clock
         audio = ports.audio
         notices = OwnerNotices(port: ports.notices)
         keepAlive = KeepAlive(audio: ports.audio, time: ports.time, notices: notices, clock: clock, beats: beats)
@@ -103,7 +107,7 @@ public final class BackgroundRunning {
         follow()
     }
 
-    /// Stop on the Live Activity of `run`. Nothing happens when that run is over (pressed
+    /// Stop on the Live Activity of `run`. Nothing is stopped when that run is over (pressed
     /// twice, or on an activity iOS has not taken away yet), also when another one runs now.
     /// Returns whether it stopped something.
     @discardableResult
@@ -113,12 +117,23 @@ public final class BackgroundRunning {
         return true
     }
 
+    /// How long the result of a run stays although its Stop is pressed again: one tap can arrive
+    /// twice, a tenth of a second apart (`docs/research/iphone/live-activity-free.md`), an owner
+    /// may press twice, and the run can end in between.
+    static let resultStays: Duration = .seconds(5)
+
     /// `stop(run:)`, then waits until that run has ended and iOS has been told, at most `limit`
     /// (iOS gives a button's action about 30 seconds). iOS may have started Jarvis only for this
     /// button, after it had closed it: it suspends Jarvis again as soon as the action returns,
     /// and the activity left behind would stay up.
+    ///
+    /// The button of a run that is over is still there when iOS dropped the end. Its activity
+    /// goes then, and what runs now gets its own: for a button iOS listens to Jarvis as in front.
     public func stopAndSettle(run: String, within limit: Duration = .seconds(5)) async {
         let stopped = stop(run: run)
+        let hasJustEnded = tracker.run == run && tracker.ended != nil
+            && clock.nowMs() &- endedAtMs < Self.resultStays.wholeMilliseconds
+        if !stopped, !hasJustEnded { activity.cameToFront() }
         let deadline = ContinuousClock.now + limit
         while (stopped && currentRun == run) || !activity.isSettled, ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(20))
@@ -134,6 +149,7 @@ public final class BackgroundRunning {
         let before = tracker
         tracker.apply(event, maxSteps: Int(settings().clampedMaxSteps))
         if tracker.run != before.run { tell(.started) }
+        if before.ended == nil, tracker.ended != nil { endedAtMs = clock.nowMs() }
         if before.ended == nil, let end = tracker.ended.flatMap(OwnerNotice.end) {
             // A workflow that told the owner something itself and went to its end needs no more:
             // a second notification would cover the owner's own words.

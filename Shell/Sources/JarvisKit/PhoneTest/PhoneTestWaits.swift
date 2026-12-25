@@ -1,8 +1,9 @@
 import Foundation
 import Synchronization
 
-/// How late the waits of Swift's tasks end (`Task.sleep`). Jarvis's beat and all its time limits
-/// are made of them, and iOS is reported to let them run late in an app behind another one.
+/// How late the waits of Swift's tasks end (`Task.sleep`): iOS is reported to let them run late in
+/// an app behind another one. Jarvis's beat and the driver's time limits have a timer of their own
+/// for that reason (`SteadyBeat`); a workflow's pauses and smaller waits are still made of them.
 public protocol PhoneTestWaits: Sendable {
     /// Begins to wait, again and again until `stop`: for a second, and beside it for ten.
     func start()

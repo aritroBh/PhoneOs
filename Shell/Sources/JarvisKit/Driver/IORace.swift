@@ -23,7 +23,7 @@ struct DeadlineClock: Sendable {
 
     static let continuous: DeadlineClock = {
         let origin = ContinuousClock.now
-        return DeadlineClock(now: { origin.duration(to: .now) }, sleep: { try await Task.sleep(for: $0) })
+        return DeadlineClock(now: { origin.duration(to: .now) }, sleep: { try await steadySleep(for: $0) })
     }()
 }
 
