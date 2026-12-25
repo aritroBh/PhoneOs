@@ -96,6 +96,62 @@ struct VoiceReviewFix2Tests {
         try await eventually("armed after the next start") { h.wake.arms.withLock { $0.count } == 3 }
     }
 
+    /// A stop while the audio session is on its way: the clean-up is the quicker of the two, and
+    /// the session that comes after it is given up again. A start right behind it still works.
+    @Test(arguments: [false, true])
+    func aStopWhileTheAudioSessionStartsLeavesNothingOn(startsAgain: Bool) async throws {
+        let h = VoiceHarness("voice-fix2-stop-in-activation-\(startsAgain)", settings: wakeOn())
+        defer { h.cleanUp() }
+        h.audio.holdsActivation.withLock { $0 = true }
+        await h.service.start()
+        try await eventually("the session is asked for") { h.audio.waiting.withLock { $0 } == 1 }
+        h.service.stop()
+        try await eventually("the clean-up was quicker") { h.audio.order.withLock { $0 } == ["deactivate"] }
+        if startsAgain { await h.service.start() }
+        h.audio.holdsActivation.withLock { $0 = false }
+        await h.service.waitForCleanup()
+        if startsAgain {
+            try await eventually("armed") { h.wake.armed != nil && h.service.isSettled }
+            #expect(h.audio.order.withLock { $0 } == ["deactivate", "activate", "deactivate", "activate"])
+        } else {
+            #expect(h.audio.order.withLock { $0 } == ["deactivate", "activate", "deactivate"])
+            #expect(h.wake.arms.withLock { $0 }.isEmpty)
+        }
+    }
+
+    /// The same where the session was there for speech only and the wake word needs more of it:
+    /// it was armed after the stop, and nothing disarmed it.
+    @Test func aStopWhileSpeechGoesOverIntoListeningArmsNothing() async throws {
+        let h = VoiceHarness("voice-fix2-stop-before-arming", rules: VoiceBreakItTests.leaving, settings: wakeOn(),
+                             autoFinishSpeech: false)
+        defer { h.cleanUp() }
+        await h.service.start()
+        try await eventually("armed") { h.wake.armed != nil && h.service.isSettled }
+        h.wake.hear("Hey Jarvis, turn off Wi-Fi")
+        try await eventually("the task asks") {
+            h.app.owner.broker.pending != nil && h.synth.texts.count == 2 && h.service.isSettled
+        }
+        // Locked, nothing listens, and with the last line the session ends.
+        h.service.setLocked(true)
+        h.synth.finishAll()
+        try await eventually("all is quiet") { h.audio.order.withLock { $0.last } == "deactivate" && h.service.isSettled }
+        // How the task ended is said on the locked phone: a session for speech only.
+        let question = try #require(h.app.owner.broker.pending)
+        _ = h.app.owner.broker.decline(question.id)
+        try await eventually("its end is said") { h.synth.texts.count == 3 && h.service.isSettled }
+        let before = h.wake.arms.withLock { $0.count }
+        h.audio.holdsActivation.withLock { $0 = true }
+        h.service.setLocked(false)
+        try await eventually("the session is asked for more") { h.audio.waiting.withLock { $0 } == 1 }
+        h.service.stop()
+        h.audio.holdsActivation.withLock { $0 = false }
+        await h.service.waitForCleanup()
+        let armed = await turnsTrue(within: 0.5) { h.wake.arms.withLock { $0.count } > before }
+        #expect(!armed, "armed after the stop")
+        #expect(h.wake.armed == nil)
+        #expect(h.audio.order.withLock { $0.last } == "deactivate", "\(h.audio.order.withLock { $0 })")
+    }
+
     /// Covered (inactive): the wake word listens but a hands-free request starts nothing and
     /// nothing is said; active again, it starts. The scene is kept across stop and start.
     @Test func whileCoveredAHandsFreeRequestStartsNothing() async throws {
