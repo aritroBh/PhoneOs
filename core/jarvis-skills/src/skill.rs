@@ -401,6 +401,7 @@ impl Skill {
             confine_to_apps: self.confine_to_apps,
             tools: self.tools.clone(),
             args,
+            not_owners_words: self.kind == SkillKind::BuiltIn,
         })
     }
 

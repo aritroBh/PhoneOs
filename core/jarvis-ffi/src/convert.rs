@@ -1900,6 +1900,7 @@ impl From<p::SkillContext> for SkillContext {
             confine_to_apps,
             tools,
             args,
+            not_owners_words,
         } = v;
         SkillContext {
             id,
@@ -1909,6 +1910,7 @@ impl From<p::SkillContext> for SkillContext {
             confine_to_apps,
             args: args.into_iter().collect(),
             tools,
+            not_owners_words,
         }
     }
 }
@@ -1923,6 +1925,7 @@ impl From<SkillContext> for p::SkillContext {
             confine_to_apps,
             args,
             tools,
+            not_owners_words,
         } = v;
         p::SkillContext {
             id,
@@ -1932,6 +1935,7 @@ impl From<SkillContext> for p::SkillContext {
             confine_to_apps,
             tools,
             args: args.into_iter().collect(),
+            not_owners_words,
         }
     }
 }
