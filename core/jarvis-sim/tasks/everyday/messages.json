@@ -18,7 +18,7 @@
       "script": [
         "{\"thought\": \"open it\", \"action\": \"open_app\", \"app\": \"Messages\"}",
         "{\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Cell:Sam Carter\"}",
-        "{\"if_prompt\": \"field now\", \"then\": {\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Send\"}, \"else\": {\"thought\": \"type it\", \"action\": \"type\", \"element\": \"@TextView:Message\", \"text\": \"I'm running 10 minutes late\"}}",
+        "{\"if_prompt\": \"value=\\\"I'm running\", \"then\": {\"thought\": \"go\", \"action\": \"tap\", \"element\": \"@Button:Send\"}, \"else\": {\"thought\": \"type it\", \"action\": \"type\", \"element\": \"@TextView:Message\", \"text\": \"I'm running 10 minutes late\"}}",
         "{\"thought\": \"finished\", \"action\": \"done\", \"summary\": \"Told Sam\"}"
       ],
       "faults": {

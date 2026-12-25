@@ -68,16 +68,16 @@ final class QAOwner: HumanGate {
     }
 }
 
-/// Prompts (user parts) by the observation number they were built from; written from the
+/// Model requests by the observation number they were built from; written from the
 /// driver's executor, read on the main actor.
 final class PromptLog: Sendable {
-    private let byObservation = Mutex<[Int: [String]]>([:])
+    private let byObservation = Mutex<[Int: [ModelRequest]]>([:])
 
-    func add(_ user: String, observation: Int) {
-        byObservation.withLock { $0[observation, default: []].append(user) }
+    func add(_ request: ModelRequest, observation: Int) {
+        byObservation.withLock { $0[observation, default: []].append(request) }
     }
 
-    var all: [Int: [String]] { byObservation.withLock { $0 } }
+    var all: [Int: [ModelRequest]] { byObservation.withLock { $0 } }
 }
 
 /// What one QA run produced.
@@ -95,7 +95,7 @@ struct QAOutcome {
 
     /// Every prompt (system and user parts) and reply, for leak checks.
     var allModelText: String {
-        (requests.flatMap { [$0.system, $0.user] } + replies.compactMap { $0 }).joined(separator: "\n")
+        (requests.flatMap { [$0.system] + $0.userParts } + replies.compactMap { $0 }).joined(separator: "\n")
     }
 
     /// A failure message that explains the run without opening the artifacts.
@@ -106,8 +106,8 @@ struct QAOutcome {
             "summary: \(result.outcome.summary)",
         ]
         if let last = replies.last, let reply = last { lines.append("last model reply: \(reply)") }
-        if let user = requests.last?.user, let screen = PromptScreen(prompt: user).block {
-            lines.append("last screen the model saw:\n\(screen)")
+        if let request = requests.last {
+            lines.append("last screen the model saw:\n\(PromptScreen(request: request).listing)")
         }
         if !timeline.isEmpty {
             lines.append("timeline (model replies, script reasons, executed actions):\n\(timeline)")
@@ -122,7 +122,7 @@ struct QAOutcome {
 /// Artifacts (all `XCTAttachment`, lifetime `.keepAlways`), per observation `NN`:
 /// Names use `.` as separator: the result bundle export drops `/` from attachment names
 /// (run 13 turned `run/03-screen.txt` into `run03-screen`).
-/// - `<name>.NN-screen.txt`: the screen block of the prompt built from that observation
+/// - `<name>.NN-screen.txt`: the screen as the model knew it with the prompt built from that observation
 ///   (exactly what the model read), or why there was none.
 /// - `<name>.NN-tree.txt`: the typed tree as the core receives it, then the raw XCUITest
 ///   snapshot with XCTest type names and raw numbers, plus adapter notes and timing.
@@ -172,7 +172,7 @@ final class QARun {
         let prompts = prompts
         let model = RecordingModel(inner, transcript: transcript) { request in
             let n = runner.observationCounter.withLock { $0 }
-            prompts.add(request.user, observation: n)
+            prompts.add(request, observation: n)
         }
         let owner = owner ?? QAOwner(transcript: transcript)
         let memory = CapturedMemory()
@@ -274,10 +274,11 @@ final class QARun {
         for number in observationNumbers {
             let n = String(format: "%02d", number)
             let text: String
-            if let users = byObservation[number], !users.isEmpty {
-                text = users.enumerated().map { i, user in
-                    let block = PromptScreen(prompt: user).block ?? "(the prompt had no screen block)"
-                    return "prompt \(i + 1) built from observation \(number) — the screen as the model read it:\n\(block)"
+            if let requests = byObservation[number], !requests.isEmpty {
+                text = requests.enumerated().map { i, request in
+                    let screen = PromptScreen(request: request)
+                    return "prompt \(i + 1) built from observation \(number) — the screen as the model knew it:\n\(screen.listing)"
+                        + "\n\nwhat this prompt said of it:\n\(screen.block ?? "(nothing on it was different)")"
                 }.joined(separator: "\n\n") + "\n"
             } else {
                 text = "observation \(number): no model call was built from it (a verification after an action, a replayed flow step, or the final state). The typed tree is in \(n)-tree.txt.\n"

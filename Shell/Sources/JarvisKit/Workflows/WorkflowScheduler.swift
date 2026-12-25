@@ -150,16 +150,12 @@ public final class WorkflowScheduler: Sendable {
         var behind = false
         /// The run id of the schedule's last start.
         var ownRun: String?
-        /// What that start put its minute over.
-        var ownBefore: (minute: Int64?, slot: Int64?) = (nil, nil)
-        /// Workflow id → the minute before which it is not started again: the runner did not
-        /// answer, and nothing else can start while Jarvis looks whether it does now.
-        var notBefore: [String: Int64] = [:]
+        /// What was recorded about that workflow before it.
+        var before: (fired: Int64?, slot: Int64?)
+        /// The workflow whose start came to nothing and is tried again: after the others that
+        /// are due, which may need nothing of what it lacks.
+        var triedAgain: String?
     }
-
-    /// Minutes until a workflow is tried again whose runner did not answer: five tries inside
-    /// the fifteen minutes in which a missed run is caught up.
-    private static let silentPause: Int64 = 3
 
     private let guarded: Mutex<Guarded>
 
@@ -309,12 +305,9 @@ public final class WorkflowScheduler: Sendable {
                 g.pending.mark(fire.workflow.id, minute: fire.scheduledMinute, slot: fire.localSlot)
                 return false
             }
-            let before = (minute: s.fired[fire.workflow.id], slot: s.firedSlot[fire.workflow.id])
+            g.before = (s.fired[fire.workflow.id], s.firedSlot[fire.workflow.id])
             s.mark(fire.workflow.id, minute: fire.scheduledMinute, slot: fire.localSlot)
-            if case .schedule(let minute) = starter {
-                s.ownStart[fire.workflow.id] = minute
-                g.ownBefore = before
-            }
+            if case .schedule(let minute) = starter { s.ownStart[fire.workflow.id] = minute }
             let keep = existing.union([fire.workflow.id])
             s.fired = s.fired.filter { keep.contains($0.key) }
             s.firedSlot = s.firedSlot.filter { keep.contains($0.key) }
@@ -346,32 +339,27 @@ public final class WorkflowScheduler: Sendable {
             guard let fire = candidates(at: time()).first(where: { $0.workflow.id == slot.workflowId }), !hasFired(fire) else { return }
             _ = record(fire, startedBy: .others)
         case .workflowRefused(let slot, let block):
-            cameToNothing(slot, block, at: time().epochMinute)
+            cameToNothing(slot, triedAgain: slot.isTriedAgain(after: block))
         default:
             break
         }
     }
 
     /// The schedule's own start was refused because something is missing. The minute stays used:
-    /// the owner was told, and once is enough. But nothing ran, so an automation may still try.
-    /// What may pass by itself (a runner that did not answer in time) does not use the minute:
-    /// it is due again in a few minutes, inside the window.
-    private func cameToNothing(_ slot: TaskCenter.WorkflowSlot, _ block: ReadinessBlock, at minute: Int64) {
+    /// the owner was told, and once is enough. But nothing ran, so an automation may still try,
+    /// and with a runner that is only busy (`triedAgain`) so does the schedule: it gets its
+    /// minute back.
+    private func cameToNothing(_ slot: TaskCenter.WorkflowSlot, triedAgain: Bool) {
         guarded.withLock { g in
             guard g.ownRun == slot.runId, var s = g.state, s.ownStart.removeValue(forKey: slot.workflowId) != nil else { return }
-            if block.mayPass {
-                s.fired[slot.workflowId] = g.ownBefore.minute
-                s.firedSlot[slot.workflowId] = g.ownBefore.slot
-                g.notBefore[slot.workflowId] = minute + Self.silentPause
+            if triedAgain {
+                s.fired[slot.workflowId] = g.before.fired
+                s.firedSlot[slot.workflowId] = g.before.slot
+                g.triedAgain = slot.workflowId
             }
             g.state = s
             g.behind = (try? persist(s)) == nil
         }
-    }
-
-    /// (A pause longer than one is a clock that was set back.)
-    private func isPaused(_ id: String, at minute: Int64) -> Bool {
-        guarded.withLock { g in g.notBefore[id].map { minute < $0 && $0 - minute <= Self.silentPause } ?? false }
     }
 
     private func hasFired(_ fire: ScheduledFire) -> Bool {
@@ -401,18 +389,23 @@ public final class WorkflowScheduler: Sendable {
 
     /// Starts the first due workflow that can start now. A workflow that cannot start because
     /// something else runs, the rules cannot be used, no model can run its tasks or its run
-    /// cannot be recorded is tried again at the next check. One that cannot run at all (removed,
-    /// invalid), or whose start comes to nothing because something else is missing, is not: its
-    /// minute is marked. Returns the id started, if any.
+    /// cannot be recorded is tried again at the next check, and so is one whose runner was only
+    /// busy (`cameToNothing`). One that cannot run at all (removed, invalid), or whose start comes
+    /// to nothing because something else is missing, is not: its minute is marked. Returns the
+    /// id started, if any.
     @MainActor
     @discardableResult
     public func tick(at time: LocalTime, runner: WorkflowRunner) -> String? {
-        for fire in due(at: time) {
+        let again = guarded.withLock { $0.triedAgain }
+        let due = due(at: time)
+        for fire in due.filter({ $0.workflow.id != again }) + due.filter({ $0.workflow.id == again }) {
             // Both tried again at the next check, inside the window. One that waits for a model
             // does not hold up the others.
-            if runner.waitsForModel(fire.workflow) || isPaused(fire.workflow.id, at: time.epochMinute) { continue }
+            if runner.waitsForModel(fire.workflow) { continue }
             guard runner.blocked == nil, record(fire, startedBy: .schedule(minute: time.epochMinute)) else { return nil }
-            if case .success = runner.start(id: fire.workflow.id, origin: .owner) {
+            // Whether the next minute is still inside the window.
+            let hasAnotherTry = time.epochMinute + 1 - fire.scheduledMinute < Int64(wallWindow(at: time))
+            if case .success = runner.start(id: fire.workflow.id, origin: .owner, hasAnotherTry: hasAnotherTry) {
                 let run = runner.progress?.runId
                 guarded.withLock { $0.ownRun = run }
                 return fire.workflow.id

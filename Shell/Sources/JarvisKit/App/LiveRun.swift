@@ -5,8 +5,8 @@ import JarvisCore
 /// coordinator taps the model for those, so the view can show what Jarvis sees).
 public enum RunEvent: Sendable, Equatable {
     case update(DriverUpdate)
-    /// The user part of a model request.
-    case prompt(String)
+    /// The user parts of a model request's conversation (`ModelRequest.userParts`).
+    case prompt([String])
     /// The model's reply text.
     case reply(String)
 }
@@ -127,13 +127,34 @@ public struct LiveRun: Sendable, Equatable {
         guard let index = request.target?.element, index == chosen,
               let element = sight.first(where: { $0.index == index }) else { return nil }
         let name = element.label.isEmpty ? element.placeholder ?? "" : element.label
-        return name.isEmpty ? element.role : "\(element.role) \u{201C}\(name)\u{201D}"
+        let kind = OwnerText.control(element.role)
+        return name.isEmpty ? kind : "\(kind) \u{201C}\(name)\u{201D}"
     }
 
-    /// `SETTINGS · STEP 2`.
-    public var caption: String {
-        let app = (sightApp.flatMap(Self.appName) ?? app ?? "Jarvis").uppercased()
-        return stepNumber > 0 ? "\(app) · STEP \(stepNumber)" : app
+    /// `SETTINGS · STEP 2`; the app alone once the run is over.
+    public var caption: String { caption(appName: { $0 }) }
+
+    /// - Parameter appName: an app's name for its id. A learned task reads no list of the screen,
+    ///   which would have the name.
+    public func caption(appName: (String) -> String) -> String {
+        let place = (sightAppName ?? app.map(appName) ?? "Jarvis").uppercased()
+        return stepNumber > 0 && result == nil ? "\(place) · STEP \(stepNumber)" : place
+    }
+
+    /// The app of the latest list, without its id.
+    public var sightAppName: String? { sightApp.map(Self.appName) }
+
+    /// The steps as the screen lists them. A learned step names its control by its place only; the
+    /// Live view (`captions`, one for each step) has seen what stands there: "Tap “Wi-Fi”"
+    /// instead of "Tap the learned control".
+    public func shownSteps(captions: [String]) -> [Step] {
+        guard captions.count == steps.count else { return steps }
+        return zip(steps, captions).map { step, caption in
+            guard step.source == .replay, !caption.isEmpty else { return step }
+            var step = step
+            step.label = OwnerText.caption(caption)
+            return step
+        }
     }
 
     /// `Settings (com.apple.Preferences)` → `Settings`.
@@ -146,8 +167,8 @@ public struct LiveRun: Sendable, Equatable {
 
     public mutating func apply(_ event: RunEvent) {
         switch event {
-        case .prompt(let user):
-            let screen = PromptScreen(prompt: user)
+        case .prompt(let parts):
+            let screen = PromptScreen(conversation: parts)
             sight = screen.elements
             sightApp = screen.app
             chosen = nil
@@ -231,9 +252,14 @@ public struct LiveRun: Sendable, Equatable {
     private func label(for effect: Effect) -> String {
         if case .callTool(let call) = effect { return Self.toolTitle(call.name) }
         if let verb = lastReplyAction, let index = chosen, let e = sight.first(where: { $0.index == index }) {
-            return "\(verb.capitalized) \"\(e.label.isEmpty ? e.role : e.label)\""
+            return "\(verb.capitalized) \(Self.quoted(e))"
         }
         return "Step \(steps.count + 1)"
+    }
+
+    /// A control by its name, else by its kind.
+    private static func quoted(_ e: PromptScreen.Element) -> String {
+        e.label.isEmpty ? "the \(OwnerText.control(e.role).lowercased())" : "\u{201C}\(e.label)\u{201D}"
     }
 
     /// A short, value-free description of an action (typed text is never shown).
@@ -242,7 +268,7 @@ public struct LiveRun: Sendable, Equatable {
         func target(_ index: UInt32?) -> String {
             guard let index else { return "" }
             guard source == .model, let e = sight.first(where: { $0.index == index }) else { return "the learned control" }
-            return "\"\(e.label.isEmpty ? e.role : e.label)\""
+            return Self.quoted(e)
         }
         switch action {
         case .tap(let e): return "Tap \(target(e))"

@@ -73,12 +73,6 @@ public struct ReadinessBlock: Error, Sendable, Equatable {
         self.missing = missing
     }
 
-    /// It may be gone in a minute without anybody doing something: the runner is there and did
-    /// not answer in time, because it still works on a command that was given up.
-    public var mayPass: Bool {
-        missing.allSatisfy { $0.id == .runner && [RunnerCheck.state(.silent), RunnerCheck.state(.stuck)].contains($0.state) }
-    }
-
     /// One sentence. With one thing missing it is that check's own; with more it names them.
     public var sentence: SetupText {
         if missing.count == 1 { return missing[0].state.sentence }
@@ -95,6 +89,12 @@ public struct ReadinessBlock: Error, Sendable, Equatable {
     public var action: SetupAction {
         if missing.count == 1, let action = missing[0].state.action { return action }
         return SetupAction("Open Setup", .page(.setup))
+    }
+
+    /// Whether nothing is missing but what may be there again by itself in a moment. A schedule
+    /// tries again then, instead of giving up the run of that day.
+    public var mayPass: Bool {
+        missing.allSatisfy { $0.state == .noAnswer || $0.id == .runner && RunnerCheck.mayPass($0.state) }
     }
 
     /// The check `action` belongs to; `nil` when it only opens the Setup page.

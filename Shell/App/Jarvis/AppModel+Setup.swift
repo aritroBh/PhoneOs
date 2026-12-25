@@ -45,7 +45,8 @@ extension AppModel {
             switch event {
             case .sessionStarted, .workflowStarted: self.askedText = nil
             case .sessionRefused(let session, _): self.didNotStart(session.origin)
-            case .workflowRefused(let slot, _): self.didNotStart(slot.origin)
+            case .workflowRefused(let slot, let block):
+                if !slot.isTriedAgain(after: block) { self.didNotStart(slot.origin) }
             default: break
             }
         }

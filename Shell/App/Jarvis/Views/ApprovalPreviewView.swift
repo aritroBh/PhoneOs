@@ -135,14 +135,7 @@ private struct ApprovalWireframe: View {
                 if style.strokeOpacity > 0 {
                     context.stroke(shape, with: .color(style.color.opacity(style.strokeOpacity)), lineWidth: 0.75)
                 }
-                if let label = element.label, element.kind != .container, rect.height >= 8, rect.width >= 20 {
-                    let fontSize = min(Theme.wireframeLabelMax, max(7, rect.height * 0.5))
-                    let text = Text(label)
-                        .font(.system(size: fontSize, weight: element.kind == .text ? .regular : .medium))
-                        .foregroundStyle(element.kind == .text ? Theme.textSecondary : Theme.textSoft)
-                    let inset = max(0, (rect.height - fontSize * 1.4) / 2)
-                    context.draw(text, in: rect.insetBy(dx: min(4, rect.width / 4), dy: inset))
-                }
+                context.drawLabel(of: element, in: rect)
             }
         }
         .allowsHitTesting(false)

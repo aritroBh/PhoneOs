@@ -128,7 +128,7 @@ fn near(a: f64, b: f64) -> bool {
 
 /// A text to type, on one line: a line break would press Return, which is asked separately,
 /// and a control character cannot be typed.
-fn on_one_line(text: &str) -> String {
+pub(super) fn on_one_line(text: &str) -> String {
     let breaks = |c: char| c.is_control() || c == '\u{2028}' || c == '\u{2029}';
     if !text.contains(breaks) {
         return text.to_owned();

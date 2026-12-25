@@ -67,15 +67,15 @@ struct ScheduleRecoveryTests {
         #expect(s.problem == nil, "it says so until the next run: \(s.problem ?? "")")
     }
 
-    @Test("the runner did not answer at the minute of a schedule: it is tried again every few minutes, runs once, and not after the window (TIME-12)")
+    @Test("the runner did not answer at the minute of a schedule: it is tried again, also after a relaunch, runs once, and not after the window (TIME-12)")
     func silentRunner() async throws {
         func block(_ runner: RunnerReadiness) -> ReadinessBlock {
             ReadinessBlock(use: .task, missing: [ReadinessRow(id: .runner, title: "Runner", noun: "the runner", purpose: "Taps.",
                                                               needs: ReadinessNeeds(required: [.task]), state: RunnerCheck.state(runner))])!
         }
         // (the runner at 7:30, the minute from which it answers, the minute in which the workflow
-        // starts: tried at 7:30, 33, 36, 39, and at 40, because Jarvis was opened again then)
-        for (runner, answers, runs) in [(RunnerReadiness.silent, 31, 33), (.stuck, 40, 40), (.silent, 41, 43), (.silent, 99, nil), (.notRunning, 31, nil)]
+        // starts)
+        for (runner, answers, runs) in [(RunnerReadiness.silent, 31, 31), (.stuck, 40, 40), (.silent, 41, 41), (.silent, 99, nil), (.notRunning, 31, nil)]
             as [(RunnerReadiness, Int, Int?)] {
             let gate = StartGate(block(runner))
             let h = AppHarness("sched-silent", rules: ScriptedOwner.Rules(approve: [.firstUse]), libraryNow: { Self.start }, gate: gate)
