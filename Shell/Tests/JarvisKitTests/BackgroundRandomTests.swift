@@ -15,6 +15,10 @@ private enum PhoneStep: Equatable, Sendable {
     enum Start: Equatable, Sendable, CaseIterable { case touch, voice, siri, device, schedule, shortcut, runNow }
 
     case start(Start, String)
+    /// Typed under "Do this next".
+    case next(String)
+    /// "Go on with the next one".
+    case goOn
     /// The owner opens an app: Jarvis or another one.
     case open(Int)
     case lock(Bool)
@@ -49,6 +53,15 @@ private final class UsedPhone {
     private var step = "the start"
     private var seenRun: String?
     private var inCall = false
+    private var list: WaitingRequests!
+    /// What was typed to be done next and has not begun, by the rules of `WaitingRequests`.
+    private var waits: [String] = []
+    private var typed = 0
+    /// All went well since then, or the owner touched "Go on with the next one".
+    private var mayGoOn = true
+    private var saidNo = false
+    /// The run that waited began behind another app, and its countdown has not begun.
+    private var waitsForCountdown = false
 
     /// What happens at the moment an app is opened.
     private final class Watch: Sendable {
@@ -89,7 +102,7 @@ private final class UsedPhone {
             name, rules: asks ? .init(approve: [], decline: [], yes: nil) : .init(approve: [.firstUse, .none, .unverified]), phone: sound,
             demoRunner: { _, _ in phone },
             demoModel: { text in
-                switch text {
+                switch UsedPhone.words.first(where: text.hasPrefix) {
                 case UsedPhone.words[1]: OpeningModel(opens: PhoneWithApps.music)
                 case UsedPhone.words[3]: ScriptedModel(steps: [.ask(question: "Which one?"), .openApp(PhoneWithApps.weather.id), .done("That one")])
                 default: OpeningModel(opens: PhoneWithApps.weather, says: "12 degrees and rain")
@@ -103,7 +116,17 @@ private final class UsedPhone {
         scenes = h.follow(phone)
         h.open()
         h.app.center.observe { [weak self] in self?.heard($0) }
-        h.running.onStartsAt = { [weak self] in self?.note($0 == nil ? "the countdown is over" : "a countdown") }
+        h.running.onStartsAt = { [weak self] in
+            if $0 != nil { self?.waitsForCountdown = false }
+            self?.note($0 == nil ? "the countdown is over" : "a countdown")
+        }
+        let (keepAlive, desk) = (h.running.keepAlive, AskDesk(workflows: h.app.library, center: h.app.center, runner: h.app.runner))
+        list = WaitingRequests(center: h.app.center, isInFront: { keepAlive.scene != .background }) { words, unasked in
+            switch desk.ask(words, unasked: unasked) {
+            case .startedTask, .startedWorkflow: true
+            case .choose, .askArguments, .refused, .missing: false
+            }
+        }
         watch.opensQuietly = { [weak self] id in
             // Without the silence there are the seconds that iOS grants.
             guard let self, h.app.center.isBusy, h.running.keepAlive.scene != .front, h.time.running.isEmpty else { return }
@@ -115,9 +138,11 @@ private final class UsedPhone {
     private func heard(_ event: TaskCenter.Event) {
         let tally = PhoneTally.shared
         hasRun = true
+        followNext(event)
         if case .session(_, .update(.effect(.act, _))) = event { note("acts") } else if case .session = event {} else { note("\(event)".prefix(160).description) }
         switch event {
         case .sessionStarted(let session):
+            seeWhatOpened()
             // Ten seconds behind another app, five on Jarvis's own page. In Away mode nobody looks.
             let isTold = session.unasked.map { ![.voice, .siri].contains($0) } ?? false && away.phase != .working
             mayOpenFromMs = isTold ? h.clock.nowMs() + BeforeRun.onPage.wholeMilliseconds : 0
@@ -126,6 +151,29 @@ private final class UsedPhone {
         case .sessionFinished: tally.add("ends: not started")
         case .workflowFinished(_, let outcome): tally.add("workflows: \(outcome.status)")
         case .session, .sessionRefused, .workflowStarted, .workflowRefused: break
+        }
+    }
+
+    /// "Do this next", told from the events: each once, in order, and by itself only after a run that
+    /// went well and in which the owner said No to nothing.
+    private func followNext(_ event: TaskCenter.Event) {
+        switch event {
+        case .sessionStarted(let session) where session.origin.workflow == nil:
+            saidNo = false
+            waitsForCountdown = session.unasked == .next
+            guard waits.contains(session.text) else { return }
+            PhoneTally.shared.add("waited tasks" + (session.unasked == nil ? "" : " behind another app"))
+            if waits.first != session.text { problem("\(session.text) before its turn: \(waits)") }
+            if !mayGoOn { problem("\(session.text) began by itself after a run that did not go well") }
+            if session.unasked == nil, h.running.keepAlive.scene == .background { problem("\(session.text) began behind another app as if it was touched") }
+            waits.removeAll { $0 == session.text }
+        case .workflowStarted: saidNo = false
+        case .session(_, .update(.effectCompleted(.confirm, event: .userDecision(approved: false, _)))): saidNo = true
+        case .sessionFinished(let session, let outcome) where session.origin.workflow == nil:
+            if outcome.outcome.status != .success || saidNo { mayGoOn = false }
+        case .workflowFinished(_, let outcome): if outcome.status != .succeeded || saidNo { mayGoOn = false }
+        case .sessionRefused, .workflowRefused: mayGoOn = false
+        case .session, .sessionStarted, .sessionFinished: break
         }
     }
 
@@ -175,9 +223,22 @@ private final class UsedPhone {
             case .runNow: started = isIn(h.app.runner.start(id: workflow, unasked: nil))
             }
             if started, busy { problem("a second run was let in") }
+        case .next(let words):
+            guard center.isBusy, !list.state.isFull else { return }
+            typed += 1
+            let text = "\(words) \(typed)"
+            if waits.isEmpty { mayGoOn = true }
+            waits.append(text)
+            do { try list.add(text) } catch { problem("not in the list: \(error)") }
+        case .goOn:
+            guard list.state.needsTouch, !center.isBusy, running.keepAlive.scene == .front, let words = list.takeByTouch() else { return }
+            (mayGoOn, saidNo) = (true, false)
+            isIn(center.start(words)) ? list.hasStarted() : list.putBack()
         case .open(let n):
             phone.open(PhoneWithApps.all[n % PhoneWithApps.all.count])
             await arrive()
+            // The owner looks at Jarvis's page before the one that waited has asked to tell them.
+            if waitsForCountdown, running.keepAlive.scene != .background { mayOpenFromMs = 0 }
         case .lock(let locked):
             phone.setLocked(locked)
             await arrive()
@@ -238,11 +299,7 @@ private final class UsedPhone {
         let (center, running) = (h.app.center, h.running)
         if running.startsAt != nil { PhoneTally.shared.add("countdowns seen") }
         if center.broker.pending != nil { PhoneTally.shared.add("questions seen") }
-        for opening in watch.take() {
-            note("opened \(opening.id) at \(Double(opening.atMs) / 1_000)")
-            if opening.atMs < mayOpenFromMs { problem("opened \(opening.id) before the owner had the time to stop the run") }
-            if !hasRun, !center.isBusy { problem("opened \(opening.id) with nothing running") }
-        }
+        seeWhatOpened()
         hasRun = false
         var wrong: [String] = []
         for _ in 0..<400 {
@@ -254,12 +311,23 @@ private final class UsedPhone {
         wrong.forEach(problem)
     }
 
+    /// Asked after every step, and before the next run changes what is allowed.
+    private func seeWhatOpened() {
+        for opening in watch.take() {
+            note("opened \(opening.id) at \(Double(opening.atMs) / 1_000)")
+            if opening.atMs < mayOpenFromMs { problem("opened \(opening.id) before the owner had the time to stop the run") }
+            if !hasRun, !h.app.center.isBusy { problem("opened \(opening.id) with nothing running") }
+        }
+    }
+
     private func whatIsWrong() -> [String] {
         let (center, running) = (h.app.center, h.running)
         let (isBehind, shown) = (running.keepAlive.scene == .background, h.notices.now.shown)
         var wrong: [String] = []
         if !center.isBusy, running.startsAt != nil { wrong.append("a countdown to a run that is over") }
         if !center.isBusy, away.phase == .working { wrong.append("Away mode waits for a run that is over") }
+        if list.state.requests.map(\.text) != waits, !list.startsByItself { wrong.append("the list has \(list.state.requests.map(\.text)), not \(waits)") }
+        if !center.isBusy, !list.startsByItself, !waits.isEmpty, !list.state.needsTouch { wrong.append("nothing starts the next one of \(waits)") }
         if !away.dimmed, display.brightness != 0.7 { wrong.append("the display was left at \(display.brightness)") }
         if !away.dimmed, display.isIdleTimerDisabled { wrong.append("the display never goes off") }
         if shown.contains(.needsYourOK) != (isBehind && center.broker.pending != nil) {
@@ -285,11 +353,13 @@ private final class UsedPhone {
         phone.setOwnLaunch(.works)
         if inCall { sound.endInterruption(reported: false) }
         let deadline = ContinuousClock.now + .seconds(20)
-        while h.app.center.isBusy, ContinuousClock.now < deadline {
+        // What waits goes on by itself while all goes well.
+        func isIdle() -> Bool { !h.app.center.isBusy && !list.startsByItself && (waits.isEmpty || list.state.needsTouch) }
+        while !isIdle(), ContinuousClock.now < deadline {
             answer(false)
             await beat(1)
         }
-        if h.app.center.isBusy {
+        if !isIdle() {
             return problem("no end: \(h.app.center.session?.text ?? "no task"), \(h.app.center.workflow?.name ?? "no workflow"), "
                 + "question \(h.app.center.broker.pending.map { "\($0)" } ?? "none"), starts at \(h.running.startsAt.map { "\($0)" } ?? "none"), "
                 + "scene \(h.running.keepAlive.scene), awake \(h.running.keepAlive.state)")
@@ -330,7 +400,9 @@ private func phoneSteps(_ seed: UInt64) -> (steps: [PhoneStep], asks: Bool) {
     var steps: [PhoneStep] = r.chance(40) ? [.away(true)] : []
     if r.chance(50) { steps.append(.open(1 + r.below(4))) }
     steps.append(start())
+    let plansAhead = r.chance(50)
     for _ in 0..<(3 + r.below(14)) {
+        if plansAhead, r.chance(25) { steps.append(r.chance(75) ? .next(r.pick(UsedPhone.words)) : .goOn) }
         let next: PhoneStep = switch r.below(100) {
         case 0..<12: start()
         case 12..<30: .open(r.below(5))

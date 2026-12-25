@@ -2455,6 +2455,34 @@ pub fn edit_menu_shape(root: &UiNode) -> EditMenuShape {
     out
 }
 
+/// Identifiers iOS gives what it lays over a page without a role that says so: the region
+/// around a popover that a tap closes it with, and the dialog Safari shows for a web page. An
+/// app or a page can use them too; then a question is asked once more.
+const OVERLAY_IDS: &[&str] = &["PopoverDismissRegion", "SFDialogView"];
+
+/// REAL-5 (review of 25 December 2026): whether anything lies over the page of `screen`, shown
+/// or not: an alert, a sheet, a popover, a dialog, a menu or an item of one
+/// ([`crate::hit::is_modal`], [`OVERLAY_IDS`], [`EditMenuShape`]), or the backdrop iOS draws
+/// behind a sheet it presents.
+pub fn lies_over_the_page(screen: &Screen) -> bool {
+    let bounds = screen.bounds();
+    let mut stack = vec![&screen.root];
+    while let Some(n) = stack.pop() {
+        if crate::hit::is_modal(&n.role)
+            || n.role.is_menu_item()
+            || backdrop(n, &bounds)
+            || n.identifier
+                .as_deref()
+                .is_some_and(|i| OVERLAY_IDS.contains(&i))
+        {
+            return true;
+        }
+        stack.extend(n.children.iter());
+    }
+    let menu = edit_menu_shape(&screen.root);
+    menu.list && menu.os_words
+}
+
 /// Probe run 135 (iOS 26.5 simulator): the edit menu's expanded list (what its "Forward"
 /// shows: Cut, Copy, Replace…, AutoFill, Look Up, Translate, Search Web, Share…) has no
 /// `MenuItem`: its items are plain `Button`s in `Cell`s of a `CollectionView`, the shape of

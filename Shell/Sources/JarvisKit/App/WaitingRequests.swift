@@ -243,7 +243,8 @@ public final class WaitingRequests {
 
     private func ended(asDone done: Bool) {
         guard !entries.isEmpty else { return }
-        guard done, !saidNo else { return hold() }
+        // (Stop can come when the result is there and Jarvis is on its way to the front with it.)
+        guard done, !saidNo, !center.wasStopped else { return hold() }
         // Everybody hears of this end before the next start.
         Task { @MainActor [weak self] in self?.startNext() }
     }

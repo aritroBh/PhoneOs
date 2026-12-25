@@ -173,6 +173,10 @@ pub(super) const TABLE: Language = Language {
              conditions d'utilisation|politique de confidentialité",
         ),
         (
+            Refuses,
+            "annuler|ne pas autoriser|pas maintenant|plus tard|fermer",
+        ),
+        (
             SecretField,
             "mot de passe|code secret|code d'accès|code de vérification|code de validation|\
              code de confirmation|code à usage unique|code de sécurité|cryptogramme|\

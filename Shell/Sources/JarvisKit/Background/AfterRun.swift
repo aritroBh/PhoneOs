@@ -42,15 +42,15 @@ enum AfterRun {
     ]
 
     /// Wherever they stand ("Open Settings and tell me which iOS it has"): the app is only the way.
-    private static let answerPhrases = ["tell me", "let me know"]
+    private static let answerPhrases = [["tell", "me"], ["let", "me", "know"]]
 
     /// By the first word that says it, and by a question mark, which every language of the
     /// keyboard's has. Words nobody listed count as a deed: then the other app stays.
     static func wish(_ words: String) -> Wish {
         let asks = words.contains { "?？؟".contains($0) }
-        let said = words.lowercased()
-        if answerPhrases.contains(where: said.contains) { return .answer }
-        let first = said.split { !$0.isLetter }.lazy.map(String.init).first { !politeness.contains($0) }
+        let said = words.lowercased().split { !$0.isLetter }.map(String.init)
+        if said.indices.contains(where: { at in answerPhrases.contains { said[at...].starts(with: $0) } }) { return .answer }
+        let first = said.first { !politeness.contains($0) }
         guard let first else { return asks ? .answer : .deed }
         if appWords.contains(first) { return .app }
         return asks || answerWords.contains(first) ? .answer : .deed

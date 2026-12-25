@@ -153,6 +153,10 @@ pub(super) const TABLE: Language = Language {
              dettagli|cerca|ricerca|pagina iniziale|termini|informativa sulla privacy",
         ),
         (
+            Refuses,
+            "annulla|non consentire|non ora|non adesso|più tardi|chiudi",
+        ),
+        (
             SecretField,
             "codice di verifica|codice di sicurezza|codice di accesso|codice di conferma|\
              codice monouso|numero carta|numero di carta|numero della carta|carta di credito|\

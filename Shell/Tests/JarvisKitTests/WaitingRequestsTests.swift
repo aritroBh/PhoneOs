@@ -168,6 +168,33 @@ struct WaitingRequestsTests {
         #expect(w.texts.isEmpty && w.onFile.isEmpty)
     }
 
+    @Test("Stop when the result is there already: the run ends as done, and the next one still waits for a touch", arguments: [false, true])
+    func stoppedInTheLastMoment(aWorkflow: Bool) async throws {
+        let h = AppHarness("next-late-stop-\(aWorkflow)", rules: Self.approves)
+        defer { h.cleanUp() }
+        let w = Waiting(h)
+        // Jarvis is on its way to the front with the result, and Stop is on the screen.
+        h.center.beforeEnding = { [center = h.center, runner = h.runner] _ in
+            if runner.isRunning { runner.cancel() } else { center.cancelSession() }
+        }
+        if aWorkflow {
+            let evening = try h.library.save(WorkflowDraft(name: "Evening", steps: [StepDraft(kind: .runTask, text: "Turn off Wi-Fi")]))
+            _ = try h.runner.start(id: evening.id).get()
+        } else {
+            _ = try h.center.start("Turn off Wi-Fi").get()
+        }
+        try w.list.add("Delete my account")
+        try await w.settle()
+        #expect(h.history.first?.status == .success)
+        #expect(w.started.count == 1, "the next one started after Stop")
+        #expect(w.texts == ["Delete my account"] && w.list.state.needsTouch)
+
+        h.center.beforeEnding = nil
+        w.goOn()
+        try await w.settle()
+        #expect(w.started.last == "Delete my account" && w.texts.isEmpty)
+    }
+
     /// The model finds another way after the No, and the task ends as done all the same.
     @Test("a No counts, however the task ends")
     func noAndDone() async throws {

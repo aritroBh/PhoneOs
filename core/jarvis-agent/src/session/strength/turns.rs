@@ -26,6 +26,7 @@ fn a_plan_ends_when_something_comes_to_lie_on_its_button() {
         action: TAP,
         source: Source::Model,
         seen: s.current.clone(),
+        deed: false,
     };
     assert_eq!(s.plan_holds(&basis), None);
     see(&mut s, page(SHOP, vec![button("Like", 0), words()]));

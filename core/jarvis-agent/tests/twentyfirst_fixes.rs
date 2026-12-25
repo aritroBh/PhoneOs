@@ -449,6 +449,16 @@ fn looked_before_every_act(effects: &[Effect], decisions: &[bool]) -> bool {
     true
 }
 
+/// The model was told that its scroll was left out. (REAL-6: it was the outcome that said so.
+/// Before, a `done` after a scroll that was left out counted as "not confirmed"; now it is
+/// taken, since the scroll would only have led somewhere.)
+fn assert_left_out(effects: &[Effect], outcome: &Outcome) {
+    let why = "not done: the screen changed after the owner approved it";
+    let told = |e: &Effect| matches!(e, Effect::Infer(r) if r.user.contains(why));
+    assert!(effects.iter().any(told), "{outcome:?}");
+    assert_eq!(outcome.status, OutcomeStatus::Success, "{outcome:?}");
+}
+
 /// The swipe and the effects from the last question before it.
 fn last_question_to_drag(effects: &[Effect]) -> Option<&[Effect]> {
     let at = effects
@@ -527,12 +537,7 @@ fn a_changed_screen_after_the_last_approval_is_not_acted_on() {
     let last = asked.len() - 1;
     assert_eq!(asked[last].verb, ConfirmVerb::Scroll, "{asked:#?}");
     let (effects, _, outcome) = run(last);
-    assert!(
-        outcome
-            .summary
-            .contains("the screen changed after the owner approved it"),
-        "{outcome:?}"
-    );
+    assert_left_out(&effects, &outcome);
     assert!(
         !effects
             .iter()
@@ -583,12 +588,7 @@ fn a_true_partial_on_a_changed_screen_is_not_acted_on() {
     };
     let last = run(usize::MAX).1.len() - 1;
     let (effects, confirms, outcome) = run(last);
-    assert!(
-        outcome
-            .summary
-            .contains("the screen changed after the owner approved it"),
-        "{outcome:?}"
-    );
+    assert_left_out(&effects, &outcome);
     assert!(confirms.len() >= 2);
     assert!(
         !effects
