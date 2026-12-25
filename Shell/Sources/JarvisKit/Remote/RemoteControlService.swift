@@ -12,6 +12,9 @@ public enum RemoteControlError: Error, Sendable, Equatable, CustomStringConverti
     case limitReached(String)
     case unknownDevice
     case invalidName
+    /// It lets a device do more, and iOS has not made sure that the owner wants it
+    /// (`RemoteControlService.asOwner`).
+    case notOwner
     /// The saved state could not be read or the core refused it (it is kept, not replaced).
     case store(String)
     case core(String)
@@ -24,6 +27,7 @@ public enum RemoteControlError: Error, Sendable, Equatable, CustomStringConverti
         case .limitReached(let why): "Limit reached: \(why)."
         case .unknownDevice: "That device is no longer paired."
         case .invalidName: "The name is empty."
+        case .notOwner: OwnerCheck.refusedText
         case .store(let why): "Remote control's saved state could not be used: \(why)"
         case .core(let why): why
         }
@@ -136,6 +140,10 @@ public enum RemotePairingEnd: Sendable, Equatable {
 ///   never makes the phone queue more than the hub's bound; `tick` sends screens held back
 ///   by the hub's rate limit. Only devices with "Watch the screen layout" (off by default)
 ///   get anything; turning it off ends their stream in the same call (audited).
+/// - **Letting a device in, or letting it do more, takes the owner.** Such a call throws
+///   `.notOwner` until iOS's check has passed for this device (`asOwner`); removing a device and
+///   taking a permission away need none. The owner hears of it by a notice a little later and by
+///   a line on Ask (`hasDeviceNews`).
 @MainActor
 public final class RemoteControlService {
     public enum Status: Sendable, Equatable {
@@ -188,6 +196,13 @@ public final class RemoteControlService {
     /// Devices that watch the Live view now (on at least one connection).
     public private(set) var watching: Set<String> = []
     public let audit: RemoteAuditLog
+    /// A device was let in or may do more, and the owner may not know of it: Ask says so
+    /// (`deviceNewsText`) until they have looked at Remote control (`devicesSeen`).
+    public var hasDeviceNews: Bool { hub != nil && !news.isEmpty }
+    public static let deviceNewsText = "A device was paired with Jarvis, or may do more than before. If that was not you, remove it in Remote control."
+    /// The notice comes when the phone is back with its owner: whoever paired the device in
+    /// their absence would swipe it away.
+    static let noticeDelay = Duration.seconds(600)
     /// Called after every change.
     public var onChange: (@MainActor () -> Void)?
 
@@ -199,6 +214,9 @@ public final class RemoteControlService {
     private let center: TaskCenter
     private let runner: WorkflowRunner
     private let desk: any ConfirmationDesk
+    private let owner: OwnerCheck
+    private let notices: OwnerNotices
+    private let news: DeviceNews
     private let clock: @Sendable () -> UInt64
     private let tickInterval: Duration
 
@@ -252,6 +270,8 @@ public final class RemoteControlService {
         phoneName: String,
         center: TaskCenter,
         runner: WorkflowRunner,
+        owner: OwnerCheck,
+        notices: any NoticePort,
         desk: (any ConfirmationDesk)? = nil,
         audit: RemoteAuditLog = RemoteAuditLog(),
         clock: @escaping @Sendable () -> UInt64 = { UInt64(max(0, Date().timeIntervalSince1970 * 1_000)) },
@@ -264,6 +284,9 @@ public final class RemoteControlService {
         self.phoneName = phoneName
         self.center = center
         self.runner = runner
+        self.owner = owner
+        self.notices = OwnerNotices(port: notices)
+        self.news = DeviceNews(secrets: secrets)
         self.desk = desk ?? center.broker
         self.audit = audit
         self.clock = clock
@@ -459,6 +482,7 @@ public final class RemoteControlService {
             status = .storeProblem(RemoteControlError(core: error).description)
             return false
         }
+        news.load()
         refreshDevices()
         return true
     }
@@ -557,7 +581,9 @@ public final class RemoteControlService {
     }
 
     public func setPermissions(deviceId: String, _ permissions: RemotePermissions) throws {
-        try ownerAction { try $0.setPermissions(nowMs: self.clock(), deviceId: deviceId, permissions: permissions) }
+        try letDevice(deviceId, more: permissions.adds(to: devices.first { $0.id == deviceId }?.permissions), .deviceMayMore) {
+            try $0.setPermissions(nowMs: self.clock(), deviceId: deviceId, permissions: permissions)
+        }
     }
 
     /// Removes a device at once (a paired one, or one waiting for confirmation): its key is
@@ -579,7 +605,38 @@ public final class RemoteControlService {
     /// that the device they paired shows the same check string. It then gets the new-device
     /// permissions (start and stop tasks, see that a task runs); everything else stays off.
     public func confirm(deviceId: String) throws {
-        try ownerAction { try $0.confirmDevice(nowMs: self.clock(), deviceId: deviceId) }
+        try letDevice(deviceId, more: true, .devicePaired) { try $0.confirmDevice(nowMs: self.clock(), deviceId: deviceId) }
+    }
+
+    /// Does `action` (`confirm`, `setPermissions` or `setWatchScreen` for `deviceId`) once iOS has
+    /// made sure that it is the owner who wants it; throws `.notOwner` when it was not.
+    public func asOwner(of deviceId: String, _ action: @MainActor () throws -> Void) async throws {
+        guard await owner.passes(.device, about: [deviceId]) else { throw RemoteControlError.notOwner }
+        try action()
+    }
+
+    /// What the owner does to a device; `more`: it may do more afterwards.
+    private func letDevice(_ deviceId: String, more: Bool, _ notice: OwnerNotice,
+                           _ call: @escaping @MainActor (any JarvisRemoteHubProtocol) throws -> [HubEffect]) throws {
+        guard more else { return try ownerAction(call) }
+        guard owner.isFree([deviceId]) else { throw RemoteControlError.notOwner }
+        try news.add(deviceId, at: clock()) { try ownerAction(call) }
+        notices.post(notice, after: Self.noticeDelay)
+        changed()
+    }
+
+    /// The owner looks at Remote control.
+    public func devicesSeen() {
+        news.seen(at: clock())
+        takeNoticesBack()
+        changed()
+    }
+
+    /// When there is nothing (more) to tell of.
+    private func takeNoticesBack() {
+        guard news.isEmpty else { return }
+        notices.remove(.devicePaired)
+        notices.remove(.deviceMayMore)
     }
 
     /// The check string shown beside a device waiting for confirmation.
@@ -602,7 +659,9 @@ public final class RemoteControlService {
     /// Off by default; stored with the device. Off ends its stream at
     /// once. Never changes what may be approved.
     public func setWatchScreen(deviceId: String, _ allowed: Bool) throws {
-        try ownerAction { try $0.setWatchScreen(nowMs: self.clock(), deviceId: deviceId, allowed: allowed) }
+        try letDevice(deviceId, more: allowed && !watchScreen(deviceId), .deviceMayMore) {
+            try $0.setWatchScreen(nowMs: self.clock(), deviceId: deviceId, allowed: allowed)
+        }
     }
 
     /// Whether a device may watch the screen layout.
@@ -1114,7 +1173,12 @@ public final class RemoteControlService {
     static func shortId(_ id: String) -> String { "device \(id.prefix(6))" }
 
     private func refreshDevices() {
-        devices = (try? hub?.devices()) ?? []
+        let paired = try? hub?.devices()
+        devices = paired ?? []
+        if let paired, !news.isEmpty {
+            news.keep(Set(paired.map(\.id)))
+            takeNoticesBack()
+        }
         pendingDevices = (try? hub?.pendingDevices()) ?? []
         // Asked of the hub: the log does not name every connection.
         connected = [:]

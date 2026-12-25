@@ -451,6 +451,9 @@ final class RemoteHarness {
     let secrets: RecordingSecretStore
     final class Probes: Sendable { let list = Mutex<[HubProbe]>([]) }
     let probes = Probes()
+    /// Without a passcode, until a test gives it one.
+    let owner = FakeOwner()
+    let notices = SimulatedNotices()
     let service: RemoteControlService
     /// The scripted owner confirms every newly paired device on the phone, as the owner
     /// does after comparing the check strings (the confirm step's own tests turn it off and
@@ -480,7 +483,7 @@ final class RemoteHarness {
         let probes = self.probes
         service = RemoteControlService(
             secrets: secrets, random: random, transport: { transport }, phoneName: "Test phone",
-            center: base.center, runner: base.runner,
+            center: base.center, runner: base.runner, owner: OwnerCheck(port: owner), notices: notices,
             clock: clock ?? { UInt64(max(0, Date().timeIntervalSince1970 * 1_000)) }, tickInterval: .seconds(3_600),
             makeHub: { json, name in
                 let probe = HubProbe(try JarvisRemoteHub(storeJson: json, phoneName: name))

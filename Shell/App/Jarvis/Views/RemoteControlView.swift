@@ -84,6 +84,7 @@ struct RemoteControlView: View {
         }
         .screenBackground()
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { model.remoteControlSeen() }
         .sheet(isPresented: $pairing, onDismiss: { model.cancelPairing() }) {
             PairingSheet()
                 .runBehindSheet()
@@ -250,7 +251,7 @@ private struct PendingDeviceRow: View {
                 Button("Remove") { error = model.removeDevice(pending.device.id) }
                     .buttonStyle(SecondaryButtonStyle(foreground: Theme.errorText))
                     .accessibilityIdentifier("\(prefix).remove")
-                Button("Confirm") { error = model.confirmDevice(pending.device.id) }
+                Button("Confirm") { model.confirmDevice(pending.device.id) { error = $0 } }
                     .buttonStyle(PrimaryButtonStyle())
                     .accessibilityIdentifier("\(prefix).confirm")
             }
@@ -354,7 +355,7 @@ private struct DeviceCard: View {
         VStack(alignment: .leading, spacing: 0) {
             Toggle(isOn: Binding(
                 get: { device.watchScreen },
-                set: { (on: Bool) in error = model.setWatchScreen(device.id, on) }
+                set: { on in model.setWatchScreen(device.id, on) { error = $0 } }
             )) {
                 Text("Watch the screen layout").font(Theme.body).foregroundStyle(Theme.textPrimary)
             }
@@ -394,7 +395,7 @@ private struct DeviceCard: View {
             set: { on in
                 var p = device.permissions
                 change(&p, on)
-                error = model.setPermissions(device.id, p)
+                model.setPermissions(device.id, p) { error = $0 }
             }
         )) {
             Text(title).font(Theme.body).foregroundStyle(Theme.textPrimary)
