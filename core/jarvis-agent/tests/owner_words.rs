@@ -203,7 +203,9 @@ fn every_line_of_a_skill_reaches_the_model() {
 #[test]
 fn a_skill_and_a_request_that_do_not_fit_together_are_refused() {
     let line = "Take the cheapest one that is in stock and has at least four stars.".to_owned();
-    let skill = skill(&vec![line; 28]);
+    // 20 lines (before: 28): the fixed part of the prompt took 177 tokens more of a small window
+    // when it began to say which of Apple's apps holds what.
+    let skill = skill(&vec![line; 20]);
     let task = "Order the things on this list. ".repeat(30);
     assert_eq!(refusal(&task, None, 2_048), None);
     assert_eq!(refusal("Shop", Some(skill.clone()), 2_048), None);
@@ -301,13 +303,15 @@ fn a_reply_has_room_for_the_text_of_the_request() {
         write("Turn on dark mode", &[DONE]).requests[0].max_tokens,
         ACTION_MAX_TOKENS
     );
-    // At most a quarter of the window, less when the request needs the place; the screen stays.
+    // At most a quarter of the window, less when the request needs the place, or in a small
+    // window the rules do; the screen stays. (The rules grew by 177 tokens: with 2,048 there
+    // are 447 after a cut, before 512; with 3,072 and the long request 531, before 708.)
     let hindi = "कृपया माँ को संदेश भेजें कि मैं कल शाम सात बजे घर आऊँगा। ";
     for (context, task, first, after_a_cut_off) in [
         (4_096, "Turn on dark mode".to_owned(), 256..257, 768..769),
-        (2_048, "Turn on dark mode".to_owned(), 256..257, 512..513),
+        (2_048, "Turn on dark mode".to_owned(), 256..257, 400..513),
         (4_096, hindi.repeat(20), 1_024..1_025, 1_024..1_025),
-        (3_072, hindi.repeat(20), 600..768, 600..768),
+        (3_072, hindi.repeat(20), 500..768, 500..768),
     ] {
         let run = common::run(
             with_context(context),

@@ -73,7 +73,7 @@ Keyboard: visible (Return key: "Öffnen")
 
 == p12a-surfaces-01-home-badge-tree
 App: com.apple.springboard
-Page 2 of 2 (swipe right for the previous page)
+Page 2 of 2 (scroll left for the previous page)
 [1] Button "Fitness" @ 33,92 72x95
 [2] Button "Watch" @ 134,92 72x95
 [3] Button "Contacts" @ 234,92 72x95
@@ -876,7 +876,7 @@ App: Jarvis (dev.jarvis.app)
 
 == p15-springboard-01-home-tree
 App: com.apple.springboard
-Page 1 of 2 (swipe left for the next page)
+Page 1 of 2 (scroll right for the next page)
 [1] Button (disabled) @ 29,92 181x203
 [2] Button (disabled) @ 230,92 181x203
 [3] Button "Calendar" value="Thursday, November 26" @ 33,309 72x95
@@ -920,7 +920,7 @@ as p15-springboard-07-folder-tree
 
 == p15-springboard-09-jiggle-tree
 App: com.apple.springboard
-Page 2 of 3 (swipe left for the next page)
+Page 2 of 3 (scroll right for the next page)
 [1] Button "Edit" @ 50,19 68x28
 [2] Button "Done" @ 322,19 68x28
 [3] Button "Fitness" @ 33,92 72x95
