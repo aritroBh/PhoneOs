@@ -322,28 +322,28 @@ pub fn field_name(node: &UiNode) -> Option<&str> {
         .filter(|l| !held.is_some_and(|h| repeats(h, l)))
 }
 
-/// Whether the text of `node`, which lies inside a text input, is the field's content rather
-/// than the name of a control ("Clear text", "Show password").
-pub fn content_inside(node: &UiNode) -> bool {
-    !node.role.is_interactive() || node.role.is_text_input()
+/// Whether the text of `node`, which lies inside a text input that holds `held`, is the field's
+/// content rather than the name of a control ("Clear text", "Show password"). A part of the
+/// content is content too: each recipient in a "To:" field is a button, a link in a note a link.
+pub fn content_inside(node: &UiNode, held: Option<&str>) -> bool {
+    let name = node.label.as_deref().map(str::trim);
+    let name = name.filter(|name| !name.is_empty());
+    let says = |held: &str| name.is_some_and(|name| repeats(held, name) || held.contains(name));
+    !node.role.is_interactive() || node.role.is_text_input() || held.is_some_and(says)
 }
 
 /// Takes what the text input `node` holds out of it, wherever the tree repeats it: its value, a
 /// name that holds the content ([`field_name`]), the text drawn inside it (a page's text view
-/// lists its content as a child).
+/// lists its content as a child) and the controls named by a part of it ([`content_inside`]).
 pub fn empty_field(node: &mut UiNode) {
     let held = field_content(node).map(str::to_owned);
-    let repeated = |t: &Option<String>| match (&held, t) {
-        (Some(h), Some(t)) => repeats(h, t),
-        _ => false,
-    };
-    if repeated(&node.label) {
+    if field_name(node).is_none() {
         node.label = None;
     }
     node.value = None;
     let mut stack: Vec<&mut UiNode> = node.children.iter_mut().collect();
     while let Some(n) = stack.pop() {
-        if content_inside(n) || repeated(&n.label) {
+        if content_inside(n, held.as_deref()) {
             n.label = None;
         }
         n.value = None;

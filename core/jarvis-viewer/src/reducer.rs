@@ -898,18 +898,18 @@ fn is_secure_node(node: &p::UiNode) -> bool {
 
 /// Where a node lies, for whether its own text is a name or content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Within {
+enum Within<'t> {
     /// An ordinary part of the screen.
     Page,
     /// The bar above the keyboard: its buttons name accounts, or are a one-time code.
     Bar,
-    /// Inside a text input: text there is what the field holds.
-    Field,
+    /// Inside a text input that holds this: text there is what the field holds.
+    Field(Option<&'t str>),
 }
 
-impl Within {
+impl<'t> Within<'t> {
     /// Where `node` itself lies, given where its parent's children do.
-    fn at(self, node: &p::UiNode) -> Within {
+    fn at(self, node: &p::UiNode) -> Within<'t> {
         if jarvis_observe::is_input_assistant(node) {
             Within::Bar
         } else {
@@ -918,9 +918,9 @@ impl Within {
     }
 
     /// Where the children of `node` lie, which lies at `self` itself.
-    fn below(self, node: &p::UiNode) -> Within {
+    fn below(self, node: &'t p::UiNode) -> Within<'t> {
         match self {
-            Within::Page if node.role.is_text_input() => Within::Field,
+            Within::Page if node.role.is_text_input() => Within::Field(signin::field_content(node)),
             w => w,
         }
     }
@@ -928,18 +928,24 @@ impl Within {
 
 /// The text a picture of the screen may show for `node`: its label, else its placeholder, both
 /// through the core's redaction. Never what a field holds: not its value, nor a label that
-/// repeats it, nor text drawn inside it. Of the bar above the keyboard only what iOS's own
-/// suggestions fill in (`offer`), in the core's words.
+/// repeats it, nor text drawn inside it, nor the name of a control in it that is a part of it. Of
+/// the bar above the keyboard only what iOS's own suggestions fill in (`offer`), in the core's
+/// words.
 fn shown_label(
     node: &p::UiNode,
-    within: Within,
+    within: Within<'_>,
     offer: Option<p::OfferKind>,
     labels: &mut LabelCache,
 ) -> Option<String> {
     if let Some(kind) = offer {
         return Some(kind.name().to_owned());
     }
-    if within == Within::Bar || (within == Within::Field && signin::content_inside(node)) {
+    let content = match within {
+        Within::Page => false,
+        Within::Bar => true,
+        Within::Field(held) => signin::content_inside(node, held),
+    };
+    if content {
         return None;
     }
     let label = if node.role.is_text_input() {
@@ -1005,7 +1011,7 @@ pub fn wireframe(
     let mut truncated = false;
     let mut visited = 0usize;
     // Iterative pre-order: a deep tree cannot overflow the stack.
-    let mut stack: Vec<(&p::UiNode, u32, Within)> = vec![(root, 0, Within::Page)];
+    let mut stack: Vec<(&p::UiNode, u32, Within<'_>)> = vec![(root, 0, Within::Page)];
     while let Some((node, depth, parent)) = stack.pop() {
         let at = visited;
         visited += 1;
@@ -1126,7 +1132,7 @@ pub fn target_node<'t>(
     let mut best: Option<Hit<'t>> = None;
     let mut visited = 0usize;
     let start = (root, 0, Within::Page, None);
-    let mut stack: Vec<(&p::UiNode, u32, Within, Option<p::OfferKind>)> = vec![start];
+    let mut stack: Vec<(&p::UiNode, u32, Within<'_>, Option<p::OfferKind>)> = vec![start];
     while let Some((node, depth, parent, inside)) = stack.pop() {
         if visited >= MAX_VISITED_NODES {
             break;
@@ -1169,7 +1175,7 @@ struct Hit<'t> {
     node: &'t p::UiNode,
     frame: ViewerRect,
     depth: u32,
-    within: Within,
+    within: Within<'t>,
     offer: Option<p::OfferKind>,
 }
 

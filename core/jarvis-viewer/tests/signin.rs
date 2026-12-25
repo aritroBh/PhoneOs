@@ -159,6 +159,32 @@ fn a_fields_content_is_not_shown_where_the_tree_repeats_it() {
     assert!(!json(&run.timeline()).contains("alex@"));
 }
 
+/// Nor is a part of it: a "To:" field lists each recipient as a button, a note its links.
+#[test]
+fn a_part_of_what_a_field_holds_is_not_shown_either() {
+    let inside =
+        |label: &str, role: p::Role, x: f64| node(role, Some(label), rect(x, 210.0, 90.0, 20.0));
+    let to = node(
+        p::Role::TextField,
+        Some("To:"),
+        rect(16.0, 200.0, 361.0, 44.0),
+    )
+    .value("Kate Bell, Anna Haro")
+    .children(vec![
+        inside("Kate Bell", p::Role::Button, 20.0),
+        inside("Anna Haro", p::Role::Link, 120.0),
+        inside("Add Contact", p::Role::Button, 260.0),
+    ]);
+    let mut run = Run::new("task-1");
+    run.observe(observed(screen(vec![to], Vec::new())));
+    run.act(tap(60.0, 220.0));
+    let shown = labels(&run);
+    assert!(shown.contains(&"To:".to_owned()), "{shown:?}");
+    assert!(shown.contains(&"Add Contact".to_owned()), "{shown:?}");
+    let all = json(&run.timeline());
+    assert!(!all.contains("Kate") && !all.contains("Anna"), "{all}");
+}
+
 /// A tap is named by the core's own list, which names a field by its label and a row by the
 /// words in it: not by a label that only repeats what the field holds, and not by the words of a
 /// bar an app or a page draws like the one above the keyboard.
