@@ -59,6 +59,9 @@ public final class JarvisRunnerClient: PhoneRunner {
         let channel: JarvisRunnerClientChannel
         /// When the last exchange ended (the shared uptime clock, ms).
         let lastUsedMs: Mutex<UInt64>
+        /// The runner takes Jarvis to be at work (`RunnerServer.silentSinceMs`): `stay_awake` was
+        /// the last question about the phone.
+        let isAtWork = Mutex(false)
 
         init(stream: any RunnerByteStream, channel: JarvisRunnerClientChannel, nowMs: UInt64) {
             self.stream = stream
@@ -81,6 +84,11 @@ public final class JarvisRunnerClient: PhoneRunner {
                 try await stream.write(out.bytes)
             } catch let error as RunnerStreamClosed {
                 throw RequestNotSent(underlying: error)
+            }
+            switch request {
+            case .stayAwake: isAtWork.withLock { $0 = true }
+            case .lockState: isAtWork.withLock { $0 = false }
+            case .hello, .snapshot, .perform, .viewerScreenshot, .frontBundleId: break
             }
             while let bytes = try await stream.read() {
                 for event in try channel.receive(bytes: bytes) {
@@ -215,6 +223,13 @@ public final class JarvisRunnerClient: PhoneRunner {
 
     public func stayAwake() async throws -> DeviceLockState {
         try await lockState(.stayAwake)
+    }
+
+    /// The runner takes the plain question about the lock for it (`RunnerServer.silentSinceMs`). A
+    /// run whose model always answered at once never said that it is at work: nothing is sent.
+    public func jarvisRests() async {
+        guard let connection = current.withLock({ $0 }), connection.isAtWork.withLock({ $0 }) else { return }
+        _ = try? await lockState()
     }
 
     private func lockState(_ question: RunnerWireRequest) async throws -> DeviceLockState {

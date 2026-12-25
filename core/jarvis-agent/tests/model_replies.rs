@@ -281,3 +281,59 @@ fn a_request_offers_what_its_prompt_shows() {
         "{shown}"
     );
 }
+
+/// RUN-23: a long answer reaches the owner whole. (It was cut at 300 characters, without a word.)
+#[test]
+fn a_long_answer_is_not_cut() {
+    let day = "Monday: 9:00 dentist, 11:30 call with the bank, 14:00 school play. ";
+    let answer = day.repeat(20);
+    let r = run(
+        config(),
+        "What appointments do I have this week?",
+        MemoryStore::new(),
+        Phone::still(product_screen()),
+        Script::model(&[&format!(r#"{{"action":"done","summary":"{answer}"}}"#)]),
+    );
+    assert_eq!(r.outcome.status, OutcomeStatus::Success);
+    assert_eq!(r.outcome.summary, answer.trim());
+}
+
+/// RUN-23: an answer that does not even fit the longer reply is given as far as it came, and
+/// that it goes on can be seen. (After four calls of the model the task ended as failed, "The
+/// model's reply could not be understood".)
+#[test]
+fn an_answer_that_is_cut_off_twice_is_given_as_far_as_it_came() {
+    let day = "Monday: 9:00 dentist, 11:30 call with the bank, 14:00 school play. ";
+    // Cut in the middle of a word, and once in the middle of an escape.
+    for end in [
+        "Tuesday: 8:15 swimm",
+        "Tuesday: 8:15 \\u00e",
+        "Tuesday: 8:15 \\",
+    ] {
+        let cut = format!(
+            r#"{{"thought":"t","action":"done","summary":"{}{end}"#,
+            day.repeat(8)
+        );
+        let r = run(
+            config(),
+            "What appointments do I have this week?",
+            MemoryStore::new(),
+            Phone::still(product_screen()),
+            Script::model(&[&cut, &cut, &cut, &cut]),
+        );
+        assert_eq!(r.outcome.status, OutcomeStatus::Success, "{end}");
+        let whole = format!("{}Tuesday: 8:15 \u{2026}", day.repeat(8));
+        assert_eq!(r.outcome.summary, whole, "{end}");
+        assert_eq!(r.infers(), 2, "{end}");
+    }
+    // A cut-off reply that says something else is still no answer.
+    let cut = format!(r#"{{"action":"fail","reason":"{}"#, day.repeat(8));
+    let r = run(
+        config(),
+        "What appointments do I have this week?",
+        MemoryStore::new(),
+        Phone::still(product_screen()),
+        Script::model(&[&cut, &cut, &cut, &cut]),
+    );
+    assert_eq!(r.outcome.status, OutcomeStatus::Failed);
+}

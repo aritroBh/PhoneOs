@@ -107,6 +107,11 @@ public final class KeepAlive {
     public private(set) var scene: AppScene = .front
     /// The suspensions noticed since something needed Jarvis to run.
     var suspensions: Int { watch.check().count }
+    /// iOS had suspended Jarvis, and let it go on within the last minute.
+    var hasJustWokenUp: Bool {
+        suspensions != suspensionsSeen || wokeAtMs.map { clock.nowMs() &- $0 < Self.justWoken.wholeMilliseconds } ?? false
+    }
+    private static let justWoken: Duration = .seconds(60)
     /// Called on every beat while Jarvis stays awake, after the beat's own work.
     public var onBeat: (@MainActor () -> Void)?
     /// Called when `state` or `reasons` changed.
@@ -134,6 +139,7 @@ public final class KeepAlive {
     /// A suspension was found; the owner is told at this time unless Jarvis is in front.
     private var tellAtMs: UInt64?
     private var suspensionsSeen = 0
+    private var wokeAtMs: UInt64?
 
     /// `beats`: whether the one-second beat runs by itself (tests call `beat()`).
     public init(audio: AudioSessionCoordinator, time: any BackgroundTimePort, notices: OwnerNotices,
@@ -337,6 +343,7 @@ public final class KeepAlive {
 
     /// Jarvis runs again after a suspension.
     private func wokeUp(_ now: UInt64) {
+        wokeAtMs = now
         // The session is probably gone, whether that was reported or not.
         retryAtMs = 0
         Task { [audio] in await audio.reapply() }
