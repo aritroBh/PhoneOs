@@ -14,7 +14,7 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 | N2 | UI tests green on iOS 26 | **fail** on `d0430ad` (run 51686808243): 122 app tests, 85 passed, 11 failed, 26 skipped (25 need a real model); 2 of 1,367 Swift tests failed on the Mac. One real bug that matters: a run that starts by itself closed an open form. All but one fixed since, not yet seen on a Mac: SIM-9 to 15 in `docs/reviews/2026-12-24/ios27-tests.md` |
 | N2b | The same UI tests on iOS 27, the version the owner's phone runs | **fail** on `77993a9` (first run on iOS 27.2, run 51668506539): 71 tests, 44 passed, 7 failed, 20 skipped (those need a real model). Fixed since and not yet seen on a Mac: Jarvis could not tell which app was opening (`bd3f4b0`), a button's lost name (`f6989ac`). The rest: `docs/reviews/2026-12-24/ios27-tests.md` |
 | N2c | Tree probes on iOS 27: what the screens look like there | running: on iOS 27 the second half of the probes passed (`77993a9`, run 51668506587: 18 passed, 1 skipped); the system probes stopped at their 75-minute limit. One difference is being built in (IPH-6) |
-| N3 | The app and its runner compile for a real iPhone with Xcode 27 and with Xcode 26; two `.ipa` files come out | Xcode 26.6: pass, the first whole green run, with the model engine, all package checks and all script tests (`bfe393b`, run 51695452381: Jarvis 13.2 MB, runner 10.5 MB). Xcode 27: built once on `77993a9` (run 51668506539), before the engine was in; the next run waits for a Mac |
+| N3 | The app and its runner compile for a real iPhone with Xcode 27 and with Xcode 26; two `.ipa` files come out | Xcode 26.6: pass, twice in a row, with the model engine, all package checks and all script tests (`5b18e88`, run 51719784527: Jarvis 13.7 MB, runner 11.0 MB, 45 minutes on GitHub's Mac; before that `bfe393b`). Xcode 27: built once on `77993a9` (run 51668506539), before the engine was in; the next run waits for a Mac |
 | N4 | Pass 41's six findings fixed: a right-to-left digit inside a word (high), a risk word lost in a cut label, a warning about the wrong control, sentences in an app's name, a broken amounts heading, a lost "and press Return" | pass: all six fixed, each with a test that failed first (`7a3db83c`; 2,681 tests of the crates it touches). Real screens are decided as before; 34 of 358 pinned questions changed, only by quotes and counts of what a cut leaves out |
 | N5 | Run 177: a test ended with "signal term" while the previous app was being stopped | open; did not come back in the four runs since; crash reports are now kept |
 | N5b | No test fails because the machine is slow (two did in CI, four more on a busy machine, all with correct code) | running: more tests no longer depend on the machine's speed (`2a1ed0f`, `29ee870`, `e6acc46`, `1e2f464`) |
@@ -48,7 +48,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `phone-model.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `pictures.md` | 32 | 3 | 32 | 0 | 0 | 0 |
 | `privacy.md` | 8 | 0 | 4 | 0 | 4 | 0 |
-| `product-gaps.md` | 23 | 3 | 5 | 0 | 18 | 3 |
+| `product-gaps.md` | 23 | 3 | 6 | 0 | 17 | 3 |
 | `real-iphone.md` | 20 | 7 | 9 | 0 | 11 | 4 |
 | `real-tasks.md` | 10 | 3 | 0 | 0 | 10 | 3 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
@@ -61,7 +61,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 479 | 59 | 414 | 2 | 63 | 10 |
+| **all** | 479 | 59 | 415 | 2 | 62 | 10 |
 
 ### High findings still open
 
@@ -85,7 +85,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 |---|---|---|
 | I1 | One command on a Mac builds, signs with a free Apple ID, installs both apps and starts the runner | landed: the script's tests pass on a Mac (`bfe393b`, run 51695452381). Phone: never run with a real Apple ID and iPhone |
 | I2 | The unsigned `.ipa` files install through a sideloading tool | phone |
-| I3 | The runner starts by tapping its icon, without a Mac | pass in the iOS 26.5 simulator (`bc550fb`, `runner-alone` run 51700936531): started like an app on its own it opens Jarvis, answers with a proven key, comes back to the front, and works again after a second start. It had closed at once before (`0ef7e99` gave it the path to Apple's test libraries). iOS 27: that part of the run is not in yet. On the iPhone: phone |
+| I3 | The runner starts by tapping its icon, without a Mac | pass in the iOS 26.5 simulator, twice (`bc550fb`, run 51700936531; `5b18e88`, run 51719784406, all five checks): started like an app on its own it opens Jarvis, answers with a proven key, comes back to the front, a second start changes nothing, and it works again after it was closed. It had closed at once before (`0ef7e99` gave it the path to Apple's test libraries). iOS 27: that part of the run is not in yet. On the iPhone: phone |
 | I4 | Another bundle id than `dev.jarvis.app` works everywhere (free accounts need their own) | landed, Mac pending: one setting for the id (`d015f05`) |
 | I5 | The guide is followed word for word by someone who has not seen it | running: a reviewer new to it went through the guide and it was changed (`d4c74fb`). Nobody has followed it on a Mac with an iPhone |
 | I6 | An Apple ID that Apple has blocked for signing ("The provisioning profile is banned") is named as the cause, instead of "refresh" | landed, Mac pending: the script names the blocked Apple ID and has a test for it (Linux, `c08dbbb`) |
