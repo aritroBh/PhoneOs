@@ -604,10 +604,10 @@ fn a_sure_report_opens_at_once_and_all_that_follows_is_the_request() {
     }
 }
 
-/// The recogniser confirmed the phrase and then wrote it differently.
+/// The recogniser confirmed the phrase, in whatever spelling.
 #[test]
-fn the_misheard_phrase_alone_is_no_request() {
-    for phrase in ["Hey Jarvis", "hay jogeth", "havas"] {
+fn the_confirmed_phrase_alone_is_no_request() {
+    for phrase in ["Hey Jarvis", "hay jervis", "a javis"] {
         // The recogniser goes on with its text, or starts it over after the pause.
         for (after, request) in [
             (format!("{phrase} open Mail"), "open Mail"),
@@ -616,7 +616,6 @@ fn the_misheard_phrase_alone_is_no_request() {
         ] {
             let mut v = Voice::new(wake_on());
             v.send(UNSURE);
-            v.partial("Hey Jarvis");
             v.partial(phrase);
             let before = v.log.len();
             v.wait(ENDPOINT_SILENCE_MS * 2);

@@ -139,13 +139,16 @@ jobs:
           --skip-testing JarvisUITests/ScreenGallerySmallUITests
 
       # The runner started as an app on its own, the way its icon does it on an iPhone. Until it
-      # has passed once it reports and does not fail the job.
+      # has passed once it reports and does not fail the job. What it says is kept beside the
+      # pictures: they can be read while the job still runs, its log cannot.
       - name: Runner started alone (no Xcode around it)
         id: alone
         if: always() && steps.build.outcome == 'success'
         continue-on-error: true
         timeout-minutes: 12
-        run: Shell/scripts/runner-alone-sim.sh
+        run: |
+          mkdir -p Shell/build/qa
+          Shell/scripts/runner-alone-sim.sh 2>&1 | tee Shell/build/qa/runner-alone.txt
 
       - uses: actions/upload-artifact@v6
         if: always() && steps.tests.outcome != 'skipped'

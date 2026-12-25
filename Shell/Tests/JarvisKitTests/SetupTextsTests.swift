@@ -99,6 +99,32 @@ struct SetupTextsTests {
         }
     }
 
+    /// An owner without a Mac installed with iloader, and what ends a start most easily is a
+    /// passcode nobody entered.
+    @Test("a runner that closes again, and a renewal: the passcode first, then the steps for both ways of installing")
+    func bothWays() throws {
+        for guide in [SetupGuide.runnerFirst, .runner] {
+            let steps = try #require(guide.parts.first { $0.title == "If it opens and closes again" }).steps
+            let commands = steps.compactMap { $0.command?.text }.joined(separator: "\n")
+            let lines = guide.parts.flatMap(\.steps).map(\.text.text).joined(separator: "\n")
+            #expect(steps[1].text.text.contains("passcode"))
+            for command in ["install-on-iphone.sh --start", "pymobiledevice3 mounter auto-mount"] { #expect(commands.contains(command)) }
+            for line in ["Enable UI Automation", "iPhone Mirroring"] { #expect(lines.contains(line)) }
+        }
+        #expect(SetupGuide.installation.parts.contains { $0.title == "If you installed it with iloader" })
+    }
+
+    /// iOS's question about the local network shows this text, and nothing else, whatever brought
+    /// the question up.
+    @Test("iOS's question about the local network names every use of it")
+    func localNetworkQuestion() throws {
+        let project = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("project.yml")
+        let line = try #require(String(contentsOf: project, encoding: .utf8).split(separator: "\n").first { $0.contains("NSLocalNetworkUsageDescription:") })
+        #expect(line.contains("a model you connected there") && line.contains("Remote control"))
+        #expect(!line.contains("only for"))
+    }
+
     /// The guides and the document say the same, so the one is not changed without the other.
     @Test("every command of a guide stands in docs/INSTALL.md")
     func commands() throws {
@@ -148,6 +174,9 @@ struct SetupTextsTests {
         settings.localNetworkAsked = true
         let kept = try JSONDecoder().decode(JarvisSettings.self, from: JSONEncoder().encode(settings))
         #expect(kept == settings)
+        // A file from before the card about notifications could be put away.
+        let older = try JSONDecoder().decode(JarvisSettings.self, from: Data(#"{"policy_mode":"step_by_step","setup_progress":{"phase":"left","step":"model"}}"#.utf8))
+        #expect(older.setupProgress == SetupProgress(phase: .left, step: .model))
         for file in [#"{"policy_mode":"step_by_step"}"#, #"{"policy_mode":"step_by_step","setup_progress":{"phase":"on the moon","step":"model"},"local_network_asked":"yes"}"#] {
             let read = try JSONDecoder().decode(JarvisSettings.self, from: Data(file.utf8))
             #expect(read.setupProgress == SetupProgress())

@@ -9,6 +9,8 @@
 //! the wake-word engine has just heard the phrase in the same sound, the recogniser's text only
 //! has to agree with it ([`parse_after_report`]).
 
+use std::ops::Range;
+
 use jarvis_safety::{fold_char, is_combining, is_invisible};
 
 /// The wake phrases, as words. Bare "jarvis" counts only at the start of an utterance
@@ -128,6 +130,55 @@ pub fn stop_follows(words: &[String]) -> bool {
         || name_after_report(words.iter().map(String::as_str)).is_some_and(|at| stops(at + 1))
 }
 
+/// `words` begin with a stop phrase.
+pub(crate) fn starts_with_stop(words: &[String]) -> bool {
+    phrase_len(words, STOP_PHRASES) > 0
+}
+
+/// There is a stop phrase in `words`.
+pub(crate) fn holds_stop(words: &[String]) -> bool {
+    (0..words.len()).any(|at| words.get(at..).is_some_and(starts_with_stop))
+}
+
+/// Where the first wake phrase in `words` stands; with `called`, the first one that is more
+/// than the bare name.
+pub(crate) fn first_wake_phrase(words: &[String], called: bool) -> Option<Range<usize>> {
+    (0..words.len())
+        .map(|at| at..at + wake_phrase_at(words, at))
+        .find(|phrase| phrase.len() > usize::from(called))
+}
+
+/// The same for the last of several in a row ("Hey Jarvis, hey Jarvis").
+pub(crate) fn wake_phrase_said_again(words: &[String], called: bool) -> Option<Range<usize>> {
+    let mut phrase = first_wake_phrase(words, called)?;
+    loop {
+        let next = phrase.end..phrase.end + wake_phrase_at(words, phrase.end);
+        // (A bare name after it may belong to the request: "Hey Jarvis, Jarvis Cocker".)
+        if next.len() < 2 {
+            return Some(phrase);
+        }
+        phrase = next;
+    }
+}
+
+/// The number of words of the wake phrase that stands at `at` (0: none).
+fn wake_phrase_at(words: &[String], at: usize) -> usize {
+    words
+        .get(at..)
+        .map_or(0, |rest| phrase_len(rest, WAKE_PHRASES))
+}
+
+/// The last of `words` are a wake phrase.
+pub(crate) fn ends_with_wake_phrase(words: &[String]) -> bool {
+    WAKE_PHRASES.iter().any(|p| {
+        words
+            .len()
+            .checked_sub(p.len())
+            .and_then(|at| words.get(at..))
+            .is_some_and(|last| last.iter().zip(p.iter()).all(|(w, p)| w == p))
+    })
+}
+
 /// The stop grammar's second form, read on words: `words` is made only of stop phrases and
 /// wake phrases, in any order and number, with at least one stop phrase ("Stop, stop!",
 /// "Stop, Jarvis!", "Cancel, cancel"). Acts only where a bare stop does.
@@ -202,7 +253,7 @@ pub fn parse_utterance(text: &str) -> Utterance {
 /// of what was said until then. The shell gives the recogniser the sound from 1.6 s before the
 /// report on; the phrase itself takes more than half a second of it, and
 /// people say three to four words a second.
-const BEFORE_NAME: usize = 5;
+pub(crate) const BEFORE_NAME: usize = 5;
 
 /// Letters by which a word may be off and still be what the recogniser made of the name, after
 /// a report of the wake-word engine ("jervis", "javis", "darvis"). Of synthetic voices near the
@@ -258,15 +309,29 @@ fn after_name(text: &str, word: &Word) -> Utterance {
     parse_utterance(&format!("{WAKE_WORD} {rest}"))
 }
 
-/// Which of the first words is the name, or the nearest to it (see [`LETTERS_OFF`]).
+/// Which of the first words is the name, or the nearest to it (see [`LETTERS_OFF`]): the last
+/// one called ("hey") when there is such a one, because the phrase was heard just now and what
+/// was said before it is no request.
 fn name_after_report<'a>(words: impl Iterator<Item = &'a str>) -> Option<usize> {
+    let mut before = "";
     words
         .take(BEFORE_NAME + 1)
-        .map(letters_off)
         .enumerate()
-        .filter(|(_, off)| *off <= LETTERS_OFF)
-        .min_by_key(|(_, off)| *off)
-        .map(|(at, _)| at)
+        .filter_map(|(at, word)| {
+            let called = calls(std::mem::replace(&mut before, word));
+            let off = letters_off(word);
+            let order = if called { BEFORE_NAME - at } else { at };
+            (off <= LETTERS_OFF).then_some(((!called, off, order), at))
+        })
+        .min()
+        .map(|(_, at)| at)
+}
+
+/// `word` stands before the name in a wake phrase ("hey").
+fn calls(word: &str) -> bool {
+    WAKE_PHRASES
+        .iter()
+        .any(|phrase| phrase.len() > 1 && phrase.first() == Some(&word))
 }
 
 /// How many letters have to be changed, added or left out to make the name of `word`.

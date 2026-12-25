@@ -118,9 +118,14 @@ extension AppModel {
     private func lookAtModel() async -> ModelReadiness {
         if let readiness = phoneModels.readiness(for: settings) { return readiness }
         switch await lookAtModelStatus() {
-        case .reachable: return .connectedAnswers
-        case .unreachable: return .connectedSilent
-        case .unknown: return .connectedNotTried
+        case .reachable:
+            modelNetworkIsRefused = false
+            return .connectedAnswers
+        case .unreachable:
+            modelNetworkIsRefused = await PhoneReadings.isLocalNetworkRefused(at: settings.modelBaseURL)
+            return modelNetworkIsRefused ? .connectedRefused : .connectedSilent
+        case .unknown:
+            return .connectedNotTried
         }
     }
 
@@ -156,8 +161,18 @@ extension AppModel {
         return found
     }
 
+    /// What the model on the owner's network says about it, then what Remote control does.
     private func localNetwork() -> LocalNetworkReadiness {
-        guard settings.remoteControlEnabled else { return .notUsed }
+        let hasModelThere = settings.modelBackend == .openAICompatible && LocalNetwork.has(settings.modelBaseURL)
+        if hasModelThere, modelNetworkIsRefused { return .refused }
+        guard settings.remoteControlEnabled else {
+            guard hasModelThere else { return .notUsed }
+            return switch modelStatus {
+            case .reachable: .modelAnswers
+            case .unreachable: .modelSilent
+            case .unknown: .modelNotTried
+            }
+        }
         switch remote.status {
         case .off: return .notUsed
         case .starting: return .starting

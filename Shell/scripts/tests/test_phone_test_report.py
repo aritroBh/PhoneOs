@@ -74,7 +74,7 @@ class Answers(unittest.TestCase):
     def test_the_example_answers_everything_that_was_ticked(self):
         found = answers(TEXT)
         # No model is installed on the example's iPhone.
-        self.assertEqual([n for n, (kind, _) in found.items() if kind == reader.OPEN], [31, 26])
+        self.assertEqual([n for n, (kind, _) in found.items() if kind == reader.OPEN], [31, 32, 26])
         for number, (_, said) in found.items():
             self.assertNotIn("None", said, "Q%d" % number)
 
@@ -91,9 +91,10 @@ class Answers(unittest.TestCase):
         self.check(2, reader.KEEP, steps={"lock": {"permission_gone": True, "goes_on": False}})
         self.check(12, reader.KEEP)
         self.check(12, reader.CHANGE, "known apps", "FrontProcess", steps={"page": {"named_by": "known_apps"}})
-        self.check(25, reader.KEEP, "200 a minute")
-        self.check(25, reader.CHANGE, "Fewer than 30", steps={"settings": {"runner_busy_ms": 1500}})
-        self.check(25, reader.CHANGE, "ended it after 61 s", "200 reads", steps={"runner_busy": {"ended": True, "lasted_s": 61, "reads": 60}})
+        self.check(25, reader.KEEP, "80 % over 60 s, says iOS", "so 200 a minute")
+        self.check(25, reader.CHANGE, "so 20 a minute", "30 s of its processor time", steps={"settings": {"runner_busy_ms": 1500}})
+        self.check(25, reader.CHANGE, "so 7 such steps", "30 s of its processor time", steps={"work": {"runner_step_ms": 4000}})
+        self.check(25, reader.CHANGE, "ended it after 61 s", "pause between looks", steps={"runner_busy": {"ended": True, "lasted_s": 61, "reads": 60}})
         self.check(25, reader.KEEP, "lived", steps={"runner_busy": {"ended": False, "lasted_s": 120, "reads": 300, "share": 0.4}})
 
     def test_running_behind_another_app(self):
@@ -104,6 +105,9 @@ class Answers(unittest.TestCase):
         self.check(18, reader.KEEP, "after 2 s")
         self.check(18, reader.CHANGE, "error 560557684", steps={"sound_again": {"plays_again": False, "back_after_s": "none", "code": 560557684}})
         self.check(17, reader.CHANGE, "Auto-Lock", steps={"work": {"still_unlocked": False}})
+        self.check(35, reader.KEEP, "4 ms late, one of 10 s 21 ms")
+        self.check(35, reader.CHANGE, "32.0 s", "One Dispatch timer", steps={"work": {"sleep_10s_late_ms": 32000}})
+        self.check(35, reader.CHANGE, "see Q3", steps={"work": {"sleep_1s_late_ms": 9000}}, totals={"gaps": 1, "longest_gap_s": 9})
         self.check(23, reader.CHANGE, "AwayModeCopy", steps={"dark": {"stays_dark": False, "brightness": 0.4}})
 
     def test_the_processor_limit(self):
@@ -112,15 +116,19 @@ class Answers(unittest.TestCase):
                     "limit_one": {"state": "skipped", "problem": "not_needed"}}
         # As expected: every thread by itself.
         self.check(4, reader.CHANGE, "Per thread", "scope from App to Thread")
-        self.check(5, reader.KEEP, "80 % over 60 s", "One busy thread ended Jarvis after 47 s")
+        self.check(5, reader.KEEP, "80 % over 60 s", "One busy thread ended Jarvis after 48 s")
         self.check(27, reader.CHANGE, "30 s for every call", "calls.rs")
         # All together.
         self.check(4, reader.KEEP, "after 42 s", "for the whole app", steps=together)
         self.check(5, reader.KEEP, "ended for it", steps=together)
         self.check(27, reader.OPEN, "all threads count together", steps=together)
-        # No limit; another limit; not ticked.
-        self.check(5, reader.CHANGE, "once more on battery", steps={"limit_one": {"state": "done", "values": {"survived": True, "charging": True}}})
-        self.check(5, reader.CHANGE, "can go", steps={"limit_one": {"state": "done", "values": {"survived": True, "charging": False}}})
+        # One busy thread lived: there was no limit, and the other two steps prove nothing.
+        for charging, why in [(True, "once more on battery"), (False, "a setting for developers")]:
+            lived = {"limit_one": {"state": "done", "values": {"survived": True, "charging": charging}}}
+            self.check(5, reader.KEEP, "The engine's rests stay", why, steps=lived)
+            self.check(4, reader.OPEN, "no limit in this run", steps=lived)
+            self.check(27, reader.OPEN, "no limit in this run", steps=lived)
+        # Another limit; not ticked.
         self.check(5, reader.CHANGE, "cpu_ms 18000, window_ms 60000", steps={"speed_behind": {"limit_percent": 50}})
         self.check(27, reader.KEEP, "one budget for all", steps={"limit_new": ended})
         unticked = {name: {"state": "missing"} for name in ("limit_two", "limit_new", "limit_one")}
@@ -138,10 +146,18 @@ class Answers(unittest.TestCase):
 
     def test_memory_and_speed(self):
         self.check(6, reader.CHANGE, "3,400 MB", "6,144 MB")
-        self.check(6, reader.CHANGE, "4B models fit", steps={"memory": {"limit_mb": 6144, "entitlement": True}})
+        self.check(6, reader.KEEP, "6,144 MB, signed with", steps={"memory": {"limit_mb": 6144, "entitlement": True}, "speed_behind": {"limit_mb": 6144}})
         self.check(6, reader.CHANGE, "has no effect", steps={"memory": {"entitlement": True}})
         self.check(6, reader.CHANGE, "smaller of the two", steps={"speed_behind": {"limit_mb": 2000}})
         self.check(6, reader.KEEP, steps={"memory": {"raised_limit_mb": "none", "entitlement": "unknown"}})
+        self.check(6, reader.CHANGE, "4 of its pages", "Sign with", steps={"work": {"page_reads": [900, 5, 5, 5, 5, 4, 4, 4, 4, 4]}})
+        self.check(6, reader.CHANGE, "offer a smaller one", steps={"work": {"page_reads": [900, 5, 5, 400, 300, 500, 700, 700, 800, 900]}})
+        self.check(32, reader.OPEN, "install one")
+        reload = {"state": "done", "values": {"before_mb": 180, "open_mb": [900, 910], "after_mb": [190, 200]}}
+        self.check(32, reader.KEEP, "180 MB before, and 200 MB after", "2 times", steps={"reload": reload})
+        self.check(32, reader.CHANGE, "keeps its model open", steps={"reload": dict(reload, values={"before_mb": 180, "after_mb": [700, 1215]})})
+        self.check(32, reader.CHANGE, "for its memory", "back 3 times", steps={"reload": {
+            "state": "ended", "ending": {"byPulse": "memory"}, "values": {"before_mb": 180, "after_mb": [700, 1215, 1700]}}})
         self.check(7, reader.KEEP, "units of the fixed load", "90 % of the speed")
         self.check(7, reader.CHANGE, "PHONE_CHOSEN from 2 to 4", steps={"speed_front": {"rate_4": 300}})
         self.check(7, reader.KEEP, steps={"speed_front": {"rate_4": 300}, "limit_two": {"state": "missing"}})
@@ -190,17 +206,27 @@ class Answers(unittest.TestCase):
 
     def test_touching_typing_reading(self):
         self.check(8, reader.KEEP, "0 of 200")
-        self.check(8, reader.CHANGE, "3 of 200", "pieces of ten", steps={"typing": {"missing": [0, 3, 0, 0, 0]}})
-        self.check(8, reader.CHANGE, "pieces of ten", steps={"settings": {"extra": 1}})
+        self.check(8, reader.CHANGE, "3 of 200", "the first character alone", steps={"typing": {"missing": [0, 3, 0, 0, 0]}})
+        self.check(8, reader.CHANGE, "the visible keys", steps={"settings": {"extra": 1}})
+        self.check(8, reader.CHANGE, "120 ms a character", "from 150 to 100", steps={"typing": {"took_ms": [4000, 4800, 4100]}})
         self.check(9, reader.KEEP, "9 of 9")
-        self.check(9, reader.CHANGE, "7.0 points", "to 1200 ms", steps={"taps": {"off_max": 7, "took_max_ms": 900}})
-        self.check(9, reader.CHANGE, "8 of 9", steps={"taps": {"landed": 8}})
+        self.check(9, reader.CHANGE, "7.0 points", steps={"taps": {"off_max": 7}})
+        self.check(9, reader.CHANGE, "holds a tap back", steps={"taps": {"took_max_ms": 2600}})
+        self.check(9, reader.CHANGE, "8 of 9", "0.2 s", steps={"taps": {"landed": 8}})
+        self.check(33, reader.KEEP, "left all 3 alone")
+        self.check(33, reader.CHANGE, "in 2 of 3", "leaveAlertsAlone", steps={"odd_screens": {"alerts_answered": 2}})
+        self.check(33, reader.OPEN, "No alert came up", steps={"odd_screens": {"alerts_shown": 0}})
+        self.check(34, reader.KEEP, "90 levels are read in 260 ms")
+        self.check(34, reader.CHANGE, "cannot be read at all", "depth 56", steps={"odd_screens": {"deep_seen": 0}})
+        self.check(34, reader.CHANGE, "Only the first 60 levels", steps={"odd_screens": {"deep_seen": 60}})
+        self.check(34, reader.CHANGE, "saw nothing any more", steps={"odd_screens": {"sees_after": False}})
         self.check(29, reader.KEEP, "3 of 3", "2 of 2", "4 of 4")
-        self.check(29, reader.CHANGE, "wait half a second", steps={"there_and_back": {"first_taps_landed": 1}})
+        self.check(29, reader.CHANGE, "up to 3 s before the first touch", steps={"there_and_back": {"first_taps_landed": 1}})
         self.check(29, reader.CHANGE, "until nothing moves", steps={"taps": {"moving_ms": []}})
         self.check(29, reader.CHANGE, "until nothing moves", steps={"taps": {"moving_ms": [180, 5000]}})
         self.check(29, reader.CHANGE, "press again", steps={"home": {"home_came": 3}})
-        self.check(10, reader.KEEP, "Settings 420 ms")
+        self.check(10, reader.KEEP, "Settings 420 ms", "Opening them took 180 ms")
+        self.check(10, reader.CHANGE, "actTimeout from 20 s to 28 s", steps={"page": {"open_ms": 11000}})
         self.check(10, reader.CHANGE, "to 25 s", steps={"home": {"read_ms": [900, 10000]}})
         self.check(10, reader.CHANGE, "Shorten", steps={"settings": {"elements": 1600}})
         self.check(20, reader.CHANGE, "BannerCover.identifier", steps={"banner": {"seen": False}})
@@ -253,6 +279,8 @@ class Reading(unittest.TestCase):
         self.assertIn("the step night was not part of this test", self.read(TEXT, "--all").stdout.lower())
         self.assertIn("(not finished)", self.read(changed(finished=False)).stdout)
         self.assertIn("Xcode was attached", self.read(changed(steps={"phone": {"debugger": True}})).stdout)
+        self.assertNotIn("build for debugging", done.stdout)
+        self.assertIn("a build for debugging", self.read(changed(steps={"phone": {"release": False}})).stdout)
         piped = subprocess.run([sys.executable, READER, "-"], input=TEXT, capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(piped.stdout, done.stdout)
 

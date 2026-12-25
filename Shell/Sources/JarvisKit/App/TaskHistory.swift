@@ -118,10 +118,10 @@ public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
         )
     }
 
-    /// Who asked, as Activity shows it: "Voice" for a task the microphone started, "from
+    /// Who asked, as Activity shows it: "by voice" for a task the microphone started, "from
     /// <device>" for a paired device's, nil for the owner's own.
     public var requesterText: String? {
-        if heardByVoice == true { return "Voice" }
+        if heardByVoice == true { return "by voice" }
         if let requestedBy { return "from \(requestedBy)" }
         return nil
     }

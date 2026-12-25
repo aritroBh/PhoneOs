@@ -365,7 +365,7 @@ Rules for every test: a release build opened from the Home Screen, no Xcode atta
 10. **A call taken and one declined, a timer, Siri, headphones, during a task.** Does Jarvis go on by itself, and after how many seconds?
 11. **One night on the charger** (Q26). Until when the runner answers and still has its permission, battery, and with the microphone on: the minutes of pure zeros.
 
-**Defaults in `docs/PHONE-TEST.md` that should change now:**
+**Defaults in `docs/PHONE-TEST.md` that were changed for this** (its table and the script that reads the reports):
 - Q4 «36 s in any 60 for each of up to four threads» becomes 30, with 36 as the ceiling after test 9 stayed cool.
 - Q5 «then the pauses can go» becomes "the pauses stay" (test 4).
 - Q6 «nothing above the 2B class» is wrong for mapped weights: a 4B fits into 3,376 MB (section 2, Memory).
