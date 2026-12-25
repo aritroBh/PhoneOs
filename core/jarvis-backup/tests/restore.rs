@@ -183,6 +183,27 @@ fn a_routine_for_a_request_of_twelve_words_goes_into_the_file() {
     assert_eq!((collected.routines, collected.left_out), (1, Vec::new()));
 }
 
+/// A phone that has a routine for any text keeps none beside it for one text alone: its own
+/// stays, and the preview says so. Found by random files: it said "added", and nothing was.
+#[test]
+fn a_routine_the_phone_has_for_any_text_is_not_said_to_be_added() {
+    let with = |words: &str| {
+        let mut phone = empty_phone();
+        phone.memory.flows.upsert(flow(words, "com.example.music"));
+        phone
+    };
+    let (mine, backup) = (with("play {1}"), backup_of(&with("play some jazz"), 1));
+    let plan = backup.plan(&mine, NOW);
+    assert_eq!(plan.routines[0].fate, Fate::PhoneKept);
+    let after = restored(&mine, &backup, EVERYTHING);
+    assert_eq!(after.memory, mine.memory);
+    // The other way round both stay: the one for any text does more.
+    let (mine, backup) = (with("play some jazz"), backup_of(&with("play {1}"), 1));
+    assert_eq!(backup.plan(&mine, NOW).routines[0].fate, Fate::Added);
+    let after = restored(&mine, &backup, EVERYTHING);
+    assert_eq!(after.memory.flows.len(), 2);
+}
+
 /// Every text the owner, a screen or the model can have put a key or a code into.
 #[test]
 fn a_secret_is_found_wherever_a_text_can_be() {
