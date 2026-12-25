@@ -457,11 +457,13 @@ fn device_without_start_tasks_is_refused() {
             id: "wifi.on".into(),
             name: "Wi-Fi on".into(),
             summary: "Turns Wi-Fi on".into(),
+            params: vec![],
         }],
         workflows: vec![CatalogEntry {
             id: "morning".into(),
             name: "Morning".into(),
             summary: "".into(),
+            params: vec![],
         }],
     });
     for msg in [
@@ -491,11 +493,13 @@ fn skills_are_listed_and_run_by_known_id_only() {
         id: "timer.start".into(),
         name: "Start timer".into(),
         summary: "Starts a timer".into(),
+        params: vec![],
     };
     let flow = CatalogEntry {
         id: "leave-home".into(),
         name: "Leaving home".into(),
         summary: "Lights off, music on".into(),
+        params: vec![],
     };
     rig.local(LocalEvent::CatalogChanged {
         skills: vec![skill.clone()],

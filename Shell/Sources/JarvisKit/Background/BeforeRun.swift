@@ -1,8 +1,9 @@
 import Foundation
 
 /// Tells the owner that Jarvis is about to take the phone for a run nobody has just touched it
-/// for (`UnaskedRun`), and gives them the time to stop it. A schedule, an automation or a paired
-/// device would otherwise take it out of their hand in the middle of a sentence.
+/// for (`UnaskedRun`), and gives them the time to stop it. A schedule, an automation, a paired
+/// device or a request that waited (`WaitingRequests`) would otherwise take it out of their hand
+/// in the middle of a sentence.
 ///
 /// While another app is in front a notification says so, `notice` ahead, and names neither the
 /// workflow nor an app nor a device. On Jarvis's own page the time runs down over Stop
@@ -58,10 +59,13 @@ final class BeforeRun {
             return .told
         case .siri:
             await arrive()
-            if isOnPage { return .told }
+            if isOnPage, !cameForIt { return .told }
         case .goingOn:
             await arrive(within: Self.reappearance)
-            if isOnPage, !keepAlive.hasJustWokenUp { return .told }
+            if isOnPage, !cameForIt, !keepAlive.hasJustWokenUp { return .told }
+        case .next:
+            // The owner looks at the page they typed it on.
+            if isOnPage, !cameForIt { return .told }
         case .schedule, .shortcut, .device:
             break
         }

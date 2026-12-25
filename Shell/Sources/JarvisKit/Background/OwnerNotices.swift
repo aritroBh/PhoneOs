@@ -11,7 +11,7 @@ public enum OwnerNotice: String, Sendable, CaseIterable {
     /// ended it (which does not): the words are true for both.
     case interrupted = "jarvis.interrupted"
     /// A run that nobody touched the phone for takes it in ten seconds (`BeforeRun`): a schedule,
-    /// an automation or a paired device began it.
+    /// an automation or a paired device began it, or it waited for the end of the one before it.
     case startsSoon = "jarvis.starts-soon"
     /// The same for a run that goes on after the owner had the phone: after an unlock, a
     /// suspension or a long wait.
@@ -19,6 +19,9 @@ public enum OwnerNotice: String, Sendable, CaseIterable {
     /// A notification of another app lies over the app Jarvis works in and does not go away by
     /// itself: Jarvis touches nothing under it, and only the owner can swipe it away.
     case inTheWay = "jarvis.in-the-way"
+    /// A schedule or an automation did not begin, because the battery is nearly empty and there is
+    /// no charger. Which one it was stands in Activity.
+    case lowBattery = "jarvis.low-battery"
     /// How a run ended while another app was in front or the phone was locked: iOS may drop what
     /// the Live Activity is told from there, its end included.
     case done = "jarvis.done"
@@ -58,6 +61,7 @@ public enum OwnerNotice: String, Sendable, CaseIterable {
         case .startsSoon: "Jarvis starts a task in 10 seconds. Open it to stop it."
         case .goesOnSoon: "Jarvis goes on with its task in 10 seconds. Open it to stop it."
         case .inTheWay: "A notification is in the way. Swipe it away, then Jarvis goes on."
+        case .lowBattery: "Jarvis did not start a workflow: the battery is low. You can start it by hand."
         case .done: "Jarvis is done."
         case .stopped: "Jarvis stopped."
         case .failed: "Jarvis could not finish."

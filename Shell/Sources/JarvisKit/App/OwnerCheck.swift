@@ -20,14 +20,15 @@ public struct PhoneWithoutPasscode: OwnerCheckPort {
 /// Makes sure that it is the owner who lets something happen that goes on when the phone is out
 /// of the hand again: a looser setting (`SettingsChanges`), a paired device and what it may do
 /// (`RemoteControlService`), a backup (`BackupService`). Whoever holds the unlocked phone for a
-/// minute could otherwise leave it open for good. What makes Jarvis more careful, removes a
-/// device or stops a task never comes here.
+/// minute could otherwise leave it open for good. The owner can have it for their yes to a
+/// payment as well (`CheckedYes`). What makes Jarvis more careful, removes a device or stops a
+/// task never comes here.
 ///
 /// On a phone without a passcode nobody is asked: whoever picks it up is in.
 @MainActor
 public final class OwnerCheck {
     public enum Reason: Sendable, CaseIterable {
-        case settings, device, backup, restore
+        case settings, device, backup, restore, approval
 
         /// What iOS's page says, so that an owner who is handed the phone knows what for.
         var text: String {
@@ -36,6 +37,7 @@ public final class OwnerCheck {
             case .device: "Another device gets to use Jarvis on this iPhone."
             case .backup: "The backup file holds your rules, skills and workflows."
             case .restore: "The settings you take from the file let Jarvis do more."
+            case .approval: "You approve what may be a payment, a purchase or an account change."
             }
         }
     }
@@ -58,6 +60,9 @@ public final class OwnerCheck {
         self.port = port
         self.now = now
     }
+
+    /// Whether iOS can check anything: the phone has a passcode.
+    public var canAsk: Bool { port.hasPasscode }
 
     /// Whether `about` (the names of the settings, a device's id; none is nothing to ask for) may
     /// change now without a question.
