@@ -16,6 +16,8 @@ public struct ConfirmationWording: Sendable, Equatable {
     /// A line under the title: for a question asked for the flow alone, where the input goes
     /// (the app's name); `nil` otherwise.
     public var subtitle: String?
+    /// All of it in one line, for the page of a past task: "Delete: go ahead in Notes?".
+    public var inOneLine: String
 
     /// SpringBoard's bundle id, the `app` of a home-screen launch request.
     public static let springboard = "com.apple.springboard"
@@ -31,6 +33,7 @@ public struct ConfirmationWording: Sendable, Equatable {
             subtitle = nil
             title = "Open \(target) from the Home Screen?"
             chip = "Home Screen"
+            inOneLine = title
         } else if request.category == .firstUse, request.verb == .openUrl || request.verb == .callTool,
                   !request.summary.hasPrefix("Let Jarvis act in ") {
             // A site, a tool or a Shortcut, asked about by its name (an app reached by a link
@@ -40,6 +43,7 @@ public struct ConfirmationWording: Sendable, Equatable {
             subtitle = nil
             title = ToolWording.firstUse(in: request.summary)
             chip = request.verb == .openUrl ? "First link to this site" : "First time"
+            inOneLine = title
         } else if request.flowOnly, request.rows.contains(where: { $0.kind == .flow }) {
             // Rule T asked for the flow alone: the core sends it as `SendMessage` (what was read
             // could be sent on), but nothing is being sent; the owner is asked whether what
@@ -49,16 +53,19 @@ public struct ConfirmationWording: Sendable, Equatable {
             subtitle = place.prefix(1).uppercased() + place.dropFirst()
             title = "Let Jarvis use what it read here?"
             chip = "Use of what was read"
+            inOneLine = "Let Jarvis use what it had read, \(place)?"
         } else if request.verb == .callTool, let tool = ToolWording(request) {
             homeScreenTarget = nil
             subtitle = nil
             title = tool.question
             chip = request.category == .delete ? riskCategoryTitle(.delete) : tool.group
+            inOneLine = title
         } else {
             homeScreenTarget = nil
             subtitle = nil
             title = request.category == .firstUse ? "Let Jarvis act \(place)?" : "Go ahead \(place)?"
             chip = riskCategoryTitle(request.category)
+            inOneLine = request.category == .firstUse ? title : "\(chip): go ahead \(place)?"
         }
     }
 

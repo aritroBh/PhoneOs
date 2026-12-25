@@ -294,16 +294,22 @@ public final class RunActivityController {
         switch step {
         case .removeAll:
             clean = true
+            // Also one that was up: what runs gets its activity again.
+            (shownRun, shown) = (nil, nil)
             await port.removeAll()
             onChange?()
         case .start(let run, let since, let state):
+            // While iOS is asked nothing is shown for certain. `cameToFront` in between then has
+            // everything told from the beginning (`clean`), also what is refused here: it was
+            // asked for before Jarvis was in front.
+            (shownRun, shown) = (nil, nil)
             // The result of the run before may still be up: only one is ever shown.
             await port.removeAll()
             do {
                 try await port.start(run: run, since: since, state, staleAfter: Self.staleAfter)
                 (shownRun, shown, toldAtMs, again) = (run, state, clock.nowMs(), false)
             } catch {
-                (shownRun, shown, refusedRun) = (nil, nil, run)
+                if clean { refusedRun = run }
             }
             onChange?()
         case .update(let state):

@@ -46,14 +46,15 @@ public struct SetupGuide: Sendable, Equatable {
         case .runnerBusy: runnerBusy
         case .room: room
         case .installation: installation
+        case .calls: calls
         default: nil
         }
     }
 
-    static let all: [SetupGuide] = [runnerFirst, runner, runnerAgain, runnerBusy, room, installation]
+    static let all: [SetupGuide] = [runnerFirst, runner, runnerAgain, runnerBusy, room, installation, calls]
 
     private static let whatTheRunnerIs: SetupText =
-        "The runner is the second app you installed with Jarvis. iOS lets no app tap in other apps, so the runner does it for Jarvis. It has to be started once after every restart of this iPhone."
+        "The runner is the second app you installed with Jarvis. iOS lets no app tap in other apps, so the runner does it for Jarvis. It has to be started once after every restart of this iPhone: until then no task runs, also none that has its time."
 
     /// The first start after the installation: what keeps a runner from starting is out of the
     /// way before it is tried.
@@ -119,6 +120,19 @@ public struct SetupGuide: Sendable, Equatable {
                 Step("Tap General, then iPhone Storage."),
                 Step("Delete what you no longer need.", note: "iOS lists first what takes the most room."),
                 Step("Come back to Jarvis.", note: "The line in Setup changes by itself."),
+            ]),
+        ]
+    )
+
+    public static let calls = SetupGuide(
+        title: "Show calls as a banner",
+        intro: "A call that fills the screen takes it from Jarvis in the middle of a task, and iOS may then stop Jarvis behind other apps. A banner leaves both alone until you answer it.",
+        parts: [
+            Part(steps: [
+                Step("Open the Settings app."),
+                Step("Tap Apps, then Phone."),
+                Step("Tap Incoming Calls, then Banner."),
+                Step("Come back to Jarvis and tap the button below.", note: "Jarvis cannot see this setting, so it goes by what you say."),
             ]),
         ]
     )

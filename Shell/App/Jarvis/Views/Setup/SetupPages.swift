@@ -76,6 +76,11 @@ struct SetupGuideView: View {
                 ScreenTitle(title: guide.title.text, subtitle: guide.intro.text, identifier: "setup.guide.title")
                 if let row { SetupStateLine(row: row) }
                 SetupGuideParts(parts: guide.parts)
+                if page == .calls, row?.state.isReady != true {
+                    Button("Calls show as a banner now") { Task { await model.setup.callsAreBanners() } }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .accessibilityIdentifier("setup.calls.done")
+                }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 24)

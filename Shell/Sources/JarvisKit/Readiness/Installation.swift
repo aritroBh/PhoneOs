@@ -4,8 +4,9 @@ import Foundation
 /// days; then iOS no longer opens it until it is installed again. The end stands in the
 /// profile that lies inside the app.
 public enum Installation {
-    /// From this many days before the end (counted in calendar days) the owner is told.
-    public static let warningDays = 2
+    /// From this many days before the end (counted in calendar days) the owner is told: of the
+    /// seven days of a free Apple ID that is the fourth.
+    public static let warningDays = 3
 
     /// The end of the installation of the running app (`ProvisioningProfile.end`). `nil` when it
     /// carries no profile: the simulator, the App Store.
@@ -57,34 +58,24 @@ public enum Installation {
     }
 
     /// The identifiers of all reminders ever planned: the app removes these before it plans anew.
-    public static let reminderIDs = ["jarvis.installation.soon", "jarvis.installation.lastDay"]
+    public static let reminderIDs = ["jarvis.installation.first", "jarvis.installation.second"]
 
-    /// Ten in the morning: awake, with the day still ahead to sit down at the Mac.
+    /// Ten in the morning: awake, with the day still ahead to sit down at the computer.
     private static let morning = 10
-    /// Six in the evening, the day before, when the end comes too early for a morning reminder.
-    private static let evening = 18
-    /// The last reminder leaves at least this many hours.
-    private static let hoursToAct = 3
 
-    /// What to say and when: two days before the end and on its day, both in the future of `now`.
-    /// They do not know whether the owner has renewed since: iOS shows them without opening
-    /// Jarvis. So they say it, and Jarvis plans them anew every time it is opened.
+    /// What to say and when: three and two days before the end, of seven the fourth and the fifth
+    /// day. Not on the last one: Apple's sign-in, which a renewal needs, was out of order for days
+    /// at a time (docs/research/iphone/live-activity-free.md). They do not know whether the owner
+    /// has renewed since: iOS shows them without opening Jarvis. So they say it, and Jarvis plans
+    /// them anew every time it is opened.
     public static func reminders(end: Date?, now: Date, calendar: Calendar) -> [Reminder] {
         guard let end, end > now else { return [] }
-        func at(_ hour: Int, daysBefore days: Int) -> Date? {
-            calendar.date(byAdding: .day, value: -days, to: end).flatMap {
-                calendar.date(bySettingHour: hour, minute: 0, second: 0, of: $0)
-            }
+        return zip(reminderIDs, [warningDays, warningDays - 1]).compactMap { id, days in
+            guard let day = calendar.date(byAdding: .day, value: -days, to: end),
+                  let date = calendar.date(bySettingHour: morning, minute: 0, second: 0, of: day), date > now else { return nil }
+            return Reminder(id: id, date: date, title: "Jarvis stops \(when(end, now: date, calendar: calendar))",
+                            body: "Unless you have renewed it since. Make a backup before: once Jarvis no longer opens it is too late for one. Control, Setup shows both.")
         }
-        func reminder(_ id: String, _ date: Date?) -> Reminder? {
-            guard let date, date > now, date < end else { return nil }
-            let when = when(end, now: date, calendar: calendar)
-            return Reminder(id: id, date: date, title: "Jarvis stops \(when)",
-                            body: "Unless you have renewed it since. Open Jarvis, Control, Setup to see how.")
-        }
-        let last = at(morning, daysBefore: 0).flatMap { end.timeIntervalSince($0) >= Double(hoursToAct) * 3_600 ? $0 : nil }
-            ?? at(evening, daysBefore: 1)
-        return [reminder(reminderIDs[0], at(morning, daysBefore: warningDays)), reminder(reminderIDs[1], last)].compactMap { $0 }
     }
 }
 

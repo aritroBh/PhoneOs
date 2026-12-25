@@ -41,6 +41,10 @@ public enum SetupFixture {
         Installation.state(end: date(day: 24, hour: 18, minute: 40), now: date(day: 24 - daysBefore, hour: 12), calendar: .current)
     }
 
+    private static func backup(daysAgo days: Int?) -> ReadinessState {
+        BackupCheck.state(last: days.map { date(day: 24 - $0, hour: 9) }, now: date(day: 24, hour: 12), calendar: .current)
+    }
+
     private static let gigabyte: Int64 = 1_000_000_000
     private static let download = ModelNeeds.file(storage: 33 * gigabyte / 10, memory: 13 * gigabyte / 10)
 
@@ -63,6 +67,8 @@ public enum SetupFixture {
         .installation: [6, 2, 1, 0, -1].map(installation) + [Installation.state(end: nil, now: date(day: 1, hour: 0), calendar: .current)],
         .notifications: [NotificationAccess.allowed, .notDetermined, .denied, .unknown].map(NotificationsCheck.state),
         .background: BackgroundReadiness.allCases.map(BackgroundCheck.state),
+        .calls: [true, false].map { CallsCheck.state(areBanners: $0) },
+        .backup: [1, nil, 0, 5, 20].map(backup),
         .voice: VoiceReadiness.allCases.map(VoiceCheck.state),
         .connections: ([
             [:], [.location: .notAsked], [.calendar: .denied], [.calendar: .denied, .reminders: .denied, .contacts: .partly],
@@ -82,7 +88,7 @@ public enum SetupFixture {
         let real: [any ReadinessCheck] = [
             RunnerCheck(read: { .unknown }, start: {}), RoomCheck(model: { .elsewhere }, room: { PhoneRoom(freeStorage: nil, memoryLimit: nil) }),
             ModelCheck(read: { .none }, start: {}), InstallationCheck(end: { nil }), NotificationsCheck(read: { .unknown }, ask: {}),
-            BackgroundCheck(read: { .notBuiltIn }), VoiceCheck(read: { .notAsked }, ask: {}), ConnectionsCheck(read: { [:] }),
+            BackgroundCheck(read: { .notBuiltIn }), CallsCheck(areBanners: { false }), BackupCheck(last: { nil }), VoiceCheck(read: { .notAsked }, ask: {}), ConnectionsCheck(read: { [:] }),
             LocalNetworkCheck(read: { .notUsed }), AwayCheck(explained: { false }),
         ]
         return real.map { FixedCheck($0, fixture: { name == allColumns ? column.name : name }) }
@@ -101,6 +107,8 @@ public enum SetupFixture {
         case (fresh, .notifications), (runnerStarted, .notifications): return NotificationsCheck.state(.notDetermined)
         case (fresh, .voice), (runnerStarted, .voice): return VoiceCheck.state(.notAsked)
         case (fresh, .away), (runnerStarted, .away): return AwayCheck.state(explained: false)
+        case (fresh, .calls), (runnerStarted, .calls): return CallsCheck.state(areBanners: false)
+        case (fresh, .backup), (runnerStarted, .backup): return backup(daysAgo: nil)
         case (downloading, .model): return ModelCheck.state(.downloading(progress: 0.42))
         case (ending, .installation): return installation(daysBefore: 1)
         case (quiet, .notifications): return NotificationsCheck.state(.denied)
