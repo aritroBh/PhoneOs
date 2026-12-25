@@ -14,7 +14,7 @@ What the app still lacked to be useful on a phone, each part built on its own ma
 - [~] Installing on a real iPhone: own bundle id, one command on a Mac, `.ipa` files, a runner that serves by itself
 - [~] Signing in with saved passwords, passkeys and codes through Apple's own features; Face ID stays with the owner
 - [~] "Hey Jarvis" from a small keyword engine; listening behind other apps as an option
-- [~] Risk words in 26 languages
+- [x] Risk words in 26 languages (never tried on a phone in another language)
 - [~] 250 and more apps known by name, with checked bundle ids
 - [~] Every screen looked at, accessibility audit, icon
 - [~] Killed at any moment, failing runner, failing model, odd clocks and disks
@@ -28,7 +28,7 @@ What the app still lacked to be useful on a phone, each part built on its own ma
 - [~] Every assumption about a real iPhone researched and attacked; twelve areas outside the gate reviewed
 - [~] The review's findings fixed: 79 in the first six areas (`docs/reviews/2026-12-24/`)
 - [~] The model paces itself behind another app: iOS ends an app that computes more than 48 of 60 seconds in the background
-- [~] LiteRT-LM measured against llama.cpp on Arm machines; built in if it is twice as cheap per task
+- [x] LiteRT-LM measured against llama.cpp on Arm machines: 1.4 times as cheap per task, the bar was 2, so llama.cpp stays (`docs/ENGINE-CHOICE.md`)
 - [~] Fewer new tokens per step: only what changed on the screen, shorter rows, fewer calls
 - [~] The app itself quick to open and smooth with a full history
 - [~] Back up the owner's data and take it along to a new Apple ID
