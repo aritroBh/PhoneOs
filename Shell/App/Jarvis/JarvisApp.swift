@@ -74,7 +74,10 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             model.sceneBecameActive(phase == .active)
         }
-        .onAppear { if model.launch.gallery.isPictured { GalleryRemote.listen() } }
+        .onAppear {
+            if model.launch.gallery.isPictured { GalleryRemote.listen() }
+            if model.launch.gallery.asksLongQuestion { model.askLongQuestion() }
+        }
         // Voice's scene, from the first phase on: active, covered (inactive) or background.
         .onChange(of: scenePhase, initial: true) { _, phase in
             model.voiceSceneChanged(phase)
@@ -103,16 +106,18 @@ struct RunCover: ViewModifier {
     var active: Bool
     /// How many covers there are below it.
     var above = 0
-    /// Not asked for, for a moment, so that it can be asked for anew.
-    @State private var paused = false
+    /// iOS is asked for it. Never while something else is up: iOS 26 closes a sheet to make room for
+    /// a cover, and what the owner was typing in it is gone (seen on a recording of the UI tests).
+    /// The bar at the sheet's foot stands in until then (`runBehindSheet`).
+    @State private var asked = false
 
     private var wanted: Bool { active && model.covers.shown != nil }
 
     func body(content: Content) -> some View {
         content
             .fullScreenCover(isPresented: Binding(
-                get: { wanted && !paused },
-                set: { presented in if !presented, wanted, !paused { model.dismissCover() } }
+                get: { wanted && asked },
+                set: { presented in if !presented, wanted, asked { model.dismissCover() } }
             )) {
                 Group {
                     switch model.covers.last {
@@ -124,17 +129,21 @@ struct RunCover: ViewModifier {
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
             }
-            // iOS drops a cover that is asked for while something else is up (a sheet, "Delete?",
-            // the file picker) and does not come back to it: the run would go on with no view, no
-            // question and no Stop, and so would every later one. So it is asked for again once
-            // nothing is up.
+            .onChange(of: wanted, initial: true) { _, wanted in asked = wanted && Presented.count == above }
+            // Asked for once nothing else is up any more (a sheet, "Delete?", the file picker). And
+            // asked for again when it is not there all the same: iOS drops a cover that something
+            // came before, and does not come back to it. The run would go on with no view, no
+            // question and no Stop, and so would every later one.
             .task(id: wanted && model.appIsActive) {
                 while wanted, model.appIsActive, !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(1))
+                    // Soon after a sheet has gone; the second look is for a rare case.
+                    try? await Task.sleep(for: asked ? .seconds(1) : .milliseconds(250))
                     guard !Task.isCancelled, wanted, Presented.count == above else { continue }
-                    paused = true
-                    try? await Task.sleep(for: .milliseconds(50))
-                    paused = false
+                    if asked {
+                        asked = false
+                        try? await Task.sleep(for: .milliseconds(50))
+                    }
+                    asked = Presented.count == above
                 }
             }
     }
