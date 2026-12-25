@@ -392,16 +392,7 @@ fn a_long_request_can_still_be_a_workflows_phrase() {
 }
 
 fn learned(key: &str) -> jarvis_memory::Flow {
-    jarvis_memory::Flow {
-        id: "f".into(),
-        app_bundle_id: MESSAGES.into(),
-        intent_key: key.into(),
-        steps: Vec::new(),
-        successes: 1,
-        failures: 0,
-        last_used_ms: 0,
-        retired: false,
-    }
+    jarvis_memory::Flow::new(key.into(), MESSAGES.into(), Vec::new())
 }
 
 /// A learned task becomes a skill: a value it names twice is one parameter, and its words

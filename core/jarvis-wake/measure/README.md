@@ -63,7 +63,7 @@ Never, from 0.35 on: "Hey Harvey", "Hey, Jarrod", "Hey Marvin, how are you?", "H
 | openWakeWord `hey_jarvis` | non-commercial | | Not usable in a public repository |
 | Alkove Spot 1 | | | Not measured |
 
-The sherpa-onnx rows are at a boost of 2 and a threshold of 0.1, its most willing useful setting, on the first six minutes of four development recordings (53 to 56 phrases each) and on 572 clean clips. With stricter settings it misses more. Its false alarms were not counted.
+The sherpa-onnx rows are at a boost of 2 and a threshold of 0.1, on the first six minutes of four development recordings (53 to 56 phrases each) and on 572 clean clips. Neither had a false alarm there in 10 hours without the phrase, so what counts is what they miss; the first one still misses 28 % near and quiet and 75 % from afar in noise at a boost of 3 and a threshold of 0.05.
 
 An open-vocabulary spotter is a tiny speech recogniser that looks for the letters of the phrase. It never saw the phrase as such, and a name like "Jarvis" is exactly what a tiny recogniser gets wrong. A network trained on the one phrase is both smaller and much better.
 
@@ -71,7 +71,7 @@ An open-vocabulary spotter is a tiny speech recogniser that looks for the letter
 
 `jarvis-wake` runs that network in plain Rust: 40 mel bands every 10 ms, a step every 80 ms, four Conformer blocks that remember 2.6 s, and a last stage over 1.3 s. The network needs only a few kinds of operation, so the arithmetic is written out in the crate: no dependency, no unsafe code, no allocation while it listens.
 
-**The same numbers as the network's own tools.** `reference.py` runs the same weights with the network's own exporter and onnxruntime. Over ten minutes of each recording of the test set and of music (3.8 hours, 172,500 scores between 0 and 1) the largest difference is 0.0035 and the average one 0.00005; nearly all of it comes from the weights, which are stored here with 16 bits instead of 32. `tests/recorded.rs` holds every score of its two recordings to within 0.004.
+**The same numbers as the network's own tools.** `reference.py` runs the same weights with the network's own exporter and onnxruntime. Over ten minutes of each recording of the test set and of music (3.8 hours, 172,500 scores between 0 and 1) the largest difference is 0.0035 and the average one 0.00005. Nearly all of it comes from the weights, which are stored here with 16 bits instead of 32: with the reference's rounded the same way, over 20 minutes, the largest is 0.0001. `tests/recorded.rs` holds every score of its two recordings to within 0.004.
 
 **The energy gate** in front lets the network rest while a room is quiet or its noise is steady. The half second before a sound is kept, so that no word is cut, and the network goes on from the room it heard last.
 

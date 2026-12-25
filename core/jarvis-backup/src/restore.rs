@@ -20,7 +20,7 @@
 //! happens.
 
 use jarvis_memory::store::MAX_FLOWS;
-use jarvis_memory::{Flow, FlowStore, MemoryStore};
+use jarvis_memory::{describe, Flow, FlowStore, MemoryStore};
 use jarvis_skills::{Skill, SkillKind, SkillStore, Workflow, WorkflowStore};
 use serde::Deserialize;
 
@@ -308,9 +308,9 @@ impl Backup {
         for flow in self.routines.iter().filter(|_| take.routines) {
             plan.routines.push(RoutineLine {
                 id: flow.id.clone(),
-                words: routine::words(flow),
+                words: describe::words_of(flow),
                 app: flow.app_bundle_id.clone(),
-                steps: routine::describe(flow),
+                steps: describe::steps_of(flow),
                 fate: add_routine(&mut phone.memory.flows, flow, now_ms),
             });
         }
