@@ -31,6 +31,8 @@ enum GalleryStep {
     /// Touches a switch that does not have to go on.
     case tapSwitch(String)
     case type(String, into: String)
+    /// Swipes the sheet that this is on down, until it has gone.
+    case pullDown(String)
     /// The back button.
     case back
     /// The navigation bar's button with this title (its identifier does not always arrive there).
@@ -53,7 +55,7 @@ enum GalleryStep {
         switch self {
         case .tap(let id), .turnOn(let id), .turnOff(let id), .tapSwitch(let id), .wait(let id), .ready(let id), .show(let id): id
         case .type(_, let id), .waitText(let id, _): id
-        case .tab, .tapFirst, .back, .bar, .waitName, .gone: nil
+        case .tab, .tapFirst, .pullDown, .back, .bar, .waitName, .gone: nil
         }
     }
 }
@@ -215,6 +217,9 @@ final class GalleryWalk {
             let field = element(identifier)
             try tap(field, identifier)
             field.typeText(text)
+        case .pullDown(let identifier):
+            guard appears(element(identifier), within: patience) else { throw NotReached(why: "\(identifier) did not appear") }
+            guard app.pullSheetDown(by: element(identifier)) else { throw NotReached(why: "the sheet with \(identifier) stayed") }
         case .back:
             let button = app.navigationBars.buttons.element(boundBy: 0)
             guard appears(button, within: 10) else { throw NotReached(why: "there is no back button") }

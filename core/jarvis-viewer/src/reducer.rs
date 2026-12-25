@@ -69,7 +69,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 use jarvis_proto as p;
-use jarvis_safety::signin;
+use jarvis_safety::{signin, ScreenText};
 
 use crate::approval::{self, ApprovalTarget, Evaluated};
 use crate::geometry::{ViewerPoint, ViewerRect, ViewerSize};
@@ -1044,6 +1044,9 @@ pub fn wireframe(
     let mut out = Vec::new();
     let mut truncated = false;
     let mut visited = 0usize;
+    // The labels drawn, and where in `out`: some are a secret only by what else stands there.
+    let mut texts: Vec<ScreenText<'_>> = Vec::new();
+    let mut places: Vec<usize> = Vec::new();
     // Iterative pre-order: a deep tree cannot overflow the stack.
     let mut stack: Vec<(&p::UiNode, u32, Within<'_>)> = vec![(root, 0, Within::Page)];
     while let Some((node, depth, parent)) = stack.pop() {
@@ -1058,6 +1061,14 @@ pub fn wireframe(
         if let Some(frame) = shown_frame(node, &bounds) {
             if out.len() < MAX_ELEMENTS {
                 let label = shown_label(node, within, offer_at(offers, at), labels);
+                if let Some(text) = node.label.as_deref().filter(|_| label.is_some()) {
+                    texts.push(ScreenText {
+                        role: &node.role,
+                        text,
+                        masked: labels.hides(text),
+                    });
+                    places.push(out.len());
+                }
                 out.push(make_element(node, frame, depth, label));
             } else {
                 truncated = true;
@@ -1066,6 +1077,12 @@ pub fn wireframe(
         }
         let below = within.below(node);
         stack.extend(node.children.iter().rev().map(|c| (c, child_depth, below)));
+    }
+    for (i, shown) in jarvis_safety::secrets_beside_names(&texts) {
+        let element = places.get(i).and_then(|at| out.get_mut(*at));
+        if let (Some(e), Some(t)) = (element, texts.get(i)) {
+            e.label = labels.show_instead(t.text, &shown);
+        }
     }
     (out, truncated)
 }

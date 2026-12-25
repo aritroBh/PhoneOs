@@ -32,6 +32,7 @@ struct FirstRunView: View {
             FirstRunButtons()
         }
         .screenBackground()
+        .questionWaits()
         .task { await model.setup.watch() }
         .setupPages(active: model.covers.shown == nil)
         .runCover(active: model.setup.isFirstRunOpen, above: 1)
@@ -234,15 +235,16 @@ private struct FirstRunButtons: View {
 
 /// The setup's pages as sheets. Applied to the tabs and to the first run; only one of them is
 /// active at a time (nothing can be presented from under a full-screen cover). A page makes room
-/// for a question of Jarvis's, which is a sheet as well, and comes back when it is answered.
+/// for a question of Jarvis's, which is a sheet as well, and comes back when it is answered or
+/// put aside.
 private struct SetupPages: ViewModifier {
     @EnvironmentObject private var model: AppModel
     var active: Bool
 
     func body(content: Content) -> some View {
         content.sheet(item: Binding(
-            get: { active && model.prompt == nil ? model.setupPage : nil },
-            set: { page in if active, model.prompt == nil { model.setupPage = page } }
+            get: { active && model.question.onSheet == nil ? model.setupPage : nil },
+            set: { page in if active, model.question.onSheet == nil { model.setupPage = page } }
         )) { page in
             SetupPageSheet(page: page)
                 .environmentObject(model)

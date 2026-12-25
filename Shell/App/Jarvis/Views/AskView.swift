@@ -18,6 +18,7 @@ struct AskView: View {
                 .navigationDestination(isPresented: $showingActivity) { ActivityView() }
         }
         .task { await model.setup.watch() }
+        .task { await model.watchBattery() }
     }
 
     private var content: some View {
@@ -76,8 +77,10 @@ struct AskView: View {
                     }
                     DeviceNewsCard()
                     StorageCard()
+                    BatteryNote()
                     AutoLockReminder()
                     SetupCard().id(SetupCard.place)
+                    NextRequests()
                     if !model.suggestions.isEmpty {
                         VStack(spacing: 10) {
                             SectionLabel(text: "Try one")
@@ -173,6 +176,27 @@ struct AskView: View {
         .buttonStyle(.plain)
         .disabled(model.isRunning)
         .accessibilityIdentifier("ask.suggestion.\(index)")
+    }
+}
+
+/// The battery is nearly empty, or Low Power Mode is on (`BatteryRule`). A task starts all the same.
+private struct BatteryNote: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        if let line = model.batteryLine {
+            Label {
+                Text(line).font(Theme.meta).fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image.decorative(.batteryLow, size: Theme.iconStandard)
+            }
+            .foregroundStyle(Theme.textPrimary)
+            .padding(Theme.gap)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .card(radius: Theme.radiusElement)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("ask.battery")
+        }
     }
 }
 
@@ -364,20 +388,7 @@ struct SkillChoiceSheet: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("skill.args.title")
             VStack(alignment: .leading, spacing: Theme.gap) {
-                ForEach(params, id: \.name) { param in
-                    let name = param.description.isEmpty ? param.name.capitalized : param.description
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(name)
-                            .font(Theme.meta)
-                            .foregroundStyle(Theme.textSecondary)
-                            .accessibilityHidden(true)
-                        TextField("", text: Binding(get: { values[param.name] ?? "" }, set: { values[param.name] = $0 }))
-                            .font(Theme.field)
-                            .fieldBox(radius: Theme.radiusField)
-                            .accessibilityLabel(name)
-                            .accessibilityIdentifier("skill.arg.\(param.name)")
-                    }
-                }
+                SkillValueFields(params: params, values: $values, identifier: "skill.arg")
                 if let error {
                     InlineError(text: error, identifier: "skill.args.error")
                 }
@@ -390,6 +401,31 @@ struct SkillChoiceSheet: View {
                 Button("Run") { error = model.submitArguments(choice, values: values) }
                     .buttonStyle(PrimaryButtonStyle())
                     .accessibilityIdentifier("skill.args.run")
+            }
+        }
+    }
+}
+
+/// The fields for the values a skill asks for: here, and on a device that runs a skill of
+/// another phone.
+struct SkillValueFields: View {
+    var params: [SkillParam]
+    @Binding var values: [String: String]
+    /// Before the name of the value.
+    var identifier: String
+
+    var body: some View {
+        ForEach(params, id: \.name) { param in
+            VStack(alignment: .leading, spacing: 4) {
+                Text(param.title)
+                    .font(Theme.meta)
+                    .foregroundStyle(Theme.textSecondary)
+                    .accessibilityHidden(true)
+                TextField("", text: Binding(get: { values[param.name] ?? "" }, set: { values[param.name] = $0 }))
+                    .font(Theme.field)
+                    .fieldBox(radius: Theme.radiusField)
+                    .accessibilityLabel(param.title)
+                    .accessibilityIdentifier("\(identifier).\(param.name)")
             }
         }
     }

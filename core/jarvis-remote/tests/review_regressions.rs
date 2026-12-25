@@ -377,6 +377,7 @@ fn f05b_run_skill_args_are_strings_cleaned_and_capped() {
             id: "text_mom".into(),
             name: "Text Mom".into(),
             summary: "".into(),
+            params: vec![],
         }],
         workflows: vec![],
     });

@@ -26,6 +26,8 @@ struct RunView: View {
                     if let result = live.result {
                         ResultCard(result: result, canChangeWords: live.canChangeWords, offer: model.modelOffer(after: live))
                     }
+                    NextRequests(takesMore: true)
+                    AnswersBefore()
                     // A task that never got to a step has nothing to look at or to play again.
                     if live.result == nil || !live.steps.isEmpty { TaskSight() }
                 }
@@ -40,6 +42,7 @@ struct RunView: View {
         .padding(.top, 20)
         .padding(.bottom, 12)
         .screenBackground(underBars: false)
+        .questionWaits()
         .ownerPrompts(active: model.showingRun)
         // The model screen, for the offer on the result.
         .setupPages(active: model.showingRun && live.result != nil)

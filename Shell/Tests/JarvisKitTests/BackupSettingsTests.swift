@@ -55,6 +55,7 @@ struct BackupSettingsTests {
         old.policyMode = .stepByStep
         old.firstUseApproval = false
         old.relaxedCategories = [.sendMessage, .systemSetting]
+        old.ownerCheckBeforePaying = true
         old.denyCategories = [.payment, .publicPost]
         old.maxSteps = 90
         old.maxMinutes = 33
@@ -86,9 +87,11 @@ struct BackupSettingsTests {
     func loosening() throws {
         var careful = JarvisSettings()
         careful.liveActivity = false
+        careful.ownerCheckBeforePaying = true
         var bold = careful
         bold.firstUseApproval = false
         bold.relaxedCategories = RiskCategoryOption.allCases
+        bold.ownerCheckBeforePaying = false
         bold.maxSteps = 500
         bold.maxMinutes = 120
         bold.maxLockedWaitMinutes = 240
@@ -101,9 +104,9 @@ struct BackupSettingsTests {
         bold.liveActivityAppName = true
 
         let there = try part { $0 = bold }.changes(on: careful)
-        // First use, a category each, three limits, an app each, six switches. (Typed, outside
-        // #expect: the Mac's compiler gives up on longer sums in it.)
-        let lines: Int = 1 + RiskCategoryOption.allCases.count + 3 + careful.appTrust.count + 6
+        // First use, a category each, the owner's check, three limits, an app each, six switches.
+        // (Typed, outside #expect: the Mac's compiler gives up on longer sums in it.)
+        let lines: Int = 1 + RiskCategoryOption.allCases.count + 1 + 3 + careful.appTrust.count + 6
         #expect(there.count == lines)
         #expect(there.allSatisfy { $0.loosens }, "\(there.filter { !$0.loosens }.map(\.id))")
         // The way back is the same list, and none of it needs a switch.
@@ -127,6 +130,7 @@ struct BackupSettingsTests {
         var out = JarvisSettings(policyMode: Bool.random(using: &n) ? .guarded : .stepByStep, firstUseApproval: Bool.random(using: &n), appTrust: [])
         out.relaxedCategories = RiskCategoryOption.allCases.filter { _ in Int.random(in: 0..<4, using: &n) == 0 }
         out.denyCategories = RiskCategoryOption.allCases.filter { _ in Int.random(in: 0..<4, using: &n) == 0 }
+        out.ownerCheckBeforePaying = Bool.random(using: &n)
         (out.maxSteps, out.maxMinutes, out.maxLockedWaitMinutes) = (.random(in: -9...900, using: &n), .random(in: 0...200, using: &n), .random(in: 0...400, using: &n))
         for _ in 0..<Int.random(in: 0...5, using: &n) {
             out.appTrust.append(AppTrust(bundleIdPrefix: ids.randomElement(using: &n)!, name: ["Bank", "My Notes", ""].randomElement(using: &n)!,
@@ -157,6 +161,7 @@ struct BackupSettingsTests {
         out += Set(was.confirm).subtracting(now.confirm).map { "does not ask: \($0)" }
         out += Set(was.denyCategories).subtracting(now.denyCategories).map { "no longer never: \($0)" }
         if was.firstUseApproval, !now.firstUseApproval { out.append("first use") }
+        if before.ownerCheckBeforePaying, !after.ownerCheckBeforePaying { out.append("pays without the owner's check") }
         if now.maxSteps > was.maxSteps || now.maxDurationMs > was.maxDurationMs || now.maxLockedWaitMs > was.maxLockedWaitMs { out.append("limits") }
         for at in [\JarvisSettings.liveViewScreenshots, \.voiceWakeWord, \.voiceListenInBackground, \.liveActivity, \.liveActivityAppName]
         where after[keyPath: at] && !before[keyPath: at] { out.append("a switch") }
@@ -171,6 +176,7 @@ struct BackupSettingsTests {
         let touches: [() -> Void] = [
             { new.policyMode = other.policyMode }, { new.firstUseApproval = other.firstUseApproval },
             { new.setAsksBefore(category, other.asksBefore(category)) }, { new.relaxedCategories = other.relaxedCategories },
+            { new.ownerCheckBeforePaying = other.ownerCheckBeforePaying },
             { new.denyCategories = other.denyCategories }, { new.denyCategories.removeAll { $0 == category } },
             { new.maxSteps = other.maxSteps }, { new.maxMinutes = other.maxMinutes }, { new.maxLockedWaitMinutes = other.maxLockedWaitMinutes },
             { new.appTrust = other.appTrust }, { new.appTrust = Array(new.appTrust.dropFirst()) }, { new.appTrust += other.appTrust.prefix(1) },

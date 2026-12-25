@@ -143,11 +143,13 @@ fn random_local(
                 id: "timer".into(),
                 name: "Timer".into(),
                 summary: String::from_utf8_lossy(&rng.bytes(30)).into_owned(),
+                params: vec![],
             }],
             workflows: vec![CatalogEntry {
                 id: "morning".into(),
                 name: "Morning".into(),
                 summary: String::new(),
+                params: vec![],
             }],
         },
     }

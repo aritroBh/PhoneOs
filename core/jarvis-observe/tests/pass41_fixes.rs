@@ -263,7 +263,9 @@ const REFUSED: [(&str, usize, usize); 8] = [
     // Was 112: "Probe submit" in Settings (six roles), an account change there and a submit.
     ("SendMessage", 118, 50),
     ("PublicPost", 40, 24),
-    ("AccountChange", 34, 16),
+    // Was 34 and 26: "Delete account" (six roles, two apps, and the real one), asked as a deletion
+    // and an account change as well (`deleting_an_account_changes_it_as_well` in jarvis-safety).
+    ("AccountChange", 46, 17),
     // Was 25: "Allow" on the system's question about notifications, asked as `SendMessage`.
     ("SystemSetting", 937, 16),
     ("Call", 48, 23),

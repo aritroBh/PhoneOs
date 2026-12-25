@@ -12,6 +12,8 @@ public struct MissedRun: Codable, Sendable, Equatable {
         case noModel
         /// Something else was missing: the runner, the owner's rules, room for the record.
         case notReady
+        /// The battery was nearly empty (`BatteryRule`).
+        case lowBattery
     }
 
     /// The local slots (`LocalTime.localMinute`) of the first and of the last.
@@ -32,6 +34,7 @@ public struct MissedRun: Codable, Sendable, Equatable {
         case .busy: "Something else was running"
         case .noModel: "No language model was ready"
         case .notReady: "Something Jarvis needs was missing"
+        case .lowBattery: "The battery was below \(BatteryRule.low) percent"
         }
         let before = switch count {
         case ...1: ""
