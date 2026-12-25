@@ -77,7 +77,7 @@ public enum RunnerReadiness: Sendable, Equatable {
         case .notAllowed:
             "iOS has ended the runner's automation, as it does when you hold both volume buttons: \(Self.restart); if this comes back at once, switch on Enable UI Automation in Settings > Developer."
         case .iOSUpdated:
-            "The runner has not answered since iOS was updated and may have to be installed again: Control > Setup > Get the runner back has the steps, for a Mac and for any other computer."
+            "\(Self.open) on your Home Screen, because iOS was updated and the runner has not answered since; if it closes again, it may have to be installed again, and Control > Setup > Get the runner back has the steps, for a Mac and for any other computer."
         case .failing(let why):
             "Something is wrong with the runner (\(why)): \(Self.restart)."
         }

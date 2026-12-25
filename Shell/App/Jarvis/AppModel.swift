@@ -171,7 +171,7 @@ final class AppModel: ObservableObject {
     private(set) var settingsRefused: String?
     func refusalWasShown() { update(\.settingsRefused, to: nil) }
     let ownerCheck: OwnerCheck
-    @ObservationIgnored private lazy var ownersYes = OwnersYes(
+    @ObservationIgnored private lazy var checkedYes = CheckedYes(
         broker: broker, owner: ownerCheck, settings: { [unowned self] in rules }, refused: { [unowned self] in update(\.yesRefused, to: $0) }
     )
     /// The question whose yes did not count, because iOS did not confirm the owner.
@@ -1274,7 +1274,7 @@ final class AppModel: ObservableObject {
 
     // MARK: - Owner answers
 
-    func approve(_ prompt: HumanPrompt) { ownersYes.approve(prompt) }
+    func approve(_ prompt: HumanPrompt) { checkedYes.approve(prompt) }
     func decline(_ prompt: HumanPrompt) { broker.decline(prompt.id) }
     func reply(_ prompt: HumanPrompt, _ text: String) { broker.reply(prompt.id, text) }
     func answer(_ prompt: HumanPrompt, yes: Bool) { broker.answerYesNo(prompt.id, yes: yes) }

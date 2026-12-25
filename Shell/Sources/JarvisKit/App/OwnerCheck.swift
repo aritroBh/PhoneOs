@@ -21,7 +21,7 @@ public struct PhoneWithoutPasscode: OwnerCheckPort {
 /// of the hand again: a looser setting (`SettingsChanges`), a paired device and what it may do
 /// (`RemoteControlService`), a backup (`BackupService`). Whoever holds the unlocked phone for a
 /// minute could otherwise leave it open for good. The owner can have it for their yes to a
-/// payment as well (`OwnersYes`). What makes Jarvis more careful, removes a device or stops a
+/// payment as well (`CheckedYes`). What makes Jarvis more careful, removes a device or stops a
 /// task never comes here.
 ///
 /// On a phone without a passcode nobody is asked: whoever picks it up is in.

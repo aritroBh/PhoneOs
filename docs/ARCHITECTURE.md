@@ -1200,7 +1200,7 @@ Whoever holds the unlocked phone for a minute could leave it open for good: pair
 | Letting a paired device in, a permission more for it, "Watch the screen layout" | `RemoteControlService`: the call throws `.notOwner` until the check has passed for this device |
 | Making a backup | `BackupService.make` |
 | Settings from a backup that loosen something | `BackupService.restore` |
-| The yes to a payment, a purchase or an account change, with the switch for it on | `OwnersYes`: the one way the sheet's Approve reaches the broker |
+| The yes to a payment, a purchase or an account change, with the switch for it on | `CheckedYes`: the one way the sheet's Approve reaches the broker |
 
 - **The yes to a payment** (`owner_check_before_paying`, "Face ID before payments, purchases and account changes", off by default). With it on, such a question is asked whatever "Always ask before" says, because a check needs a question to come with. The check is good for one question and only while it is open; when it fails or is cancelled the question stays, with the time it has left. A No needs none, and a paired device cannot approve these at all. Switching it off loosens.
 - **What loosens** is said by `SettingsChange.loosened`: the comparison a restore shows (*Backup*, 7), and what only the owner can do: take a level for an app back, change a listed Shortcut, send the screens to a model server or the taps to a text runner, or change the address of one in use. A test fails when a new setting is neither compared nor named as one that lets nobody do more; a random test holds the comparison to what the safety gate reads.

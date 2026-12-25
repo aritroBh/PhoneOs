@@ -35,7 +35,7 @@ While Vocal Shortcuts is on it uses the microphone, and a sign in the status bar
 
 Jarvis opens the apps and taps in them like you. **Leave the screen alone meanwhile.** Open Jarvis to see what it sees, where it taps and every step. The lock screen and the Dynamic Island show that a task runs, never what it is about.
 
-**Something for afterwards?** Touch "Do this next" on the task's page and type it, up to three. The next one starts when the one before is done. After a failure, a No or Stop the list waits for "Go on with the next one".
+**Something for afterwards?** Touch "Do this next" on the task's page and type it, up to three. The next one starts when the one before is done; with another app in front a notification says so 10 seconds ahead, with a button Stop. After a failure, a No or Stop the list waits for "Go on with the next one".
 
 After a question, and after what you said aloud, Jarvis comes back to the front with the result. After "Play my playlist" the other app stays, and a notification says that Jarvis is done.
 

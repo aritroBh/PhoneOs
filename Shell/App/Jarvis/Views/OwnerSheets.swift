@@ -86,7 +86,7 @@ struct ConfirmationSheet: View {
             }
             if model.yesRefused == prompt.id {
                 Label {
-                    Text(OwnersYes.refusedText).font(Theme.meta).fixedSize(horizontal: false, vertical: true)
+                    Text(CheckedYes.refusedText).font(Theme.meta).fixedSize(horizontal: false, vertical: true)
                 } icon: {
                     Image.decorative(.error, size: Theme.iconStandard)
                 }
@@ -94,7 +94,7 @@ struct ConfirmationSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("confirm.refused")
                 .accessibilitySortPriority(Reading.refused)
-                .onAppear { announce(OwnersYes.refusedText) }
+                .onAppear { announce(CheckedYes.refusedText) }
             }
             AdaptiveStack {
                 Button("Decline") { model.decline(prompt) }
