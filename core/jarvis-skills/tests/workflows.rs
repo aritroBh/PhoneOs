@@ -16,7 +16,7 @@ use jarvis_proto::OutcomeStatus;
 use jarvis_skills::schedule::{MINUTES_PER_DAY, MINUTES_PER_WEEK};
 use jarvis_skills::{
     is_due, minutes_since_last, minutes_until_next, Awaiting, Condition, OnFailure, RunError,
-    RunLimits, Schedule, SkillError, Step, Trigger, Weekday, Workflow, WorkflowEffect,
+    RunLimits, Schedule, Skill, SkillError, Step, Trigger, Weekday, Workflow, WorkflowEffect,
     WorkflowEvent, WorkflowOutcome, WorkflowRun, WorkflowStatus, WorkflowStore,
 };
 
@@ -1419,6 +1419,62 @@ fn a_workflow_phrase_is_not_matched_with_another_sign() {
     ] {
         assert_eq!(found(text), [id], "{text}");
     }
+}
+
+/// GAP-9: the owner types "goodnight" into the workflow and says it to Jarvis, and the recogniser
+/// writes "Good night." Between letters nobody hears a gap; beside a number it is another number.
+#[test]
+fn a_phrase_is_the_same_wherever_its_gaps_are() {
+    let mut store = WorkflowStore::default();
+    for (id, text) in [
+        ("night", "goodnight"),
+        ("wash", "dish washer on"),
+        ("alarm", "alarm 7 30"),
+    ] {
+        store
+            .add(Workflow {
+                id: id.into(),
+                name: id.into(),
+                trigger: Trigger::Phrase { text: text.into() },
+                steps: vec![Step::Notify {
+                    text: "hi".into(),
+                    with_result: false,
+                }],
+                ..Workflow::default()
+            })
+            .unwrap();
+    }
+    let found = |text: &str| -> Vec<String> {
+        let found = store.match_phrase(text);
+        found.iter().map(|w| w.id.clone()).collect()
+    };
+    for (text, id) in [
+        ("goodnight", "night"),
+        ("Good night.", "night"),
+        ("good night, please", "night"),
+        ("Dishwasher on", "wash"),
+        ("Alarm 7:30", "alarm"),
+    ] {
+        assert_eq!(found(text), [id], "{text}");
+    }
+    for text in [
+        "good nights",
+        "night good",
+        "alarm 73 0",
+        "alarm 730",
+        "alarm",
+    ] {
+        assert_eq!(found(text), Vec::<String>::new(), "{text}");
+    }
+    // A skill's own words too.
+    let skills = store_with(vec![Skill {
+        triggers: vec!["goodnight".into()],
+        ..wifi_skill()
+    }]);
+    assert!(skills
+        .match_task("Good night")
+        .first()
+        .is_some_and(|m| m.exact));
 }
 
 /// GAP-2: a step says whether it means what is on the screen; the shell hears it with the

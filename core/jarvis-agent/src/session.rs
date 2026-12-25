@@ -2008,7 +2008,7 @@ impl Session {
                         if first.can_be_kept() {
                             let kept = by == Answerer::Phone
                                 && (matches!(first, FirstUse::App(_))
-                                    || self.task.origin.is_owner_words());
+                                    || self.task.is_owners_request());
                             if kept {
                                 self.approved_uses.insert(first);
                             } else {
@@ -5026,8 +5026,9 @@ impl Session {
     ///
     /// SEC-15: a tool the owner approved in an earlier task is approved for their own tasks
     /// only. A call of it need not hold a word that would show whose request it is (a Shortcut
-    /// without text), so in a task the microphone heard or a device sent nothing else would
-    /// ask. The yes given in such a task covers it (`task_uses`).
+    /// without text), so in a task the microphone heard or a device sent, and in a step of a
+    /// workflow whose phrase it heard, nothing else would ask. The yes given in such a task covers
+    /// it (`task_uses`).
     fn use_approved(&self, first: &FirstUse) -> bool {
         // Front app: no approval ever covers an app the runner cannot identify, nor a site
         // Jarvis cannot read.
@@ -5038,7 +5039,7 @@ impl Session {
             FirstUse::App(app) => self.memory.is_app_approved(app) || self.is_agent_app(app),
             FirstUse::Site(host) => self.memory.is_site_approved(host),
             FirstUse::Tool(name) => {
-                self.task.origin.is_owner_words() && self.memory.is_tool_approved(name)
+                self.task.is_owners_request() && self.memory.is_tool_approved(name)
             }
             FirstUse::UnreadableSite => false,
         };

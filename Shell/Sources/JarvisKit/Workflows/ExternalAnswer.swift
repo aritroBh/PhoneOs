@@ -94,7 +94,7 @@ public enum ExternalAnswer: Sendable, Equatable {
 
     private static func howItStarts(_ workflow: Workflow) -> String {
         if case .phrase(let phrase) = workflow.trigger {
-            return "\u{201C}\(workflow.name)\u{201D} starts with its phrase: \u{201C}\(phrase)\u{201D}. Say or type it on Ask, or tell Siri \u{201C}Ask Jarvis\u{201D}."
+            return "\u{201C}\(workflow.name)\u{201D} starts with its phrase: \u{201C}\(phrase)\u{201D}. Say or type it on Ask, say it after \u{201C}Hey Jarvis\u{201D}, or tell Siri \u{201C}Ask Jarvis\u{201D}."
         }
         return "\u{201C}\(workflow.name)\u{201D} starts only by hand: tap Run now on its page in Jarvis. "
             + "To start it from Shortcuts, edit it and choose Shortcuts under When."

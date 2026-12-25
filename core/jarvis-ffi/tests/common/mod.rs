@@ -175,6 +175,7 @@ pub fn task() -> TaskSpec {
         voice: false,
         wants_answer: false,
         asked_ms: 0,
+        started_by_voice: false,
     }
 }
 

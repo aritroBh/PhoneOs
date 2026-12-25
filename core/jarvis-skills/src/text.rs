@@ -59,9 +59,23 @@ pub(crate) struct Said {
 }
 
 impl Said {
-    /// Whether both texts say the same.
+    /// Whether both texts say the same, wherever the gaps between the words are: a phrase is said
+    /// too, and a recogniser writes "Good night" for "goodnight". A gap beside a number is heard
+    /// ("7 30" is not "73 0").
     pub fn same(&self, other: &Said) -> bool {
-        self.tokens == other.tokens && self.same_pictures(other)
+        self.as_heard() == other.as_heard() && self.same_pictures(other)
+    }
+
+    fn as_heard(&self) -> String {
+        let letter = |c: Option<char>| c.is_some_and(char::is_alphabetic);
+        let mut out = String::new();
+        for token in &self.tokens {
+            if !(letter(out.chars().last()) && letter(token.chars().next())) {
+                out.push(' ');
+            }
+            out.push_str(token);
+        }
+        out
     }
 
     /// Whether both have the same signs at the same words. The words themselves were compared

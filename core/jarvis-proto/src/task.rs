@@ -63,6 +63,11 @@ pub struct TaskSpec {
     /// (`jarvis_memory::TaskLog::just_before`): it can be set by hand, so nothing is timed by it.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub asked_ms: u64,
+    /// The words are the owner's own ([`TaskSpec::origin`]), and a voice set the task off that may
+    /// be anybody's: a step of their workflow, whose phrase the microphone heard. See
+    /// [`TaskSpec::is_owners_request`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub started_by_voice: bool,
 }
 
 /// For serde: a time that was not told is left out of the JSON.
@@ -79,7 +84,22 @@ impl TaskSpec {
             origin: TaskOrigin::Phone,
             wants_answer: false,
             asked_ms: 0,
+            started_by_voice: false,
         }
+    }
+
+    /// Whether what the owner allowed in advance (a tool approved in an earlier task) speaks for
+    /// this task: the words are theirs, and no voice set it off. The words say what may be typed;
+    /// they do not say who wants it now.
+    pub fn is_owners_request(&self) -> bool {
+        self.origin.is_owner_words() && !self.started_by_voice
+    }
+
+    /// This task, set off by a voice (see [`TaskSpec::started_by_voice`]).
+    #[must_use]
+    pub fn started_by_voice(mut self) -> Self {
+        self.started_by_voice = true;
+        self
     }
 
     /// This task, started from `origin`.

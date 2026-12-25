@@ -11,8 +11,8 @@ mod common;
 use common::*;
 use jarvis_proto::TaskOrigin;
 use jarvis_voice::phrases::{
-    APPROVAL_ON_PHONE, BUSY, COULD_NOT, DONE, DONE_ANSWER_ON_PHONE, NOT_CAUGHT, NOT_LISTENING,
-    NOT_READY, ON_IT, STOPPED, TOO_LONG,
+    APPROVAL_ON_PHONE, BUSY, COULD_NOT, DONE, DONE_ANSWER_ON_PHONE, DONE_IN_PART, NOT_CAUGHT,
+    NOT_LISTENING, NOT_READY, ON_IT, STOPPED, TOO_LONG,
 };
 use jarvis_voice::{
     CueKind, SpeakAnswers, TaskEvent, UtteranceKind, VoiceEffect, VoiceEvent, VoicePhase,
@@ -544,6 +544,21 @@ fn answers_follow_the_setting_and_never_while_locked() {
     let mut v = running(speak_answers());
     v.send(VoiceEvent::LockChanged { locked: true });
     assert_eq!(said(&v.task(answer())), [DONE_ANSWER_ON_PHONE]);
+}
+
+/// GAP-9: a heard phrase can start a workflow, which goes on after a step that failed when the owner
+/// set it so. Neither "Done." nor "I could not do that." would be true then.
+#[test]
+fn a_workflow_that_worked_in_part_says_so() {
+    let mut v = running(speak_answers());
+    let out = v.task(TaskEvent::FinishedInPart);
+    assert_eq!(said(&out), [DONE_IN_PART]);
+    assert!(has(&out, &VoiceEffect::StopRecognizer));
+    // Of a workflow that somebody else started nothing is said.
+    let mut v = Voice::new(wake_on());
+    v.other(TaskEvent::Started);
+    assert!(said(&v.other(TaskEvent::FinishedInPart)).is_empty());
+    assert!(!v.session.status().other_task_running);
 }
 
 #[test]
