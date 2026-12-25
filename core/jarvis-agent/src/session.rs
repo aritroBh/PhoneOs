@@ -2934,8 +2934,13 @@ impl Session {
         }
         // A1: the raw digest; A2: the compact content (and the target's position, the app,
         // and the Return key); A3: the target is the same raw node. FLO-5: and the places on
-        // the screen are those the question named.
-        if !self.as_asked(pending) || self.places.every() != look.on {
+        // the screen are those the question named; so are the ones under a drag, which is
+        // planned again here and begins elsewhere when the keyboard has gone.
+        let drag = matches!(gate, Action::Scroll { .. } | Action::Swipe { .. });
+        if !self.as_asked(pending)
+            || self.places.every() != look.on
+            || (drag && !self.same_places(pending))
+        {
             return None;
         }
         if is_launcher(&screen.app_bundle_id)
