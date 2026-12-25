@@ -493,6 +493,36 @@ pub const CREDENTIAL_FIELD_PHRASES: &[Phrase] = &[
     p("recovery phrase", Credential),
 ];
 
+/// Field names (label, placeholder or identifier) of an input for a password or a PIN: what
+/// [`crate::secret_field`] reads, for a field the app did not make a secure one (a page that
+/// shows the password in clear, a sign-up form).
+pub const PASSWORD_FIELD_PHRASES: &[Phrase] = &[
+    p("password", Credential),
+    p("passphrase", Credential),
+    p("pin", Credential),
+    p("pin code", Credential),
+];
+
+/// The same for a one-time code: the words of [`CREDENTIAL_FIELD_PHRASES`] that name a code
+/// sent or shown to the owner for one use, and the ways apps write them; not a card's number
+/// or date, or a key.
+pub const CODE_FIELD_PHRASES: &[Phrase] = &[
+    p("verification code", Credential),
+    p("one time code", Credential),
+    p("one time password", Credential),
+    p("one time passcode", Credential),
+    p("authentication code", Credential),
+    p("auth code", Credential),
+    p("login code", Credential),
+    p("log in code", Credential),
+    p("sign in code", Credential),
+    p("confirmation code", Credential),
+    p("security code", Credential),
+    p("passcode", Credential),
+    p("otp", Credential),
+    p("2 fa", Credential),
+];
+
 /// Field names (label or placeholder) whose value is never shown, in prompts or in the
 /// owner's summaries, beyond [`CREDENTIAL_FIELD_PHRASES`]: card expiry and bank account
 /// entry fields, and (sixth review) card and identity details: CSC, security number, card
@@ -929,6 +959,8 @@ pub(crate) fn all_tables() -> Vec<&'static [Phrase]> {
         SHARE_SAFE_PHRASES,
         WHOLE_LABEL_PHRASES,
         SIGN_IN_PHRASES,
+        PASSWORD_FIELD_PHRASES,
+        CODE_FIELD_PHRASES,
     ];
     all.extend(APP_PHRASES.iter().map(|(_, t)| *t));
     all

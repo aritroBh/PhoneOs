@@ -573,10 +573,12 @@ final class AppModel: ObservableObject {
             agentBundleIds: JarvisOwnBundles.ids(JarvisBundleFacts(app: .main, builtIdIn: .main)),
             native: native,
             configuration: launch.playground
-                ? DriverConfiguration(humanTimeout: .seconds(120), unlockPollInterval: .milliseconds(500), lockWatchInterval: .seconds(1))
+                ? DriverConfiguration(humanTimeout: .seconds(120), unlockPollInterval: .milliseconds(500),
+                                      ownerPollInterval: .milliseconds(500), lockWatchInterval: .seconds(1))
                 : DriverConfiguration(),
             demoDelay: launch.gallery.demoDelay,
             demoLockedPolls: launch.gallery.demoLockedPolls(startsLocked: launch.playground && launch.demoLocked),
+            demoOwnerLooks: launch.gallery.demoOwnerLooks,
             demoPicture: launch.gallery.demoPicture,
             maxLockedWaitOverrideMs: launch.playground ? 20_000 : nil,
             // No key on this phone: the run does not start (never the text runner instead).
@@ -649,7 +651,12 @@ final class AppModel: ObservableObject {
         if launch.playground && launch.seedRemoteDevice { seedRemoteDevice() }
         refreshNotificationAccess()
         // "Unlock to continue" of a run Jarvis did not live to finish: nothing continues.
-        if !launch.playground { Task { await UnlockNotifier().unlockWaitEnded() } }
+        if !launch.playground {
+            Task {
+                await UnlockNotifier().unlockWaitEnded()
+                await UnlockNotifier().ownerWaitEnded()
+            }
+        }
         // The lock state at launch (the notifications only report changes): no answer is
         // read and nothing listens on a phone that launched locked.
         voice.setLocked(!UIApplication.shared.isProtectedDataAvailable)
@@ -1015,6 +1022,11 @@ final class AppModel: ObservableObject {
     /// certain" backdrop).
     func approvalScreen(_ preview: ApprovalPreview) -> CoreViewerScreen? {
         viewer.screen(id: preview.screenId)
+    }
+
+    /// For the screen gallery (`GalleryStates.asksLongQuestion`).
+    func askLongQuestion() {
+        Task { [broker] in _ = try? await broker.decide(ExampleData.longQuestion) }
     }
 
     /// "Show the real screen when Jarvis asks". Turning it off drops a held frame at once.
@@ -1954,6 +1966,13 @@ final class AppModel: ObservableObject {
         } else {
             settings.appTrust.append(AppTrust(bundleIdPrefix: bundleIdPrefix, name: name ?? bundleIdPrefix, level: level))
         }
+    }
+
+    /// Adds a catalog app at its suggested level.
+    func addApp(_ app: KnownApp) {
+        guard !settings.appTrust.contains(where: { $0.bundleIdPrefix == app.bundleId }) else { return }
+        settings.appTrust.append(AppTrust(bundleIdPrefix: app.bundleId, name: app.name,
+                                          level: app.suggestedTrust ?? .guarded))
     }
 
     func addApp(bundleId: String, name: String) {

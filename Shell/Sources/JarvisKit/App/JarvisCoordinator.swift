@@ -110,62 +110,6 @@ public enum ModelBackendFactory {
     }
 }
 
-/// Apps the agent can open by name.
-public enum KnownApps {
-    public static let common: [AppInfo] = [
-        AppInfo(bundleId: "com.apple.Preferences", name: "Settings"),
-        AppInfo(bundleId: "com.apple.mobilesafari", name: "Safari"),
-        AppInfo(bundleId: "com.apple.MobileSMS", name: "Messages"),
-        AppInfo(bundleId: "com.apple.mobilenotes", name: "Notes"),
-        AppInfo(bundleId: "com.apple.mobilecal", name: "Calendar"),
-        AppInfo(bundleId: "com.apple.reminders", name: "Reminders"),
-        AppInfo(bundleId: "com.apple.mobileslideshow", name: "Photos"),
-        AppInfo(bundleId: "com.apple.mobilemail", name: "Mail"),
-        AppInfo(bundleId: "com.apple.Maps", name: "Maps"),
-        AppInfo(bundleId: "com.apple.mobiletimer", name: "Clock"),
-        AppInfo(bundleId: "com.apple.DocumentsApp", name: "Files"),
-        AppInfo(bundleId: "com.apple.MobileAddressBook", name: "Contacts"),
-        AppInfo(bundleId: "com.apple.mobilephone", name: "Phone"),
-        AppInfo(bundleId: "com.apple.Passbook", name: "Wallet"),
-        AppInfo(bundleId: "com.apple.Passwords", name: "Passwords"),
-    ]
-
-    /// Apps only a native tool reaches: they have a name on the sheet and in Apps, and are not
-    /// among those the agent opens by name.
-    static let ofTools: [AppInfo] = [
-        AppInfo(bundleId: NativeToolSpecs.musicApp, name: "Music"),
-        AppInfo(bundleId: NativeToolSpecs.shortcutsApp, name: "Shortcuts"),
-    ]
-
-    /// Other places of iOS a task can come through: only for their names, where a past task, a
-    /// skill or a question would otherwise show an id. Jarvis does not open them by name.
-    static let elsewhere: [AppInfo] = [
-        AppInfo(bundleId: "com.apple.springboard", name: "Home Screen"),
-        AppInfo(bundleId: "com.apple.AppStore", name: "App Store"),
-        AppInfo(bundleId: "com.apple.calculator", name: "Calculator"),
-        AppInfo(bundleId: "com.apple.camera", name: "Camera"),
-        AppInfo(bundleId: "com.apple.compass", name: "Compass"),
-        AppInfo(bundleId: "com.apple.facetime", name: "FaceTime"),
-        AppInfo(bundleId: "com.apple.findmy", name: "Find My"),
-        AppInfo(bundleId: "com.apple.Health", name: "Health"),
-        AppInfo(bundleId: "com.apple.Home", name: "Home"),
-        AppInfo(bundleId: "com.apple.iBooks", name: "Books"),
-        AppInfo(bundleId: "com.apple.news", name: "News"),
-        AppInfo(bundleId: "com.apple.podcasts", name: "Podcasts"),
-        AppInfo(bundleId: "com.apple.stocks", name: "Stocks"),
-        AppInfo(bundleId: "com.apple.tips", name: "Tips"),
-        AppInfo(bundleId: "com.apple.Translate", name: "Translate"),
-        AppInfo(bundleId: "com.apple.tv", name: "TV"),
-        AppInfo(bundleId: "com.apple.VoiceMemos", name: "Voice Memos"),
-        AppInfo(bundleId: "com.apple.weather", name: "Weather"),
-    ]
-
-    /// The display name of an app Jarvis knows.
-    public static func name(of bundleId: String) -> String? {
-        (common + ofTools + elsewhere).first { $0.bundleId == bundleId }?.name
-    }
-}
-
 /// A `ModelProvider` wrapper that reports each prompt (user part) and reply.
 public final class TappedModel: ModelProvider {
     private let inner: any ModelProvider
@@ -216,6 +160,7 @@ public final class JarvisCoordinator: Sendable {
     private let configuration: DriverConfiguration
     private let demoDelay: Duration
     private let demoLockedPolls: Int
+    private let demoOwnerLooks: Int
     /// Draws the demo phone's screens as pictures (`nil`: it has none).
     private let demoPicture: DemoPhone.Picture?
     private let maxLockedWaitOverrideMs: UInt64?
@@ -263,6 +208,7 @@ public final class JarvisCoordinator: Sendable {
         configuration: DriverConfiguration = DriverConfiguration(),
         demoDelay: Duration = .milliseconds(350),
         demoLockedPolls: Int = 0,
+        demoOwnerLooks: Int = 0,
         demoPicture: DemoPhone.Picture? = nil,
         maxLockedWaitOverrideMs: UInt64? = nil,
         viewerFrames: ViewerFrameStore = ViewerFrameStore(),
@@ -272,7 +218,7 @@ public final class JarvisCoordinator: Sendable {
     ) {
         self.init(
             paths: paths, selection: selection, agentBundleIds: agentBundleIds, tools: tools, native: native, configuration: configuration,
-            demoDelay: demoDelay, demoLockedPolls: demoLockedPolls, demoPicture: demoPicture,
+            demoDelay: demoDelay, demoLockedPolls: demoLockedPolls, demoOwnerLooks: demoOwnerLooks, demoPicture: demoPicture,
             maxLockedWaitOverrideMs: maxLockedWaitOverrideMs,
             viewerFrames: viewerFrames, approvalFrames: approvalFrames, demoRunner: nil, jarvisRunner: jarvisRunner,
             phoneModel: phoneModel
@@ -290,6 +236,7 @@ public final class JarvisCoordinator: Sendable {
         configuration: DriverConfiguration,
         demoDelay: Duration,
         demoLockedPolls: Int,
+        demoOwnerLooks: Int = 0,
         demoPicture: DemoPhone.Picture? = nil,
         maxLockedWaitOverrideMs: UInt64?,
         viewerFrames: ViewerFrameStore,
@@ -314,6 +261,7 @@ public final class JarvisCoordinator: Sendable {
         self.configuration = configuration
         self.demoDelay = demoDelay
         self.demoLockedPolls = demoLockedPolls
+        self.demoOwnerLooks = demoOwnerLooks
         self.demoPicture = demoPicture
         self.maxLockedWaitOverrideMs = maxLockedWaitOverrideMs
         self.native = native
@@ -440,7 +388,7 @@ public final class JarvisCoordinator: Sendable {
         switch selection {
         case .demo:
             runner = demoRunner?(demoDelay, demoLockedPolls)
-                ?? DemoPhone(delay: demoDelay, lockedPolls: demoLockedPolls, picture: demoPicture,
+                ?? DemoPhone(delay: demoDelay, lockedPolls: demoLockedPolls, ownerLooks: demoOwnerLooks, picture: demoPicture,
                              page: text == TryIt.task ? .general : .home)
             baseModel = demoModel?(text) ?? ScriptedModel(steps: Self.demoScript(for: text))
             knownApps = self.knownApps
@@ -501,6 +449,8 @@ public final class JarvisCoordinator: Sendable {
                 capabilities: model.capabilities,
                 tools: await tools.toolSpecs(),
                 knownApps: knownApps,
+                // [app catalog] apps `open_app` can name; never listed in a prompt.
+                catalog: selection == .demo ? [] : KnownApps.catalogApps,
                 agentBundleIds: agentBundleIds,
                 skill: skill,
                 adjustPolicy: { [maxLockedWaitOverrideMs] policy in

@@ -42,15 +42,7 @@ final class ScreenGalleryUITests: XCTestCase {
     /// screen is not the order it is read in.
     @MainActor
     func testApprovalSheetIsReadInOrder() throws {
-        let walk = GalleryWalk(test: self)
-        let app = try walk.open("approval-delete")
-        for look in GalleryLook.all {
-            try walk.show(look)
-            let order = ScreenChecks.order(of: app, identifiersStartingWith: "confirm.")
-            let wanted = ["confirm.title", "confirm.summary", "confirm.app", "confirm.category", "confirm.decline", "confirm.approve"]
-            XCTAssertEqual(order.filter(wanted.contains), wanted, "\(look.name), the whole order: \(order)")
-            XCTAssertEqual(order.first, "confirm.title", "\(look.name): VoiceOver would not start at the question")
-        }
+        try GalleryWalk(test: self).checkApprovalOrder()
     }
 
     /// A name used twice would show one picture in the other's place.
@@ -82,8 +74,28 @@ final class ScreenGallerySmallUITests: XCTestCase {
     @MainActor func testAppsAndControl() { walk(GalleryScreens.apps + GalleryScreens.control + GalleryScreens.connections) }
     @MainActor func testRemoteAndActivity() { walk(GalleryScreens.controller + GalleryScreens.activityAndAway) }
 
+    /// Here the sheet's text scrolls, and it is iOS 26: both can read it in another order.
+    @MainActor
+    func testApprovalSheetIsReadInOrder() throws {
+        try GalleryWalk(test: self, looks: [.normal, .largestText]).checkApprovalOrder()
+    }
+
     @MainActor
     private func walk(_ screens: [GalleryScreen]) {
         GalleryWalk(test: self, looks: [.normal, .largestText]).visit(screens, only: GalleryScreens.onSmallPhone)
+    }
+}
+
+extension GalleryWalk {
+    /// The order in which VoiceOver meets the parts of the approval sheet, in every look.
+    func checkApprovalOrder() throws {
+        let app = try open("approval-delete")
+        for look in looks {
+            try show(look)
+            let order = ScreenChecks.order(of: app, identifiersStartingWith: "confirm.")
+            let wanted = ["confirm.title", "confirm.summary", "confirm.app", "confirm.category", "confirm.decline", "confirm.approve"]
+            XCTAssertEqual(order.filter(wanted.contains), wanted, "\(look.name), the whole order: \(order)")
+            XCTAssertEqual(order.first, "confirm.title", "\(look.name): VoiceOver would not start at the question")
+        }
     }
 }

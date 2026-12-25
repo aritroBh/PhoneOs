@@ -75,6 +75,9 @@ struct ConfirmationSheet: View {
                         picture(height: Theme.approvalPreviewScrollingHeight)
                     }
                     .padding(.bottom, Theme.edgeFade)
+                    // Without this iOS 26 reads what is in a scroll view from top to bottom,
+                    // whatever the priorities say (`Reading`): the category before the question.
+                    .accessibilityElement(children: .contain)
                 }
                 // There is more below: the line that shows where one is, and a soft end.
                 .scrollIndicatorsFlash(onAppear: true)

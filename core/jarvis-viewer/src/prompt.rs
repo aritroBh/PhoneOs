@@ -131,8 +131,14 @@ pub fn parse_element(line: &str) -> Option<PromptElement> {
         }
         s = rest;
     }
+    // The flags, then the core's markers, each in brackets of its own: `(focused) (filled)`.
     if let Some(inner) = s.strip_prefix(" (").and_then(|t| t.strip_suffix(')')) {
-        for flag in inner.split(',').filter(|f| !f.is_empty()).map(str::trim) {
+        for flag in inner
+            .split(") (")
+            .flat_map(|group| group.split(','))
+            .map(str::trim)
+            .filter(|f| !f.is_empty())
+        {
             if flag != "on" && flag != "off" {
                 element.flags.push(flag.to_owned());
             }

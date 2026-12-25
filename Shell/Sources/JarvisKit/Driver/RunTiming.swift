@@ -15,7 +15,8 @@ public struct RunTiming: Sendable, Equatable {
         case runner
         /// `Effect.callTool`.
         case tool
-        /// `Effect.confirm` and `Effect.askUser`: the owner's time to answer.
+        /// `Effect.confirm`, `Effect.askUser` and `Effect.awaitOwner`: the owner's time to
+        /// answer, or to do what only they can.
         case owner
         /// `Effect.awaitUnlock`.
         case unlock
@@ -41,7 +42,7 @@ public struct RunTiming: Sendable, Equatable {
     }
 
     /// Every effect in order; as many as the run had (`DriverConfiguration.maxEffects` at most,
-    /// and the polls of its unlock waits).
+    /// and the polls of its unlock waits and of its waits for the owner).
     public private(set) var entries: [Entry] = []
     /// From the start of the run to the end of the first command that was carried out: how
     /// long the owner looks at a phone that does nothing. `nil` when nothing was sent.
@@ -69,7 +70,7 @@ public struct RunTiming: Sendable, Equatable {
         case .infer: .model
         case .observe, .act: .runner
         case .callTool: .tool
-        case .confirm, .askUser: .owner
+        case .confirm, .askUser, .awaitOwner: .owner
         case .awaitUnlock: .unlock
         case .finished: .nobody
         }
