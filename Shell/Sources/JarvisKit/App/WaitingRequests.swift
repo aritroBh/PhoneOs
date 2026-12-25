@@ -26,9 +26,9 @@ public struct WaitingRequest: Codable, Sendable, Equatable, Identifiable {
 /// of Jarvis) the list stays and waits for a touch on "Go on with the next one" (`takeByTouch`);
 /// after that touch the others follow by themselves again.
 ///
-/// A request starts like any task the owner typed (`AskDesk.ask`), with the same questions. When
-/// Jarvis is behind another app by then, nobody has just touched the phone for it
-/// (`UnaskedRun.next`): the owner is told first, and it begins on Jarvis's own page.
+/// A request starts like any task the owner typed (`AskDesk.ask`), with the same questions. One that
+/// starts by itself is a run nobody has just touched the phone for (`UnaskedRun.next`): when Jarvis
+/// is not in front as it begins, the owner is told first, and it begins on Jarvis's own page.
 ///
 /// Only `add` puts something in, and only the field for it on Ask calls that. What the microphone
 /// hears, what a paired device sends and what a workflow runs never gets here: while something runs
@@ -84,8 +84,7 @@ public final class WaitingRequests {
 
     private let center: TaskCenter
     private let store: WaitingRequestStore
-    private let isInFront: @MainActor () -> Bool
-    private let ask: @MainActor (String, UnaskedRun?) -> Bool
+    private let ask: @MainActor (String, UnaskedRun) -> Bool
 
     private var entries: [Entry] = [] {
         didSet {
@@ -113,18 +112,15 @@ public final class WaitingRequests {
     /// The file does not hold what is true.
     private var isUnsaved = false
 
-    /// `isInFront`: whether Jarvis is what the owner sees. `ask`: starts these words as Ask does
-    /// (`AskDesk.ask`), without asking the owner anything; returns whether something runs now.
-    public convenience init(center: TaskCenter, isInFront: @escaping @MainActor () -> Bool,
-                            ask: @escaping @MainActor (String, UnaskedRun?) -> Bool) {
-        self.init(center: center, files: DiskFiles(), isInFront: isInFront, ask: ask)
+    /// `ask`: starts these words as Ask does (`AskDesk.ask`), without asking the owner anything;
+    /// returns whether something runs now.
+    public convenience init(center: TaskCenter, ask: @escaping @MainActor (String, UnaskedRun) -> Bool) {
+        self.init(center: center, files: DiskFiles(), ask: ask)
     }
 
-    init(center: TaskCenter, files: any FileLayer, isInFront: @escaping @MainActor () -> Bool,
-         ask: @escaping @MainActor (String, UnaskedRun?) -> Bool) {
+    init(center: TaskCenter, files: any FileLayer, ask: @escaping @MainActor (String, UnaskedRun) -> Bool) {
         self.center = center
         store = WaitingRequestStore(fileURL: center.coordinator.paths.waitingRequests, files: files)
-        self.isInFront = isInFront
         self.ask = ask
         center.observe { [weak self] in self?.heard($0) }
     }
@@ -252,7 +248,9 @@ public final class WaitingRequests {
     private func startNext() {
         // Something else took the slot meanwhile (a schedule, a paired device): how that ends decides.
         guard !center.isBusy, starting == nil, let first = entries.first, !first.isHeld else { return }
-        if ask(takeFirst(byItself: true), isInFront() ? nil : .next) { hasStarted() } else { putBack() }
+        // Also with Jarvis in front: it looks first whether anything is missing, and the owner can
+        // leave it meanwhile. `BeforeRun` knows where they are when the run begins.
+        if ask(takeFirst(byItself: true), .next) { hasStarted() } else { putBack() }
     }
 
     private func takeFirst(byItself: Bool) -> String {

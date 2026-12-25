@@ -150,6 +150,7 @@ impl Page {
                 fingerprint: Some(u64::from(at)),
                 filled: n.filled,
                 frame: n.frame,
+                address_bar: false,
             });
         }
         if n.role == Role::WebView {

@@ -146,7 +146,9 @@ pub use evaluate::{
     ROW_SWIPE_NOTE,
 };
 pub use first_use::{first_use, first_use_question, link_app, FirstUse};
-pub use flow::{address_like, picker_node, tool_place, PickerKind, SYSTEM_PICKER_IDS};
+pub use flow::{
+    address_edited, address_like, picker_node, tool_place, PickerKind, SYSTEM_PICKER_IDS,
+};
 pub use flow::{
     copy_control, edit_menu_shape, edit_menu_view, few_actionable, flow_checked, grid_cell,
     handoff_control, home_bound, home_menu_row, home_screen_mode, home_view, insert_control,

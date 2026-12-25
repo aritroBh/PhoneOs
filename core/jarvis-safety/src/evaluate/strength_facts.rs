@@ -385,7 +385,7 @@ fn fields_beyond_the_bound_are_counted() {
         )
     };
     let p = on((0..MAX_LISTED_INPUTS + 3).map(field).collect());
-    let (list, more) = field_facts(&p.screen, &p.screen, None, &[], &[]);
+    let (list, more) = field_facts(&p.screen, &p.screen, None, None, &[], &[]);
     assert_eq!((list.len(), more), (MAX_LISTED_INPUTS, 3));
     // What is not listed is counted, with what was not even read.
     let list = |n: usize, beyond: usize, max: usize| {

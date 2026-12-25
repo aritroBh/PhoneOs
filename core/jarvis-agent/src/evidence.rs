@@ -59,6 +59,9 @@ use jarvis_observe::diff;
 use jarvis_proto::{Action, CompactScreen, RiskCategory};
 use jarvis_safety::{is_launcher, InputKind};
 
+use crate::commands::holds_text;
+use crate::typing::{check_typed, TypedVerdict};
+
 /// How much a step that went well can show, least first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Weight {
@@ -200,6 +203,8 @@ pub(crate) struct Before {
     /// The field a text was to be sent from: as long as the text is in it, only something
     /// else on the screen (more than the keyboard going away) says that it was sent.
     pub holds: Option<u64>,
+    /// What that field is to hold after the step, of a typing or a deletion (`""`).
+    pub becomes: Option<String>,
     /// The step was Home.
     pub goes_home: bool,
 }
@@ -210,8 +215,29 @@ impl Before {
         Self {
             screen,
             holds: None,
+            becomes: None,
             goes_home: false,
         }
+    }
+
+    /// Whether the text of the step is only half there, or half gone: a command that was not
+    /// answered may be carried out in part, and later.
+    fn is_half_done(&self, now: &CompactScreen) -> bool {
+        let field = |s: &CompactScreen| s.find_by_fingerprint(self.holds?).cloned();
+        let (Some(text), Some(is)) = (self.becomes.as_deref(), field(now)) else {
+            return false;
+        };
+        if text.is_empty() {
+            return holds_text(&is);
+        }
+        let had = field(&self.screen).and_then(|e| e.value);
+        let shows = check_typed(
+            text,
+            had.as_deref(),
+            is.value.as_deref(),
+            is.placeholder.as_deref(),
+        );
+        matches!(shows, TypedVerdict::Mismatch { .. })
     }
 
     /// Whether the Home Screen in front has nothing to do with the step: from an app only Home
@@ -222,7 +248,7 @@ impl Before {
 
     /// Whether `now` shows that something has changed since. `home`: it is the Home Screen.
     fn differs(&self, now: &CompactScreen, home: bool) -> bool {
-        if home && self.app_was_left() {
+        if (home && self.app_was_left()) || self.is_half_done(now) {
             return false;
         }
         let was = |field| self.screen.find_by_fingerprint(field)?.value.as_deref();
@@ -706,6 +732,7 @@ mod tests {
         let field = typed.elements.iter().find(|e| e.label == "Message");
         let before = Before {
             holds: field.map(|e| e.fingerprint),
+            becomes: None,
             goes_home: false,
             screen: Arc::new(typed.clone()),
         };
@@ -779,5 +806,38 @@ mod tests {
         assert!(before.differs(&home, true));
         let before = Before::of(Arc::new(page("com.apple.springboard", "Maps")));
         assert!(before.differs(&home, true));
+    }
+
+    /// Half a text is no sign that it was typed, or deleted.
+    #[test]
+    fn half_a_text_is_no_effect() {
+        let field = |value: &str| {
+            let mut field = node(Role::TextField, "To", rect(16.0, 300.0, 200.0, 44.0));
+            field.value = (!value.is_empty()).then(|| value.to_owned());
+            // Whatever comes with a text is no sign either.
+            let next = node(Role::Button, "Next", rect(16.0, 400.0, 200.0, 44.0));
+            let mut rows = vec![field];
+            rows.extend((!value.is_empty()).then_some(next));
+            let app = UiNode::new(Role::Application, IPHONE_SIZE.to_rect()).with_children(rows);
+            compact(&screen("a.b", "App", app, false))
+        };
+        let differs = |had: &str, becomes: &str, now: &str| {
+            let was = field(had);
+            let before = Before {
+                holds: was.elements.first().map(|e| e.fingerprint),
+                becomes: Some(becomes.to_owned()),
+                ..Before::of(Arc::new(was))
+            };
+            before.differs(&field(now), false)
+        };
+        for (had, becomes, half, whole) in [
+            ("", "Anna Smith", "Anna", "Anna Smith"),
+            ("Tom, ", "Anna", "Tom, An", "Tom, Anna"),
+            ("Anna", "", "Ann", ""),
+        ] {
+            assert!(!differs(had, becomes, had), "{had} {becomes}");
+            assert!(!differs(had, becomes, half), "{half}");
+            assert!(differs(had, becomes, whole), "{whole}");
+        }
     }
 }

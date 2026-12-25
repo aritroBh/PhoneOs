@@ -26,7 +26,8 @@
 //!   in this task did not hold — or the first observation of an app Jarvis brought up.
 //!   Paste, AutoFill, dictation, keyboard suggestions, "Replace…", drag and drop and a
 //!   link that fills a form are covered without naming them; the label of the field may
-//!   change meanwhile (tenth review), only values are compared.
+//!   change meanwhile (tenth review), only values are compared. A browser's own address bar
+//!   has a mark only while it is edited: else it says which page is open (REAL-11).
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;

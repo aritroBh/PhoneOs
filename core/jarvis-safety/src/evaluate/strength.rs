@@ -713,7 +713,7 @@ fn a_fields_value_is_quoted_only_when_jarvis_typed_it() {
     };
     let facts = |typed: &[TypedText]| {
         let sent = [p.find("City").index];
-        let (found, _) = field_facts(&p.screen, &p.screen, Some(p.find("Go")), typed, &sent);
+        let (found, _) = field_facts(&p.screen, &p.screen, Some(p.find("Go")), None, typed, &sent);
         found.iter().map(|f| f.render(40)).collect::<Vec<_>>()
     };
     assert_eq!(

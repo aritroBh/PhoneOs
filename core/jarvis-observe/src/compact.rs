@@ -1677,7 +1677,8 @@ pub struct CompactView {
     /// value, or for a secure field a hash of its length only (the secret is never kept).
     /// The session compares the marks of consecutive observations of an app, as multisets,
     /// to see text **enter** a field without `TypeText` (paste, AutoFill, dictation, a
-    /// keyboard suggestion, drag and drop), whatever the field's label does meanwhile.
+    /// keyboard suggestion, drag and drop), whatever the field's label does meanwhile. None
+    /// for a browser's own address bar that nobody edits.
     pub input_marks: Vec<u64>,
     /// Seventeenth review (Rule T): every `WebView` raw node that starts a document (by its
     /// index, ascending), shown or not: a web view that is a structural wrapper of the web
@@ -1808,14 +1809,15 @@ pub fn compact(screen: &Screen) -> CompactScreen {
 
 /// [`compact`], plus each element's raw node and the raw tree's shape ([`CompactView`]).
 pub fn compact_view(screen: &Screen) -> CompactView {
-    view_of(screen, Layout::of(screen))
+    view_of(screen, Layout::of(screen), true)
 }
 
 /// [`compact_view`] of a tree whose structure what is on the screen can forge (runner text):
 /// nothing in it counts as iOS's own suggestion for a sign-in, the bar above the keyboard
-/// stays unread as a whole, and no button is said to lead back (`ScreenCues::back`).
+/// stays unread as a whole, no button is said to lead back (`ScreenCues::back`), and no field
+/// is a browser's address bar.
 pub fn compact_view_unverified(screen: &Screen) -> CompactView {
-    let mut view = view_of(screen, Layout::without_offers(screen));
+    let mut view = view_of(screen, Layout::without_offers(screen), false);
     view.screen.cues.back = None;
     view
 }
@@ -1847,7 +1849,8 @@ fn add_subtree(ranges: &mut Vec<(u32, u32)>, i: u32, end: u32) {
     }
 }
 
-fn view_of(screen: &Screen, layout: Layout<'_>) -> CompactView {
+/// `verified`: no page can have written the structure of the tree.
+fn view_of(screen: &Screen, layout: Layout<'_>, verified: bool) -> CompactView {
     let index = RawIndex::build(&layout, &screen.root);
     let alert = layout.alert;
     let mut walker = Walker {
@@ -1908,6 +1911,10 @@ fn view_of(screen: &Screen, layout: Layout<'_>) -> CompactView {
     let mut position = Fnv64::new();
     // The pickers the walk is in: one past the last node of each, and its frame.
     let mut pickers: Vec<(u32, Rect)> = Vec::new();
+    // One past the last node of the web view the walk is in; what is outside of every one is
+    // the app's own.
+    let browser = verified && jarvis_safety::is_browser(&screen.app_bundle_id);
+    let mut page_until = 0;
     // One past the last node of the scroll indicator the walk is in: what the digest leaves
     // out of it (the bar iOS moves about) is in no list here either.
     let mut bar_until = 0;
@@ -1945,7 +1952,10 @@ fn view_of(screen: &Screen, layout: Layout<'_>) -> CompactView {
         let unplaced = remote.last().is_some_and(|&(a, e)| i > a && i < e);
         if node.role == Role::WebView {
             webviews.push((i, node.frame));
+            page_until = page_until.max(index.end(i));
         }
+        let input = v.quiet == Quiet::No && node.role.is_text_input();
+        let address_bar = input && browser && i >= page_until && jarvis_safety::address_like(node);
         // Only where iOS puts it: a page's own content can carry any identifier.
         if !v.in_content && node.role == Role::NavigationBar {
             let end = usize::try_from(i)
@@ -1963,8 +1973,9 @@ fn view_of(screen: &Screen, layout: Layout<'_>) -> CompactView {
             back.insert(i);
         }
         // Thirteenth review: what every text input holds, behind an alert too (an alert
-        // coming and going does not make text appear).
-        if v.quiet == Quiet::No && node.role.is_text_input() {
+        // coming and going does not make text appear). The address bar at rest only says which
+        // page is open: nobody entered that.
+        if input && !(address_bar && !jarvis_safety::address_edited(node)) {
             input_marks.extend(input_mark(node));
         }
         if v.live && v.quiet == Quiet::No {
@@ -1977,7 +1988,7 @@ fn view_of(screen: &Screen, layout: Layout<'_>) -> CompactView {
             }
         }
         // While an alert or sheet is up the fields behind it are not what its buttons send.
-        if v.quiet == Quiet::No && v.in_scope && node.role.is_text_input() {
+        if input && v.in_scope {
             let placeholder = non_empty(&node.placeholder);
             let value = shown_value(node).filter(|v| placeholder.as_ref() != Some(v));
             if let (Some(_), Some(text)) = (&value, &node.value) {
@@ -1998,6 +2009,7 @@ fn view_of(screen: &Screen, layout: Layout<'_>) -> CompactView {
                 fingerprint: prints.get(&i).copied(),
                 filled: node.filled.filter(|_| is_secure(node)),
                 frame: node.frame,
+                address_bar,
             });
         }
         if v.live && !unplaced && !moving {

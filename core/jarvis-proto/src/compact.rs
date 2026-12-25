@@ -494,6 +494,10 @@ pub struct RawInput {
     /// of its form when neither identifier nor label does.
     #[serde(default)]
     pub frame: Rect,
+    /// It is the address bar of the browser in front, outside every page: no control of a page
+    /// sends what it holds. Never set on a tree a page can write (runner text).
+    #[serde(default)]
+    pub address_bar: bool,
 }
 
 impl std::fmt::Debug for RawInput {
@@ -508,6 +512,7 @@ impl std::fmt::Debug for RawInput {
             .field("secure", &self.secure)
             .field("filled", &self.filled.is_some())
             .field("on_screen", &self.on_screen)
+            .field("address_bar", &self.address_bar)
             .finish()
     }
 }

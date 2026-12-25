@@ -36,7 +36,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 |---|---|---|---|---|---|---|
 | `behind-another-app.md` | 9 | 0 | 8 | 0 | 1 | 0 |
 | `driver-app.md` | 15 | 2 | 15 | 0 | 0 | 0 |
-| `engine.md` | 3 | 0 | 3 | 0 | 0 | 0 |
+| `engine.md` | 4 | 0 | 4 | 0 | 0 | 0 |
 | `entrances.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `ffi-scripts.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `first-hour.md` | 12 | 0 | 12 | 0 | 0 | 0 |
@@ -44,8 +44,8 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `hidden-characters.md` | 6 | 0 | 6 | 0 | 0 | 0 |
 | `install.md` | 21 | 0 | 21 | 0 | 0 | 0 |
 | `ios27-tests.md` | 19 | 1 | 18 | 1 | 0 | 0 |
-| `last-loop.md` | 13 | 0 | 13 | 0 | 0 | 0 |
-| `last-shell.md` | 8 | 0 | 8 | 0 | 0 | 0 |
+| `last-loop.md` | 14 | 0 | 14 | 0 | 0 | 0 |
+| `last-shell.md` | 9 | 0 | 9 | 0 | 0 | 0 |
 | `memory-replay.md` | 30 | 12 | 30 | 0 | 0 | 0 |
 | `model-io.md` | 17 | 2 | 17 | 0 | 0 | 0 |
 | `native-tools.md` | 22 | 2 | 22 | 0 | 0 | 0 |
@@ -56,9 +56,9 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `phone-model.md` | 7 | 0 | 7 | 0 | 0 | 0 |
 | `pictures.md` | 32 | 3 | 32 | 0 | 0 | 0 |
 | `privacy.md` | 8 | 0 | 8 | 0 | 0 | 0 |
-| `product-gaps.md` | 24 | 3 | 17 | 0 | 7 | 1 |
+| `product-gaps.md` | 24 | 3 | 18 | 0 | 6 | 1 |
 | `real-iphone.md` | 20 | 7 | 13 | 0 | 7 | 2 |
-| `real-tasks.md` | 10 | 3 | 10 | 0 | 0 | 0 |
+| `real-tasks.md` | 11 | 3 | 11 | 0 | 0 | 0 |
 | `remote.md` | 21 | 1 | 21 | 0 | 0 | 0 |
 | `restart.md` | 12 | 0 | 12 | 0 | 0 | 0 |
 | `runner.md` | 13 | 3 | 10 | 1 | 2 | 1 |
@@ -70,7 +70,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | `viewer.md` | 14 | 0 | 14 | 0 | 0 | 0 |
 | `views.md` | 30 | 3 | 30 | 0 | 0 | 0 |
 | `voice.md` | 25 | 3 | 25 | 0 | 0 | 0 |
-| **all** | 599 | 79 | 516 | 2 | 81 | 16 |
+| **all** | 603 | 79 | 521 | 2 | 80 | 16 |
 
 ### High findings still open
 

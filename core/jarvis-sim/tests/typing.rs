@@ -630,7 +630,8 @@ fn text_goes_behind_what_a_note_holds() {
             forms(json!({"role": "text_view", "h": 300}), note),
             Faults::default(),
             "Add and eggs to the note",
-            &[entry(" and eggs"), done("Added")],
+            // This note has a "Send" beside it: a model is told once that the text is not sent.
+            &[entry(" and eggs"), done("Added"), done("Added")],
         );
         assert_eq!(text(&r), format!("{note} and eggs"), "{mode:?}");
         succeeded(&r);

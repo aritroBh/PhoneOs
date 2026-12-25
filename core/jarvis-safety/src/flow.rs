@@ -732,15 +732,30 @@ pub fn address_like(n: &UiNode) -> bool {
 }
 
 /// Whether a text input with this identifier is a browser's address field, by the names browsers
-/// give it (Safari on iOS 26 and 27: `URL` while it is edited, else `TabBarItemTitle`). By the
-/// identifier alone: a form of the browser's own has an "Address" to fill in too, a
-/// bookmark's. Says nothing about where the input is: a page can name its fields so.
+/// give it (Safari on iOS 26 and 27: `URL` while it is edited, else `TabBarItemTitle`, and
+/// `TabBarItemTitleContainer` beside its tab bar). By the identifier alone: a form of the
+/// browser's own has an "Address" to fill in too, a bookmark's. Says nothing about where the
+/// input is: a page can name its fields so.
 pub fn is_address_input(identifier: Option<&str>) -> bool {
     let id = identifier.unwrap_or_default().trim();
     matches!(
         id,
-        "URL" | "url" | "TabBarItemTitle" | "Address" | "AddressBar"
+        EDITED_ADDRESS
+            | "url"
+            | "TabBarItemTitle"
+            | "TabBarItemTitleContainer"
+            | "Address"
+            | "AddressBar"
     )
+}
+
+/// Safari's address field while it is edited.
+const EDITED_ADDRESS: &str = "URL";
+
+/// Whether the address bar `n` of a browser is being edited: it holds what was entered then,
+/// else only which page is open.
+pub fn address_edited(n: &UiNode) -> bool {
+    n.focused || n.identifier.as_deref().map(str::trim) == Some(EDITED_ADDRESS)
 }
 
 /// Nineteenth review (R-D): whether a raw node is the browser's address **field**, the only

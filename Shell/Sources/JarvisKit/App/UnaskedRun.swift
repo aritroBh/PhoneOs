@@ -19,8 +19,8 @@ public enum UnaskedRun: Sendable, Equatable, CaseIterable {
     /// A run goes on after the owner had the phone for a while: after an unlock, a suspension or
     /// a Wait step.
     case goingOn
-    /// The owner typed it while another task ran, and that task has ended behind another app
-    /// (`WaitingRequests`).
+    /// The owner typed it while another task ran, and that one has ended (`WaitingRequests`). With
+    /// Jarvis in front nothing has to be said.
     case next
 }
 

@@ -120,8 +120,8 @@ private final class UsedPhone {
             if $0 != nil { self?.waitsForCountdown = false }
             self?.note($0 == nil ? "the countdown is over" : "a countdown")
         }
-        let (keepAlive, desk) = (h.running.keepAlive, AskDesk(workflows: h.app.library, center: h.app.center, runner: h.app.runner))
-        list = WaitingRequests(center: h.app.center, isInFront: { keepAlive.scene != .background }) { words, unasked in
+        let desk = AskDesk(workflows: h.app.library, center: h.app.center, runner: h.app.runner)
+        list = WaitingRequests(center: h.app.center) { words, unasked in
             switch desk.ask(words, unasked: unasked) {
             case .startedTask, .startedWorkflow: true
             case .choose, .askArguments, .refused, .missing: false
@@ -144,7 +144,8 @@ private final class UsedPhone {
         case .sessionStarted(let session):
             seeWhatOpened()
             // Ten seconds behind another app, five on Jarvis's own page. In Away mode nobody looks.
-            let isTold = session.unasked.map { ![.voice, .siri].contains($0) } ?? false && away.phase != .working
+            let looksAtJarvis = away.phase == .working || session.unasked == .next && h.running.keepAlive.scene != .background
+            let isTold = session.unasked.map { ![.voice, .siri].contains($0) } ?? false && !looksAtJarvis
             mayOpenFromMs = isTold ? h.clock.nowMs() + BeforeRun.onPage.wholeMilliseconds : 0
             tally.add("tasks" + (session.unasked.map { " by \($0)" } ?? "") + (away.phase == .working ? " in Away mode" : ""))
         case .sessionFinished(_, .finished(_, let result)): tally.add("ends: \(result.outcome.status)")
@@ -160,12 +161,13 @@ private final class UsedPhone {
         switch event {
         case .sessionStarted(let session) where session.origin.workflow == nil:
             saidNo = false
-            waitsForCountdown = session.unasked == .next
+            let isBehind = h.running.keepAlive.scene == .background
+            waitsForCountdown = session.unasked == .next && isBehind
             guard waits.contains(session.text) else { return }
-            PhoneTally.shared.add("waited tasks" + (session.unasked == nil ? "" : " behind another app"))
+            PhoneTally.shared.add("waited tasks" + (isBehind ? " behind another app" : ""))
             if waits.first != session.text { problem("\(session.text) before its turn: \(waits)") }
             if !mayGoOn { problem("\(session.text) began by itself after a run that did not go well") }
-            if session.unasked == nil, h.running.keepAlive.scene == .background { problem("\(session.text) began behind another app as if it was touched") }
+            if session.unasked == nil, isBehind { problem("\(session.text) began behind another app as if it was touched") }
             waits.removeAll { $0 == session.text }
         case .workflowStarted: saidNo = false
         case .session(_, .update(.effectCompleted(.confirm, event: .userDecision(approved: false, _)))): saidNo = true
