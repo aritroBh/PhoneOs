@@ -2395,6 +2395,7 @@ pub fn cfg(vision: bool, confirm_nothing: bool) -> SessionConfig {
         ],
         agent_bundle_ids: vec![OWN.into()],
         drive_own_app: false,
+        front_app_by_chance: false,
         skill: None,
     }
 }

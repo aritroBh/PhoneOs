@@ -59,7 +59,7 @@ Before a step that sends, posts, calls, pays, buys, deletes, or changes a settin
 - With "Face ID before payments, purchases and account changes" on (Control > Always ask before; off at first), Approve counts only after Face ID, Touch ID or your passcode. If that fails, the question stays.
 - It also asks the first time it works in an app, opens links to a site or uses a connection. Control > **Apps**, "Allowed once", lists what you said yes to; "Ask again" takes a yes back.
 
-Control > **How careful**: "Step by step" asks before every action that changes something. In **Apps** you set it for one app: Trusted, Guarded, Step by step, or Denied. Jarvis never opens a denied app; Wallet starts as denied. For all apps of one maker, add the beginning of their IDs with a star, like `com.example.*`.
+Control > **How careful**: "Step by step" asks before every action that changes something. In **Apps** you set it for one app: Trusted, Guarded, Step by step, or Denied. Jarvis never opens a denied app; Wallet starts as denied. If one is open and you ask for something else, Jarvis goes to the Home Screen first, without reading it. For all apps of one maker, add the beginning of their IDs with a star, like `com.example.*`.
 
 When you let Jarvis do more or ask less, let a device in or make a backup, iOS asks for Face ID or your passcode first, so nobody else can do it with your unlocked iPhone. More careful is always one touch.
 

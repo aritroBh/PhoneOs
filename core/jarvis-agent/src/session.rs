@@ -125,6 +125,7 @@
 //! listed element, or the keyboard) is always asked, and no launch-by-Return happens while
 //! a denied app is among Spotlight's results (looked at twice, see `on_settle`).
 
+mod front;
 mod signin;
 
 use std::borrow::Cow;
@@ -201,6 +202,7 @@ mod offers;
 mod routine;
 mod told_once;
 
+use front::{OpenBefore, Withheld};
 use offers::DeadEnds;
 use routine::Fit;
 pub use signin::{FILL_WAIT_MS, TYPING_REST_MS};
@@ -749,9 +751,12 @@ pub struct Session {
     /// Seventeenth review: every place of the current observation, and the place of an
     /// action on it ([`ScreenPlaces::destinations`]).
     places: ScreenPlaces,
-    /// Jarvis's own app is in front and this run does not drive it: the model gets a stub
-    /// and nothing there can be acted on.
-    own_hidden: bool,
+    /// Why nothing of the last look is shown to the model or a paired device, and nothing can be
+    /// done there: Jarvis's own app, or an app on the deny list that happened to be open.
+    withheld: Option<Withheld>,
+    /// The app that was open when the task began, when the task need not mean it
+    /// ([`front`]).
+    open_before: OpenBefore,
     /// Sixteenth review (F9): the latest observation was of the lock screen.
     screen_locked: bool,
     /// The owner's turn: from the start of a wait for them until the next look the session takes
@@ -1048,7 +1053,8 @@ impl Session {
             exposed: BTreeSet::new(),
             here: FlowContext::App(String::new()),
             places: ScreenPlaces::default(),
-            own_hidden: false,
+            withheld: None,
+            open_before: OpenBefore::default(),
             owners_turn: false,
             guarded: false,
             private_end: false,
@@ -1373,6 +1379,7 @@ impl Session {
                 self.on_verify_wait(now, pending, event, state_name)
             }
             State::AwaitingRoutineWait => self.on_routine_wait(now, event, state_name),
+            State::AwaitingHome => self.on_home(now, event, state_name),
             State::AwaitingFocusRetry { check } => {
                 self.on_focus_retry(now, check, event, state_name)
             }
@@ -1431,7 +1438,7 @@ impl Session {
             stale_plans: self.stale_plans,
             screen_locked: self.screen_locked || matches!(self.state, State::AwaitingUnlock { .. }),
             // The session has ended at a denied app (`on_observation`), but it was looked at.
-            screen_hidden: self.own_hidden
+            screen_hidden: self.withheld.is_some()
                 || self.owners_turn
                 || self.current.secret_field
                 || check_app(&self.config.policy, &self.current.screen.app_bundle_id).is_denied(),
@@ -1514,6 +1521,9 @@ impl Session {
                 return self.await_owner(now, wait);
             }
             purpose = ObservePurpose::Owner(wait);
+        }
+        if let Some(out) = self.leave_unread(&purpose, &obs.screen) {
+            return out;
         }
         self.ingest(obs);
         self.current.at_ms = now;
@@ -2393,6 +2403,11 @@ impl Session {
             // The settle wait before one more look for a learned routine's next step: as a
             // lock during that look (nothing was done).
             State::AwaitingRoutineWait => (Resume::Decide, by_event.then_some(Late::Act)),
+            // Home, to leave an app that happened to be open: nothing was read or done.
+            State::AwaitingHome => {
+                self.home_interrupted();
+                (Resume::Decide, by_event.then_some(Late::Act))
+            }
             // Bringing back the app the owner was asked in: as a lock during the look after it.
             State::AwaitingReturn => (Resume::Decide, by_event.then_some(Late::Act)),
             State::AwaitingTool { pending } => (Resume::Decide, Some(Late::Tool(pending))),
@@ -3975,8 +3990,6 @@ impl Session {
         // run does not drive it, is neither read nor shown: the model gets a stub, and none
         // of its labels can reach a history line.
         self.screen_locked = false;
-        self.own_hidden =
-            self.is_agent_app(&obs.screen.app_bundle_id) && !self.config.drive_own_app;
         // Seventeenth review: every place on the screen (embedded web content is a place of
         // its own) is read; an action's input goes to the place of what it targets.
         self.places = observed_places(
@@ -3985,12 +3998,6 @@ impl Session {
             self.incoming_source,
             Some((&view.webviews, &view.ends, &view.sources)),
         );
-        // Probe run 134 (fix 3): Jarvis's own app while it is not driven is shown to the
-        // model as a stub and nothing is acted on there (the stub is "thin" by
-        // construction); it stays no party (twenty-sixth review, L2).
-        if self.own_hidden {
-            self.places.clear_unreadable();
-        }
         // Probe round 3 (F2): a system picker is decided by its identifiers, and stays one
         // while later looks in the same app still hold a sheet's backdrop.
         let picker_front = obs.screen.app_bundle_id.trim().to_lowercase();
@@ -4010,6 +4017,13 @@ impl Session {
             }
         }
         self.here = self.places.base().clone();
+        self.withheld = self.withhold(&obs.screen);
+        // Probe run 134 (fix 3): Jarvis's own app while it is not driven is shown to the
+        // model as a stub and nothing is acted on there (the stub is "thin" by
+        // construction); it stays no party (twenty-sixth review, L2).
+        if self.withheld == Some(Withheld::OwnPage) {
+            self.places.clear_unreadable();
+        }
         // Twentieth review (R20-B): a share sheet is decided from the raw tree, and stays one
         // while a `Sheet` is up in the same app (cell reuse can drop its AirDrop row from the
         // tree), until a look shows no `Sheet` at all.
@@ -4022,7 +4036,7 @@ impl Session {
         self.share_here = self.places.share_sheet()
             || (self.places.shows_sheet() && self.share_sticky.as_deref() == Some(&front));
         // A sheet that is the owner's is not read: nothing of it reaches a prompt.
-        if !self.own_hidden && self.sheet.is_none() {
+        if self.withheld.is_none() && self.sheet.is_none() {
             self.exposed.extend(self.places.read_places());
             // Eighteenth review (E5b): an embedded class that holds more than one document
             // here cannot be told apart into its parts for the rest of the task.
@@ -4030,7 +4044,7 @@ impl Session {
                 self.confine.mark_ambiguous(c.clone());
             }
         }
-        if self.own_hidden {
+        if self.withheld.is_some() {
             view.screen.elements.clear();
             view.screen.cues = Default::default();
             view.sources.clear();
@@ -4041,7 +4055,11 @@ impl Session {
             view.bars.clear();
             view.front = None;
             view.suggestions.clear();
-        } else if self.sheet.is_none() && !is_unidentified_app(&obs.screen.app_bundle_id) {
+        }
+        if self.withheld != Some(Withheld::OwnPage)
+            && self.sheet.is_none()
+            && !is_unidentified_app(&obs.screen.app_bundle_id)
+        {
             let app = obs.screen.app_bundle_id.trim().to_owned();
             let name = obs.screen.app_name.as_deref().map(signin::place_text);
             self.front = (app, name.unwrap_or_default());
@@ -4384,7 +4402,7 @@ impl Session {
     /// content is `jarvis_safety::thin_tree`, whose inputs go to a screen Jarvis cannot read.)
     fn wants_vision(&self) -> bool {
         self.config.model.supports_vision
-            && !self.own_hidden
+            && self.withheld.is_none()
             && jarvis_safety::few_actionable(&self.current.screen)
             && self.vision_hash != Some(self.current.hash)
     }
@@ -4410,7 +4428,7 @@ impl Session {
             self.confine.read(context);
         }
         let screenshot = match kind {
-            RequestKind::Vision if !self.own_hidden => self.current.screenshot.clone(),
+            RequestKind::Vision if self.withheld.is_none() => self.current.screenshot.clone(),
             RequestKind::Vision | RequestKind::Text => None,
         };
         let vision = screenshot.is_some();
@@ -4419,7 +4437,7 @@ impl Session {
         // text request; the model is told no picture came.
         if matches!(kind, RequestKind::Vision)
             && !vision
-            && !self.own_hidden
+            && self.withheld.is_none()
             && !self.notes.iter().any(|n| n == prompt::NO_SCREENSHOT_NOTE)
         {
             self.notes.push(prompt::NO_SCREENSHOT_NOTE.to_owned());
@@ -4557,7 +4575,7 @@ impl Session {
         if let Some(c) = &self.correction {
             notes.push(c.clone());
         }
-        if self.own_hidden {
+        if self.withheld.is_some() {
             notes.push(prompt::OWN_APP_STUB.to_owned());
         } else if jarvis_safety::is_unidentified_app(&cur.safe.app_bundle_id) {
             notes.push(prompt::UNREADABLE_APP_NOTE.to_owned());
@@ -4626,7 +4644,7 @@ impl Session {
                 .chain([&user])
                 .any(|u| prompt::lists_tools(u)),
             vision: self.config.model.supports_vision
-                && !self.own_hidden
+                && self.withheld.is_none()
                 && !self.is_repeated(&Action::Look),
             picture: vision,
             thought: self.thought,
@@ -5205,7 +5223,7 @@ impl Session {
         }
         // Sixteenth review: Jarvis's own app, when this run does not drive it, is shown to
         // the model as a stub; nothing there is acted on (or looked at).
-        if uses_foreground_app(action) && self.own_hidden {
+        if uses_foreground_app(action) && self.withheld.is_some() {
             return Err(Reject::NotDone(prompt::RESULT_OWN_APP.to_owned()));
         }
         // Probe run 134 (fix 2): an element whose position on screen is not known (inside
@@ -6135,7 +6153,7 @@ impl Session {
     /// back to it by taps, about which nothing asks. The page in front, else the app; `None` on
     /// the Home Screen and in Jarvis itself.
     fn question_place(&self) -> Option<String> {
-        if self.own_hidden || self.is_agent_app(&self.current.screen.app_bundle_id) {
+        if self.withheld.is_some() || self.is_agent_app(&self.current.screen.app_bundle_id) {
             return None;
         }
         match self.places.embedded().unwrap_or(&self.here) {
