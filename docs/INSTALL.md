@@ -58,9 +58,9 @@ Signed with another one, Jarvis starts empty. While the old one still opens: Con
 
 ## When the runner closes again at once
 
-The "developer disk image" it needs is gone: from iOS 26.4 on after an iOS update, before that after every restart.
+Open it again, with Enable UI Automation on, and enter the passcode in time. No help? Then the "developer disk image" it needs is gone: after an iOS update (before iOS 26.4: after every restart).
 
-- **Way A:** connect and unlock the iPhone; in Terminal: `~/PhoneOs/Shell/scripts/install-on-iphone.sh --start` (after an iOS update, update Xcode first). No help? Add `--through-xcode`.
+- **Way A:** connect and unlock the iPhone; in Terminal: `~/PhoneOs/Shell/scripts/install-on-iphone.sh --start` (after an iOS update, update Xcode first). If need be add `--through-xcode`.
 - **Way B:** connect and unlock it; online, in Terminal (Windows: PowerShell): `pymobiledevice3 mounter auto-mount`. Open the runner. After an iOS update there may be none for a week.
 
 ## What the messages mean

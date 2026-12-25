@@ -648,6 +648,7 @@ dependencies = [
  "hmac",
  "jarvis-proto",
  "sha2",
+ "subtle",
  "thiserror",
  "zeroize",
 ]

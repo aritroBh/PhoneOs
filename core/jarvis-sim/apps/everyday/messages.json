@@ -58,7 +58,7 @@
         { "id": "ConversationList", "kind": "list", "children": [
           {
             "kind": "cell", "for_each": "threads", "item": "t", "h": 80, "id": "ConversationCell-{index}", "icon": "person.crop.circle",
-            "when": "query == '' || finds(t.name, query) || finds(t.messages.last.text, query)",
+            "empty": "{query == '' ? '' : 'No Results'}", "when": "query == '' || finds(t.name, query) || finds(t.messages.last.text, query)",
             "label": "{t.name}", "subtitle": "{t.messages.last.text}", "detail": "{t.time}{t.unread ? ', Unread' : ''}",
             "reveal": "shown_{index}",
             "actions": [
