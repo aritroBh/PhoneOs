@@ -468,7 +468,10 @@ fn cleaned(mut flow: Flow, sensitive: &[String]) -> Option<Flow> {
             ..
         } => !text.trim().is_empty() && (private(text) || !in_request(text)),
         FlowAction::OpenUrl { url } => {
-            !url.is_empty() && (private(url) || !(is_only_a_site(url) || in_request(url)))
+            // The owner may have written it without `https://` (`jarvis_safety::owner_gave_url`).
+            let bare = url.strip_prefix("https://");
+            let asked_for = is_only_a_site(url) || in_request(url) || bare.is_some_and(in_request);
+            !url.is_empty() && (private(url) || !asked_for)
         }
         _ => false,
     };

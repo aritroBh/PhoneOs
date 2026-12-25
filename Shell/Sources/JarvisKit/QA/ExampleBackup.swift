@@ -18,8 +18,8 @@ public enum ExampleBackup {
         let skills = SkillLibrary(fileURL: paths.skills)
         let service = BackupService(
             coordinator: JarvisCoordinator(paths: paths, selection: .live, agentBundleIds: []), settings: settings, skills: skills,
-            workflows: WorkflowLibrary(fileURL: paths.workflows, skills: skills), random: GeneratorRandomSource(), appVersion: "0.1.0",
-            isBusy: { false }
+            workflows: WorkflowLibrary(fileURL: paths.workflows, skills: skills), owner: OwnerCheck(port: PhoneWithoutPasscode()),
+            random: GeneratorRandomSource(), appVersion: "0.1.0", isBusy: { false }
         )
         return try await service.make(protection: .passphrase(passphrase), pastTasks: true)
     }

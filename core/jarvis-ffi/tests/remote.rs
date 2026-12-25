@@ -153,6 +153,7 @@ fn progress() -> SessionProgress {
         stale_plans: 0,
         screen_locked: false,
         screen_hidden: false,
+        private_end: false,
         owner_need: None,
         owner_wait_ms: 0,
     }

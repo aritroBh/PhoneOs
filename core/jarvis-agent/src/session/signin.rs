@@ -24,9 +24,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use jarvis_observe::{is_input_assistant, offered};
 use jarvis_proto::{OfferKind, OwnerNeed, Rect, Screen, UiNode};
-use jarvis_safety::{
-    owner_sheet, sheet_owner, shown_place, signin, SecretField, Suggestion, MAX_SUMMARY_CHARS,
-};
+use jarvis_safety::{owner_sheet, shown_place, signin, SecretField, Suggestion, MAX_SUMMARY_CHARS};
 
 use super::*;
 use crate::state::{FormField, OwnerWait, SecretStep, SignIn, SignInKey, Until};
@@ -215,11 +213,18 @@ impl Session {
             any: codes,
             changed: codes,
         };
-        let mut stack: Vec<&mut UiNode> = vec![&mut screen.root];
-        while let Some(n) = stack.pop() {
+        // A browser's own address field is on no page's form. It names the site, and it changes
+        // when a site sends one on after the password: hidden, every site of the rest of the
+        // task would be one place (FLO-4).
+        let browser = jarvis_safety::is_browser(&app);
+        let mut stack: Vec<(&mut UiNode, bool)> = vec![(&mut screen.root, false)];
+        while let Some((n, in_page)) = stack.pop() {
+            let in_page = in_page || n.role == Role::WebView;
+            let address = browser && !in_page && jarvis_safety::address_like(n);
             let secret = signin::holds_secret(n)
                 || (for_code && n.focused && n.role.is_text_input())
                 || (n.role.is_text_input()
+                    && !address
                     && form.iter().any(|f| {
                         f.is(
                             n.identifier.as_deref(),
@@ -241,7 +246,7 @@ impl Session {
                     signin::empty_field(n);
                 }
             }
-            stack.extend(n.children.iter_mut());
+            stack.extend(n.children.iter_mut().map(|c| (c, in_page)));
         }
         hidden
     }
@@ -900,6 +905,7 @@ impl Session {
     /// The owner said no to the sign-in `secret` starts.
     pub(super) fn sign_in_declined(&mut self, secret: Option<&SecretStep>) {
         if let Some(SecretStep::Fill(s)) = secret {
+            self.guarded = true;
             self.sign_ins_refused.insert(s.key.clone());
         }
     }
@@ -1083,6 +1089,8 @@ impl Session {
     }
 
     fn start_wait(&mut self, now: u64, wait: OwnerWait) -> Out {
+        self.owners_turn = true;
+        self.guarded = true;
         self.owner_wait_ms = 0;
         self.owner_last_ms = now;
         self.await_owner(now, Box::new(wait))
@@ -1100,6 +1108,7 @@ impl Session {
                 wait.need.what(),
                 minutes(max)
             );
+            self.private_end = true;
             return self.finish(now, OutcomeStatus::Interrupted, &summary);
         }
         let mut reason = wait.need.sentence(some(Some(wait.place.as_str())));
@@ -1117,9 +1126,10 @@ impl Session {
                 " You were not asked about this before: close it if you do not expect it.",
             );
         }
-        let (need, place, waited) = (wait.need, wait.place.clone(), self.owner_wait_ms);
+        let (need, waited) = (wait.need, self.owner_wait_ms);
+        let (app, place) = (wait.app.clone(), wait.place.clone());
         self.state = State::AwaitingOwner { wait };
-        Out::await_owner(need, place, reason, waited)
+        Out::await_owner(need, app, place, reason, waited)
     }
 
     /// The reply to `AwaitOwner`: the shell's timer fired (look), or a look of its own.
@@ -1141,17 +1151,6 @@ impl Session {
             ),
             other => self.protocol_error(now, &other, state),
         }
-    }
-
-    /// Whether the owner is somewhere else on the phone (looking a password up, answering a
-    /// message): another app than the one that waits is in front, and no sheet. That screen is
-    /// not read, and a denied app there ends nothing.
-    pub(super) fn owner_elsewhere(wait: &OwnerWait, screen: &Screen) -> bool {
-        let front = screen.app_bundle_id.trim();
-        !wait.app.trim().is_empty()
-            && !front.eq_ignore_ascii_case(wait.app.trim())
-            && sheet_owner(front).is_none()
-            && owner_sheet(screen).is_none()
     }
 
     /// A look during a wait, with the app that waits in front and no sheet over it.

@@ -2516,8 +2516,20 @@ pub fn verb_of(action: &Action) -> ConfirmVerb {
 /// not preceded by a character a link is made of, and followed by the end, a space, a
 /// closing bracket or quote, or `,` `;` `!`, or by `.` `?` `:` that end the sentence. So
 /// `https://a.co` is not given by a task that says `https://a.com`, nor `…/c` by `…/c?v=1`.
+///
+/// REAL-4: an address the owner wrote without a scheme (`a.com/c`, [`crate::web_address`]) is
+/// theirs with `https://` before it: the same site and page. Not with `http://`, which anybody
+/// on the way can read and change.
 pub fn owner_gave_url(url: &str, owner: &[&str]) -> bool {
     let url = url.trim();
+    let bare = url
+        .strip_prefix("https://")
+        .filter(|bare| crate::address::web_address(bare).as_deref() == Some(url));
+    stands_whole(url, owner) || bare.is_some_and(|bare| stands_whole(bare, owner))
+}
+
+/// Whether `url` stands in one of `owner` as a whole link (see [`owner_gave_url`]).
+fn stands_whole(url: &str, owner: &[&str]) -> bool {
     if url.is_empty() {
         return false;
     }

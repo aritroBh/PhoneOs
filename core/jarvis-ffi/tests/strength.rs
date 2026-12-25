@@ -53,6 +53,7 @@ fn no_screen_text_leaves_the_bridge_while_the_phone_is_locked() {
             stale_plans: 0,
             screen_locked: locked,
             screen_hidden: hidden,
+            private_end: false,
             owner_need: None,
             owner_wait_ms: 0,
         };

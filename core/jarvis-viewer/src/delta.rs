@@ -11,7 +11,10 @@
 //! are dropped (no pixels and no reference to pixels in this format), every string is cut
 //! to [`MAX_WIRE_TEXT`] characters, and a wireframe that does not fit one delta is sent
 //! with fewer elements. A locked observation is already an empty `locked` screen in the
-//! timeline, so the stream follows the phone: nothing of a locked screen is sent.
+//! timeline, so the stream follows the phone: nothing of a locked screen is sent. Of a
+//! screen that is for the phone alone (a look taken while the task waits for its owner, a
+//! sheet of the owner's, a denied app; [`crate::ViewerScreen::withheld`]) only its size is
+//! sent, not even the app's name, which says what the owner is doing.
 //!
 //! # Wire format (version [`WIRE_VERSION`], shared with [`crate::wire`])
 //!
@@ -535,12 +538,31 @@ fn encoded_len<T: Serialize>(v: &T) -> usize {
     serde_json::to_vec(v).map_or(usize::MAX, |b| b.len())
 }
 
-/// A screen as the stream sends it: no frame key (no pixels, no reference to pixels),
+/// A screen as the stream sends it: nothing but its size when it is for the phone alone
+/// ([`ViewerScreen::withheld`]), no frame key (no pixels, no reference to pixels),
 /// strings cut to [`MAX_WIRE_TEXT`], at most [`MAX_ELEMENTS`] elements, and, when its
 /// `screen` delta would exceed [`MAX_DELTA_BYTES`], only the most relevant elements that
 /// fit (alerts, inputs, controls, keyboard, containers, text, images; larger first), kept
 /// in drawing order and flagged `elements_truncated`.
 pub fn wire_screen(screen: &ViewerScreen) -> ViewerScreen {
+    let source = match &screen.source {
+        ScreenSource::Unknown(t) => ScreenSource::Unknown(cap(t)),
+        other => other.clone(),
+    };
+    if screen.withheld {
+        return ViewerScreen {
+            id: screen.id,
+            size: screen.size,
+            app_name: None,
+            bundle_id: String::new(),
+            source,
+            elements: Vec::new(),
+            elements_truncated: false,
+            frame_key: None,
+            focused_input_secure: None,
+            withheld: false,
+        };
+    }
     let mut elements: Vec<ViewerElement> = screen
         .elements
         .iter()
@@ -553,14 +575,12 @@ pub fn wire_screen(screen: &ViewerScreen) -> ViewerScreen {
         size: screen.size,
         app_name: cap_opt(&screen.app_name),
         bundle_id: cap(&screen.bundle_id),
-        source: match &screen.source {
-            ScreenSource::Unknown(t) => ScreenSource::Unknown(cap(t)),
-            other => other.clone(),
-        },
+        source,
         elements: Vec::new(),
         elements_truncated: true,
         frame_key: None,
         focused_input_secure: screen.focused_input_secure,
+        withheld: false,
     };
     // The header with the widest generation and sequence numbers.
     let probe = |s: &ViewerScreen| {

@@ -73,39 +73,41 @@ fn a_deleted_task_leaves_the_log_and_nothing_else() {
     assert!(memory_without_tasks("{".into(), None).is_err());
 }
 
-/// "Let Jarvis act in X?" is asked once. What was answered can be seen and taken back.
+/// "Let Jarvis act in X?" is asked once. What was answered can be taken back, one by one.
 #[test]
 fn what_was_allowed_once_can_be_taken_back() {
     let mut memory = value(&drive("").memory_json);
     memory["approved_apps"] = json!(["com.example.shop", SETTINGS]);
     memory["approved_sites"] = json!(["example.com"]);
     memory["approved_tools"] = json!(["add_event"]);
-    let memory = memory.to_string();
-    let all = standing_approvals(memory.clone()).unwrap();
+    let without = |approvals| {
+        let json = memory_without_approvals(memory.to_string(), approvals).unwrap();
+        let less = value(&json);
+        assert_eq!(less["flows"], memory["flows"]);
+        ["approved_apps", "approved_sites", "approved_tools"].map(|k| less[k].clone())
+    };
     assert_eq!(
-        all,
-        StandingApprovals {
-            apps: vec![SETTINGS.into(), "com.example.shop".into()],
+        without(StandingApprovals {
+            apps: vec!["com.example.shop".into(), "com.example.other".into()],
+            ..StandingApprovals::default()
+        }),
+        [
+            json!([SETTINGS]),
+            json!(["example.com"]),
+            json!(["add_event"])
+        ]
+    );
+    assert_eq!(
+        without(StandingApprovals {
+            apps: Vec::new(),
             sites: vec!["example.com".into()],
             tools: vec!["add_event".into()],
-        }
-    );
-    let shop = StandingApprovals {
-        apps: vec!["com.example.shop".into()],
-        ..StandingApprovals::default()
-    };
-    let less = memory_without_approvals(memory.clone(), shop).unwrap();
-    assert_eq!(
-        standing_approvals(less.clone()).unwrap(),
-        StandingApprovals {
-            apps: vec![SETTINGS.into()],
-            ..all.clone()
-        }
-    );
-    assert_eq!(value(&less)["flows"], value(&memory)["flows"]);
-    let none = memory_without_approvals(memory, all).unwrap();
-    assert_eq!(
-        standing_approvals(none).unwrap(),
-        StandingApprovals::default()
+        }),
+        // An empty list is left out of the file.
+        [
+            json!([SETTINGS, "com.example.shop"]),
+            json!(null),
+            json!(null)
+        ]
     );
 }

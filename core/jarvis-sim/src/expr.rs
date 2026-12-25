@@ -9,14 +9,17 @@
 //! eq      := rel (('==' | '!=') rel)*
 //! rel     := unary (('<' | '<=' | '>' | '>=') unary)*
 //! unary   := '!' unary | primary
-//! primary := number | 'string' | "string" | true | false | null
-//!          | len '(' expr ')' | day '(' expr ')' | has '(' expr ',' expr ')'
-//!          | finds '(' expr ',' expr ')'
-//!          | '(' expr ')' | path
-//! path    := ident ('.' ident | '[' expr ']')*
+//! primary := number | 'string' | "string" | true | false | null | start suffix*
+//! start   := ident | '(' expr ')'
+//!          | function '(' expr (',' expr)* ')'
+//!          | ('where' | 'pos') '(' expr ',' ident ',' expr ')'
+//! suffix  := '.' ident | '[' expr ']'
 //! ```
 //!
-//! Paths are looked up in the layers of an [`Env`] (item scope first, then app state). A
+//! The functions are `len`, `has`, `finds`, `flat`, `lines`, `day`, `dayname`, `clock` and
+//! `time`.
+//!
+//! Names are looked up in the layers of an [`Env`] (item scope first, then app state). A
 //! missing path is `null`. On arrays `.last`, `.first` and `.len` are pseudo-fields; on
 //! strings `.len` is the character count.
 //!
@@ -27,13 +30,25 @@
 //! missing or non-string `text` is false; an empty `part` is true for any string.
 //!
 //! `finds(text, query)` is what a search field does: like `has`, but the last word of
-//! `query` may be only the beginning of a word (`finds("Wi-Fi", "wi")`).
+//! `query` may be only the beginning of a word (`finds("Wi-Fi", "wi")`). In a list or an object
+//! it looks at every text (`finds(mail.body, query)`).
+//!
+//! `flat(lists, 'items')` is one list of what several hold: for every item of every list
+//! `{"it": the item, "of": its list (without the items), "in": the list's position, "at": the
+//! item's position in it}`. `where(list, x, cond)` keeps the items for which `cond` is true
+//! with the item as `x`; `pos(list, x, cond)` is the position of the first of them (`null`:
+//! none). `where(flat(lists, 'items'), r, r.it.flag).len` counts the flagged ones.
+//! `lines(text)` is the list of its lines that are not empty.
 //!
 //! `day(when)` is the day of an ISO 8601 day or time (its first ten characters), so days
-//! compare as strings: `day(e.start) <= args.to`.
+//! compare as strings: `day(e.start) <= args.to`. `dayname(when)` writes it as iOS does
+//! (`Sunday, March 15`), `clock(when)` its time (`5:00 PM`; nothing for a day), and
+//! `time('5', '00', 'PM')` is the time three wheels show as ISO 8601 has it (`17:00`).
 
 use serde_json::{Map, Value};
 use thiserror::Error;
+
+use crate::dates::When;
 
 /// Why an expression could not be parsed.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -99,14 +114,55 @@ enum Op {
 #[derive(Debug, Clone)]
 enum Expr {
     Lit(Value),
-    Path(Vec<Seg>),
+    Name(String),
+    /// Parts of a value.
+    Part(Box<Expr>, Vec<Seg>),
     Not(Box<Expr>),
-    Len(Box<Expr>),
-    Day(Box<Expr>),
-    Has(Box<Expr>, Box<Expr>),
-    Finds(Box<Expr>, Box<Expr>),
+    Call(Fun, Vec<Expr>),
+    /// `where` and `pos`: the list, the name of an item, the condition.
+    Items(Pick, Box<Expr>, String, Box<Expr>),
     Bin(Op, Box<Expr>, Box<Expr>),
     Ternary(Box<Expr>, Box<Expr>, Box<Expr>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fun {
+    Len,
+    Has,
+    Finds,
+    Flat,
+    Lines,
+    Day,
+    DayName,
+    Clock,
+    Time,
+}
+
+/// What is wanted of the items a condition holds for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pick {
+    /// All of them.
+    Where,
+    /// The position of the first one.
+    Pos,
+}
+
+impl Fun {
+    /// The function called `name`, and how many arguments it takes.
+    fn named(name: &str) -> Option<(Self, usize)> {
+        Some(match name {
+            "len" => (Fun::Len, 1),
+            "has" => (Fun::Has, 2),
+            "finds" => (Fun::Finds, 2),
+            "flat" => (Fun::Flat, 2),
+            "lines" => (Fun::Lines, 1),
+            "day" => (Fun::Day, 1),
+            "dayname" => (Fun::DayName, 1),
+            "clock" => (Fun::Clock, 1),
+            "time" => (Fun::Time, 3),
+            _ => return None,
+        })
+    }
 }
 
 struct Parser {
@@ -262,6 +318,65 @@ impl Parser {
         s
     }
 
+    /// `of` with the `.field` and `[index]` behind it.
+    fn parts_of(&mut self, of: Expr) -> Result<Expr, String> {
+        let mut segs = Vec::new();
+        loop {
+            if self.peek() == Some('.') {
+                self.pos += 1;
+                let f = self.ident();
+                if f.is_empty() {
+                    return self.err("expected a field name after `.`");
+                }
+                segs.push(Seg::Field(f));
+            } else if self.peek() == Some('[') {
+                self.pos += 1;
+                let e = self.expr()?;
+                if !self.eat("]") {
+                    return self.err("expected `]`");
+                }
+                segs.push(Seg::Index(e));
+            } else if segs.is_empty() {
+                return Ok(of);
+            } else {
+                return Ok(Expr::Part(Box::new(of), segs));
+            }
+        }
+    }
+
+    /// The arguments of a function, after its `(`.
+    fn call(&mut self, name: &str, fun: Fun, takes: usize) -> Result<Expr, String> {
+        let mut args = vec![self.expr()?];
+        while args.len() < takes {
+            if !self.eat(",") {
+                return self.err(&format!("{name}( takes {takes} arguments: expected `,`"));
+            }
+            args.push(self.expr()?);
+        }
+        if !self.eat(")") {
+            return self.err(&format!("expected `)` after {name}("));
+        }
+        Ok(Expr::Call(fun, args))
+    }
+
+    /// `list, name, condition)`, after the `(` of `where` or `pos`.
+    fn items(&mut self, pick: Pick) -> Result<Expr, String> {
+        let list = self.expr()?;
+        if !self.eat(",") {
+            return self.err("expected `,` and a name for an item");
+        }
+        self.skip_ws();
+        let item = self.ident();
+        if item.is_empty() || !self.eat(",") {
+            return self.err("expected a name for an item, then `,` and a condition");
+        }
+        let cond = self.expr()?;
+        if !self.eat(")") {
+            return self.err("expected `)` after the condition");
+        }
+        Ok(Expr::Items(pick, Box::new(list), item, Box::new(cond)))
+    }
+
     fn primary(&mut self) -> Result<Expr, String> {
         self.skip_ws();
         match self.peek() {
@@ -272,7 +387,7 @@ impl Parser {
                 if !self.eat(")") {
                     return self.err("expected `)`");
                 }
-                Ok(e)
+                self.parts_of(e)
             }
             Some(q @ ('"' | '\'')) => self.string(q),
             Some(c) if c.is_ascii_digit() || c == '-' => {
@@ -298,64 +413,20 @@ impl Parser {
                     "true" => return Ok(Expr::Lit(Value::Bool(true))),
                     "false" => return Ok(Expr::Lit(Value::Bool(false))),
                     "null" => return Ok(Expr::Lit(Value::Null)),
-                    "len" if self.eat("(") => {
-                        let e = self.expr()?;
-                        if !self.eat(")") {
-                            return self.err("expected `)` after len(");
-                        }
-                        return Ok(Expr::Len(Box::new(e)));
+                    "where" if self.eat("(") => {
+                        let e = self.items(Pick::Where)?;
+                        return self.parts_of(e);
                     }
-                    "finds" if self.eat("(") => {
-                        let text = self.expr()?;
-                        if !self.eat(",") {
-                            return self.err("expected `,` in finds(text, query)");
-                        }
-                        let query = self.expr()?;
-                        if !self.eat(")") {
-                            return self.err("expected `)` after finds(");
-                        }
-                        return Ok(Expr::Finds(Box::new(text), Box::new(query)));
-                    }
-                    "day" if self.eat("(") => {
-                        let e = self.expr()?;
-                        if !self.eat(")") {
-                            return self.err("expected `)` after day(");
-                        }
-                        return Ok(Expr::Day(Box::new(e)));
-                    }
-                    "has" if self.eat("(") => {
-                        let text = self.expr()?;
-                        if !self.eat(",") {
-                            return self.err("expected `,` in has(text, part)");
-                        }
-                        let part = self.expr()?;
-                        if !self.eat(")") {
-                            return self.err("expected `)` after has(");
-                        }
-                        return Ok(Expr::Has(Box::new(text), Box::new(part)));
-                    }
+                    "pos" if self.eat("(") => return self.items(Pick::Pos),
                     _ => {}
                 }
-                let mut segs = vec![Seg::Field(name)];
-                loop {
-                    if self.peek() == Some('.') {
-                        self.pos += 1;
-                        let f = self.ident();
-                        if f.is_empty() {
-                            return self.err("expected a field name after `.`");
-                        }
-                        segs.push(Seg::Field(f));
-                    } else if self.peek() == Some('[') {
-                        self.pos += 1;
-                        let e = self.expr()?;
-                        if !self.eat("]") {
-                            return self.err("expected `]`");
-                        }
-                        segs.push(Seg::Index(e));
-                    } else {
-                        return Ok(Expr::Path(segs));
+                if let Some((fun, takes)) = Fun::named(&name) {
+                    if self.eat("(") {
+                        let e = self.call(&name, fun, takes)?;
+                        return self.parts_of(e);
                     }
                 }
+                self.parts_of(Expr::Name(name))
             }
             Some(c) => self.err(&format!("unexpected `{c}`")),
         }
@@ -455,13 +526,10 @@ fn index(v: &Value, i: &Value) -> Value {
 fn eval_expr(e: &Expr, env: &Env<'_>) -> Value {
     match e {
         Expr::Lit(v) => v.clone(),
-        Expr::Path(segs) => {
-            let mut it = segs.iter();
-            let mut cur = match it.next() {
-                Some(Seg::Field(root)) => env.lookup(root),
-                _ => return Value::Null,
-            };
-            for s in it {
+        Expr::Name(name) => env.lookup(name),
+        Expr::Part(of, segs) => {
+            let mut cur = eval_expr(of, env);
+            for s in segs {
                 cur = match s {
                     Seg::Field(f) => field(&cur, f),
                     Seg::Index(ix) => index(&cur, &eval_expr(ix, env)),
@@ -470,23 +538,31 @@ fn eval_expr(e: &Expr, env: &Env<'_>) -> Value {
             cur
         }
         Expr::Not(x) => Value::Bool(!truthy(&eval_expr(x, env))),
-        Expr::Len(x) => len_of(&eval_expr(x, env)),
-        Expr::Day(x) => match eval_expr(x, env) {
-            Value::String(s) => Value::String(s.chars().take(DAY_CHARS).collect()),
-            _ => Value::Null,
-        },
-        Expr::Has(text, part) => match (eval_expr(text, env), eval_expr(part, env)) {
-            (Value::String(t), Value::String(p)) => {
-                Value::Bool(normalize_text(&t).contains(&normalize_text(&p)))
+        Expr::Call(fun, args) => {
+            let args: Vec<Value> = args.iter().map(|a| eval_expr(a, env)).collect();
+            call(*fun, &args)
+        }
+        Expr::Items(pick, list, name, cond) => {
+            let Value::Array(items) = eval_expr(list, env) else {
+                return match pick {
+                    Pick::Where => Value::Array(Vec::new()),
+                    Pick::Pos => Value::Null,
+                };
+            };
+            let holds = |item: &Value| {
+                let own = Value::Object(Map::from_iter([(name.clone(), item.clone())]));
+                let mut inner = Env::new().with(&own);
+                inner.layers.extend(env.layers.iter().copied());
+                truthy(&eval_expr(cond, &inner))
+            };
+            match pick {
+                Pick::Where => Value::Array(items.into_iter().filter(holds).collect()),
+                Pick::Pos => items
+                    .iter()
+                    .position(holds)
+                    .map_or(Value::Null, Value::from),
             }
-            _ => Value::Bool(false),
-        },
-        Expr::Finds(text, query) => match (eval_expr(text, env), eval_expr(query, env)) {
-            (Value::String(t), Value::String(q)) => {
-                Value::Bool(normalize_text(&t).contains(normalize_text(&q).trim_end()))
-            }
-            _ => Value::Bool(false),
-        },
+        }
         Expr::Ternary(c, a, b) => {
             if truthy(&eval_expr(c, env)) {
                 eval_expr(a, env)
@@ -515,6 +591,64 @@ fn eval_expr(e: &Expr, env: &Env<'_>) -> Value {
             })
         }
     }
+}
+
+/// The value of a function; an argument of the wrong kind or none gives nothing.
+fn call(fun: Fun, args: &[Value]) -> Value {
+    let first = args.first().unwrap_or(&Value::Null);
+    let second = args.get(1).unwrap_or(&Value::Null);
+    let when = first.as_str().and_then(When::parse);
+    match fun {
+        Fun::Len => len_of(first),
+        Fun::Has => match (first, second) {
+            (Value::String(t), Value::String(p)) => {
+                Value::Bool(normalize_text(t).contains(&normalize_text(p)))
+            }
+            _ => Value::Bool(false),
+        },
+        Fun::Finds => Value::Bool(second.as_str().is_some_and(|q| finds(first, q))),
+        Fun::Flat => flat(first, second.as_str().unwrap_or_default()),
+        Fun::Lines => first.as_str().map_or(Value::Null, |t| {
+            let lines = t.lines().map(str::trim).filter(|l| !l.is_empty());
+            Value::Array(lines.map(Value::from).collect())
+        }),
+        Fun::Day => match first {
+            Value::String(s) => Value::String(s.chars().take(DAY_CHARS).collect()),
+            _ => Value::Null,
+        },
+        Fun::DayName => when.map_or(Value::Null, |w| Value::String(w.day_name())),
+        Fun::Clock => when.map_or(Value::Null, |w| Value::String(w.clock())),
+        Fun::Time => {
+            let part = |i: usize| args.get(i).map(display).unwrap_or_default();
+            crate::dates::time(&part(0), &part(1), &part(2)).map_or(Value::Null, Value::String)
+        }
+    }
+}
+
+/// Whether a search for `query` finds `v`: a text, or any text a list or an object holds.
+pub fn finds(v: &Value, query: &str) -> bool {
+    match v {
+        Value::String(t) => normalize_text(t).contains(normalize_text(query).trim_end()),
+        Value::Array(a) => a.iter().any(|x| finds(x, query)),
+        Value::Object(o) => o.values().any(|x| finds(x, query)),
+        _ => false,
+    }
+}
+
+/// What the lists `lists` hold in `field`, as one list (see the module docs).
+fn flat(lists: &Value, field: &str) -> Value {
+    let mut out = Vec::new();
+    for (i, list) in lists.as_array().into_iter().flatten().enumerate() {
+        let mut of = list.clone();
+        let items = of.as_object_mut().and_then(|o| o.remove(field));
+        let Some(Value::Array(items)) = items else {
+            continue;
+        };
+        for (k, item) in items.into_iter().enumerate() {
+            out.push(serde_json::json!({ "it": item, "of": of, "in": i, "at": k }));
+        }
+    }
+    Value::Array(out)
 }
 
 /// Lowercase, apostrophes and quotes dropped, other punctuation as spaces, whitespace
@@ -746,6 +880,62 @@ mod tests {
         assert!(!t("has(missing, 'x')"));
         assert!(!t("has(n, '3')"));
         assert!(eval("has(last)", &env).is_err());
+    }
+
+    #[test]
+    fn lists_of_lists_are_searched_and_counted() {
+        let s = json!({
+            "lists": [
+                {"name": "Home", "items": [{"title": "Pay rent", "flag": true}, {"title": "Water plants"}]},
+                {"name": "Empty"},
+                {"name": "Work", "items": [{"title": "Book train", "flag": true}]}
+            ],
+            "query": "pay", "n": 1
+        });
+        let env = Env::new().with(&s);
+        let v = |e: &str| eval(e, &env).unwrap();
+        assert_eq!(v("len(flat(lists, 'items'))"), json!(3));
+        assert_eq!(v("where(flat(lists, 'items'), r, r.it.flag).len"), json!(2));
+        assert_eq!(
+            v("where(flat(lists, 'items'), r, r.it.flag).last.it.title"),
+            json!("Book train")
+        );
+        assert_eq!(v("lines('Milk\n\n bread')"), json!(["Milk", "bread"]));
+        assert_eq!(v("lines('Milk\nbread').first"), json!("Milk"));
+        let found = v("where(flat(lists, 'items'), r, finds(r.it.title, query))");
+        assert_eq!(
+            found,
+            json!([{"it": {"title": "Pay rent", "flag": true}, "of": {"name": "Home"}, "in": 0, "at": 0}])
+        );
+        // The condition sees the item first, then everything the expression sees.
+        assert_eq!(v("pos(lists, l, l.name == 'Work')"), json!(2));
+        assert_eq!(v("pos(lists, n, n.name == 'Nobody')"), Value::Null);
+        assert_eq!(v("len(where(missing, r, true))"), json!(0));
+        // A search looks into lists and objects.
+        assert_eq!(v("finds(lists, 'train')"), json!(true));
+        assert_eq!(v("finds(lists, 'boat')"), json!(false));
+        for bad in [
+            "where(lists, r)",
+            "where(lists, 'r', true)",
+            "pos(lists)",
+            "finds('a')",
+            "flat(lists, 'items').",
+        ] {
+            assert!(eval(bad, &env).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn days_and_times_read_as_ios_writes_them() {
+        let env = Env::new();
+        let v = |e: &str| eval(e, &env).unwrap();
+        assert_eq!(v("dayname('2026-03-15')"), json!("Sunday, March 15"));
+        assert_eq!(v("dayname('2026-03-10T17:00')"), json!("Tuesday, March 10"));
+        assert_eq!(v("clock('2026-03-10T17:00')"), json!("5:00 PM"));
+        assert_eq!(v("clock('2026-03-10')"), json!(""));
+        assert_eq!(v("dayname('soon')"), Value::Null);
+        assert_eq!(v("time('5', '00', 'PM')"), json!("17:00"));
+        assert_eq!(v("time('5', '00', 'noon')"), Value::Null);
     }
 
     #[test]

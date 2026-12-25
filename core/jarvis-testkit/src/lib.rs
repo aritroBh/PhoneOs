@@ -1,6 +1,8 @@
 //! What the tests of several crates share. Only ever a dev-dependency.
 #![forbid(unsafe_code)]
 
+pub mod gbnf;
+
 use rustix::time::{clock_gettime, ClockId};
 use std::time::Duration;
 

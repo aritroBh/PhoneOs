@@ -182,9 +182,23 @@ final class SystemBackgroundTime: BackgroundTimePort {
 }
 
 /// Jarvis's own notifications. Without the owner's permission nothing is posted, and it is not
-/// asked for here (`NotificationPermission`). They carry no action: a tap opens Jarvis, and
-/// an approval is a touch on its sheet.
+/// asked for here (`NotificationPermission`). A tap opens Jarvis, and an approval is a touch on
+/// its sheet. The only button there is stops a run that is about to begin.
 struct SystemNotices: NoticePort {
+    /// The button Stop, and the kind of notification that has it.
+    static let stop = "jarvis.stop"
+    /// Which run it stops: a random id.
+    static let run = "run"
+
+    /// At launch: iOS shows the button of a kind it knows. No unlock is asked for it, and Jarvis
+    /// does not come to the front.
+    static func announceStop() {
+        let button = UNNotificationAction(identifier: stop, title: "Stop", options: [])
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier: stop, actions: [button], intentIdentifiers: [], options: []),
+        ])
+    }
+
     /// What this Jarvis posts carries its mark, so it can take that back and leave what a Jarvis
     /// before it had to say. (Under one identifier for both, iOS would replace the one with the
     /// other.)
@@ -192,11 +206,20 @@ struct SystemNotices: NoticePort {
 
     private static func identifier(_ notice: OwnerNotice) -> String { "\(notice.identifier).\(launch)" }
 
-    func post(_ notice: OwnerNotice, after delay: Duration) async {
+    func showsBanners() async -> Bool {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        return settings.authorizationStatus == .authorized && settings.alertSetting == .enabled && settings.alertStyle != .none
+    }
+
+    func post(_ notice: OwnerNotice, after delay: Duration, stops run: String?) async {
         guard await NotificationPermission.current() == .allowed else { return }
         let content = UNMutableNotificationContent()
         content.body = notice.text
         content.sound = notice.makesSound ? .default : nil
+        if let run {
+            content.categoryIdentifier = Self.stop
+            content.userInfo = [Self.run: run]
+        }
         let trigger = delay > .zero
             ? UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(max(1, delay.components.seconds)), repeats: false)
             : nil
@@ -235,31 +258,35 @@ struct SystemNotices: NoticePort {
     }
 }
 
-/// Taps on Jarvis's notifications.
+/// Taps on Jarvis's notifications, and on Stop where one has it.
 ///
 /// With completion handlers, not `async`: UIKit wants its answer on the main thread, and an
 /// `async` delegate method may give it on another one.
 final class NoticeTaps: NSObject, UNUserNotificationCenterDelegate {
     private let opened: @MainActor @Sendable () -> Void
+    private let stopped: @MainActor @Sendable (_ run: String) -> Void
 
-    init(opened: @escaping @MainActor @Sendable () -> Void) {
-        self.opened = opened
+    init(opened: @escaping @MainActor @Sendable () -> Void, stopped: @escaping @MainActor @Sendable (_ run: String) -> Void) {
+        (self.opened, self.stopped) = (opened, stopped)
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         let opened = opened
+        let stopped = stopped
+        let isStop = response.actionIdentifier == SystemNotices.stop
+        let run = response.notification.request.content.userInfo[SystemNotices.run] as? String
         nonisolated(unsafe) let done = completionHandler
         DispatchQueue.main.async {
-            MainActor.assumeIsolated { opened() }
+            MainActor.assumeIsolated { if isStop { stopped(run ?? "") } else { opened() } }
             done()
         }
     }
 
-    /// Jarvis is in front: its own screen shows what the notification would say.
+    /// Jarvis is in front: its own screen shows what most notifications would say.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([])
+        completionHandler(OwnerNotice.showsInFront(notification.request.identifier) ? [.banner, .list, .sound] : [])
     }
 }
 
