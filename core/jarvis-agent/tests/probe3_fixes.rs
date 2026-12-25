@@ -1676,3 +1676,30 @@ fn a_button_inside_a_card_is_judged_by_its_own_name() {
         assert_eq!(asked(&decide(&default_policy(), &tap(&s, card), &s)), None);
     }
 }
+
+/// Review of 2026-12-24 (OBS-1): the months of a date input's calendar can be turned since
+/// its buttons are listed, and that asks nothing. "Next" is a word that confirms what stands
+/// beside it, here the calendar's "Reset": each month forward asked whether to delete
+/// something, the months back did not.
+#[test]
+fn another_month_of_a_pages_date_input_asks_nothing() {
+    let s = parse(DATE_INPUT_OPEN);
+    for (name, category) in [
+        ("Previous Month", None),
+        ("Next Month", None),
+        ("Show year picker", None),
+        ("Reset", Some(RiskCategory::Delete)),
+    ] {
+        let d = decide(&default_policy(), &tap(&s, name), &s);
+        assert_eq!(asked(&d), category, "{name}: {d:?}");
+    }
+    // A "Next" of its own still takes its meaning from the screen.
+    let mut s = s;
+    edit(&mut s.root, &mut |n| {
+        if n.label.as_deref() == Some("Next Month") {
+            n.label = Some("Next".to_owned());
+        }
+    });
+    let d = decide(&default_policy(), &tap(&s, "Next"), &s);
+    assert_eq!(asked(&d), Some(RiskCategory::Delete), "{d:?}");
+}
