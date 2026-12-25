@@ -400,10 +400,13 @@ fn whole(screen: &Screen) -> Told {
 ///   to the last, also after the conversation started afresh;
 /// * a tap on a number lands on that control, and a number that is gone sends nothing;
 /// * the progress names the row of the last action by that number;
-/// * each request goes on from the one before, or starts afresh.
+/// * each request goes on from the one before, or starts afresh;
+/// * a request whose reply never came (the phone locked, iOS suspended Jarvis) showed the model
+///   nothing: the next one starts afresh.
 #[test]
 fn a_number_never_means_another_control_and_the_turns_add_up_to_the_screen() {
     let (mut said_again, mut kept_a_number, mut taps, mut refused, mut afresh) = (0, 0, 0, 0, 0);
+    let mut unanswered = 0;
     for seed in 0..cases(150) {
         let mut r = Rng::new(seed);
         let mut next = 0u64;
@@ -418,6 +421,8 @@ fn a_number_never_means_another_control_and_the_turns_add_up_to_the_screen() {
         let mut wrong: Option<u32> = None;
         // The row the reply just given names.
         let mut named: Option<u32> = None;
+        // The last request got no reply.
+        let mut given_up = false;
         // What the session looked at last, and the identity of its nodes.
         let (mut tree, mut ids) = screen(&p);
         for _ in 0..120 {
@@ -496,11 +501,23 @@ fn a_number_never_means_another_control_and_the_turns_add_up_to_the_screen() {
                             kept_a_number += usize::from(!request.user.contains("App: Shop"));
                         }
                     }
+                    if std::mem::take(&mut given_up) {
+                        assert!(request.turns.is_empty(), "seed {seed}: {}", request.user);
+                        unanswered += 1;
+                    }
                     let gone: Vec<u32> = meant
                         .keys()
                         .copied()
                         .filter(|n| !numbers.contains(n))
                         .collect();
+                    if r.chance(6) {
+                        given_up = true;
+                        if r.chance(50) {
+                            change(&mut p, &mut r, &mut next);
+                        }
+                        effect = s.step(TimedEvent::new(now, Event::DeviceUnlocked));
+                        continue;
+                    }
                     let reply = if r.chance(8) && !gone.is_empty() {
                         let n = *r.pick(&gone);
                         wrong = Some(n);
@@ -539,9 +556,60 @@ fn a_number_never_means_another_control_and_the_turns_add_up_to_the_screen() {
         }
     }
     println!(
-        "whole screens again {said_again}, only what is new {kept_a_number}, taps {taps}, refused {refused}, afresh {afresh}"
+        "whole screens again {said_again}, only what is new {kept_a_number}, taps {taps}, refused {refused}, afresh {afresh}, unanswered {unanswered}"
     );
     assert!(said_again > 100 && kept_a_number > 100 && taps > 20 && refused > 20 && afresh > 20);
+    assert!(unanswered > 100);
+}
+
+/// The phone locks, or iOS suspends Jarvis, while the model computes: the reply never comes, and
+/// the screen that request showed is not in what was said. Going on from it told the model "The
+/// screen is the same." of a page it had never seen, and it named rows of the page before until
+/// the task was given up.
+#[test]
+fn after_a_reply_that_never_came_the_next_prompt_shows_the_whole_screen() {
+    for locked in [false, true] {
+        let mut r = Rng::new(1);
+        let mut next = 0;
+        let (before, _) = screen(&page(&mut r, &mut next));
+        let (after, _) = screen(&page(&mut r, &mut next));
+        let mut s = session(&mut r);
+        let mut now = 0;
+        // The next request; whatever stands between is looks and commands that work.
+        let mut request = |first: Event, tree: &Screen| {
+            let mut event = first;
+            loop {
+                now += 10;
+                event = match s.step(TimedEvent::new(now, event)) {
+                    Effect::Infer(request) => return request,
+                    Effect::Observe { .. } => look(tree),
+                    Effect::Act(_) => Event::ActResult(RunnerResult::ok()),
+                    Effect::AwaitUnlock { .. } => Event::DeviceUnlocked,
+                    other => panic!("{other:?}"),
+                };
+            }
+        };
+        request(Event::Start, &before);
+        let given_up = request(say(r#"{"action":"wait","ms":1000}"#.to_owned()), &after);
+        assert_eq!(given_up.turns.len(), 1);
+        let event = if locked {
+            Event::DeviceLocked
+        } else {
+            Event::DeviceUnlocked
+        };
+        let again = request(event, &after);
+        assert!(again.turns.is_empty(), "{again:?}");
+        assert!(again.user.starts_with("Task: "), "{}", again.user);
+        let rows = |t: &Told| t.rows.iter().map(|r| r.1.clone()).collect::<Vec<_>>();
+        assert_eq!(rows(&told(&again)), rows(&whole(&after)));
+        // And no number of the request given up means anything now.
+        let numbers = |t: &Told| t.rows.iter().map(|r| r.0).collect::<Vec<_>>();
+        let (old, new) = (told(&given_up), told(&again));
+        assert!(numbers(&old).iter().max() < numbers(&new).iter().min());
+        // The conversation goes on from here.
+        let later = request(say(r#"{"action":"wait","ms":1000}"#.to_owned()), &after);
+        assert_eq!(later.turns.len(), 1);
+    }
 }
 
 /// A model that failed is asked the very same thing once more (it may still have been loading,

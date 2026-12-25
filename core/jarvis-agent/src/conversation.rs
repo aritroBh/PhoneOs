@@ -10,8 +10,9 @@
 //! | same page, nothing different | `The screen is the same.` |
 //! | another page, or the page was scrolled | the whole screen, every row with a new number |
 //!
-//! When the window is full the conversation starts afresh: task, tools, the last steps and the
-//! whole screen.
+//! When the window is full, or the model's reply never came (the phone locked meanwhile, iOS
+//! suspended Jarvis), the conversation starts afresh: task, tools, the last steps and the whole
+//! screen.
 //!
 //! # Numbers
 //!
@@ -275,9 +276,12 @@ impl Conversation {
         group_of: impl Fn(u32) -> u32,
         available: u32,
     ) -> (Vec<ChatTurn>, String) {
-        // A picture is not sent again with later prompts, so its turn cannot be gone on with.
+        // A picture is not sent again with later prompts, so its turn cannot be gone on with. Nor
+        // can a prompt whose reply never came (the phone locked, or iOS suspended Jarvis, while
+        // the model computed): it is not among the turns, so the model has not been told what it
+        // said, and the rows, steps and answers noted for it here are news to the model.
         let alone = parts.vision;
-        if alone {
+        if alone || self.asked.is_some() {
             self.start_afresh();
         }
         let count = u32::try_from(parts.screen.elements.len()).unwrap_or(u32::MAX);
