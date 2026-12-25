@@ -181,6 +181,7 @@ struct BackupView: View {
                     form.forgetPassphrase()
                     made = file
                     announce("The backup is ready")
+                    await model.setup.backupMade()
                 }
             } catch {
                 problem = error.message
