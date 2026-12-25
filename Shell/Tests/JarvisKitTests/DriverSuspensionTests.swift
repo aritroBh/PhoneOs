@@ -348,37 +348,6 @@ struct DriverSuspensionTests {
         #expect(watch.check() == .init(), "the time before the start is nobody's")
     }
 
-    /// TIME-6 (docs/reviews/2026-12-24/time-limits.md): after a suspension of twenty minutes the
-    /// question stayed open for twenty more, whatever part of its ten minutes was used up.
-    @Test("a wait goes on for the rest of its time, not for as long as the suspension was", arguments: [100, 590] as [UInt64])
-    func restOfTheTime(usedBefore: UInt64) async throws {
-        let clock = ManualClock()
-        let began = clock.nowMs()
-        let suspended = Mutex<UInt64>(0)
-        let sleeps = Mutex<[Duration]>([])
-        // Suspended for 1,200 s in the first sleep, and for eight hours in the second.
-        let gaps: [(after: UInt64, for: UInt64)] = [(usedBefore, 1_200), (1, 8 * 3_600)]
-        try await RunningTime.wait(
-            .seconds(600), suspendedMs: { suspended.withLock { $0 } * 1_000 },
-            elapsed: { .milliseconds(Int64(clock.nowMs())) },
-            sleep: { asked in
-                let number = sleeps.withLock { sleeps in
-                    sleeps.append(asked)
-                    return sleeps.count
-                }
-                // A sleep counts on while the process stands still: it ends when both are over.
-                let seconds = asked.wholeMilliseconds / 1_000
-                guard number <= gaps.count else { return clock.advance(by: asked) }
-                let gap = gaps[number - 1]
-                clock.advance(by: .seconds(Int64(max(seconds, gap.after + gap.for))))
-                suspended.withLock { $0 += gap.for }
-            }
-        )
-        let ran = (clock.nowMs() - began) / 1_000 - suspended.withLock { $0 }
-        #expect(ran == 600, "the owner had \(ran) s of the 600")
-        #expect(sleeps.withLock { $0 } == [.seconds(600), .seconds(600 - Int64(usedBefore)), .seconds(600 - Int64(usedBefore) - 1)])
-    }
-
     @Test("times in words", arguments: [
         (45_000, "45 seconds"), (119_999, "119 seconds"), (120_000, "2 minutes"), (900_000, "15 minutes"),
         (7_199_999, "119 minutes"), (7_200_000, "2 hours"), (1_000, "1 second"),

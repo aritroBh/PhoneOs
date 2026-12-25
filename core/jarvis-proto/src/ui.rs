@@ -6,6 +6,16 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::geometry::{Rect, Size};
 
+/// The longest value iOS gives back, in UTF-16 units; the rest of a longer one is missing
+/// without a sign (measured by others on a phone: `docs/research/iphone/xcuitest-speed.md`).
+const READ_UNITS: usize = 512;
+
+/// Whether `value` may be only the beginning of what the field holds. One unit less than the
+/// limit counts too: half an emoji is left out.
+pub fn may_go_on(value: &str) -> bool {
+    (READ_UNITS - 1..=READ_UNITS).contains(&value.encode_utf16().count())
+}
+
 /// The XCUIElement type of a node, restricted to the types the agent cares about.
 ///
 /// Serialized as a snake_case string (`"text_field"`). Deserialization is lenient about

@@ -25,7 +25,7 @@ struct RunView: View {
                         UnlockCard(reason: live.lockReason, waitedMs: live.lockedWaitMs)
                     }
                     if let result = live.result {
-                        ResultCard(result: result)
+                        ResultCard(result: result, canChangeWords: live.canChangeWords)
                     }
                     // A task that never got to a step has nothing to look at or to play again.
                     if live.result == nil || !live.steps.isEmpty {
@@ -240,6 +240,7 @@ private struct UnlockCard: View {
 private struct ResultCard: View {
     @EnvironmentObject private var model: AppModel
     var result: RunResult
+    var canChangeWords: Bool
 
     private var status: TaskRecord.Status { TaskRecord.Status(result.outcome.status) }
 
@@ -263,6 +264,13 @@ private struct ResultCard: View {
                     .font(Theme.meta)
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityIdentifier("run.stepsAndTime")
+            }
+            if canChangeWords {
+                Button("Change the words") { model.changeWords() }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .strayTapGuard()
+                    .accessibilityHint("Goes back to Ask with the words of this task in the field.")
+                    .accessibilityIdentifier("run.changeWords")
             }
             if result.learned {
                 Text("Jarvis has learned this task. Next time it goes faster, and it still asks you at the same points.")

@@ -516,8 +516,8 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   Cancel; the code is read from the model each second and gone when the offer ends), devices
   with per-device permissions (Start and stop tasks, See what Jarvis sees, Approve for you,
   and "Watch the screen layout": off by default, stored with the device in the hub's
-  Keychain JSON, footnote "Shows this device what Jarvis is doing: outlines of the screen,
-  where it taps, and step captions. Never pictures of the screen, passwords or the lock
+  Keychain JSON, footnote "Shows this device your screen as a drawing, with the words on it
+  (shortened), where Jarvis taps and what it types. Never pictures, and never the lock
   screen.", a "Watching now" line while it watches), the core's never-remote list, rename,
   remove, lockout, audit log (watch start/stop/refusal and the permission's changes in
   words). App Intents: `AskJarvisIntent`, `RunJarvisWorkflowIntent` (behind; to the front
@@ -641,7 +641,8 @@ xcodebuild test -project Jarvis.xcodeproj -scheme Jarvis \
   What is on each picture is checked: Xcode's accessibility audit and the rules in
   `ScreenChecks` (a name, 44 points, nothing past the edge, on something else or behind the tab
   bar). A finding fails the test; `ScreenChecks.accepted` lists the few that are right as they
-  are, with the reason.
+  are, with the reason. The audit only estimates contrast: what it reports is measured in the
+  picture (`PictureContrast`) and counts below 4.5:1.
   The `ios27` workflow runs it on a large iPhone with iOS 27 (artifact `gallery-<run>-large`), the
   `gallery` workflow a short list (`onSmallPhone`) on an iPhone SE with iOS 26
   (`gallery-<run>-small`). Each artifact holds `contact-sheet.html` (all pictures on one page,

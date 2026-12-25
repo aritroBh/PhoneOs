@@ -12,16 +12,20 @@ import Synchronization
 /// gets everything from the asked second on, in order and without a gap; without a
 /// detection it gets nothing old. What is not taken is dropped.
 ///
-/// `Piece` is the hardware's buffer type; nothing here looks inside one. Callers deliver
-/// pieces one at a time, in order (`Microphone` does it on one serial queue), and every other
-/// call may come from any thread.
+/// `Piece` is the hardware's buffer type; nothing here looks inside one but `cut`. Callers
+/// deliver pieces one at a time, in order (`Microphone` does it on one serial queue), and every
+/// other call may come from any thread.
 public final class MicrophoneRoute<Piece: Sendable>: Sendable {
     /// What a piece is worth to whoever asked for the sound.
     public typealias Receiver = @Sendable (Piece) -> Void
+    /// A piece without its first seconds.
+    public typealias Cut = @Sendable (Piece, _ seconds: Double) -> Piece
 
     private struct Kept: Sendable {
         var piece: Piece
-        /// Seconds of sound before this piece's end, since the engine began to listen.
+        /// Seconds of sound before this piece's beginning and its end, since the engine began to
+        /// listen.
+        var begin: Double
         var end: Double
     }
 
@@ -39,6 +43,11 @@ public final class MicrophoneRoute<Piece: Sendable>: Sendable {
         var kept: [Kept] = []
         /// Seconds of sound delivered since the engine began to listen.
         var heard = 0.0
+
+        mutating func keep(_ piece: Piece, _ seconds: Double) {
+            kept.append(Kept(piece: piece, begin: heard, end: heard + seconds))
+            heard += seconds
+        }
     }
 
     /// How much sound is kept while the engine listens: the phrase with a little before it
@@ -48,8 +57,14 @@ public final class MicrophoneRoute<Piece: Sendable>: Sendable {
     public static var waitSeconds: Double { 2.0 }
 
     private let state = Mutex(State())
+    private let cut: Cut
 
-    public init() {}
+    /// `cut` makes the recogniser's sound begin at the asked second: iOS gives pieces of a tenth
+    /// of a second and more, and the end of "Jarvis" in front of a request spoils its first word
+    /// (core/jarvis-wake/measure/README.md).
+    public init(cut: @escaping Cut) {
+        self.cut = cut
+    }
 
     /// The wake-word engine listens, as arming `id`.
     public func startEngine(id: UInt64, _ receive: @escaping Receiver) {
@@ -83,7 +98,7 @@ public final class MicrophoneRoute<Piece: Sendable>: Sendable {
         state.withLock { s in
             if case .waiting(let from) = s.target {
                 // Under the lock, so that no newer piece can overtake these.
-                for k in s.kept where k.end > from { receive(k.piece) }
+                for k in s.kept where k.end > from { receive(k.begin < from ? cut(k.piece, from - k.begin) : k.piece) }
             }
             s = State(target: .recogniser(receive))
         }
@@ -103,19 +118,14 @@ public final class MicrophoneRoute<Piece: Sendable>: Sendable {
             case .recogniser(let receive):
                 return receive
             case .engine(_, let receive):
-                s.heard += seconds
-                s.kept.append(Kept(piece: piece, end: s.heard))
+                s.keep(piece, seconds)
                 let oldest = s.heard - Self.keptSeconds
                 s.kept.removeAll { $0.end <= oldest }
                 return receive
             case .waiting(let from):
-                s.heard += seconds
-                guard s.heard - from <= Self.waitSeconds + Self.keptSeconds else {
-                    // The recogniser never came.
-                    s = State()
-                    return nil
-                }
-                s.kept.append(Kept(piece: piece, end: s.heard))
+                s.keep(piece, seconds)
+                // The recogniser never came.
+                if s.heard - from > Self.waitSeconds + Self.keptSeconds { s = State() }
                 return nil
             }
         }

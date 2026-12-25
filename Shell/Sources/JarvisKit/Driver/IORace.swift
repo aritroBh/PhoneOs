@@ -14,31 +14,17 @@ public enum DriverIOError: Error, Equatable, Sendable, CustomStringConvertible {
     }
 }
 
-/// A wait that counts only the time in which the process ran.
-enum RunningTime {
-    /// Waits until the process has run for `limit`. A sleep goes on counting while iOS suspends
-    /// the app, so it is over, or nearly, when the app wakes: what is left then is the limit
-    /// without the time the process ran before.
-    ///
-    /// `suspendedMs`: how long the process has been suspended so far (`nil`: every minute counts).
-    /// `elapsed` and `sleep` are seams for tests.
-    static func wait(
-        _ limit: Duration,
-        suspendedMs: (@Sendable () -> UInt64)? = nil,
-        elapsed: (@Sendable () -> Duration)? = nil,
-        sleep: (@Sendable (Duration) async throws -> Void)? = nil
-    ) async throws {
+/// What a deadline is measured on: a clock that goes on while the process is suspended, and a
+/// sleep on it.
+struct DeadlineClock: Sendable {
+    /// The time since some fixed moment.
+    var now: @Sendable () -> Duration
+    var sleep: @Sendable (Duration) async throws -> Void
+
+    static let continuous: DeadlineClock = {
         let origin = ContinuousClock.now
-        let elapsed = elapsed ?? { origin.duration(to: .now) }
-        let suspended = { Duration.milliseconds(Int64(clamping: suspendedMs?() ?? 0)) }
-        let (began, suspendedBefore) = (elapsed(), suspended())
-        var left = limit
-        while left > .zero {
-            if let sleep { try await sleep(left) } else { try await Task.sleep(for: left) }
-            let ran = (elapsed() - began) - (suspended() - suspendedBefore)
-            left = min(limit, limit - ran)
-        }
-    }
+        return DeadlineClock(now: { origin.duration(to: .now) }, sleep: { try await Task.sleep(for: $0) })
+    }()
 }
 
 /// Runs one IO operation against a deadline and cancellation, and returns as soon as the
@@ -65,10 +51,12 @@ final class IORace<Value: Sendable>: Sendable {
     /// `suspendedMs`: how long the process has been suspended so far. With it, `timeout`
     /// counts only the time the process ran (a sleep goes on counting while iOS suspends
     /// the app, so a wait for the owner would otherwise be over the moment it wakes).
+    /// `time`: the clock the deadline is measured on (tests).
     func run(
         kind: IOKind,
         timeout: Duration?,
         suspendedMs: (@Sendable () -> UInt64)? = nil,
+        time: DeadlineClock = .continuous,
         _ operation: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
         try await withTaskCancellationHandler {
@@ -93,10 +81,18 @@ final class IORace<Value: Sendable>: Sendable {
                 }]
                 if let timeout {
                     tasks.append(Task { [self] in
-                        do {
-                            try await RunningTime.wait(timeout, suspendedMs: suspendedMs)
-                        } catch {
-                            return // cancelled: the race is already over
+                        // The time that ran counts from the start: a sleep that a suspension
+                        // made longer has used up only what lay before and after it.
+                        let (began, suspended) = (time.now(), suspendedMs?() ?? 0)
+                        var left = timeout
+                        while left > .zero {
+                            do {
+                                try await time.sleep(left)
+                            } catch {
+                                return // cancelled: the race is already over
+                            }
+                            let asleep = Duration.milliseconds(Int64(clamping: (suspendedMs?() ?? 0) &- suspended))
+                            left = timeout - (time.now() - began - asleep)
                         }
                         finish(.failure(DriverIOError.timedOut(kind, timeout)))
                     })

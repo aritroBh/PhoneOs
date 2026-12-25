@@ -8,13 +8,13 @@ One reviewer attacked what landed on 24 December in this area, across the border
 | TIME-2 | medium | A Shortcut that the runner opened slowly is reported as "did not run", so the owner is told that it did not happen and Jarvis offers to run it a second time | in progress: tools (the same as TOOL-1) |
 | TIME-3 | medium | When iOS delays Jarvis's one-second timer by more than ten seconds while the model computes, every finished step is thrown away and computed again, for hours and without an end | fixed in `1aad99a6` (the late timer itself was never shown on an iPhone) |
 | TIME-4 | low | The reply that only says that the task is finished is thrown away when it comes after the ten minutes, so a task that is done is reported as "ran out of time" | fixed in `c263bbdd` |
-| TIME-5 | low | A workflow's hour counts the time the phone is locked or Jarvis is suspended, so a workflow whose tasks all succeeded ends as "ran out of time" and its last steps never run | in work (recovery) |
-| TIME-6 | low | After a suspension the owner's time to answer grows by the whole length of the suspension instead of the rest of his ten minutes, so a question can hold Jarvis for hours | fixed in `1aad99a6` |
+| TIME-5 | low | A workflow's hour counts the time the phone is locked or Jarvis is suspended, so a workflow whose tasks all succeeded ends as "ran out of time" and its last steps never run | fixed in `8498eca9` |
+| TIME-6 | low | After a suspension the owner's time to answer grows by the whole length of the suspension instead of the rest of his ten minutes, so a question can hold Jarvis for hours | fixed in `8498eca9` |
 | TIME-7 | low | A notification that stays on the screen (banner style "Persistent") makes Jarvis refuse every touch for minutes and then give up, and neither the model nor the owner is told why | fixed in `c263bbdd` |
 | TIME-8 | low | The loaded model is not given back after a task that ends behind another app, because iOS suspends Jarvis long before the five minutes are over | decided otherwise in `35262cd`: it stays, so that the next task starts at once (ARCHITECTURE, *On-device model*, Running) |
 | TIME-9 | medium | A button that reacts late and stays the same is pressed a second time, although Jarvis's own look right before the second press already shows that the first one worked | reported |
 | TIME-10 | medium | A task in an app whose pages each need more than three seconds ends after the fourth step with "Gave up after 4 failed actions in a row.", although every step worked | reported |
-| TIME-11 | low | An "Ask you" question of a workflow counts the time Jarvis was suspended, so after a long call it is gone before the owner can answer | in work (recovery) |
+| TIME-11 | low | An "Ask you" question of a workflow counts the time Jarvis was suspended, so after a long call it is gone before the owner can answer | fixed in `8498eca9` |
 | TIME-12 | low | A runner that is busy for more than six seconds counts as missing, so a scheduled workflow is lost for that day and a start right after Stop is refused with "The runner does not answer." | fixed in `548c476a` |
 
 ## TIME-1. When an app needs more than about three seconds to react, Jarvis reports the finished task as failed, and asks a second time about a purchase that already went through
