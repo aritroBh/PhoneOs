@@ -22,6 +22,9 @@ private final class OneThreadRunner: PhoneRunner {
     /// Commands whose event went out.
     let sent = Mutex<[RunnerCommand]>([])
     let pauses = Mutex<(begun: Int, ended: Int)>((0, 0))
+    /// What happens to a hung app when it is left, and how often it was.
+    let whenLeft = Mutex<(@Sendable () -> Void)?>(nil)
+    let left = Mutex(0)
     /// Before every step, for tests that want steps of random length.
     let before = Mutex<(@Sendable () async -> Void)?>(nil)
     let takesGesturePermit: Bool
@@ -30,6 +33,11 @@ private final class OneThreadRunner: PhoneRunner {
 
     var verifiesFrontApp: Bool { true }
     var waitsFor: String? { feed }
+
+    func leaveHungApp() async {
+        left.withLock { $0 += 1 }
+        whenLeft.withLock { $0 }?()
+    }
 
     /// The next step of this kind does not come back until the latch is released.
     func hang(_ step: Step) -> Latch {
@@ -107,9 +115,9 @@ private final class OneThreadRunner: PhoneRunner {
 
 private let tap = RunnerCommand.tap(x: 1, y: 2)
 
-private func calls(_ runner: any PhoneRunner) -> RunnerCalls {
+private func calls(_ runner: any PhoneRunner, patience: Duration = RunnerCalls.patience) -> RunnerCalls {
     RunnerCalls(runner: runner, readDeadline: JarvisRunnerTiming.serverRead, commandDeadline: JarvisRunnerTiming.serverCommand,
-                clock: RunnerUptimeClock.nowMs)
+                patience: patience, clock: RunnerUptimeClock.nowMs)
 }
 
 /// Far away: such a request waits as long as it may.
@@ -277,6 +285,37 @@ struct RunnerCallsTests {
         let expected = begun ? RunnerResult.unanswered("broken") : RunnerResult(ok: false, error: "not carried out: broken")
         #expect(await calls.answer(.perform(command: tap, expect: nil), notAfterMs: patient) == .performed(result: expected))
         #expect(await calls.answer(.snapshot(includeScreenshot: false), notAfterMs: patient) == .error(message: "broken"))
+    }
+
+    // MARK: - Help from outside
+
+    @Test("a call that hangs for too long: the app is left from outside the call, and it comes back", arguments: [
+        RunnerWireRequest.snapshot(includeScreenshot: false), .lockState, .frontBundleId,
+    ])
+    func leavesTheApp(request: RunnerWireRequest) async throws {
+        let runner = OneThreadRunner()
+        let calls = calls(runner, patience: .milliseconds(20))
+        let latches = [OneThreadRunner.Step.look, .lock, .front].map { runner.hang($0) }
+        runner.whenLeft.withLock { $0 = { latches.forEach { $0.release() } } }
+        // Without help it would hang on the latch until the test's time is over.
+        let reply = await calls.answer(request, notAfterMs: patient)
+        #expect(!isBusy(reply, with: request.operationName))
+        #expect(runner.left.withLock { $0 } == 1)
+    }
+
+    @Test("no app is left for a pause, however long")
+    func leavesNoApp() async throws {
+        let runner = OneThreadRunner()
+        let calls = calls(runner, patience: .milliseconds(20))
+        _ = await calls.answer(.perform(command: .wait(ms: 100), expect: nil), notAfterMs: patient)
+        #expect(runner.left.withLock { $0 } == 0)
+
+    }
+
+    @Test("Jarvis has heard of every call before the app is left for it")
+    func patienceIsLast() {
+        #expect(RunnerCalls.patience > JarvisRunnerTiming.serverRead + .seconds(5))
+        #expect(RunnerCalls.patience > JarvisRunnerTiming.serverCommand + .seconds(5))
     }
 
     // MARK: - Given up
