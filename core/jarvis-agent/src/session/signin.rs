@@ -353,7 +353,7 @@ impl Session {
                 account: s.account.as_deref().map(|a| a.trim().to_lowercase()),
             },
             what: self.safe_text(&s.what(), MAX_WHAT_CHARS),
-            place: clean(&self.sign_in_place_name(), MAX_WHAT_CHARS),
+            place: place_text(&self.sign_in_place_name()),
             field: self.focused_field().map(|e| e.fingerprint),
             before: self.form_fields(),
             sheet: false,
@@ -547,7 +547,7 @@ impl Session {
         flow: Option<&FlowAsk>,
     ) -> Vec<QuestionRow> {
         let row = |kind, text: String| QuestionRow { kind, text };
-        let place = clean(&self.sign_in_place_name(), MAX_WHAT_CHARS);
+        let place = place_text(&self.sign_in_place_name());
         let what = clean(&mask(&s.what(), &self.memory.profile), MAX_WHAT_CHARS);
         let mut rows = vec![row(
             QuestionRowKind::Action,
@@ -907,7 +907,7 @@ impl Session {
                 need,
                 base: need,
                 app: self.current.screen.app_bundle_id.clone(),
-                place: clean(&place, MAX_WHAT_CHARS),
+                place: place_text(&place),
                 unexpected: false,
                 no_offer,
                 warnings: warnings.into_iter().flatten().collect(),
@@ -939,7 +939,7 @@ impl Session {
                 need: step.need,
                 base: step.need,
                 app: self.current.screen.app_bundle_id.clone(),
-                place: clean(&place, MAX_WHAT_CHARS),
+                place: place_text(&place),
                 unexpected: false,
                 no_offer: false,
                 warnings: String::new(),
@@ -1241,3 +1241,22 @@ fn closed_key(action: &Action, target: &Element, screen: &CompactScreen) -> (Str
 
 /// Longest name of a place or an entry in a question or a history line.
 const MAX_WHAT_CHARS: usize = 100;
+
+/// The name of an app or a site as the owner reads it in a question or a wait, on one line. It is
+/// not masked like other text of a screen: the owner judges by it, and a site can choose a host
+/// that the masking takes for a secret (`pin.evil.example`). One that is too long keeps its start
+/// and, for the most part, its end: whose a site is stands at the end of its host.
+pub(super) fn place_text(name: &str) -> String {
+    let full = sanitize_screen_text_with_limit(name, usize::MAX).replace('"', "'");
+    let chars: Vec<char> = full.chars().collect();
+    if chars.len() <= MAX_WHAT_CHARS {
+        return full;
+    }
+    let (start, _) = chars.split_at(MAX_WHAT_CHARS / 3);
+    let (_, end) = chars.split_at(chars.len() - MAX_WHAT_CHARS * 2 / 3);
+    format!(
+        "{}…{}",
+        start.iter().collect::<String>(),
+        end.iter().collect::<String>()
+    )
+}

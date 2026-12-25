@@ -368,6 +368,7 @@ public final class WorkflowRunner {
             try? library.recordRun(id: slot.workflowId, outcome: outcome)
             ledger.close(record)
         }.value
+        await center.beforeEnding?(.workflow(slot, outcome))
         task = nil
         center.endWorkflow(slot, outcome: outcome)
         changed()

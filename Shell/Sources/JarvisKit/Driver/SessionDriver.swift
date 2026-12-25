@@ -449,6 +449,7 @@ public actor SessionDriver {
         let front = try? await io(.observe, configuration.observeTimeout) { try await runner.frontBundleId() }
         if cancelRequested || Task.isCancelled { return stop(.cancelled) }
         guard front.flatMap({ $0 }) != own else { return nil }
+        await deps.entrance.opensItself?()
         let answer = await act(.launchApp(bundleId: own), expect: nil)
         if answer == .cancel { return answer }
         if case .actResult(let result) = answer, !result.ok, result.failure != .deviceLocked {
