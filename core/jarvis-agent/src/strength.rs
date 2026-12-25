@@ -349,7 +349,7 @@ fn small_words_do_not_rank_a_tool() {
         named("a_radio", "Plays the radio for you with the lights on"),
         named("b_timer", "Starts a timer"),
     ];
-    let first = |task: &str| relevant(&tools, "", task, 1)[0].name.clone();
+    let first = |task: &str| relevant(&tools, "", task, "", 1)[0].name.clone();
     assert_eq!(
         first("Start a timer for the eggs with the alarm on"),
         "b_timer"

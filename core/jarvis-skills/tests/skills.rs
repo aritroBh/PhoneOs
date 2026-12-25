@@ -497,24 +497,15 @@ fn task_text_fills_the_first_fillable_trigger() {
 }
 
 fn flow(key: &str, app: &str) -> Flow {
-    Flow {
-        id: String::new(),
-        app_bundle_id: app.into(),
-        intent_key: key.into(),
-        steps: vec![FlowStep {
+    Flow::new(
+        key.into(),
+        app.into(),
+        vec![FlowStep {
             fingerprint: Some(1),
             role: Some(Role::Switch),
-            label: "Wi-Fi".into(),
-            app_bundle_id: app.into(),
-            action: FlowAction::Tap,
-            screen_hash_before: 0,
-            place: None,
+            ..FlowStep::new(app, FlowAction::Tap)
         }],
-        successes: 2,
-        failures: 0,
-        last_used_ms: 5,
-        retired: false,
-    }
+    )
 }
 
 #[test]

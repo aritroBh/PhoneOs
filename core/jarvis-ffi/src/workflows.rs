@@ -397,6 +397,12 @@ impl JarvisWorkflowRun {
         self.with("outcome", |r| Ok(r.outcome().cloned().map(Into::into)))
     }
 
+    /// Whether a later step reads what the session in progress says in the end: pass it on
+    /// as `TaskSpec.wantsAnswer` when the session of `startSession` starts.
+    pub fn answer_needed(&self) -> Result<bool, JarvisError> {
+        self.with("answer_needed", |r| Ok(r.answer_needed()))
+    }
+
     /// 0-based index of the step in progress, if any.
     pub fn current_step(&self) -> Result<Option<u32>, JarvisError> {
         self.with("current_step", |r| {
