@@ -188,15 +188,25 @@ fn nothing_that_only_looks_like_the_bar_is_an_offer() {
     over.root.children.push(UiNode::new(Role::Window, bounds));
     none(&over, "another window over the keyboard's");
 
-    // A bar that is not where the system's is.
+    // A bar that is not where the system's is, with its button in it: only its place says so.
+    let moved = |frame: Rect| {
+        let mut s = with_bar(PASSWORD);
+        bar(&mut s, &mut |b| {
+            edit(b, &mut |x| {
+                x.frame = Rect::new(frame.x + 40.0, frame.y + 2.0, 120.0, 40.0);
+            });
+            b.frame = frame;
+        });
+        s
+    };
+    let real = moved(Rect::new(0.0, 611.0, 440.0, 44.0));
+    assert_eq!(compact_view(&real).suggestions.len(), 1, "where iOS has it");
     for (what, frame) in [
         ("higher up", Rect::new(0.0, 300.0, 440.0, 44.0)),
         ("narrower", Rect::new(100.0, 611.0, 200.0, 44.0)),
         ("tall", Rect::new(0.0, 100.0, 440.0, 555.0)),
     ] {
-        let mut s = with_bar(PASSWORD);
-        bar(&mut s, &mut |b| b.frame = frame);
-        none(&s, what);
+        none(&moved(frame), what);
     }
 
     // Runner text: what is on the screen can write any structure into it.

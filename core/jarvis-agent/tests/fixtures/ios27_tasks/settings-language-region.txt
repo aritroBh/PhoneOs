@@ -1,0 +1,137 @@
+observation 17: com.apple.Preferences
+screen 440x956 pt, keyboard hidden
+nodes 131, XCUITest snapshot 6057 ms
+types without a core role: Other×73
+
+== typed tree (what the core receives) ==
+Application "Settings" {{0, 0}, {440, 956}}
+  Window {{0, 0}, {440, 956}}
+    Other(Other) {{0, 0}, {440, 956}}
+      Other(Other) {{0, 0}, {440, 956}}
+        Other(Other) {{0, 0}, {440, 956}}
+          Other(Other) {{0, 0}, {440, 956}}
+            Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}
+                  Other(Other) {{0, 0}, {440, 956}}
+                    Other(Other) {{0, 0}, {440, 956}}
+                      NavigationBar id=Language & Region {{0, 62}, {440, 54}}
+                        Button "General" id=BackButton {{20, 62}, {44, 44}}
+                        StaticText "Language & Region" {{143, 73.7}, {153.7, 20.7}}
+                      Other(Other) {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                          Other(Other) {{0, 0}, {440, 956}}
+                            Other(Other) {{0, 0}, {440, 956}}
+                              Other(Other) {{0, 116}, {440, 806}}
+                                Table {{0, 0}, {440, 956}}
+                                  Other(Other) id=Preferred Languages {{0, 116}, {440, 55.3}}
+                                    Other(Other) "Preferred Languages" {{20, 116}, {400, 55.3}}
+                                  Cell "English" value="iPhone Language" id=en-US {{20, 171.3}, {400, 62}}
+                                    StaticText "English" id=en-US {{40, 180.3}, {325, 20.3}}
+                                    StaticText "iPhone Language" {{40.0, 203.7}, {118.7, 18}}
+                                    Other(Other) {{40, 232.3}, {360, 1}}
+                                    Button "Reorder English" {{373, 171.3}, {27, 62}}
+                                      Image "drag" id=line.horizontal.3 {{373, 195.3}, {27, 15}}
+                                  Cell "Add Language…" id=ADD_PREFERRED_LANGUAGE {{20, 233.3}, {400, 53}}
+                                    Other(Other) {{20, 233.3}, {400, 53}}
+                                      Other(Other) {{20, 233.3}, {400, 53}}
+                                        Button "Add Language…" id=ADD_PREFERRED_LANGUAGE {{40, 249.7}, {123.7, 20.3}}
+                                    Other(Other) {{20, 233.3}, {400, 53}}
+                                      Other(Other) {{20, 233.3}, {400, 53}}
+                                    Other(Other) {{20, 285.3}, {400, 1}}
+                                  Other(Other) id=Apps and websites will use the first language in this list that they support. {{0, 286.3}, {440, 46}}
+                                    Other(Other) "Apps and websites will use the first language in this list that they support." {{20, 286.3}, {400, 46}}
+                                  Other(Other) {{0, 332.3}, {440, 17.7}}
+                                  Cell "Region, United States" id=LOCALE {{20, 350.0}, {400, 53}}
+                                    Other(Other) {{20, 350.0}, {369.7, 53}}
+                                      Other(Other) {{20, 350.0}, {369.7, 53}}
+                                        Button "Region, United States" id=LOCALE {{40, 366.3}, {341.7, 20.3}}
+                                          StaticText "Region" {{40, 366.3}, {52.7, 20.3}}
+                                          StaticText "United States" {{278.3, 366.3}, {103.3, 20.3}}
+                                    Other(Other) {{20, 350.0}, {400, 53}}
+                                      Other(Other) {{20, 350.0}, {400, 53}}
+                                    Other(Other) {{40, 402.0}, {360, 1}}
+                                    Button "chevron" {{389.7, 369.3}, {10.3, 14}} [disabled]
+                                  Cell "Calendar, Gregorian" id=CALENDAR {{20, 403.0}, {400, 53}}
+                                    Other(Other) {{20, 403.0}, {369.7, 53}}
+                                      Other(Other) {{20, 403.0}, {369.7, 53}}
+                                        Button "Calendar, Gregorian" id=CALENDAR {{40, 419.3}, {341.7, 20.3}}
+                                          StaticText "Calendar" {{40, 419.3}, {68.3, 20.3}}
+                                          StaticText "Gregorian" {{306.3, 419.3}, {75.3, 20.3}}
+                                    Other(Other) {{20, 403.0}, {400, 53}}
+                                      Other(Other) {{20, 403.0}, {400, 53}}
+                                    Other(Other) {{40, 455.0}, {360, 1}}
+                                    Button "chevron" {{389.7, 422.3}, {10.3, 14}} [disabled]
+                                  Cell "Temperature, °F" id=TEMPERATURE_UNIT {{20, 456.0}, {400, 53}}
+                                    Other(Other) {{20, 456.0}, {369.7, 53}}
+                                      Other(Other) {{20, 456.0}, {369.7, 53}}
+                                        Button "Temperature, °F" id=TEMPERATURE_UNIT {{40, 472.3}, {341.7, 20.3}}
+                                          StaticText "Temperature" {{40, 472.3}, {97, 20.3}}
+                                          StaticText "°F" {{364.7, 472.3}, {17, 20.3}}
+                                    Other(Other) {{20, 456.0}, {400, 53}}
+                                      Other(Other) {{20, 456.0}, {400, 53}}
+                                    Other(Other) {{40, 508.0}, {360, 1}}
+                                    Button "chevron" {{389.7, 475.3}, {10.3, 14}} [disabled]
+                                  Cell "Measurement System, US" id=MEASUREMENT_SYSTEM {{20, 509.0}, {400, 53}}
+                                    Other(Other) {{20, 509.0}, {369.7, 53}}
+                                      Other(Other) {{20, 509.0}, {369.7, 53}}
+                                        Button "Measurement System, US" id=MEASUREMENT_SYSTEM {{40, 525.3}, {341.7, 20.3}}
+                                          StaticText "Measurement System" {{40, 525.3}, {165.7, 20.3}}
+                                          StaticText "US" {{359, 525.3}, {22.7, 20.3}}
+                                    Other(Other) {{20, 509.0}, {400, 53}}
+                                      Other(Other) {{20, 509.0}, {400, 53}}
+                                    Other(Other) {{40, 561.0}, {360, 1}}
+                                    Button "chevron" {{389.7, 528.3}, {10.3, 14}} [disabled]
+                                  Cell "First Day of Week, Sunday" id=FIRST_WEEKDAY {{20, 562.0}, {400, 53}}
+                                    Other(Other) {{20, 562.0}, {369.7, 53}}
+                                      Other(Other) {{20, 562.0}, {369.7, 53}}
+                                        Button "First Day of Week, Sunday" id=FIRST_WEEKDAY {{40, 578.3}, {341.7, 20.3}}
+                                          StaticText "First Day of Week" {{40, 578.3}, {133.7, 20.3}}
+                                          StaticText "Sunday" {{324.7, 578.3}, {57, 20.3}}
+                                    Other(Other) {{20, 562.0}, {400, 53}}
+                                      Other(Other) {{20, 562.0}, {400, 53}}
+                                    Other(Other) {{40, 614.0}, {360, 1}}
+                                    Button "chevron" {{389.7, 581.3}, {10.3, 14}} [disabled]
+                                  Cell "Date Format, 8/19/26" id=DATE_FORMAT {{20, 615.0}, {400, 53}}
+                                    Other(Other) {{20, 615.0}, {369.7, 53}}
+                                      Other(Other) {{20, 615.0}, {369.7, 53}}
+                                        Button "Date Format, 8/19/26" id=DATE_FORMAT {{40, 631.3}, {341.7, 20.3}}
+                                          StaticText "Date Format" {{40, 631.3}, {94.3, 20.3}}
+                                          StaticText "8/19/26" {{323.7, 631.3}, {58, 20.3}}
+                                    Other(Other) {{20, 615.0}, {400, 53}}
+                                      Other(Other) {{20, 615.0}, {400, 53}}
+                                    Other(Other) {{40, 667.0}, {360, 1}}
+                                    Button "chevron" {{389.7, 634.3}, {10.3, 14}} [disabled]
+                                  Cell "Number Format, 1, 234, 567.89" id=NUMBER_FORMAT {{20, 668.0}, {400, 53}}
+                                    Other(Other) {{20, 668.0}, {369.7, 53}}
+                                      Other(Other) {{20, 668.0}, {369.7, 53}}
+                                        Button "Number Format, 1,234,567.89" id=NUMBER_FORMAT {{40, 684.3}, {341.7, 20.3}}
+                                          StaticText "Number Format" {{40, 684.3}, {120, 20.3}}
+                                          StaticText "1,234,567.89" {{283.3, 684.3}, {98.3, 20.3}}
+                                    Other(Other) {{20, 668.0}, {400, 53}}
+                                      Other(Other) {{20, 668.0}, {400, 53}}
+                                    Other(Other) {{20, 720.0}, {400, 1}}
+                                    Button "chevron" {{389.7, 687.3}, {10.3, 14}} [disabled]
+                                  Other(Other) {{0, 721.0}, {440, 17.3}}
+                                  Other(Other) {{0, 738.3}, {440, 17.7}}
+                                  Other(Other) id=Region Format Example {{0, 756.0}, {440, 95}}
+                                    StaticText "Region Format Example" {{130, 756.0}, {180, 20.3}}
+                                    StaticText "9:41 AM" {{190, 786.0}, {60.3, 20.3}}
+                                    StaticText "Wednesday, August 19, 2026" {{109.0, 808.3}, {221.3, 20.3}}
+                                    StaticText "$12,345.67 4,567.89" {{136, 830.7}, {168.7, 20.3}}
+                                  Other(Other) {{0, 851.0}, {440, 17.7}}
+                                  Other(Other) {{0, 868.7}, {440, 17.3}}
+                                  Other(Other) "Vertical scroll bar, 1 page" value="0%" {{407, 116}, {30, 778}}
+                                    Other(Other) {{434, 135}, {3, 756}}
+                                  Other(Other) "Horizontal scroll bar, 1 page" value="0%" {{62, 923}, {316, 30}}
+                                    Other(Other) {{65, 950}, {310, 3}}
+                                  StaticText "Region Format Example" {{130, 756.0}, {180, 20.3}}
+                                  StaticText "9:41 AM" {{190, 786.0}, {60.3, 20.3}}
+                                  StaticText "Wednesday, August 19, 2026" {{109.0, 808.3}, {221.3, 20.3}}
+                                  StaticText "$12,345.67 4,567.89" {{136, 830.7}, {168.7, 20.3}}
+                      Toolbar "Toolbar" id=Toolbar {{0, 0}, {440, 956}}
+                        Other(Other) {{0, 0}, {440, 956}}
+                  Toolbar "Toolbar" id=Toolbar {{0, 0}, {440, 956}}
+                    Other(Other) {{0, 0}, {440, 956}}
+              Other(Other) {{0, 0}, {440, 956}}
+                Other(Other) {{0, 0}, {440, 956}}

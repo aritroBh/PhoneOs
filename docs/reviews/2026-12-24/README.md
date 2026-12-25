@@ -29,6 +29,7 @@ Twelve areas outside the safety gate, each read completely by one reviewer. Each
 | [Time limits and slow answers](time-limits.md) (second wave) | 12 |
 | [What is kept, masked and sent](privacy.md) (second wave) | 8 |
 | [The surfaces together: six kinds of attacker](together.md) (25 December, after everything had landed) | 18 |
+| [Real tasks on iOS 27.2: what stopped them](real-tasks.md) (25 December, a real model in Apple's own apps) | 10 |
 | [How the app looks](pictures.md) (pictures of every screen) | 32 |
 
 A second reader ran or traced every finding of the twelve areas and added what was missed: `<area>-second-reader.md`. The eight areas of the second wave (what landed on 24 December, looked at across crates and screens) and the attack on the surfaces together have both readers in one file. `python3 docs/reviews/status.py --open` lists what is left, the serious ones first.

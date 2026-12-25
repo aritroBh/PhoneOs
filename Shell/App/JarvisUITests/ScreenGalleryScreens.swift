@@ -66,7 +66,8 @@ enum GalleryScreens {
 
     static let workflows: [GalleryScreen] = [
         .start("workflows-none", .tab("Workflows"), .wait("workflows.empty")),
-        .start("workflows", with: [examples], pages: true, .tab("Workflows"), .wait("workflows.row.goodnight")),
+        // (One card says that its last time passed without a run.)
+        .start("workflows", with: [examples], pages: true, .tab("Workflows"), .wait("workflows.missed.morning-note")),
         .then("workflow-details", pages: true, .tap("workflows.row.goodnight"), .wait("workflow.detail.name")),
         .then("workflow-question", .tap("workflow.detail.run"), .ready("yesno.yes")),
         .then("workflow-approval", .tap("yesno.yes"), .ready("confirm.approve")),

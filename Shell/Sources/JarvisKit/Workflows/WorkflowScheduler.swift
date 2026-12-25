@@ -55,6 +55,10 @@ public struct ScheduledFire: Sendable, Equatable {
 /// schedule in the skipped hour (02:30 on the night 02:00 becomes 03:00) fires once, at the
 /// first check after the gap (03:00), and is not lost.
 ///
+/// A time that is over and did not start is not made up for. The record keeps which those are and
+/// why (`PassedTimes`): `tick` finds them, Activity gets one line for those of a workflow in a
+/// row, and `missedRuns` marks its card until it starts again.
+///
 /// The state file follows the store rules (`StoredFileRead`): while it cannot be read
 /// (before the first unlock, an I/O error) nothing fires, because what already fired is
 /// unknown, and nothing is written; every check reads it again. A damaged file is set aside
@@ -98,6 +102,8 @@ public final class WorkflowScheduler: Sendable {
         /// Minutes up to this one count as fired for every workflow (set when a damaged
         /// state file was set aside).
         var firedThrough: Int64?
+        /// What became of the times that are over. Absent in files written before it existed.
+        var passed = PassedTimes()
 
         init(fired: [String: Int64] = [:], firedSlot: [String: Int64] = [:], firedThrough: Int64? = nil) {
             self.fired = fired
@@ -105,7 +111,7 @@ public final class WorkflowScheduler: Sendable {
             self.firedThrough = firedThrough
         }
 
-        enum CodingKeys: String, CodingKey { case fired, firedSlot, ownStart, firedThrough }
+        enum CodingKeys: String, CodingKey { case fired, firedSlot, ownStart, firedThrough, passed }
 
         init(from decoder: any Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -113,6 +119,8 @@ public final class WorkflowScheduler: Sendable {
             firedSlot = try c.decodeIfPresent([String: Int64].self, forKey: .firedSlot) ?? [:]
             ownStart = try c.decodeIfPresent([String: Int64].self, forKey: .ownStart) ?? [:]
             firedThrough = try c.decodeIfPresent(Int64.self, forKey: .firedThrough)
+            // It decides about words only, so what cannot be read of it does not cost the rest.
+            passed = (try? c.decodeIfPresent(PassedTimes.self, forKey: .passed)) ?? PassedTimes()
         }
 
         /// Takes back what a clock that ran ahead left: a minute more than
@@ -144,6 +152,7 @@ public final class WorkflowScheduler: Sendable {
             if let last = fired[id], last > minute { return }
             fired[id] = minute
             if let slot { firedSlot[id] = slot }
+            passed.ran(id, slot: slot)
         }
     }
 
@@ -163,10 +172,12 @@ public final class WorkflowScheduler: Sendable {
         /// when it had been saved last by then.
         var began: [String: (atMs: UInt64, savedMs: UInt64)] = [:]
         /// What was recorded about the workflow of the schedule's last start before it.
-        var before: (fired: Int64?, slot: Int64?, began: (atMs: UInt64, savedMs: UInt64)?)
+        var before: (fired: Int64?, slot: Int64?, settled: Int64?, began: (atMs: UInt64, savedMs: UInt64)?)
         /// The workflow whose start came to nothing and is tried again: after the others that
         /// are due, which may need nothing of what it lacks.
         var triedAgain: String?
+        /// Lines about missed times are being written to Activity.
+        var isTelling = false
     }
 
     private let guarded: Mutex<Guarded>
@@ -327,7 +338,7 @@ public final class WorkflowScheduler: Sendable {
                 if starter == .others { g.began[fire.workflow.id] = began }
                 return false
             }
-            g.before = (s.fired[fire.workflow.id], s.firedSlot[fire.workflow.id], g.began[fire.workflow.id])
+            g.before = (s.fired[fire.workflow.id], s.firedSlot[fire.workflow.id], s.passed.settled[fire.workflow.id], g.began[fire.workflow.id])
             s.mark(fire.workflow.id, minute: fire.scheduledMinute, slot: fire.localSlot)
             if case .schedule(let minute) = starter { s.ownStart[fire.workflow.id] = minute }
             let keep = existing.union([fire.workflow.id])
@@ -360,10 +371,15 @@ public final class WorkflowScheduler: Sendable {
     public func heard(_ event: TaskCenter.Event, at time: @autoclosure () -> LocalTime = LocalTime(date: Date())) {
         switch event {
         case .workflowStarted(let slot):
-            guard let fire = candidates(at: time()).first(where: { $0.workflow.id == slot.workflowId }), !hasFired(fire) else { return }
-            _ = record(fire, startedBy: .others)
+            let time = time()
+            // First what was missed before: the run that begins now says nothing about that.
+            lookForMissed(at: time)
+            if let fire = candidates(at: time).first(where: { $0.workflow.id == slot.workflowId }), !hasFired(fire) {
+                _ = record(fire, startedBy: .others)
+            }
+            change { $0.passed.missed[slot.workflowId] = nil }
         case .workflowRefused(let slot, let block):
-            cameToNothing(slot, triedAgain: slot.isTriedAgain(after: block))
+            cameToNothing(slot, triedAgain: slot.isTriedAgain(after: block), at: time())
         default:
             break
         }
@@ -373,14 +389,21 @@ public final class WorkflowScheduler: Sendable {
     /// the owner was told, and once is enough. But nothing ran, so an automation may still try,
     /// and with a runner that is only busy (`triedAgain`) so does the schedule: it gets its
     /// minute back.
-    private func cameToNothing(_ slot: TaskCenter.WorkflowSlot, triedAgain: Bool) {
+    private func cameToNothing(_ slot: TaskCenter.WorkflowSlot, triedAgain: Bool, at time: LocalTime) {
+        let workflow = library.workflow(id: slot.workflowId)
         guarded.withLock { g in
             guard g.ownRun == slot.runId, var s = g.state, s.ownStart.removeValue(forKey: slot.workflowId) != nil else { return }
+            let scheduled = s.firedSlot[slot.workflowId]
             if triedAgain {
                 s.fired[slot.workflowId] = g.before.fired
                 s.firedSlot[slot.workflowId] = g.before.slot
+                s.passed.settled[slot.workflowId] = g.before.settled
+                s.passed.held[slot.workflowId] = scheduled.map { PassedTimes.Held(slot: $0, reason: .notReady) }
                 g.began[slot.workflowId] = g.before.began
                 g.triedAgain = slot.workflowId
+            } else if let scheduled, let workflow {
+                s.passed.miss(workflow.id, MissedRun(first: scheduled, last: scheduled, count: 1, reason: .notReady),
+                              saved: time.slot(savedMs: workflow.updatedMs))
             }
             g.state = s
             g.behind = (try? persist(s)) == nil
@@ -404,6 +427,95 @@ public final class WorkflowScheduler: Sendable {
         return .startedBySchedule(workflow: workflow.name)
     }
 
+    // MARK: - Times that are over
+
+    /// Changes the record, and has it written when it did change. Not now (a full disk): at the
+    /// next check.
+    private func change(_ change: (inout State) -> Void) {
+        guarded.withLock { g in
+            loadIfNeeded(&g)
+            guard var s = g.state else { return }
+            change(&s)
+            guard s.passed != g.state?.passed else { return }
+            g.state = s
+            if (try? persist(s)) == nil { g.behind = true }
+        }
+    }
+
+    /// Finds the times that are over and did not start. Always before something is started or
+    /// recorded for `time`: from then on the workflow's last time is one that ran.
+    private func lookForMissed(at time: LocalTime) {
+        // While the workflows cannot be read their list is empty, which says nothing about them.
+        guard !library.isWriteBlocked else { return }
+        let workflows = library.workflows
+        let window = Int64(wallWindow(at: time))
+        change { s in
+            let (slots, through) = (s.firedSlot, s.firedThrough)
+            s.passed.look(at: time, window: window, workflows: workflows, firedSlot: slots, firedThrough: through)
+        }
+    }
+
+    /// Notes why `fires` do not start now. It is said when their time is over.
+    private func hold(_ fires: some Sequence<ScheduledFire>, _ reason: MissedRun.Reason) {
+        change { s in
+            for fire in fires {
+                if let slot = fire.localSlot { s.passed.held[fire.workflow.id] = PassedTimes.Held(slot: slot, reason: reason) }
+            }
+        }
+    }
+
+    /// The workflows whose last scheduled times passed without a run: until they start, are
+    /// changed or are switched off.
+    public func missedRuns(at time: LocalTime) -> [String: MissedRun] {
+        let missed = guarded.withLock { $0.state?.passed.missed ?? [:] }
+        guard !missed.isEmpty else { return [:] }
+        return library.workflows.reduce(into: [:]) { runs, workflow in
+            guard workflow.enabled, case .schedule = workflow.trigger, let run = missed[workflow.id],
+                  // (Later than now: the clock was ahead when it was noted.)
+                  (time.slot(savedMs: workflow.updatedMs)...max(time.localMinute, time.slot(savedMs: workflow.updatedMs))).contains(run.last)
+            else { return }
+            runs[workflow.id] = run
+        }
+    }
+
+    /// Writes what Activity does not say yet, away from the main thread: it is a whole file.
+    @MainActor
+    private func tellMissed(at time: LocalTime, ledger: TaskLedger, then told: (@MainActor @Sendable () -> Void)?) {
+        let untold = guarded.withLock { g -> [String: MissedRun] in
+            guard !g.isTelling, let untold = g.state?.passed.untold, !untold.isEmpty else { return [:] }
+            g.isTelling = true
+            return untold
+        }
+        guard !untold.isEmpty else { return }
+        // (2:30 in the night that skips it is a moment later than the look that finds it over.)
+        let now = Date(timeIntervalSince1970: Double(time.epochMinute) * 60)
+        let entries = library.workflows.compactMap { workflow in
+            untold[workflow.id].map { TaskRecord.missed($0, workflow: workflow.id, name: workflow.name, at: min(time.date(ofSlot: $0.last), now)) }
+        }.sorted { $0.finishedAt < $1.finishedAt }
+        Task.detached { [weak self] in
+            ledger.add(entries)
+            self?.wereTold(untold)
+            await told?()
+        }
+    }
+
+    /// A record in which each workflow last ran at its slot in `ran`, for the example data.
+    static func exampleRecord(ran: [String: Int64], from minute: Int64) throws -> Data {
+        var state = State()
+        state.passed.settled = ran
+        state.passed.from = minute
+        return try JSONEncoder().encode(state)
+    }
+
+    /// Whether lines about missed times are still on their way to Activity (tests).
+    var isTelling: Bool { guarded.withLock { $0.isTelling } }
+
+    private func wereTold(_ told: [String: MissedRun]) {
+        // (One that was missed again meanwhile has more to say.)
+        change { s in for (id, run) in told where s.passed.untold[id] == run { s.passed.untold[id] = nil } }
+        guarded.withLock { $0.isTelling = false }
+    }
+
     private func persist(_ state: State) throws {
         guard let stateURL else { return }
         // Sorted: the same state is the same file.
@@ -418,22 +530,45 @@ public final class WorkflowScheduler: Sendable {
     /// busy (`cameToNothing`). One that cannot run at all (removed, invalid), or whose start comes
     /// to nothing because something else is missing, is not: its minute is marked. Returns the
     /// id started, if any.
+    ///
+    /// Before that it looks for the times that are over and did not start, which Activity then
+    /// lists; `told` is called when it does.
     @MainActor
     @discardableResult
-    public func tick(at time: LocalTime, runner: WorkflowRunner) -> String? {
+    public func tick(at time: LocalTime, runner: WorkflowRunner, told: (@MainActor @Sendable () -> Void)? = nil) -> String? {
+        lookForMissed(at: time)
+        defer { tellMissed(at: time, ledger: runner.center.coordinator.ledger, then: told) }
         let again = guarded.withLock { $0.triedAgain }
         let due = due(at: time)
-        for fire in due.filter({ $0.workflow.id != again }) + due.filter({ $0.workflow.id == again }) {
-            // Both tried again at the next check, inside the window. One that waits for a model
-            // does not hold up the others.
-            if runner.waitsForModel(fire.workflow) { continue }
-            guard runner.blocked == nil, record(fire, startedBy: .schedule(minute: time.epochMinute)) else { return nil }
+        let waiting = due.filter { $0.workflow.id != again } + due.filter { $0.workflow.id == again }
+        for (place, fire) in waiting.enumerated() {
+            // Tried again at the next check, inside the window. One that waits for a model does
+            // not hold up the others.
+            if runner.waitsForModel(fire.workflow) {
+                hold([fire], .noModel)
+                continue
+            }
+            if let blocked = runner.blocked {
+                hold(waiting[place...], blocked.isBusy ? .busy : .notReady)
+                return nil
+            }
+            guard record(fire, startedBy: .schedule(minute: time.epochMinute)) else {
+                hold([fire], .notReady)
+                return nil
+            }
             // Whether the next minute is still inside the window.
             let hasAnotherTry = time.epochMinute + 1 - fire.scheduledMinute < Int64(wallWindow(at: time))
-            if case .success = runner.start(id: fire.workflow.id, origin: .owner, unasked: .schedule, hasAnotherTry: hasAnotherTry) {
+            switch runner.start(id: fire.workflow.id, origin: .owner, unasked: .schedule, hasAnotherTry: hasAnotherTry) {
+            case .success:
                 let run = runner.progress?.runId
                 guarded.withLock { $0.ownRun = run }
                 return fire.workflow.id
+            case .failure:
+                guard let slot = fire.localSlot else { continue }
+                change {
+                    $0.passed.miss(fire.workflow.id, MissedRun(first: slot, last: slot, count: 1, reason: .notReady),
+                                   saved: time.slot(savedMs: fire.workflow.updatedMs))
+                }
             }
         }
         return nil
