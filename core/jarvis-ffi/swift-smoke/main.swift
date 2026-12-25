@@ -700,7 +700,7 @@ do {
 
     let run = try JarvisWorkflowRun(workflow: morning, limits: try defaultRunLimits())
     var effect = try run.step(nowMs: 100, event: .start, skills: skills)
-    if case let .startSession(task, skill) = effect {
+    if case let .startSession(task, skill, _) = effect {
         check("a skill step starts a session with its SkillContext",
               task == "turn off wi-fi" && skill?.id == "wifi-off" && skill?.confineToApps == true,
               "\(effect)")
@@ -1100,6 +1100,13 @@ do {
     } else {
         check("stream: watching starts with a snapshot", false, "\(viewerEvents)")
     }
+    let label = "Wi-Fi"
+    check("stream: the layout alone has no words", !streamText.isEmpty && !streamText.contains(label) && !streamText.contains("Settings"))
+    var reads = try newDeviceRemotePermissions()
+    reads.seeScreenText = true
+    now += 1
+    _ = try pump(1, client, try apply(try hub.setPermissions(nowMs: now, deviceId: deviceId, permissions: reads)))
+    check("stream: the words come with \u{201C}See what Jarvis sees\u{201D}", streamText.contains(label))
     let tap = RunnerCommand.tap(x: 196.5, y: 222)
     try update(.effect(effect: .act(command: tap), number: 2))
     try update(.effectCompleted(effect: .act(command: tap), event: .actResult(result: RunnerResult(ok: true, error: nil))))

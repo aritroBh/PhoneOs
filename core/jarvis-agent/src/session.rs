@@ -3396,6 +3396,13 @@ impl Session {
         } else {
             self.incoming_source
         };
+        if source == ScreenSource::RunnerText {
+            // Anyone can write its roles: there every node covers what it overlaps.
+            for n in &mut view.nodes {
+                n.yields_to = None;
+                n.page_end = None;
+            }
+        }
         let hash = screen_hash(&screen);
         self.rounds.saw(&screen, hash ^ view.position);
         self.current = Current {
@@ -6929,7 +6936,8 @@ fn tree_of(cur: &Current) -> ScreenTree<'_> {
             ScreenSource::Typed | ScreenSource::Incomplete => &cur.bars,
             ScreenSource::RunnerText => &[],
         },
-        // Occluders only ever refuse more, so runner text keeps them.
+        // Occluders only ever refuse more, so runner text keeps them (without what gives
+        // way, see [`Session::ingest`]).
         nodes: &cur.nodes,
         inputs: &cur.inputs,
     }

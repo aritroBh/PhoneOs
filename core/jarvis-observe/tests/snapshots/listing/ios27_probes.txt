@@ -1,3 +1,35 @@
+== p6a-safari-page-01-page-tree
+App: Safari (com.apple.mobilesafari)
+[1] Other "Probe3 web" @ 0,62 440x796
+[2] StaticText "Web probe" @ 10,72 111x27
+[3] Button "Probe tap target" @ 10,107 152x29
+[4] StaticText "taps:0" @ 166,111 46x21
+[5] TextField "Probe mirror" @ 10,147 216x31
+[6] StaticText "typed:" @ 229,152 47x21
+[7] Link "Probe plain link" @ 10,185 111x21
+[8] StaticText "and" @ 120,185 36x21
+[9] Link "Probe external link" @ 155,185 135x21
+[10] Other "Probe frame" @ 11,211 300x119 tap 161,251
+[11] StaticText "Probe frame text" @ 17,226 115x19
+[12] Button "Probe frame button" @ 17,261 126x20
+[13] TextField "Probe frame field" @ 147,261 154x20
+[14] StaticText "frame idle" @ 17,296 69x19
+[15] Button "Probe alert" @ 10,334 114x30
+[16] Button "Probe confirm" @ 127,334 138x30
+[17] Button "Probe prompt" @ 268,334 135x30
+[18] Button "Probe dialog" @ 10,369 125x30
+[19] StaticText "result:none" @ 10,406 82x21
+[20] Other "Probe select" value="Beta" @ 10,435 91x30
+[21] Other "Probe date" value="Nov 25, 2026" @ 105,434 121x32
+[22] Button "Probe file" value="no file selected" @ 10,476 372x23
+[23] TextField "Probe name" @ 10,509 216x31
+[24] Button "Probe submit" @ 229,509 131x30
+[25] Button "Back" (disabled) @ 34,874 48x48
+[26] Button "Page Menu" @ 90,874 48x48
+[27] TextField "Address" value="‎127.0.0.1" @ 187,888 66x20
+[28] Button "refresh" @ 319,887 18x22
+[29] Button "Tabs" @ 358,874 48x48
+
 == p6a-safari-page-07-js-confirm-tree
 App: Safari (com.apple.mobilesafari)
 [1] StaticText "Probe confirm text" @ 20,412 400x54 no point

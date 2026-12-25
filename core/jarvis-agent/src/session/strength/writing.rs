@@ -659,3 +659,16 @@ fn return_alone_is_pressed_at_once() {
     let other = planned(&s, "Order the tickets", false);
     assert_eq!((other.note, other.sends), (None, None));
 }
+
+/// Return alone, held back by a lock: the model is not told of a text that was typed.
+#[test]
+fn return_alone_is_told_without_a_text() {
+    let told = |text: &str| {
+        let screen = (*at(page(SHOP, vec![])).current.screen).clone();
+        let step = typing(screen, None, text);
+        in_words_for(&step, prompt::RESULT_RETURN_LOCKED).into_owned()
+    };
+    assert!(told("hello").contains("the text was typed"));
+    assert!(told("").contains("the phone locked before Return"));
+    assert!(!told("").contains("the text"));
+}

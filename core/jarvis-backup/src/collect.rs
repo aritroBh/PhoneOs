@@ -219,7 +219,7 @@ fn workflow_texts(workflow: &Workflow) -> impl Iterator<Item = &str> {
     let steps = workflow.steps.iter().flat_map(|step| -> Vec<&String> {
         match step {
             Step::RunSkill { args, .. } => args.values().collect(),
-            Step::RunTask { text } | Step::Notify { text } => vec![text],
+            Step::RunTask { text, .. } | Step::Notify { text } => vec![text],
             Step::AskOwner { question } => vec![question],
             Step::StopUnless {
                 condition: Condition::LastSummaryContains { text },

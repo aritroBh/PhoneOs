@@ -40,6 +40,7 @@ fn look() -> Current {
         symbol: None,
         in_cell: false,
         yields_to: None,
+        page_end: None,
         whole: None,
     };
     let mut screen = CompactScreen {

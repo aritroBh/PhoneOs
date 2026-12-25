@@ -52,9 +52,9 @@ use jarvis_proto::{
 
 use jarvis_safety::{floating_bar, system_bar, takes_taps, tallest_bottom_bar};
 
-use crate::digest::is_scroll_indicator;
-use crate::fingerprint::{identity_key, FingerprintAssigner, Fnv64};
-use crate::layout::{addr, Layout, Quiet, RawIndex};
+use crate::fingerprint::{fnv1a64, identity_key, FingerprintAssigner, Fnv64};
+use crate::indicator::{holds_only_its_bar, indicator};
+use crate::layout::{addr, is_content_role, Layout, Quiet, RawIndex};
 use crate::yields::{is_title_of, Yields};
 
 /// Levels below the root read (`jarvis_proto::MAX_TREE_DEPTH`, the one bound; review pass
@@ -168,8 +168,20 @@ fn shown_value(node: &UiNode) -> Option<String> {
 /// said again rather than looked for (a page's tree may hold 100,000 nodes of 64 KB strings).
 const MAX_SEARCHED_TEXT: usize = 4 * 1024;
 
-/// The words the `StaticText` `node` (at `depth`) shows: its own label or value, and after it
-/// what the nodes inside say that it does not say itself.
+/// What a text says by itself: its label, and its value where that says something else
+/// (`Balance` with the value `$42.00`; in every captured tree the two are equal).
+fn own_text(node: &UiNode) -> Option<String> {
+    let (label, value) = (non_empty(&node.label), shown_value(node));
+    match (label, value) {
+        (Some(l), Some(v)) if !l.to_lowercase().contains(&v.to_lowercase()) => {
+            Some(format!("{l} {v}"))
+        }
+        (l, v) => l.or(v),
+    }
+}
+
+/// The words the `StaticText` `node` (at `depth`) shows: its own label and value, and after
+/// it what the nodes inside say that it does not say itself.
 ///
 /// Safari draws the message of a page's dialog as `StaticText id=SFDialogViewMessageText`,
 /// without a label or a value, around the `TextView` that holds it (probe round 3, captures
@@ -190,16 +202,18 @@ fn text_words(node: &UiNode, depth: usize, layout: &Layout<'_>) -> Option<String
             || depth > MAX_DEPTH
             || layout.is_excluded(n)
             || matches!(n.role, Role::Keyboard | Role::Key)
-            || is_scroll_indicator(n)
+            || indicator(n).is_some()
         {
             continue;
         }
         let speaks =
             matches!(n.role, Role::StaticText | Role::Image) || layout.on_screen(n.frame).is_some();
-        let words = if speaks && !layout.is_quiet(n) {
-            non_empty(&n.label).or_else(|| shown_value(n))
-        } else {
+        let words = if !speaks || layout.is_quiet(n) {
             None
+        } else if n.role == Role::StaticText {
+            own_text(n)
+        } else {
+            non_empty(&n.label).or_else(|| shown_value(n))
         };
         let said = |w: &String| {
             above
@@ -260,6 +274,81 @@ fn is_interactive_kind(node: &UiNode) -> bool {
     matches!(kind(node), Kind::Control | Kind::Input)
 }
 
+/// What a labelled group or row says that is listed from nothing inside it (review of
+/// 2026-12-24, OBS-22): `Other "Total $49.99, 3 items"` around a picture, or `Other "Delete
+/// your account?"` around an "OK". Without its words the model cannot read them, and the
+/// gate judges the "OK" as if nobody had asked anything.
+#[derive(Clone, Copy, PartialEq)]
+enum Words {
+    /// There is no control and no row inside, and nothing shown there says more than the
+    /// group: it is one thing, listed like a node without children. (On iOS 27 a page's
+    /// drop-down holds an empty hidden node, and its date input a text with the date.)
+    Whole,
+    /// Its label is listed before what it holds.
+    Beside,
+}
+
+/// What iOS and WebKit call a group that has no name of its own, in English: the Home
+/// Screen's Dock and a page's `<form>`. They stand nowhere on the screen. (On a phone in
+/// another language they are listed: a line more, and nothing is missing.)
+const GROUP_KINDS: [&str; 2] = ["Dock", "form"];
+
+/// Whether the label of `node`, which holds others, may be words on the screen: not that of
+/// the app and its windows, nor of the bars ("Tab Bar", "Toolbar" on every screen).
+fn is_named_group(node: &UiNode) -> bool {
+    let bare = matches!(
+        node.role,
+        Role::Application | Role::Window | Role::NavigationBar | Role::TabBar | Role::Toolbar
+    );
+    !bare
+        && matches!(kind(node), Kind::Container | Kind::Mergeable)
+        && non_empty(&node.label).is_some_and(|l| !GROUP_KINDS.contains(&l.as_str()))
+        && indicator(node).is_none()
+}
+
+/// What iOS puts between the labels of elements it combines into one.
+const PART: &str = ", ";
+
+/// Adds the hashes by which `text` is found among others, spacing and letter case aside: of
+/// the whole of it, and of each part of a combined label ([`PART`]).
+fn say(said: &mut Vec<u64>, text: &str) {
+    let text = clean(text).to_lowercase();
+    said.push(fnv1a64(text.as_bytes()));
+    if text.contains(PART) {
+        said.extend(text.split(PART).map(|p| fnv1a64(p.as_bytes())));
+    }
+}
+
+/// What the group `node` says that is not in `below`, the words listed from inside it
+/// ([`say`]). `alone`: there is no control and no row in it.
+fn own_words(node: &UiNode, below: &[u64], alone: bool) -> Option<Words> {
+    let mut own = Vec::new();
+    say(&mut own, node.label.as_deref().unwrap_or_default());
+    let (whole, parts) = own.split_first()?;
+    let mut missing: BTreeSet<u64> = parts.iter().copied().collect();
+    let combined = !missing.is_empty();
+    for w in below {
+        if w == whole || (combined && missing.remove(w) && missing.is_empty()) {
+            return None;
+        }
+    }
+    if let Some(value) = shown_value(node) {
+        say(&mut own, &value);
+    }
+    let own: BTreeSet<u64> = own.into_iter().collect();
+    Some(if alone && below.iter().all(|w| own.contains(w)) {
+        Words::Whole
+    } else {
+        Words::Beside
+    })
+}
+
+/// Whether `role` is the container of a picker's wheels (XCUITest's `Picker` and
+/// `DatePicker`; the wheels are what the core calls a picker).
+fn is_picker_box(role: &Role) -> bool {
+    matches!(role, Role::Other(name) if name == "Picker" || name == "DatePicker")
+}
+
 /// Where a node's subtree lies in the flat pre-order lists of [`Summaries`].
 #[derive(Clone, Copy, Default)]
 struct Span {
@@ -269,6 +358,24 @@ struct Span {
     g1: usize,
     i0: usize,
     i1: usize,
+    /// Rows (cells), and lists with rows in them.
+    r0: usize,
+    r1: usize,
+    l0: usize,
+    l1: usize,
+    /// States of nodes that take no taps ([`Summaries::states`]).
+    s0: usize,
+    s1: usize,
+    /// Controls, and words listed from inside a named group (only the start is needed).
+    c0: usize,
+    w0: usize,
+}
+
+impl Span {
+    /// Whether it holds a list with rows of its own (a shelf of albums).
+    fn is_shelf(&self) -> bool {
+        self.l1 > self.l0
+    }
 }
 
 /// What holds a node [`Summaries::build`] visits.
@@ -278,6 +385,8 @@ struct Above {
     interactive: bool,
     /// A static text, whose words are read as a whole ([`text_words`]).
     text: bool,
+    /// A group or row with a label ([`is_named_group`]).
+    named: bool,
 }
 
 /// Per-subtree summaries computed in one pass: texts, labelled images and top-level
@@ -286,7 +395,12 @@ struct Summaries<'a> {
     texts: Vec<(Rect, String)>,
     images: Vec<(Rect, String)>,
     interactive: Vec<&'a UiNode>,
+    /// The nodes with a label and a value that take no taps themselves: `Other "Silent Mode"`
+    /// value `1` in the row "Silent Mode" of a search result.
+    states: Vec<&'a UiNode>,
     spans: BTreeMap<usize, Span>,
+    /// By [`addr`]: the groups and rows whose own words nothing inside says.
+    words: BTreeMap<usize, Words>,
 }
 
 impl<'a> Summaries<'a> {
@@ -295,21 +409,51 @@ impl<'a> Summaries<'a> {
             texts: Vec::new(),
             images: Vec::new(),
             interactive: Vec::new(),
+            states: Vec::new(),
             spans: BTreeMap::new(),
+            words: BTreeMap::new(),
         };
+        // What stands inside named groups so far: the words listed from there ([`say`]).
+        let mut said: Vec<u64> = Vec::new();
+        // Rows, lists with rows in them, controls.
+        let (mut rows, mut lists, mut controls) = (0usize, 0usize, 0usize);
         // (node, depth, where it is, span start, is exit marker)
         let mut stack: Vec<(&'a UiNode, usize, Above, Span, bool)> =
             vec![(root, 0, Above::default(), Span::default(), false)];
         while let Some((node, depth, above, start, exit)) = stack.pop() {
             if exit {
                 let k = kind(node);
-                if matches!(k, Kind::Control | Kind::Input | Kind::Mergeable) {
+                if is_content_role(&node.role) && rows > start.r0 {
+                    lists += 1;
+                }
+                let listed = !above.interactive && !above.text;
+                if listed && is_named_group(node) && layout.shown_frame(node.frame).is_some() {
+                    let below = said.get(start.w0..).unwrap_or_default();
+                    let alone = controls == start.c0 && rows == start.r0;
+                    if let Some(words) = own_words(node, below, alone) {
+                        s.words.insert(addr(node), words);
+                        if above.named {
+                            say(&mut said, node.label.as_deref().unwrap_or_default());
+                        }
+                        // A row around it reads it with its texts.
+                        if k == Kind::Container {
+                            s.texts
+                                .extend(non_empty(&node.label).map(|l| (node.frame, l)));
+                        }
+                    }
+                }
+                if matches!(k, Kind::Control | Kind::Input | Kind::Mergeable)
+                    || is_picker_box(&node.role)
+                {
                     s.spans.insert(
                         addr(node),
                         Span {
                             t1: s.texts.len(),
                             g1: s.images.len(),
                             i1: s.interactive.len(),
+                            s1: s.states.len(),
+                            r1: rows,
+                            l1: lists,
                             ..start
                         },
                     );
@@ -332,34 +476,68 @@ impl<'a> Summaries<'a> {
                 continue;
             }
             // What stands inside a text is read with it, and is no control of the row's.
-            let text = kind(node) == Kind::Text;
+            let k = kind(node);
+            let text = k == Kind::Text;
+            let inter = is_interactive_kind(node);
+            controls += usize::from(inter);
+            rows += usize::from(k == Kind::Mergeable);
             if !above.text {
                 let words = if text {
                     text_words(node, depth, layout)
                 } else {
                     non_empty(&node.label).or_else(|| shown_value(node))
                 };
+                // The words that are listed from inside a named group, for that group.
+                if above.named && !above.interactive && layout.shown_frame(node.frame).is_some() {
+                    if text || inter || matches!(k, Kind::Image | Kind::Leaf) {
+                        words.iter().for_each(|w| say(&mut said, w));
+                    }
+                    if inter {
+                        let more = [non_empty(&node.placeholder), shown_value(node)];
+                        more.iter().flatten().for_each(|w| say(&mut said, w));
+                    }
+                }
                 let at = |w| (node.frame, w);
                 match node.role {
                     Role::StaticText => s.texts.extend(words.map(at)),
                     Role::Image => s.images.extend(words.map(at)),
+                    // One element that iOS combined from a row's content (OBS-8). Only one
+                    // that is drawn: the digest leaves out the order of those that are not.
+                    _ if k == Kind::Leaf
+                        && indicator(node).is_none()
+                        && layout.on_screen(node.frame).is_some() =>
+                    {
+                        s.texts.extend(non_empty(&node.label).map(at));
+                    }
                     _ => {}
                 }
             }
-            let inter = is_interactive_kind(node);
             if inter && !above.interactive && !above.text {
                 s.interactive.push(node);
+            }
+            if matches!(k, Kind::Container | Kind::Leaf)
+                && node.label.is_some()
+                && shown_value(node).is_some()
+                && layout.shown_frame(node.frame).is_some()
+            {
+                s.states.push(node);
             }
             let start = Span {
                 t0: s.texts.len(),
                 g0: s.images.len(),
                 i0: s.interactive.len(),
+                s0: s.states.len(),
+                r0: rows,
+                l0: lists,
+                c0: controls,
+                w0: said.len(),
                 ..Span::default()
             };
             stack.push((node, depth, above, start, true));
             let above = Above {
                 interactive: above.interactive || inter,
                 text: above.text || text,
+                named: above.named || is_named_group(node),
             };
             for c in node.children.iter().rev() {
                 stack.push((c, depth + 1, above, Span::default(), false));
@@ -379,6 +557,16 @@ impl<'a> Summaries<'a> {
             count,
             self.interactive.get(sp.i0).copied().filter(|_| count > 0),
         )
+    }
+
+    /// The value of the first node in the span that says `label` (case aside).
+    fn state_of(&self, sp: Span, label: &str) -> Option<String> {
+        let label = label.to_lowercase();
+        let states = self.states.get(sp.s0..sp.s1).unwrap_or_default();
+        states
+            .iter()
+            .find(|n| clean_opt(&n.label).to_lowercase() == label)
+            .and_then(|n| shown_value(n))
     }
 
     /// Whether the label of a control in the span holds `text` (case aside).
@@ -496,6 +684,21 @@ fn single_nested<'a>(node: &'a UiNode, layout: &Layout<'_>) -> Option<&'a UiNode
 const REFINE_MIN_COVER: f64 = 0.8;
 
 impl Target {
+    /// `node` as it is, with the state `value` that something in it shows.
+    fn itself(node: &UiNode, value: Option<String>) -> Target {
+        Target {
+            extra: Vec::new(),
+            frame: node.frame,
+            label: None,
+            value,
+            placeholder: None,
+            enabled: node.enabled,
+            focused: node.focused,
+            selected: node.selected,
+            same: Vec::new(),
+        }
+    }
+
     /// The node itself, unless it wraps a single, fully contained control of the same role that
     /// is compatible with it. SwiftUI reports a `Toggle` as `Switch "Show tips" {{20, 168},
     /// {400, 58}}` (the row) around `Switch {{339, 183}, {63, 28}}` (the actual switch), and
@@ -517,17 +720,7 @@ impl Target {
     /// "Probe switch"` and `Switch {{339, 757.7}, {63, 28}}`), and a tap on the middle of
     /// such a row moves nothing. A switch inside a switch is never a second control.
     fn of(node: &UiNode, layout: &Layout<'_>, sums: &Summaries<'_>) -> Target {
-        let mut t = Target {
-            extra: Vec::new(),
-            frame: node.frame,
-            label: None,
-            value: None,
-            placeholder: None,
-            enabled: node.enabled,
-            focused: node.focused,
-            selected: node.selected,
-            same: Vec::new(),
-        };
+        let mut t = Target::itself(node, None);
         // Roles that are rows or containers of other things keep the wrapper's frame: a Cell
         // nested in a Cell is a sub-row, and the outer one is the row the user sees.
         if !matches!(kind(node), Kind::Control | Kind::Input) {
@@ -634,6 +827,9 @@ struct Walker<'a> {
     next_id: usize,
     /// The listed elements the walk is inside of, the innermost last.
     holders: Vec<Holder<'a>>,
+    /// The frames of the pickers the walk is inside of ([`is_picker_box`]), the innermost
+    /// last: iOS reports the wheels in them taller than what is drawn.
+    pickers: Vec<Rect>,
 }
 
 impl<'a> Walker<'a> {
@@ -669,13 +865,37 @@ impl<'a> Walker<'a> {
             }
             _ if st.inside != Inside::No => self.descend(node, id, &st),
             Kind::Container => {
+                let words = self.sums.words.get(&addr(node)).copied();
+                let wheel = self.wheel_name(node);
+                let own = non_empty(&node.label).filter(|_| wheel.is_none());
+                if let (Some(_), Some(label)) = (words, own) {
+                    // The words of an alert or a list are a text on it, no second alert.
+                    let role = match &node.role {
+                        Role::Other(_) => node.role.clone(),
+                        _ => Role::StaticText,
+                    };
+                    self.push_as(role, node, label, &st, None);
+                }
+                if words == Some(Words::Whole) {
+                    return;
+                }
                 let mut inner = st.clone();
                 if !matches!(node.role, Role::Application | Role::Window) {
                     if let Some(l) = non_empty(&node.label) {
                         inner.context = Arc::from(l.as_str());
                     }
                 }
+                if wheel.is_some() {
+                    inner.inherit = wheel;
+                }
+                let picker = is_picker_box(&node.role);
+                if picker {
+                    self.pickers.push(node.frame);
+                }
                 self.descend(node, id, &inner);
+                if picker {
+                    self.pickers.pop();
+                }
             }
             Kind::Input => {
                 let target = Target::of(node, self.layout, &self.sums);
@@ -722,6 +942,20 @@ impl<'a> Walker<'a> {
             }
             Kind::Mergeable => self.mergeable(node, id, &st),
         }
+    }
+
+    /// The name of the picker `node`, or else its identifier, for its only wheel, when that
+    /// has none: two pickers on a form looked the same (review of 2026-12-24, OBS-12).
+    fn wheel_name(&self, node: &UiNode) -> Option<String> {
+        if !is_picker_box(&node.role) {
+            return None;
+        }
+        let (count, first) = self.sums.interactive_in(self.sums.span(node));
+        let wheel = first.filter(|w| count == 1 && w.role == Role::Picker)?;
+        if non_empty(&wheel.label).is_some() {
+            return None;
+        }
+        non_empty(&node.label).or_else(|| non_empty(&node.identifier))
     }
 
     /// Lists the control `node`, and then the controls inside it.
@@ -830,18 +1064,25 @@ impl<'a> Walker<'a> {
     fn mergeable(&mut self, node: &'a UiNode, id: usize, st: &State) {
         let sp = self.sums.span(node);
         let (count, first) = self.sums.interactive_in(sp);
-        let is_cell = node.role == Role::Cell;
-        if count == 0 {
+        // A row around a list with rows of its own (a shelf of albums) is not one thing to
+        // tap: its middle is whichever of them stands there (review of 2026-12-24, OBS-18).
+        if count == 0 && !sp.is_shelf() {
             let label = non_empty(&node.label).unwrap_or_else(|| self.sums.merged_text(sp));
-            let label = if label.is_empty() {
+            // Its identifier names it only when there is nothing to read in it. Without that
+            // either, what it holds is listed (OBS-8: it was not, with all that was in it).
+            let rows_inside = sp.r1 > sp.r0;
+            let label = if label.is_empty() && !rows_inside {
                 non_empty(&node.identifier).unwrap_or_default()
             } else {
                 label
             };
-            if label.is_empty() && !is_cell {
+            if label.is_empty() {
                 self.descend(node, id, st);
-            } else if !label.is_empty() {
-                self.push(node, label, st, None);
+            } else {
+                // Its state, where only a node in it has that (OBS-9: a row of a search result
+                // that switches a setting looked the same before and after the tap).
+                let state = self.sums.state_of(sp, &label);
+                self.push(node, label, st, Some(Target::itself(node, state)));
                 self.inside(node, id, st, None);
             }
             return;
@@ -849,10 +1090,14 @@ impl<'a> Walker<'a> {
         // A row holding controls is not itself the target: list the controls, and lend the
         // row's text to a single unlabeled control. Found by fuzzing: a row whose content is
         // one combined element has no text node; its own label is the row's text then, and is
-        // listed as text when no control in the row takes or repeats it (a row "Pay $500 to
+        // listed as text when nothing in the row takes or repeats it (a row "Pay $500 to
         // Mallory" with two unnamed buttons, or with an "OK", was not listed at all).
         let own = non_empty(&node.label);
-        let texts = self.sums.merged_text(sp);
+        let texts = if sp.is_shelf() {
+            String::new()
+        } else {
+            self.sums.merged_text(sp)
+        };
         let only_own = texts.is_empty() && own.is_some();
         let merged = if only_own {
             own.clone().unwrap_or_default()
@@ -869,12 +1114,19 @@ impl<'a> Walker<'a> {
                     self.sums.merged_text(self.sums.span(f)).is_empty()
                 }
         });
-        let lend = count == 1 && unlabeled && !merged.is_empty();
-        if only_own && !lend && !self.sums.control_says(sp, &merged) {
-            self.push_as(Role::StaticText, node, merged.clone(), st, None);
+        let lend = count == 1 && unlabeled && !merged.is_empty() && !sp.is_shelf();
+        if let Some(l) = own.as_ref().filter(|_| !(lend && only_own)) {
+            if self.sums.words.contains_key(&addr(node)) && !self.sums.control_says(sp, l) {
+                // One of the row's own: it names the row's "Buy again" ([`row_names`]).
+                let st = State {
+                    group: id,
+                    ..st.clone()
+                };
+                self.push_as(Role::StaticText, node, l.clone(), &st, None);
+            }
         }
         let inner = State {
-            sticky: true,
+            sticky: !sp.is_shelf(),
             group: id,
             context: if let Some(l) = own {
                 Arc::from(l.as_str())
@@ -930,10 +1182,16 @@ impl<'a> Walker<'a> {
         }
         let (fingerprint, base) = self.ordinals.assign(&role, &key, &self.path);
         let secure = is_secure(node);
-        let (frame, enabled, focused, selected) = match &target {
+        let (mut frame, enabled, focused, selected) = match &target {
             Some(t) => (t.frame, t.enabled, t.focused, t.selected),
             None => (node.frame, node.enabled, node.focused, node.selected),
         };
+        if role == Role::Picker {
+            // A wheel is as high as its picker. By the frame iOS reports it stood before the
+            // label over it, which then read as the next picker's (OBS-11).
+            let cut = self.pickers.last().and_then(|p| frame.intersection(p));
+            frame = cut.unwrap_or(frame);
+        }
         let placeholder = non_empty(&node.placeholder)
             .or_else(|| target.as_ref().and_then(|t| t.placeholder.clone()));
         let value = if secure || role == Role::StaticText {
@@ -1255,6 +1513,32 @@ fn input_mark(node: &UiNode) -> Option<u64> {
     Some(h.finish())
 }
 
+/// Whether a control of `role` shows its label itself: a button, not a switch or a field,
+/// whose title is a text beside it.
+fn shows_its_words(role: &Role) -> bool {
+    matches!(role, Role::Button | Role::Link | Role::Tab | Role::Cell) || role.is_menu_item()
+}
+
+/// At most this many controls with the same words in one group are compared with a text (a
+/// hostile page may have thousands of each); a text beyond is listed.
+const MAX_SAME_WORDS: usize = 16;
+
+/// Which elements of a group say certain words, for the texts there that say them too.
+#[derive(Default)]
+struct Said {
+    /// One whose title is a text beside it.
+    beside: bool,
+    /// The frames of those that show their words themselves.
+    within: Vec<Rect>,
+}
+
+impl Said {
+    /// Whether the text at `f` only repeats one of them.
+    fn repeats(&self, f: &Rect) -> bool {
+        self.beside || self.within.iter().any(|w| w.contains(f.center()))
+    }
+}
+
 /// Flattens a screen to its indexed, ordered, deduplicated actionable/informative elements.
 ///
 /// * Excluded subtrees (SpringBoard's status bar; see
@@ -1292,6 +1576,7 @@ pub fn compact_view(screen: &Screen) -> CompactView {
         path: Vec::new(),
         next_id: 0,
         holders: Vec::new(),
+        pickers: Vec::new(),
     };
     let start = State {
         depth: 0,
@@ -1326,11 +1611,26 @@ pub fn compact_view(screen: &Screen) -> CompactView {
     let mut in_bars: Vec<(u32, u32)> = Vec::new();
     let mut yields = Yields::new(&index, screen);
     let mut position = Fnv64::new();
+    // The pickers the walk is in: one past the last node of each, and its frame.
+    let mut pickers: Vec<(u32, Rect)> = Vec::new();
+    // One past the last node of the scroll indicator the walk is in: what the digest leaves
+    // out of it (the bar iOS moves about) is in no list here either.
+    let mut bar_until = 0;
     layout.walk(&screen.root, |node, v| {
         let Some(&i) = index.by_addr.get(&addr(node)) else {
             return;
         };
         yields.enter(i, node, v.in_content);
+        while pickers.last().is_some_and(|(end, _)| i >= *end) {
+            pickers.pop();
+        }
+        if is_picker_box(&node.role) {
+            pickers.push((index.end(i), node.frame));
+        }
+        let moving = i < bar_until;
+        if v.quiet == Quiet::No && holds_only_its_bar(node) {
+            bar_until = index.end(i);
+        }
         if jarvis_safety::remote_container(node) && !remote.last().is_some_and(|&(_, e)| i < e) {
             remote.push((i, index.end(i)));
         }
@@ -1347,7 +1647,7 @@ pub fn compact_view(screen: &Screen) -> CompactView {
             input_marks.extend(input_mark(node));
         }
         if v.live && v.quiet == Quiet::No {
-            if is_scroll_indicator(node) {
+            if indicator(node).is_some() {
                 position.field(node.value.as_deref().unwrap_or_default());
             } else if v.in_content && layout.on_screen(node.frame) != Some(node.frame) {
                 let [x, y, ..] = round(&node.frame);
@@ -1377,11 +1677,15 @@ pub fn compact_view(screen: &Screen) -> CompactView {
                 fingerprint: prints.get(&i).copied(),
             });
         }
-        if v.live && !unplaced {
+        if v.live && !unplaced && !moving {
             // Audit C4: the first shown keyboard is drawn over its whole area (the input
             // host, the row under its keys), so a point there is on the keyboard.
             let drawn = if layout.is_keyboard(node) {
                 layout.keyboard_area.and_then(|a| layout.on_screen(a))
+            } else if let Some((_, p)) = pickers.last().filter(|_| node.role == Role::Picker) {
+                // A wheel takes no touches above and below its picker, where iOS says it is.
+                let f = layout.on_screen(node.frame);
+                f.map(|f| f.intersection(p).unwrap_or(f))
             } else {
                 layout
                     .on_screen(node.frame)
@@ -1408,6 +1712,11 @@ pub fn compact_view(screen: &Screen) -> CompactView {
                     grid_cell: jarvis_safety::grid_cell(node),
                     yields_to: if v.quiet == Quiet::No {
                         yields.drawn(i, node)
+                    } else {
+                        None
+                    },
+                    page_end: if v.quiet == Quiet::No {
+                        yields.page(i, node, &frame)
                     } else {
                         None
                     },
@@ -1505,17 +1814,26 @@ pub fn compact_view(screen: &Screen) -> CompactView {
         .filter_map(|c| layout.shown_frame(c.frame).map(|f| (c, f)))
         .collect();
 
-    // Texts duplicating a control's label inside the same group are redundant.
-    let control_labels: BTreeSet<(usize, String)> = kept
-        .iter()
-        .filter(|(c, _)| c.role != Role::StaticText)
-        .map(|(c, _)| (c.group, c.label.to_lowercase()))
-        .collect();
+    // Texts that repeat the label of something else in the same group are redundant: the
+    // title beside a switch or a field. What shows its own words has its title inside; the
+    // same words elsewhere say something else: the display over a calculator's keys, the
+    // choice above the languages to choose from (OBS-5).
+    let mut said: BTreeMap<(usize, String), Said> = BTreeMap::new();
+    for (c, f) in kept.iter().filter(|(c, _)| c.role != Role::StaticText) {
+        let s = said.entry((c.group, c.label.to_lowercase())).or_default();
+        if !shows_its_words(&c.role) {
+            s.beside = true;
+        } else if s.within.len() < MAX_SAME_WORDS {
+            s.within.push(*f);
+        }
+    }
     let mut seen: BTreeSet<(String, String, String, [i64; 4])> = BTreeSet::new();
     kept.retain(|(c, f)| {
-        if c.role == Role::StaticText && control_labels.contains(&(c.group, c.label.to_lowercase()))
-        {
-            return false;
+        if c.role == Role::StaticText {
+            let again = said.get(&(c.group, c.label.to_lowercase()));
+            if again.is_some_and(|s| s.repeats(f)) {
+                return false;
+            }
         }
         seen.insert((
             c.role.as_str().to_owned(),
@@ -1689,16 +2007,11 @@ fn row_names(elements: &[Element], groups: &[Option<usize>]) -> Vec<NamedBy> {
 }
 
 /// Whether a raw node (not a web view) is content of its own for the structural-wrapper
-/// test: a label, a shown value or a control role. A scroll view's indicator ("Vertical
-/// scroll bar, 1 page": WebKit puts two beside the innermost of Safari's wrappers) is the
-/// view's chrome, not content.
+/// test: a label, a shown value or a control role. A scroll view's indicator (WebKit puts two
+/// beside the innermost of Safari's wrappers) is the view's chrome, not content.
 fn is_own_content(node: &UiNode) -> bool {
-    let label = clean_opt(&node.label).to_lowercase();
-    let head = label.split(',').next().unwrap_or_default().trim();
-    if matches!(head, "vertical scroll bar" | "horizontal scroll bar") {
-        return false;
-    }
-    !label.is_empty() || shown_value(node).is_some() || node.role.is_interactive()
+    let words = non_empty(&node.label).is_some() || shown_value(node).is_some();
+    (words || node.role.is_interactive()) && indicator(node).is_none()
 }
 
 /// The web views that start a document (seventeenth review, [`CompactView::webviews`]):
@@ -1770,26 +2083,6 @@ fn documents(mut all: Vec<(u32, Rect)>, ends: &[u32], content: &[bool]) -> Vec<u
     out
 }
 
-/// `(pages, percent)` of an iOS scroll indicator: label `Vertical scroll bar, N pages`
-/// (`1 page`), value `P%`. `None` for anything else.
-fn vertical_scroll_bar(node: &UiNode) -> Option<(u32, Option<u32>)> {
-    let label = clean_opt(&node.label).to_lowercase();
-    let rest = label.strip_prefix("vertical scroll bar,")?.trim();
-    let count = rest
-        .strip_suffix("pages")
-        .or_else(|| rest.strip_suffix("page"))?
-        .trim()
-        .parse::<u32>()
-        .ok()?;
-    let percent = clean_opt(&node.value)
-        .strip_suffix('%')
-        .and_then(|p| p.trim().parse::<f64>().ok())
-        .filter(|p| p.is_finite())
-        // Float to int saturates; the value is a small percentage.
-        .map(|p| p.round().clamp(0.0, 100.0) as u32);
-    Some((count, percent))
-}
-
 /// `(current, count)` of a page indicator whose value reads `Page N of M` (M >= 2).
 fn page_indicator(node: &UiNode) -> Option<(u32, u32)> {
     let value = clean_opt(&node.value).to_lowercase();
@@ -1805,13 +2098,13 @@ fn page_indicator(node: &UiNode) -> Option<(u32, u32)> {
 ///
 /// Only explicit signals count, never guesses from geometry: UIKit and SwiftUI lists keep
 /// just the rows near the viewport in the tree, so "nothing below the screen" proves
-/// nothing. iOS reports every scrollable view's indicator as a node labelled
-/// `Vertical scroll bar, N pages` with the position as value (`0%` at the top, `100%` at
-/// the bottom). With two or more pages, a position below 100% means more below and one
-/// above 0% means more above. A single page, a missing or unreadable position, or a bar
-/// that is hidden or off screen says nothing. The page indicator is any node whose value
-/// reads `Page N of M` (SpringBoard's page control and its search pill carry it). The
-/// labels are English; other locales simply get no cue.
+/// nothing. iOS reports every scrollable view's indicator (see `crate::indicator`) with the
+/// number of pages in its label and the position as value (`0%` at the top, `100%` at the
+/// bottom). With two or more pages, a position below 100% means more below and one above 0%
+/// means more above. A single page, a missing or unreadable position, or a bar that is
+/// hidden or off screen says nothing. The page indicator is any node whose value reads
+/// `Page N of M` (SpringBoard's page control and its search pill carry it), in English:
+/// a phone in another language gets no such cue.
 fn cues(root: &UiNode, bounds: Rect, layout: &Layout<'_>) -> ScreenCues {
     let mut out = ScreenCues::default();
     let mut stack: Vec<(&UiNode, usize)> = vec![(root, 0)];
@@ -1825,8 +2118,8 @@ fn cues(root: &UiNode, bounds: Rect, layout: &Layout<'_>) -> ScreenCues {
         }
         let on_screen = !n.frame.is_empty() && (bounds.is_empty() || n.frame.intersects(&bounds));
         if on_screen {
-            if let Some((pages, Some(percent))) = vertical_scroll_bar(n) {
-                if pages >= 2 {
+            if let Some(i) = indicator(n).filter(|i| i.vertical) {
+                if let (Some(2..), Some(percent)) = (i.pages, i.percent) {
                     out.more_below |= percent < 100;
                     out.more_above |= percent > 0;
                 }

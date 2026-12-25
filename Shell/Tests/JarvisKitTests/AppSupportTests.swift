@@ -361,6 +361,7 @@ struct CoordinatorTests {
         let history = TaskHistoryStore(fileURL: coordinator.paths.history).load()
         #expect(history.first?.id == task.id)
         #expect(history.first?.modelCalls == 3)
+        #expect(history.first?.stepsText == "2 steps", "Activity counts other steps than the run view lists")
         #expect(history.first?.apps == [DemoPhone.bundleId])
         let snapshot = await coordinator.memorySnapshot()
         #expect(snapshot.flows.count == 1)
@@ -383,6 +384,12 @@ struct CoordinatorTests {
         // Was "Tap [1]": a learned step names its control by its position in a list the owner
         // never sees.
         #expect(replayed.steps.first?.label == "Tap the learned control")
+        #expect(TaskHistoryStore(fileURL: coordinator.paths.history).load().first?.stepsText == "2 steps, as learned")
+        // The Live view has seen what stands there, and has as many steps.
+        let viewer = coordinator.makeLiveView(settings: JarvisSettings(), framesEnabled: false)
+        for e in replayEvents.withLock({ $0 }) { viewer.apply(e) }
+        let shown = replayed.shownSteps(captions: viewer.timeline.steps.map(\.caption)).map(\.label)
+        #expect(shown == ["Tap \u{201C}Wi-Fi\u{201D}", "Tap \u{201C}Wi-Fi\u{201D}"], "\(viewer.timeline.steps.map(\.caption))")
     }
 
     @Test("needs-you while a confirmation waits; cancelling the run stops it")

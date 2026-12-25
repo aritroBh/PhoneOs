@@ -13,7 +13,7 @@ use crate::store::{
     check_version, entry_label, keep_damaged, snapshot_json, unknown_keys, Damaged, SkillStore,
     Upsert,
 };
-use crate::text::longer_than;
+use crate::text::{longer_than, said};
 use crate::workflow::{
     Condition, Step, Trigger, Weekday, Workflow, WorkflowOutcome, MAX_PHRASE_CHARS, WORKFLOW_FIELDS,
 };
@@ -216,7 +216,7 @@ impl WorkflowStore {
                     ));
                 }
             }
-            let Step::RunSkill { skill_id, args } = step else {
+            let Step::RunSkill { skill_id, args, .. } = step else {
                 continue;
             };
             let Some(skill) = skills.get(skill_id) else {
@@ -230,21 +230,19 @@ impl WorkflowStore {
         out
     }
 
-    /// Enabled workflows whose `Phrase` trigger equals `text` after `intent_key`
-    /// normalisation, ordered by id. Text longer than a few phrase lengths matches nothing.
+    /// Enabled workflows whose `Phrase` trigger says the same as `text`, ordered by id: the
+    /// same words after `intent_key` normalisation, and the same signs ("volume +" is not
+    /// "volume -"). Text longer than a few phrase lengths matches nothing.
     pub fn match_phrase(&self, text: &str) -> Vec<&Workflow> {
         if longer_than(text, MAX_PHRASE_CHARS * 4) {
             return Vec::new();
         }
-        let key = jarvis_memory::intent_key(text);
-        if key.is_empty() {
-            return Vec::new();
-        }
+        let asked = said(text);
         self.workflows
             .iter()
             .filter(|w| w.enabled)
             .filter(|w| match &w.trigger {
-                Trigger::Phrase { text } => jarvis_memory::intent_key(text) == key,
+                Trigger::Phrase { text } => said(text).same(&asked),
                 _ => false,
             })
             .collect()

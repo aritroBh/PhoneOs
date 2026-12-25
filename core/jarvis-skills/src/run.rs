@@ -2,7 +2,7 @@
 //! a time, like the agent's `Session`.
 //!
 //! ```text
-//! run.step(now, Start, &skills)                   -> StartSession { task, skill }
+//! run.step(now, Start, &skills)                   -> StartSession { task, skill, .. }
 //! (shell runs an ordinary agent session under the owner's Policy)
 //! run.step(now, SessionFinished { .. }, &skills)  -> AskOwner { question }
 //! run.step(now, OwnerAnswered { yes, .. }, &skills) -> Notify { text }
@@ -145,6 +145,9 @@ pub enum WorkflowEffect {
         task: String,
         /// The skill context, for `RunSkill` steps.
         skill: Option<SkillContext>,
+        /// The step means what is on the screen (`Step::RunTask::on_screen`). Otherwise the shell
+        /// brings its own app to the front before the session's first look.
+        on_screen: bool,
     },
     /// Ask the owner a yes/no question; answer with `OwnerAnswered`, or with `NotAnswered`
     /// when no answer came in time.
@@ -483,18 +486,23 @@ impl WorkflowRun {
             }
             self.steps_run = self.steps_run.saturating_add(1);
             let failure = match step {
-                Step::RunSkill { skill_id, args } => match skill_session(skills, &skill_id, args) {
+                Step::RunSkill {
+                    skill_id,
+                    args,
+                    on_screen,
+                } => match skill_session(skills, &skill_id, args, on_screen) {
                     Ok(effect) => {
                         self.state = State::Session { step: index };
                         return effect;
                     }
                     Err(reason) => reason,
                 },
-                Step::RunTask { text } => {
+                Step::RunTask { text, on_screen } => {
                     self.state = State::Session { step: index };
                     return WorkflowEffect::StartSession {
                         task: text,
                         skill: None,
+                        on_screen,
                     };
                 }
                 Step::AskOwner { question } => {
@@ -628,6 +636,7 @@ fn skill_session(
     skills: &SkillStore,
     skill_id: &str,
     args: BTreeMap<String, String>,
+    on_screen: bool,
 ) -> Result<WorkflowEffect, String> {
     let skill = skills
         .get(skill_id)
@@ -637,6 +646,7 @@ fn skill_session(
     Ok(WorkflowEffect::StartSession {
         task,
         skill: Some(context),
+        on_screen,
     })
 }
 

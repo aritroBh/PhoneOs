@@ -107,7 +107,7 @@ pub enum VoiceEvent {
     },
     /// The recogniser or the wake word failed; it is not listening any more.
     RecognizerFailed {
-        /// Why (for the log; never spoken).
+        /// Why, as the system says it (never spoken; see [`VoiceEffect::ListeningFailed`]).
         reason: String,
     },
     /// An utterance from [`VoiceEffect::Speak`] ended (finished, or stopped).
@@ -155,6 +155,8 @@ pub enum VoiceEvent {
         /// On the end: the system says Jarvis may resume.
         should_resume: bool,
     },
+    /// The audio session could not be activated: nothing listens and nothing is said.
+    AudioRefused,
     /// The audio route changed (headphones unplugged): speaking stops.
     RouteChanged,
     /// The owner changed the voice settings.
@@ -257,10 +259,23 @@ pub enum VoiceEffect {
     },
     /// Stop the running task (the same path as the Stop button).
     StopTask,
-    /// Activate the audio session (before any listening or speaking).
+    /// Activate the audio session (before any listening or speaking). When that fails:
+    /// [`VoiceEvent::AudioRefused`].
     ActivateAudioSession,
+    /// The same, tried again after it was taken or refused. Nobody has touched anything, so it
+    /// is refused while another app plays sound.
+    RetryAudioSession,
     /// Deactivate it (nothing listens or speaks).
     DeactivateAudioSession,
+    /// Jarvis cannot listen: show why until [`VoiceEffect::ListeningWorks`]. The wake word is
+    /// not armed again before the owner does something; the stop words of a task that runs are
+    /// tried again for as long as it does.
+    ListeningFailed {
+        /// The reason of [`VoiceEvent::RecognizerFailed`].
+        reason: String,
+    },
+    /// What [`VoiceEffect::ListeningFailed`] said is over: Jarvis listens.
+    ListeningWorks,
 }
 
 /// Where a voice exchange stands (for the shell's UI).
