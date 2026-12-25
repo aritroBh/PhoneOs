@@ -1021,6 +1021,21 @@ struct WorkflowRunView: View {
                     activityLine(now)
                 }
                 WorkflowChain(workflow: progress.workflow, states: progress.states, prefix: "workflow.run")
+                if !progress.notes.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        SectionLabel(text: "Notifications")
+                        ForEach(Array(progress.notes.enumerated()), id: \.offset) { index, note in
+                            Label {
+                                Text(note).font(Theme.body).fixedSize(horizontal: false, vertical: true)
+                            } icon: {
+                                Image.decorative(.notify, size: Theme.iconCompact)
+                            }
+                            .foregroundStyle(Theme.textSoft)
+                            .accessibilityIdentifier("workflow.run.note.\(index)")
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 // The step that is a task: live, and until the next one a replay of it, also when
                 // the workflow has ended.
                 if model.showsTask(of: progress) {
@@ -1036,21 +1051,6 @@ struct WorkflowRunView: View {
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("workflow.run.session")
-                }
-                if !progress.notes.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        SectionLabel(text: "Notifications")
-                        ForEach(Array(progress.notes.enumerated()), id: \.offset) { index, note in
-                            Label {
-                                Text(note).font(Theme.body).fixedSize(horizontal: false, vertical: true)
-                            } icon: {
-                                Image.decorative(.notify, size: Theme.iconCompact)
-                            }
-                            .foregroundStyle(Theme.textSoft)
-                            .accessibilityIdentifier("workflow.run.note.\(index)")
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .padding(.bottom, Theme.edgeFade)
