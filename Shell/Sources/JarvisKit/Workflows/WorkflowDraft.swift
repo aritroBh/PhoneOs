@@ -237,6 +237,9 @@ public struct StepDraft: Sendable, Equatable, Identifiable {
     public var kind: Kind
     public var skillId: String
     public var args: [String: String]
+    /// A task or a skill that means what is on the screen when it starts ("save this page").
+    /// Off, it begins on Jarvis's own page, and the app that is open is not read.
+    public var onScreen: Bool
     /// Task text, question or notification text (one field, kept across kinds).
     public var text: String
     public var waitSeconds: Int
@@ -245,10 +248,11 @@ public struct StepDraft: Sendable, Equatable, Identifiable {
     public var conditionText: String
 
     public init(kind: Kind = .runTask, skillId: String = "", args: [String: String] = [:], text: String = "",
-                waitSeconds: Int = 60, condition: ConditionKind? = nil, conditionText: String = "") {
+                waitSeconds: Int = 60, condition: ConditionKind? = nil, conditionText: String = "", onScreen: Bool = false) {
         self.kind = kind
         self.skillId = skillId
         self.args = args
+        self.onScreen = onScreen
         self.text = text
         self.waitSeconds = waitSeconds
         self.condition = condition
@@ -258,13 +262,15 @@ public struct StepDraft: Sendable, Equatable, Identifiable {
     public init(_ step: Step) {
         self.init()
         switch step {
-        case .runSkill(let id, let a):
+        case .runSkill(let id, let a, let screen):
             kind = .runSkill
             skillId = id
             args = a
-        case .runTask(let t):
+            onScreen = screen
+        case .runTask(let t, let screen):
             kind = .runTask
             text = t
+            onScreen = screen
         case .askOwner(let q):
             kind = .askOwner
             text = q
@@ -297,6 +303,7 @@ public struct StepDraft: Sendable, Equatable, Identifiable {
     public static func == (a: Self, b: Self) -> Bool {
         a.kind == b.kind && a.skillId == b.skillId && a.args == b.args && a.text == b.text
             && a.waitSeconds == b.waitSeconds && a.condition == b.condition && a.conditionText == b.conditionText
+            && a.onScreen == b.onScreen
     }
 
     /// The core step, for `WorkflowDraft.coreSteps`, which knows the steps above it. Negative
@@ -304,8 +311,8 @@ public struct StepDraft: Sendable, Equatable, Identifiable {
     var core: Step {
         switch kind {
         case .runSkill:
-            .runSkill(skillId: skillId, args: args.filter { !$0.value.trimmingCharacters(in: .whitespaces).isEmpty })
-        case .runTask: .runTask(text: text)
+            .runSkill(skillId: skillId, args: args.filter { !$0.value.trimmingCharacters(in: .whitespaces).isEmpty }, onScreen: onScreen)
+        case .runTask: .runTask(text: text, onScreen: onScreen)
         case .askOwner: .askOwner(question: text)
         case .notify: .notify(text: text)
         case .wait: .wait(ms: UInt64(max(0, waitSeconds)) * 1_000)

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::action::Action;
 use crate::geometry::{Point, Rect};
 use crate::model::{ModelOutput, ModelRequest};
+use crate::owner::OwnerNeed;
 use crate::policy::RiskCategory;
 use crate::runner::{RunnerCommand, RunnerResult};
 use crate::tool::{ToolCall, ToolResult};
@@ -75,7 +76,8 @@ pub enum Event {
     DeviceUnlocked,
     /// Answers `Effect::AwaitUnlock` when the phone is still locked: the shell's timer
     /// fired. The session re-emits `AwaitUnlock` with the updated wait, or finishes
-    /// `Interrupted` once `Policy::max_locked_wait_ms` has passed.
+    /// `Interrupted` once `Policy::max_locked_wait_ms` has passed. Answers
+    /// `Effect::AwaitOwner` when the shell's timer fired: the session looks at the screen.
     Tick,
     /// `Effect::Observe` could not produce a snapshot even after the shell's own retries
     /// (not because the phone is locked: send `DeviceLocked` or a locked observation for
@@ -418,8 +420,9 @@ pub enum OutcomeStatus {
     /// Safety policy (deny list or declined confirmation) stopped the task.
     Blocked,
     /// The phone became unusable for the agent (it stayed locked longer than
-    /// `Policy::max_locked_wait_ms`). Nothing is known to be wrong with the task or a learned
-    /// flow; running it again once the phone is unlocked is reasonable.
+    /// `Policy::max_locked_wait_ms`), or something only the owner can do was not done within
+    /// `Policy::max_owner_wait_ms`. Nothing is known to be wrong with the task or a learned
+    /// flow; running it again with the owner at hand is reasonable.
     Interrupted,
 }
 
@@ -433,7 +436,8 @@ pub struct Outcome {
     /// Steps taken.
     pub steps: u32,
     /// Active time from `Start`, in milliseconds: time spent waiting for the owner to
-    /// unlock the phone is not included (see `Progress::locked_total_ms`).
+    /// unlock the phone (see `Progress::locked_total_ms`), or for something only the owner can
+    /// do, is not included.
     pub duration_ms: u64,
 }
 
@@ -477,6 +481,25 @@ pub enum Effect {
         /// How long the session has waited so far, in milliseconds.
         waited_ms: u64,
     },
+    /// Something only the owner can do is on the phone ([`OwnerNeed`]): Face ID, a passcode, a
+    /// purchase, a password Jarvis may not type. Show it (in the app, as a notification when
+    /// Jarvis is not in front) and answer with `Tick` when a short timer fires: the session
+    /// then looks at the screen, goes on by itself as soon as it is done, and emits this again
+    /// while it is not. Nothing is pressed, no step is taken and no model is called meanwhile.
+    /// A phone that locks (`DeviceLocked`) or an owner who stops the task (`Cancel`) are
+    /// handled as in every other state.
+    AwaitOwner {
+        /// What is needed.
+        need: OwnerNeed,
+        /// The app or site it is needed in, as the phone names it; empty when not known. Not
+        /// for the lock screen: a notification uses fixed words only.
+        place: String,
+        /// The sentence for the owner (`need` and `place` in fixed words, and what Jarvis
+        /// cannot vouch for).
+        reason: String,
+        /// How long the session has waited so far, in milliseconds.
+        waited_ms: u64,
+    },
 }
 
 impl Effect {
@@ -491,6 +514,7 @@ impl Effect {
             Effect::AskUser { .. } => "ask_user",
             Effect::Finished(_) => "finished",
             Effect::AwaitUnlock { .. } => "await_unlock",
+            Effect::AwaitOwner { .. } => "await_owner",
         }
     }
 
@@ -548,6 +572,8 @@ pub enum Phase {
     Finished,
     /// Waiting for the owner to unlock the phone.
     WaitingForUnlock,
+    /// Waiting for something only the owner can do ([`Progress::owner_need`]).
+    WaitingForOwner,
 }
 
 /// Progress snapshot read from the session (`Session::progress`) for the UI.
@@ -583,6 +609,14 @@ pub struct Progress {
     /// Total time this session has spent waiting for unlocks, in milliseconds.
     #[serde(default)]
     pub locked_total_ms: u64,
+    /// What only the owner can do and the session waits for (the looks in between included);
+    /// `None` when it is not waiting for that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_need: Option<OwnerNeed>,
+    /// How long the current wait for the owner has lasted, in milliseconds (0 when not
+    /// waiting), as of the last event.
+    #[serde(default)]
+    pub owner_wait_ms: u64,
     /// Stale-screen guard: observations taken before acting because the plan was older than
     /// `Policy::max_plan_age_ms` (the guard's extra cost).
     #[serde(default)]
@@ -599,9 +633,10 @@ pub struct Progress {
     #[serde(default)]
     pub screen_locked: bool,
     /// Seventeenth review: the latest observation was of Jarvis's own app while the run
-    /// does not drive it (the model got a stub for it), or of an app the owner's rules deny
-    /// (the session ends at it). No screen text of such an observation may go to a remote
-    /// device: the hub drops it whatever the shell passes.
+    /// does not drive it (the model got a stub for it), of an app the owner's rules deny (the
+    /// session ends at it), or of a screen with a field for a password or a code, or one filled
+    /// in during a sign-in. No screen text of such an observation may go to a remote device:
+    /// the hub drops it whatever the shell passes.
     #[serde(default)]
     pub screen_hidden: bool,
 }

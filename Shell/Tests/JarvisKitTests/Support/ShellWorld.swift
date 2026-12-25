@@ -235,6 +235,8 @@ private struct CountingAttention: OwnerAttention {
     let chaos: Chaos
     func awaitUnlock(reason: String, waitedMs: UInt64) async { chaos.unlockWait(1) }
     func unlockWaitEnded() async { chaos.unlockWait(-1) }
+    func awaitOwner(need: OwnerNeed, waitedMs: UInt64) async {}
+    func ownerWaitEnded() async {}
 }
 
 /// One life of the app.
@@ -243,6 +245,8 @@ final class ShellWorld {
     let chaos: Chaos
     let app: AppHarness
     let scheduler: WorkflowScheduler
+    /// Real time as the schedule counts it: moved with the wall clock, but never back.
+    let scheduleClock = ManualClock()
     let voice: VoiceService
     let recognizer = FakeRecognizer()
     let wake = FakeWakeWord()
@@ -288,7 +292,7 @@ final class ShellWorld {
             gate: gate, demoRunner: { _, _ in ChaosPhone(chaos) }, demoModel: { ChaosModel($0, chaos) },
             configuration: Self.limits, maxLockedWaitMs: 250, attention: CountingAttention(chaos: chaos), relaunchOf: dead?.app, files: files
         )
-        scheduler = WorkflowScheduler(library: app.library, stateURL: app.coordinator.paths.workflowSchedule, files: app.files)
+        scheduler = WorkflowScheduler(library: app.library, stateURL: app.coordinator.paths.workflowSchedule, files: app.files, clock: scheduleClock)
         synth = FakeSynthesizer()
         voice = VoiceService(ports: VoicePorts(recognizer: recognizer, synthesizer: synth, wakeWord: wake, audio: audio),
                              center: app.center, settings: VoiceSettings(wakeWord: true, speakAnswers: .whenUnlocked, confirmPushToTalk: true),

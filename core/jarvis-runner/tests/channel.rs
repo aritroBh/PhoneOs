@@ -143,6 +143,7 @@ fn node(role: Role, label: &str, n: u32) -> UiNode {
         focused: n.is_multiple_of(11),
         selected: n.is_multiple_of(13),
         secure: n.is_multiple_of(17),
+        filled: None,
         children: vec![],
     }
 }

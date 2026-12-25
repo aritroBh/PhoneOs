@@ -31,8 +31,7 @@ struct ModelScreenState: Equatable {
     struct MobileDataQuestion: Equatable {
         var id: String
         var name: String
-        /// Bytes that are still to come.
-        var bytes: Int64
+        var data: ModelDataQuestion
     }
 }
 
@@ -43,7 +42,7 @@ extension AppModel {
         if launch.playground {
             // No network and no model: two small files, made in this process. A download takes
             // about 2 s, with the slow demo phone about 30 s (to look at it, and to stop it).
-            return ScriptedModels.phoneModels(directory: paths.models, network: launch.modelOnMobileData ? .limited : .open,
+            return ScriptedModels.phoneModels(directory: paths.models, network: launch.modelOnMobileData ? .limited(.mobileData) : .open,
                                               littleMemory: launch.modelLittleMemory,
                                               step: launch.gallery.demoSlow ? .seconds(3) : .milliseconds(250))
         }
@@ -75,11 +74,33 @@ extension AppModel {
         modelObservers = words.map { name, tell in
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in tell(runtime) }
         }
+        // A download is handed to iOS a few pieces at a time while Jarvis is in front, and all of
+        // it when Jarvis leaves. That is before the background: what is asked for from there iOS
+        // puts off.
+        if UIApplication.shared.applicationState != .background { library.cameToFront() }
+        let front: [(Notification.Name, @MainActor @Sendable () -> Void)] = [
+            (UIApplication.didBecomeActiveNotification, { library.cameToFront() }),
+            (UIApplication.willResignActiveNotification, { Self.handDownloadsOver(library) }),
+        ]
+        modelObservers += front.map { name, tell in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in MainActor.assumeIsolated { tell() } }
+        }
         // What the screens show of the models comes with the library's first report and, for
         // Apple's model, when Jarvis is in front: Ask is drawn without either. The list itself is
         // read here: a shortcut that has started Jarvis asks for a model right after this.
         library.readList()
         Task { await library.start() }
+    }
+
+    /// Jarvis must not be suspended before iOS has what is still to be fetched.
+    private static func handDownloadsOver(_ library: ModelLibrary) {
+        let time = UIApplication.shared.beginBackgroundTask(withName: "Model download")
+        Task { @MainActor in
+            // It takes a moment. The limit is well below the 30 s or so that iOS gives an app that
+            // asks for time, after which it would close Jarvis.
+            await library.leaveFront(within: .seconds(5))
+            UIApplication.shared.endBackgroundTask(time)
+        }
     }
 
     /// The list of models could not be read, and perhaps can be now (the phone was unlocked, or a
@@ -99,8 +120,9 @@ extension AppModel {
     }
 
     /// iOS woke Jarvis because its downloads have ended (`JarvisAppDelegate`): the file is
-    /// checked before Jarvis is suspended again. 20 s: Apple names no limit for this wake-up,
-    /// and 30 s for others; what is not done by then goes on the next time Jarvis runs.
+    /// checked, or iOS gets what is still missing, before Jarvis is suspended again. 20 s: Apple
+    /// names no limit for this wake-up, and 30 s for others; what is not done by then goes on the
+    /// next time Jarvis runs.
     func modelDownloadsEnded() async {
         await phoneModels.library.settle(within: .seconds(20))
     }
@@ -200,13 +222,21 @@ extension AppModel {
         switch await phoneModels.library.download(id, useMobileData: useMobileData) {
         case .started:
             return true
-        case .asksForMobileData(let bytes):
+        case .asksForMobileData(let question):
             let name = modelScreen.items.first { $0.id == id }?.entry.name ?? id
-            modelScreen.mobileData = .init(id: id, name: name, bytes: bytes)
+            modelScreen.mobileData = .init(id: id, name: name, data: question)
         case .refused(let why):
             modelScreen.messages[id] = why
         }
         return false
+    }
+
+    /// "Wait for Wi-Fi" in that question: the download begins by itself once there is some.
+    func downloadModelOnWiFi(_ id: String) {
+        modelScreen.messages[id] = nil
+        Task {
+            if case .refused(let why) = await phoneModels.library.downloadOnWiFi(id) { modelScreen.messages[id] = why }
+        }
     }
 
     func pauseModel(_ id: String) { phoneModels.library.pause(id) }

@@ -102,6 +102,23 @@ impl AppInfo {
     }
 }
 
+/// An app the session can resolve by name without listing it anywhere: the shell's catalog
+/// of popular apps, most of which this phone may not have.
+///
+/// A catalog app only helps `open_app` find a bundle id and name it in questions. It is
+/// not in [`SessionConfig::known_apps`], so an icon on the home screen with its name stays
+/// an unknown one (which asks).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CatalogApp {
+    /// Bundle id.
+    pub bundle_id: String,
+    /// The name under the Home Screen icon.
+    pub name: String,
+    /// Other names people say for it.
+    pub aliases: Vec<String>,
+}
+
 /// Everything a session needs besides the task and memory.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -133,4 +150,8 @@ pub struct SessionConfig {
     /// JSON written before skills existed (and omitted when `None`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skill: Option<SkillContext>,
+    /// Apps `open_app` can name besides `known_apps` (see [`CatalogApp`]). Never listed in
+    /// a prompt. Absent from JSON written before it existed (and omitted when empty).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub catalog: Vec<CatalogApp>,
 }

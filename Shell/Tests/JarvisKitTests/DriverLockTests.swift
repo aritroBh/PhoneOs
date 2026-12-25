@@ -132,6 +132,14 @@ final class RecordingAttention: OwnerAttention {
         calls.withLock { $0.append("ended") }
     }
 
+    func awaitOwner(need: OwnerNeed, waitedMs: UInt64) async {
+        calls.withLock { $0.append("owner") }
+    }
+
+    func ownerWaitEnded() async {
+        calls.withLock { $0.append("owner ended") }
+    }
+
     var log: [String] { calls.withLock { $0 } }
 }
 

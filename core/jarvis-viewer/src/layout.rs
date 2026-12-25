@@ -10,7 +10,7 @@
 //! for all devices: both streams have the same generations and sequence numbers, and a device
 //! goes from one to the other with a snapshot.
 
-use crate::delta::{DeltaBody, StepChange, ViewerDelta};
+use crate::delta::{DeltaBody, StepChange, ViewerDelta, OWN_STEP};
 use crate::reducer::{link_caption, pointer_caption, role_name, role_named, type_caption};
 use crate::wire::{
     Activity, Gesture, ScreenSource, StepState, ViewerElement, ViewerScreen, ViewerStep,
@@ -105,6 +105,8 @@ pub(crate) fn activity(a: &Activity) -> Activity {
     match a {
         // Which tool says what the task is about.
         Activity::UsingTool(_) => Activity::UsingTool("a tool".to_owned()),
+        // Not for what: a sign-in, Face ID, a purchase.
+        Activity::NeedsOwner(_) => Activity::NeedsOwner(OWN_STEP.to_owned()),
         Activity::Unknown(_) => Activity::Unknown(UNNAMED.to_owned()),
         // The kind of action a question is about is one of a fixed list.
         Activity::WaitingForApproval(_)
