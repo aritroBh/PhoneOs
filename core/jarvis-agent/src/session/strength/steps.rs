@@ -336,7 +336,11 @@ fn a_saved_step_is_told_as_one_and_ends_the_routine() {
         ("the same again", |s, step| {
             // Chosen before on this screen, without any effect.
             let asked = serde_json::to_string(&step.action).unwrap_or_default();
-            s.repeats.insert((s.current.hash, asked), STUCK_REPEATS);
+            let tries = Tries {
+                times: STUCK_REPEATS,
+                worked: false,
+            };
+            s.tries.insert((s.place_for(&step.action), asked), tries);
             s.propose(0, step.action.clone(), step.source);
         }),
         ("not possible", |s, step| {

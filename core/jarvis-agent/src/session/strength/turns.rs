@@ -1,5 +1,4 @@
-//! What the model is told and offered, what counts as the same step again, and where a
-//! step goes: each rule asked by itself.
+//! What the model is told and offered, and where a step goes: each rule asked by itself.
 
 use super::super::*;
 use super::steps::{at, at_with, button, page, row, see, TAP};
@@ -112,7 +111,7 @@ fn the_model_is_told_that_no_picture_came() {
     let mut s = at(page(SHOP, vec![button("Like", 0)]));
     s.notes.push("The page is still loading.".into());
     for _ in 0..2 {
-        let Effect::Infer(request) = s.infer(RequestKind::Vision).into_effect() else {
+        let Effect::Infer(request) = s.infer(0, RequestKind::Vision).into_effect() else {
             panic!("the model is asked");
         };
         let said = request.user.matches(prompt::NO_SCREENSHOT_NOTE).count();
@@ -135,7 +134,7 @@ fn a_model_that_sees_is_offered_a_look() {
             ..SessionConfig::default()
         };
         let s = at_with(config, page(SHOP, vec![button("Like", 0)]));
-        let grammar = s.build_request(None).grammar.unwrap_or_default();
+        let grammar = s.build_request(None, 200).grammar.unwrap_or_default();
         assert!(grammar.contains("press_home"), "{grammar}");
         grammar.contains("look")
     };
@@ -260,90 +259,6 @@ fn typed_text_is_looked_for_in_the_focused_field() {
     let check = s.read_back(&text, [typing].into()).1;
     let city = s.current.screen.get(3).map(|e| e.fingerprint);
     assert_eq!(check.map(|c| c.field), Some(city));
-}
-
-fn call(day: &str) -> Action {
-    Action::CallTool {
-        name: "events".into(),
-        args: serde_json::json!({ "day": day }),
-    }
-}
-
-/// The step was chosen again and again and the model was warned twice: once more ends the
-/// task. Another step, or the same one on another page, begins anew; a tool is the same
-/// tool on every page.
-#[test]
-fn the_same_step_after_two_warnings_ends_the_task() {
-    let shown = || page(SHOP, vec![button("Add", 0), button("Like", 1)]);
-    let elsewhere = || {
-        page(
-            SHOP,
-            vec![button("Add", 0), button("Pay", 1), button("Back", 2)],
-        )
-    };
-    let after = |run: &Action, warnings: u32, now: Screen, next: &Action| {
-        let mut s = at(shown());
-        s.repeat = Some(RepeatRun {
-            key: repeat_key(run, &s.current.screen, &[]).unwrap_or_default(),
-            layout: layout(&s.current.screen),
-            first: (*s.current.safe).clone(),
-            count: REPEAT_FINAL,
-            warnings,
-        });
-        see(&mut s, now);
-        let end = s
-            .repeat_check(0, next, Source::Model)
-            .map(|o| o.into_effect().name());
-        (end, s.repeat.is_some())
-    };
-    let like = Action::Tap { element: 2 };
-    let ended = (Some("finished"), true);
-    let anew = (None, false);
-    assert_eq!(after(&TAP, 2, shown(), &TAP), ended);
-    assert_eq!(after(&TAP, 1, shown(), &TAP), (None, true));
-    assert_eq!(after(&TAP, 2, shown(), &like), anew);
-    assert_eq!(after(&TAP, 2, elsewhere(), &TAP), anew);
-    assert_eq!(
-        after(&call("Monday"), 2, elsewhere(), &call("Monday")),
-        ended
-    );
-    assert_eq!(after(&call("Monday"), 2, shown(), &call("Tuesday")), anew);
-}
-
-/// How often a step was done in a row: the same step on the same page, or the same call
-/// wherever; anything else begins to count anew.
-#[test]
-fn only_the_same_step_is_counted_on() {
-    let shown = || page(SHOP, vec![button("Add", 0), button("Like", 1)]);
-    let elsewhere = || {
-        page(
-            SHOP,
-            vec![button("Add", 0), button("Pay", 1), button("Back", 2)],
-        )
-    };
-    let count = |first: &Action, then: Screen, second: &Action| {
-        let mut s = at(shown());
-        let step = |s: &Session, action: &Action| Pending {
-            action: action.clone(),
-            before_safe: s.current.safe.clone(),
-            ..typing((*s.current.screen).clone(), None, "")
-        };
-        let one = step(&s, first);
-        s.count_repeat(&one);
-        see(&mut s, then);
-        let two = step(&s, second);
-        s.count_repeat(&two);
-        s.repeat.map(|run| run.count)
-    };
-    let like = Action::Tap { element: 2 };
-    assert_eq!(count(&TAP, shown(), &TAP), Some(2));
-    assert_eq!(count(&TAP, shown(), &like), Some(1));
-    assert_eq!(count(&TAP, elsewhere(), &TAP), Some(1));
-    assert_eq!(
-        count(&call("Monday"), elsewhere(), &call("Monday")),
-        Some(2)
-    );
-    assert_eq!(count(&call("Monday"), shown(), &call("Tuesday")), Some(1));
 }
 
 /// A page that shows a page that shows a page: three places see that Jarvis waits there. The
