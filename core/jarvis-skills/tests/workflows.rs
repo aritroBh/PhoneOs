@@ -56,6 +56,7 @@ fn leaving_work() -> Workflow {
             Step::Wait { ms: 60_000 },
             Step::Notify {
                 text: "Mom knows you're coming.".into(),
+                with_result: false,
             },
         ],
         ..Workflow::default()
@@ -162,7 +163,8 @@ fn a_full_run_emits_each_effect_in_order() {
     assert_eq!(
         ok(&mut run, 64_000, WorkflowEvent::WaitElapsed),
         WorkflowEffect::Notify {
-            text: "Mom knows you're coming.".into()
+            text: "Mom knows you're coming.".into(),
+            locked_text: None,
         }
     );
     let done = ok(&mut run, 64_100, WorkflowEvent::Notified);
@@ -214,6 +216,7 @@ fn summary_condition_is_case_insensitive() {
             },
             Step::Notify {
                 text: "Take an umbrella".into(),
+                with_result: false,
             },
         ],
         ..Workflow::default()
@@ -465,7 +468,13 @@ fn workflow_validation_enforces_limits() {
             ..base.clone()
         },
         Workflow {
-            steps: vec![Step::Notify { text: "x".into() }; 25],
+            steps: vec![
+                Step::Notify {
+                    text: "x".into(),
+                    with_result: false
+                };
+                25
+            ],
             ..base.clone()
         },
         Workflow {
@@ -543,7 +552,13 @@ fn workflow_validation_enforces_limits() {
         assert!(w.validate().is_err(), "{w:?}");
     }
     Workflow {
-        steps: vec![Step::Notify { text: "x".into() }; 24],
+        steps: vec![
+            Step::Notify {
+                text: "x".into(),
+                with_result: false
+            };
+            24
+        ],
         ..base
     }
     .validate()
@@ -892,6 +907,7 @@ fn a_session_whose_summary_is_read_is_told_so() {
                 task("Look at the weather for tomorrow"),
                 Step::Notify {
                     text: "Looked.".into(),
+                    with_result: false,
                 },
                 reads("rain"),
                 task("Turn on the umbrella reminder"),
@@ -928,7 +944,10 @@ fn a_session_whose_summary_is_read_is_told_so() {
 fn waits_that_use_up_the_time_of_a_run_are_warned_about() {
     let skills = store_with(vec![]);
     let half_hour = Step::Wait { ms: 1_800_000 };
-    let note = |text: &str| Step::Notify { text: text.into() };
+    let note = |text: &str| Step::Notify {
+        text: text.into(),
+        with_result: false,
+    };
     let with = |steps: Vec<Step>, on_failure: OnFailure| Workflow {
         id: "waits".into(),
         name: "Waits".into(),
@@ -1096,7 +1115,10 @@ fn conditions_that_can_never_hold_are_warned_about() {
         args: BTreeMap::new(),
         on_screen: false,
     };
-    let note = Step::Notify { text: "hi".into() };
+    let note = Step::Notify {
+        text: "hi".into(),
+        with_result: false,
+    };
     let warned = |steps: Vec<Step>| {
         let w = Workflow {
             id: "w".into(),
@@ -1163,7 +1185,10 @@ fn a_question_whose_answer_nothing_looks_at_is_warned_about() {
         args: BTreeMap::new(),
         on_screen: false,
     };
-    let note = || Step::Notify { text: "hi".into() };
+    let note = || Step::Notify {
+        text: "hi".into(),
+        with_result: false,
+    };
     let flow = |steps: Vec<Step>| {
         let w = Workflow {
             id: "w".into(),
@@ -1353,7 +1378,10 @@ fn a_workflow_phrase_is_not_matched_with_another_sign() {
                 id: id.into(),
                 name: id.into(),
                 trigger: Trigger::Phrase { text: text.into() },
-                steps: vec![Step::Notify { text: "hi".into() }],
+                steps: vec![Step::Notify {
+                    text: "hi".into(),
+                    with_result: false,
+                }],
                 ..Workflow::default()
             })
             .unwrap();
@@ -1428,5 +1456,258 @@ fn a_step_that_means_the_screen_says_so() {
             text: "Check the weather".into(),
             on_screen: false
         }
+    );
+}
+
+// ---- a notification that says what came out (GAP-1) -------------------------------------------
+
+/// A notification that also says the result.
+fn tell(text: &str) -> Step {
+    Step::Notify {
+        text: text.into(),
+        with_result: true,
+    }
+}
+
+fn plain_task(text: &str) -> Step {
+    Step::RunTask {
+        text: text.into(),
+        on_screen: false,
+    }
+}
+
+/// Runs `steps`, each session ending as the next of `ends`, and returns the notifications: the
+/// text, and the one for a locked phone.
+fn told(
+    steps: Vec<Step>,
+    on_failure: OnFailure,
+    ends: &[(OutcomeStatus, &str)],
+) -> Vec<(String, Option<String>)> {
+    let skills = store_with(vec![]);
+    let mut run = WorkflowRun::new(
+        Workflow {
+            id: "w".into(),
+            name: "W".into(),
+            steps,
+            on_failure,
+            ..Workflow::default()
+        },
+        RunLimits::default(),
+    );
+    let mut ends = ends.iter();
+    let mut out = Vec::new();
+    let mut event = WorkflowEvent::Start;
+    for now in 0..100 {
+        event = match run.step(now, event, &skills).unwrap() {
+            WorkflowEffect::StartSession { .. } => {
+                let (status, summary) = ends.next().expect("one end per session");
+                WorkflowEvent::SessionFinished {
+                    status: *status,
+                    summary: (*summary).into(),
+                }
+            }
+            WorkflowEffect::Notify { text, locked_text } => {
+                out.push((text, locked_text));
+                WorkflowEvent::Notified
+            }
+            WorkflowEffect::AskOwner { .. } => WorkflowEvent::OwnerAnswered {
+                yes: true,
+                text: "yes".into(),
+            },
+            WorkflowEffect::Wait { .. } => WorkflowEvent::WaitElapsed,
+            WorkflowEffect::Finished { .. } => return out,
+        };
+    }
+    panic!("it never ended");
+}
+
+fn told_once(text: &str, status: OutcomeStatus, summary: &str) -> (String, Option<String>) {
+    let steps = vec![plain_task("Look at the weather"), tell(text)];
+    let all = told(steps, OnFailure::Continue, &[(status, summary)]);
+    assert_eq!(all.len(), 1);
+    all.into_iter().next().unwrap()
+}
+
+/// GAP-1: a workflow that runs unattended can say what it found, and the text for a locked phone
+/// has none of it.
+#[test]
+fn a_notification_says_what_came_out() {
+    use OutcomeStatus::Success;
+    for (text, answer, whole, locked) in [
+        (
+            "Weather",
+            "12 degrees, 70% rain",
+            "Weather: 12 degrees, 70% rain",
+            "Weather: Open Jarvis to read it.",
+        ),
+        (
+            "Weather:",
+            "12 degrees",
+            "Weather: 12 degrees",
+            "Weather: Open Jarvis to read it.",
+        ),
+        (
+            "Good morning. ",
+            "It rains.",
+            "Good morning. It rains.",
+            "Good morning. Open Jarvis to read it.",
+        ),
+        (
+            "Mails (all)",
+            "3 new",
+            "Mails (all): 3 new",
+            "Mails (all): Open Jarvis to read it.",
+        ),
+        (
+            "Rain?",
+            " Yes,\n from\u{202e} 5 PM ",
+            "Rain? Yes, from 5 PM",
+            "Rain? Open Jarvis to read it.",
+        ),
+    ] {
+        assert_eq!(
+            told_once(text, Success, answer),
+            (whole.to_owned(), Some(locked.to_owned())),
+            "{text:?} {answer:?}"
+        );
+    }
+    let long = "ä".repeat(900);
+    let (text, _) = told_once("Weather", Success, &long);
+    assert_eq!(text.chars().count(), "Weather: ".len() + 300);
+}
+
+/// It says that a task did not work and never why: the reason can quote a screen.
+#[test]
+fn a_notification_after_a_failed_task_says_that_it_failed() {
+    use OutcomeStatus::{Failed, Success};
+    let failed = told_once("Weather", Failed, "The page said: your code is 482913");
+    assert_eq!(failed, ("Weather: That did not work.".to_owned(), None));
+    // Nothing answered: the task's own word for it, or that of a learned routine.
+    for summary in ["", " ", "Done", "done.", "Done (saved routine)."] {
+        let done = told_once("Weather", Success, summary);
+        assert_eq!(done, ("Weather: Done.".to_owned(), None), "{summary:?}");
+    }
+    // The last task counts: a failure hides the answer from before it, a later answer the failure.
+    // A question, a wait and another notification leave it.
+    let steps = vec![
+        plain_task("a"),
+        plain_task("b"),
+        tell("After b"),
+        plain_task("c"),
+        Step::AskOwner {
+            question: "Go on?".into(),
+        },
+        Step::Wait { ms: 1 },
+        tell("After c"),
+        tell("Again"),
+    ];
+    let ends = [
+        (Success, "12 degrees"),
+        (Failed, "No page."),
+        (Success, "13 degrees"),
+    ];
+    let texts: Vec<String> = told(steps, OnFailure::Continue, &ends)
+        .into_iter()
+        .map(|t| t.0)
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            "After b: That did not work.",
+            "After c: 13 degrees",
+            "Again: 13 degrees"
+        ]
+    );
+    // A skill that is gone fails without a session.
+    let gone = Step::RunSkill {
+        skill_id: "gone".into(),
+        args: BTreeMap::new(),
+        on_screen: false,
+    };
+    let texts = told(vec![gone, tell("Lights")], OnFailure::Continue, &[]);
+    assert_eq!(texts, [("Lights: That did not work.".to_owned(), None)]);
+    // Stopped at the failure: nothing more is said, as before.
+    let steps = vec![plain_task("a"), tell("Weather")];
+    assert!(told(steps, OnFailure::Stop, &[(Failed, "x")]).is_empty());
+}
+
+/// Without the switch, and with no task before it, the text is the owner's own, whatever it holds.
+#[test]
+fn a_notification_without_the_switch_is_the_owners_text() {
+    let own = Step::Notify {
+        text: "Weather {result} 100%".into(),
+        with_result: false,
+    };
+    let ends = [(OutcomeStatus::Success, "12 degrees")];
+    let texts = told(
+        vec![tell("First"), plain_task("a"), own],
+        OnFailure::Stop,
+        &ends,
+    );
+    assert_eq!(
+        texts,
+        [
+            ("First".to_owned(), None),
+            ("Weather {result} 100%".to_owned(), None)
+        ]
+    );
+    // Written by a Jarvis from before the switch, and written back as it was.
+    let old = r#"{"type":"notify","text":"hi"}"#;
+    let step: Step = serde_json::from_str(old).unwrap();
+    assert_eq!(
+        step,
+        Step::Notify {
+            text: "hi".into(),
+            with_result: false
+        }
+    );
+    assert_eq!(serde_json::to_string(&step).unwrap(), old);
+    let new = serde_json::to_string(&tell("hi")).unwrap();
+    assert_eq!(serde_json::from_str::<Step>(&new).unwrap(), tell("hi"));
+}
+
+/// A task whose answer a notification passes on is told so, as for a condition: a learned routine
+/// would answer "Done (saved routine).".
+#[test]
+fn a_session_whose_answer_a_notification_passes_on_is_told_so() {
+    let skills = store_with(vec![]);
+    let needed = |steps: Vec<Step>| {
+        let workflow = Workflow {
+            id: "w".into(),
+            name: "W".into(),
+            steps,
+            ..Workflow::default()
+        };
+        let mut run = WorkflowRun::new(workflow, RunLimits::default());
+        run.step(0, WorkflowEvent::Start, &skills).unwrap();
+        run.answer_needed()
+    };
+    let silent = || Step::Notify {
+        text: "hi".into(),
+        with_result: false,
+    };
+    assert!(needed(vec![plain_task("a"), silent(), tell("Weather")]));
+    assert!(!needed(vec![plain_task("a"), silent()]));
+    assert!(!needed(vec![
+        plain_task("a"),
+        plain_task("b"),
+        tell("Weather")
+    ]));
+}
+
+#[test]
+fn a_notification_with_no_task_before_it_is_warned_about() {
+    let warnings = |steps: Vec<Step>| {
+        let workflow = Workflow {
+            id: "w".into(),
+            name: "W".into(),
+            steps,
+            ..Workflow::default()
+        };
+        WorkflowStore::warnings(&workflow, &store_with(vec![]))
+    };
+    assert_eq!(
+        warnings(vec![tell("Weather"), plain_task("a"), tell("Weather")]),
+        ["step 1: no task runs before it, so there is no result to say"]
     );
 }

@@ -106,22 +106,27 @@ struct BackupSettings: Codable, Equatable, Sendable {
 
     /// The levels for apps, each under its id as the core reads it. The owner can type anything
     /// for an id, and all of it counts: `com.bank.*` stands for `com.bank`, and what no app's
-    /// id can be still keeps Jarvis out of an app with that name. As in the core, the first of
-    /// two levels for one id counts, and one without an id does not.
+    /// id can be still keeps Jarvis out of an app with that name. As in the core, the stricter
+    /// of two levels for one id counts, and one without an id does not.
     static func levels(_ all: [AppTrust]) -> [AppTrust] {
-        var ids: Set<String> = [""]
-        return all.compactMap { level in
-            var level = level
+        let counting = AppLevels(all)
+        var seen: Set<String> = []
+        return all.compactMap { entry in
+            guard !id(entry.bundleIdPrefix).isEmpty, seen.insert(entry.key).inserted,
+                  var level = counting.entry(for: entry.bundleIdPrefix) else { return nil }
             level.bundleIdPrefix = id(level.bundleIdPrefix)
-            return ids.insert(level.bundleIdPrefix.lowercased()).inserted ? level : nil
+            return level
         }
     }
 
-    /// An app's id as the core reads it (`rule_prefix` in `jarvis_safety`): without spaces
-    /// around it and a `*` or `.` at its end; also without hidden characters, so what is shown
-    /// is what is there.
+    /// An id as the owner typed or pasted it, without spaces around it and hidden characters: no
+    /// app's id has any, and what is shown is what is there.
+    static func typed(_ text: String) -> String { BackupText.oneLine(text, most: 256) }
+
+    /// An app's id as the core reads it (`rule_prefix` in `jarvis_safety`): `typed`, also without
+    /// a `*` or `.` at its end.
     static func id(_ text: String) -> String {
-        var id = BackupText.oneLine(text, most: 256)[...]
+        var id = typed(text)[...]
         while id.last == "*" { id = id.dropLast() }
         while id.last == "." { id = id.dropLast() }
         return id.trimmingCharacters(in: .whitespaces)
@@ -183,12 +188,7 @@ public struct SettingsChange: Sendable, Equatable, Identifiable {
         case .maxSteps(let n): settings.maxSteps = n
         case .maxMinutes(let n): settings.maxMinutes = n
         case .maxLockedWaitMinutes(let n): settings.maxLockedWaitMinutes = n
-        case .trust(let trust):
-            if let i = settings.appTrust.firstIndex(where: { $0.bundleIdPrefix == trust.bundleIdPrefix }) {
-                settings.appTrust[i].level = trust.level
-            } else {
-                settings.appTrust.append(trust)
-            }
+        case .trust(let trust): settings.setTrust(trust.level, for: trust.bundleIdPrefix, name: trust.name)
         case .awayProximity(let on): settings.awayProximity = on
         case .liveViewScreenshots(let on): settings.liveViewScreenshots = on
         case .approvalScreenshots(let on): settings.approvalScreenshots = on
@@ -254,10 +254,10 @@ extension BackupSettings {
             1...240, minutes) { .maxLockedWaitMinutes($0) }
 
         let levels = appTrust ?? []
-        let own = Dictionary(settings.appTrust.map { (Self.id($0.bundleIdPrefix).lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+        let own = AppLevels(settings.appTrust)
         for (trust, counts) in zip(levels, Self.counting(levels.map(\.bundleIdPrefix), under: settings)) {
             let id = trust.bundleIdPrefix
-            let mine = own[id.lowercased()]
+            let mine = own.entry(for: id)
             // Only the phone's own level for this very id makes the file's one superfluous: one
             // that says the same for more apps, or by an app's name, may change with this file.
             if mine?.level == trust.level { continue }
