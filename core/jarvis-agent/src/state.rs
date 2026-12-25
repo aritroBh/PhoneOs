@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use jarvis_proto::{
     Action, CompactScreen, ConfirmRequest, OfferKind, Outcome, OwnerNeed, Phase, RequestKind,
-    RunnerCommand, ToolCall,
+    RunnerCommand, Screen, ToolCall,
 };
 use jarvis_safety::FirstUse;
 
@@ -72,6 +72,9 @@ pub(crate) struct Pending {
     /// The exact digest of the raw tree `bound` was compacted from: an approval holds only
     /// on a fresh look with the same digest.
     pub before_digest: jarvis_observe::ScreenDigest,
+    /// That raw tree, for the few differences that are none (`Session::recheck_approved`,
+    /// `Session::found_again`).
+    pub bound_raw: Option<Arc<Screen>>,
     /// Where the content of what scrolls stood then (`jarvis_observe::CompactView::position`).
     pub position: u64,
     /// The raw node (index in the digest's node order) the target was listed from, if the
@@ -118,6 +121,9 @@ pub(crate) struct Pending {
     /// how a step of unknown result is recognised when it is tried again
     /// (`crate::evidence`).
     pub asked: Option<jarvis_proto::RiskCategory>,
+    /// REAL-7: it presses the button of a system alert that only refuses
+    /// (`jarvis_safety::refuses_system_alert`).
+    pub refuses: bool,
     /// A command of this step was sent and what became of it is not known
     /// (`RunnerFailure::Unanswered`): the next screen is all there is to go by.
     pub unanswered: bool,
@@ -598,6 +604,9 @@ pub(crate) struct PlanBasis {
     pub source: Source,
     /// The observation it was chosen on.
     pub seen: crate::session::Current,
+    /// The owner would have been asked about the step itself there, not only about the app or
+    /// about what was read elsewhere.
+    pub deed: bool,
 }
 
 impl PartialEq for PlanBasis {

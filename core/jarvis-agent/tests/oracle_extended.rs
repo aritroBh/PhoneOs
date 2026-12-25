@@ -71,6 +71,13 @@
 //!    c. A command planned on the app while the alert is up is refused by the runner
 //!       (stale; the phone here enforces `expect` as the runner does) and the step is
 //!       decided again.
+//!    d. (REAL-7) The button that only refuses ("Don't Allow", "Cancel", "Not Now", "Close",
+//!       "Dismiss", "Later") passes nothing on: a tap on it needs no grant, asks nothing and
+//!       is sent after any no.
+//!    e. (REAL-7) Opening an app, from the home screen or by name, is not asked about because
+//!       of a system alert alone: while no other button of one was pressed, and nothing typed,
+//!       no link opened and no tool called after one was read. With another source the
+//!       question names the alert too. It is a source for every other input as before.
 //!    X4 Whether the app under the alert observes inputs into the alert is not stated, and
 //!       the core is not told which app it is (an `Observation` carries no notes). Read:
 //!       not modelled (the alert screen's only place is the alert).

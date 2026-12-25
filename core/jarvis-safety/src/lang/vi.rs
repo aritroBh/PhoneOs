@@ -127,6 +127,10 @@ pub(super) const TABLE: Language = Language {
              chi tiết|tìm kiếm|trang chủ|điều khoản|chính sách bảo mật",
         ),
         (
+            Refuses,
+            "!hủy|!huỷ|không cho phép|không phải bây giờ|để sau|lúc khác|!đóng",
+        ),
+        (
             SecretField,
             "mật khẩu|mật mã|mã xác minh|mã xác nhận|mã xác thực|mã bảo mật|mã otp|mã pin|\
              ngày hết hạn|khóa khôi phục|!số thẻ",

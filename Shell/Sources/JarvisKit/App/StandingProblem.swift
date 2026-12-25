@@ -31,7 +31,7 @@ public struct StandingProblem: Sendable, Equatable {
         case .busy, .workflowRunning: .busy
         case .modelUnavailable: .model
         case .settingsUnavailable: .rules
-        case .emptyTask, .taskTooLong: .request
+        case .emptyTask, .taskTooLong, .workflowUnavailable: .request
         }
         self.init(refusal.description, cause)
     }

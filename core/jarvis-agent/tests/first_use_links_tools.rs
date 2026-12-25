@@ -463,12 +463,12 @@ fn a_tool_the_owner_approved_asks_again_in_a_task_that_is_not_their_words() {
         ),
     ] {
         let go = call(&spec.name, "{}");
-        let ask = |origin: TaskOrigin, yes: bool| {
+        let ask = |task: TaskSpec, yes: bool| {
             let mut approved = MemoryStore::new();
             approved.approve_tool(&spec.name);
             run_spec(
                 cfg(vec![spec.clone()]),
-                TaskSpec::new("t", "Open the garage").from_origin(origin),
+                task,
                 approved,
                 Phone::still(home_screen()),
                 Script::model(&[&go, &go, DONE])
@@ -476,20 +476,27 @@ fn a_tool_the_owner_approved_asks_again_in_a_task_that_is_not_their_words() {
                     .answered_by(Answerer::Phone),
             )
         };
-        let r = ask(TaskOrigin::Phone, false);
+        let task = TaskSpec::new("t", "Open the garage");
+        let r = ask(task.clone(), false);
         assert!(
             !questions(&r).iter().any(|q| q.starts_with(question)),
             "{:?}",
             questions(&r)
         );
         assert_eq!(r.tool_calls.len(), 1, "{}: the owner's own task", spec.name);
-        for origin in [TaskOrigin::Voice, TaskOrigin::Remote] {
-            let r = ask(origin, false);
+        for (origin, task) in [
+            ("a voice", task.clone().from_origin(TaskOrigin::Voice)),
+            ("a device", task.clone().from_origin(TaskOrigin::Remote)),
+            // The words are the owner's: a step of their workflow. Whoever said its phrase to the
+            // microphone need not be them (GAP-9).
+            ("a workflow that a voice started", task.started_by_voice()),
+        ] {
+            let r = ask(task.clone(), false);
             assert_eq!(r.confirms.len(), 1, "{origin:?}: {:?}", questions(&r));
             assert!(questions(&r)[0].starts_with(question), "{origin:?}");
             assert!(r.tool_calls.is_empty(), "{origin:?}: nothing ran before it");
             // A yes holds for the task: the second call is not asked about as a first use.
-            let r = ask(origin, true);
+            let r = ask(task, true);
             let first_uses = categories(&r)
                 .into_iter()
                 .filter(|c| *c == RiskCategory::FirstUse)

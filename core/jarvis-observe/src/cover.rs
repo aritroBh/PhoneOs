@@ -20,8 +20,10 @@
 //! a control's neighbours cost to find is bounded by the number of nodes, and it is counted
 //! as work like the comparisons themselves.
 
+use std::cell::OnceCell;
+
 use jarvis_proto::{BarNode, CompactScreen, CoveredControl, RawNode, Rect};
-use jarvis_safety::{cover_near, takes_taps, ScreenTree};
+use jarvis_safety::{cover_near, inside_its_views, takes_taps, ScreenTree};
 
 /// Grid columns and rows over the screen.
 const COLS: usize = 16;
@@ -42,9 +44,10 @@ const WORK_BUDGET: usize = 1_000_000;
 /// Reading one entry of the index (two frames compared) costs about this part of a
 /// comparison (the rule of what contests a point, for one node and one point).
 const READS_PER_COMPARISON: usize = 16;
-/// A node over a control in a system bar costs about this many comparisons: the rule looks
-/// for a page and for modal containers among its ancestors.
-const BAR_COMPARISONS: usize = 8;
+/// Looking through the ancestors of a node costs about this many comparisons. The rule does it
+/// for every node over a control in a system bar (for a page and for modal containers), and
+/// once for a control that floats over a page.
+const ANCESTOR_COMPARISONS: usize = 8;
 
 /// Inclusive grid columns and rows a frame reaches.
 type Span = ((usize, usize), (usize, usize));
@@ -268,19 +271,23 @@ pub(crate) fn covered_controls(screen: &CompactScreen, shape: &Shape<'_>) -> Vec
         }
         let own = shape.sources.get(pos).copied();
         work += index.near(e.frame, &mut near) / READS_PER_COMPARISON;
+        let held = OnceCell::new();
+        let floats = || *held.get_or_init(|| inside_its_views(e, &tree));
         rivals.clear();
         rivals.extend(
             near.found
                 .iter()
                 .filter_map(|i| index.entries.get(*i as usize))
-                .filter(|n| own.is_none_or(|own| may_contest(n, own, shape)))
+                .filter(|n| own.is_none_or(|own| may_contest(n, own, floats, shape)))
                 .map(|n| n.at),
         );
-        let by = cover_near(e, screen, &tree, &rivals);
+        let held = held.into_inner();
+        work += held.map_or(0, |_| ANCESTOR_COMPARISONS);
+        let by = cover_near(e, screen, &tree, &rivals, held);
         // Every point is held against the bars first.
         let seen = rivals.len() + shape.bars.len() + 1;
         let each = if own.is_some_and(|own| in_any(&bars, own)) {
-            BAR_COMPARISONS
+            ANCESTOR_COMPARISONS
         } else {
             1
         };
@@ -297,11 +304,12 @@ pub(crate) fn covered_controls(screen: &CompactScreen, shape: &Shape<'_>) -> Vec
 /// Whether `n` can contest a point of the control listed from raw node `own` at all
 /// (`jarvis_safety`'s `hit`, rule v3): not the control's own node nor an ancestor of it,
 /// inside it only a control, content that is no control only when it is drawn later, and
-/// nothing of a page the control floats over. Most of a crowded page is none of these, and a
-/// deeply nested one would hand every control its whole chain of wrappers.
-fn may_contest(n: &Entry, own: u32, shape: &Shape<'_>) -> bool {
+/// nothing of a page listed before the control when that `floats` over it. Most of a crowded
+/// page is none of these, and a deeply nested one would hand every control its whole chain of
+/// wrappers.
+fn may_contest(n: &Entry, own: u32, floats: impl Fn() -> bool, shape: &Shape<'_>) -> bool {
     let holds = n.node <= own && own < end_of(shape, n.node);
-    let under = n.page_end <= own;
+    let under = n.page_end <= own && floats();
     !holds && !under && (n.control || n.keyboard || n.node >= end_of(shape, own))
 }
 

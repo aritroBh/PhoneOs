@@ -45,7 +45,7 @@ pub use profile::{
 };
 pub use recorder::{RecordedStep, Recorder};
 pub use replayer::{Divergence, Next, Replayer};
-pub use request::Request;
+pub use request::{asks_for_a_deed, Request};
 pub use store::{
     FlowStore, MemoryError, MemoryStore, UpsertOutcome, MAX_APPROVED_APPS, MAX_BUNDLE_ID_LEN,
     MAX_STORED_VALUES, SCHEMA_VERSION,

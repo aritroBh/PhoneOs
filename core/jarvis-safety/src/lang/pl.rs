@@ -153,6 +153,10 @@ pub(super) const TABLE: Language = Language {
              szukaj|strona główna|regulamin|polityka prywatności",
         ),
         (
+            Refuses,
+            "anuluj|nie pozwalaj|nie zezwalaj|nie teraz|później|zamknij",
+        ),
+        (
             SecretField,
             "hasło|kod dostępu|kod weryfikacyjny|kod bezpieczeństwa|kod zabezpieczający|\
              kod jednorazowy|kod potwierdzający|kod pin|numer karty|data ważności|\

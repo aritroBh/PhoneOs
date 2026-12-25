@@ -172,6 +172,15 @@ fn hides(el: &Element) -> bool {
 /// `Unverified` when a control it presses, or the field it types into, hides a character
 /// inside a word. (A long row of free text is content, as everywhere.)
 pub(crate) fn hidden_risk(action: &Action, screen: &CompactScreen) -> RiskCategory {
+    match with_gaps(screen) {
+        Cow::Owned(gapped) => {
+            crate::phrases::max_risk(hidden_in(action, screen), hidden_in(action, &gapped))
+        }
+        Cow::Borrowed(screen) => hidden_in(action, screen),
+    }
+}
+
+fn hidden_in(action: &Action, screen: &CompactScreen) -> RiskCategory {
     if !screen.elements.iter().any(hides) {
         return RiskCategory::None;
     }
@@ -192,8 +201,33 @@ pub(crate) fn hidden_risk(action: &Action, screen: &CompactScreen) -> RiskCatego
     }
 }
 
+/// `screen` with the gaps narrower than a space in its texts, as they are drawn; the listing
+/// writes them as spaces ([`jarvis_proto::ScreenCues::narrow`]). What is judged: read as a
+/// space and as none (P42B-3). The owner is shown a space there, as the listing has it.
+pub(crate) fn with_gaps(screen: &CompactScreen) -> Cow<'_, CompactScreen> {
+    if screen.cues.narrow.is_empty() {
+        return Cow::Borrowed(screen);
+    }
+    let mut out = screen.clone();
+    let mut narrow = std::mem::take(&mut out.cues.narrow).into_iter().peekable();
+    // Both by ascending index.
+    for e in &mut out.elements {
+        while narrow.next_if(|n| n.index < e.index).is_some() {}
+        if let Some(n) = narrow.next_if(|n| n.index == e.index) {
+            let drawn = |t: String| seen_text(&t).into_owned();
+            if let Some(label) = n.label {
+                e.label = drawn(label);
+            }
+            e.value = n.value.map(drawn).or(e.value.take());
+            e.placeholder = n.placeholder.map(drawn).or(e.placeholder.take());
+        }
+    }
+    Cow::Owned(out)
+}
+
 /// Goes on with `$screen` (and `$tree`) as they are drawn: the first line of every entrance of
-/// the gate ([`crate::unseen`]).
+/// the gate ([`crate::unseen`]) that says what the owner is shown. One that judges begins with
+/// [`as_judged`].
 macro_rules! as_drawn {
     ($screen:ident) => {
         let seen = $crate::unseen::Seen::of($screen, None);
@@ -207,6 +241,21 @@ macro_rules! as_drawn {
     };
 }
 pub(crate) use as_drawn;
+
+/// [`as_drawn`], with the narrow gaps in the texts ([`with_gaps`]).
+macro_rules! as_judged {
+    ($screen:ident) => {
+        $crate::unseen::as_drawn!($screen);
+        let gapped = $crate::unseen::with_gaps($screen);
+        let $screen = &*gapped;
+    };
+    ($screen:ident, $tree:ident) => {
+        $crate::unseen::as_drawn!($screen, $tree);
+        let gapped = $crate::unseen::with_gaps($screen);
+        let $screen = &*gapped;
+    };
+}
+pub(crate) use as_judged;
 
 /// A screen, and the raw tree handed over with it, as they are drawn.
 pub(crate) struct Seen<'a> {
@@ -261,7 +310,8 @@ fn seen_screen(screen: &CompactScreen) -> Cow<'_, CompactScreen> {
         let value = e.value.as_deref().filter(|_| !e.role.is_text_input());
         any_unseen([Some(e.label.as_str()), value, e.placeholder.as_deref()])
     };
-    let keyed = any_unseen([screen.cues.return_key.as_deref()]);
+    let keyed = any_unseen([screen.cues.return_key.as_deref()])
+        || screen.cues.hidden.iter().any(|h| holds_unseen(&h.label));
     if !keyed && !screen.elements.iter().any(named) {
         return Cow::Borrowed(screen);
     }
@@ -276,6 +326,10 @@ fn seen_screen(screen: &CompactScreen) -> Cow<'_, CompactScreen> {
         }
     }
     clear(&mut out.cues.return_key);
+    for h in &mut out.cues.hidden {
+        h.label = seen_text(&h.label).into_owned();
+        clear(&mut h.value);
+    }
     Cow::Owned(out)
 }
 

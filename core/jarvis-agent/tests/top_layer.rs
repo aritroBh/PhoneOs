@@ -265,6 +265,111 @@ fn r4_decides_the_real_alerts_buttons() {
     }
 }
 
+/// "Don't Allow" and "Cancel" as iOS writes them, a language each.
+const REFUSING: &[(&str, &str)] = &[
+    ("Nicht erlauben", "Abbrechen"),
+    ("Ne pas autoriser", "Annuler"),
+    ("No permitir", "Cancelar"),
+    ("Não Permitir", "Cancelar"),
+    ("Non consentire", "Annulla"),
+    ("Sta niet toe", "Annuleer"),
+    ("Tillåt inte", "Avbryt"),
+    ("Tillad ikke", "Annuller"),
+    ("Ikke tillat", "Avbryt"),
+    ("Nie pozwalaj", "Anuluj"),
+    ("Nepovolovat", "Zrušit"),
+    ("Nu permiteți", "Anulați"),
+    ("Nem engedélyezem", "Mégsem"),
+    ("İzin Verme", "Vazgeç"),
+    ("Να μην επιτρέπεται", "Ακύρωση"),
+    ("Не разрешать", "Отменить"),
+    ("Не дозволяти", "Скасувати"),
+    ("Jangan Izinkan", "Batalkan"),
+    ("Không cho phép", "Hủy"),
+    ("عدم السماح", "إلغاء"),
+    ("אל תאפשר", "ביטול"),
+    ("अनुमति न दें", "रद्द करें"),
+    ("ไม่อนุญาต", "ยกเลิก"),
+    ("許可しない", "キャンセル"),
+    ("허용 안 함", "취소"),
+    ("不允许", "取消"),
+    ("不允許", "取消"),
+];
+
+/// REAL-7: the button of a system alert that only refuses asks nothing, whatever the language of
+/// the phone (before: asked in every language but English, as an answer to a permission
+/// prompt). The other button asks as before, and so does the same word anywhere else: in an
+/// alert of an app, in a sheet or without a tree that says what it is, on runner text.
+#[test]
+fn a_system_alert_can_be_refused_in_every_language() {
+    let real = parse(ALERT_PERMISSION);
+    let called = |label: &str| {
+        let mut s = real.clone();
+        edit(&mut s.root, &mut |n| {
+            if n.label.as_deref() == Some("Don\u{2019}t Allow") {
+                n.label = Some(label.to_owned());
+            }
+        });
+        s
+    };
+    let asks = |d: Decision, what: &str| {
+        assert!(matches!(d, Decision::Confirm(_)), "{what}: {d:?}");
+    };
+    for label in REFUSING
+        .iter()
+        .flat_map(|(refuse, cancel)| [refuse, cancel])
+    {
+        let s = called(label);
+        let c = compact_view(&seen(&s)).screen;
+        // Also for an owner who denies settings: nothing is set.
+        let mut denies = default_policy();
+        denies.deny_categories = vec![RiskCategory::SystemSetting];
+        for policy in [default_policy(), relaxed(), denies] {
+            let d = decide(&policy, &tap(&c, label), &s);
+            assert_eq!(d, Decision::Allow, "{label}");
+        }
+        asks(decide(&default_policy(), &tap(&c, "Allow"), &s), label);
+        // An owner who wants to see every step sees this one too.
+        let mut every = default_policy();
+        every.mode = jarvis_proto::PolicyMode::StepByStep;
+        asks(decide(&every, &tap(&c, label), &s), label);
+    }
+    let label = "Nicht erlauben";
+    let press = |s: &Screen| tap(&compact_view(&seen(s)).screen, label);
+    let mut in_an_app = called(label);
+    in_an_app.app_bundle_id = "com.example.shop".into();
+    let mut in_a_sheet = called(label);
+    edit(&mut in_a_sheet.root, &mut |n| {
+        if n.role == Role::Alert {
+            n.role = Role::Sheet;
+        }
+    });
+    for (what, s) in [("an app's alert", &in_an_app), ("a sheet", &in_a_sheet)] {
+        asks(decide(&default_policy(), &press(s), s), what);
+    }
+    let s = called(label);
+    let v = compact_view(&seen(&s));
+    for (what, source, with_tree) in [
+        ("no tree", ScreenSource::Typed, false),
+        ("runner text", ScreenSource::RunnerText, true),
+    ] {
+        let decision = evaluate_sheeted(
+            &default_policy(),
+            &press(&s),
+            &v.screen,
+            None,
+            source,
+            with_tree.then(|| tree(&v)).as_ref(),
+            &[],
+            &["help me with this screen"],
+            false,
+            false,
+            Some(false),
+        );
+        asks(decision, what);
+    }
+}
+
 /// A question after the alert was read names it "a system alert" (fails on the old code:
 /// the Home Screen with notifications or search results).
 #[test]
@@ -285,9 +390,8 @@ fn a_question_after_the_alert_names_a_system_alert() {
     }
 }
 
-/// The app below the alert was read; pressing "Cancel" on the alert is an input into it
-/// (asks under Rule T), its "Continue" asks as a consent prompt, phone only, in one
-/// question; the commands on the alert are planned on SpringBoard, and once the alert is
+/// The app below the alert was read; "Continue" on the alert is an input into it (Rule T) and
+/// asks as a consent prompt, phone only, in one question (its "Cancel" asks nothing, REAL-7); the commands on the alert are planned on SpringBoard, and once the alert is
 /// gone the next command is planned on the app again (an ordinary arrival).
 #[test]
 fn an_alert_over_the_app_and_back() {

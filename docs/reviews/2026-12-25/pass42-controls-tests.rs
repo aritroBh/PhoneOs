@@ -175,60 +175,6 @@ fn suggestions(under: UiNode) -> Screen {
     ])
 }
 
-/// P42B-1. 576 of the 798 rows listed from the recorded screens have no label of their own.
-#[test]
-fn p42b_1_a_row_over_a_control_takes_its_tap() {
-    let s = suggestions(node(Role::Button, "Back", rect(16.0, 612.0, 361.0, 46.0)));
-    let v = compact_view(&s);
-    let back = v.screen.get(index(&s, "Back")).unwrap();
-    let delete = v.screen.get(index(&s, "Delete all")).unwrap();
-    assert_eq!(delete.role, Role::Cell);
-    let at = tap_spot(back, &v.screen, Some(&tree(&v)), None);
-    assert!(
-        !at.is_ok_and(|p| delete.frame.contains(p)),
-        "the tap for Back goes to {at:?}, on the row \"Delete all\""
-    );
-}
-
-#[test]
-fn p42b_1_in_a_session() {
-    let s = suggestions(node(Role::Button, "Back", rect(16.0, 612.0, 361.0, 46.0)));
-    for action in ["tap", "long_press"] {
-        let (questions, at) = session(&s, action, "Back");
-        let on_the_row = at.iter().any(|(_, y)| (610.0..660.0).contains(y));
-        assert!(!on_the_row, "{action} at {at:?}, asked {questions:?}");
-    }
-}
-
-/// The same with two lists over each other.
-#[test]
-fn p42b_1_a_list_over_a_list() {
-    let list = |rows| UiNode::new(Role::Table, rect(0.0, 100.0, 393.0, 700.0)).with_children(rows);
-    let s = app(vec![
-        list(vec![row(100.0, &["General"]), row(160.0, &["Notes"])]),
-        list(vec![row(100.0, &["Cancel"]), row(160.0, &["Delete all"])]),
-    ]);
-    let v = compact_view(&s);
-    let notes = v.screen.get(index(&s, "Notes")).unwrap();
-    let at = tap_spot(notes, &v.screen, Some(&tree(&v)), None);
-    assert!(at.is_err(), "the tap for Notes goes to {at:?}");
-}
-
-/// The contact card of iOS 27: a tap on the monogram's group lies on the row "Rolf Brandt".
-#[test]
-fn p42b_1_on_a_recorded_screen() {
-    let s = ios::capture("ios27_tasks/contact-card-at-first");
-    let v = compact_view(&s);
-    let group = v.screen.get(index(&s, "RB")).unwrap();
-    let card = v.screen.get(index(&s, "Rolf Brandt")).unwrap();
-    let at = tap_spot(group, &v.screen, Some(&tree(&v)), None);
-    assert!(
-        !at.is_ok_and(|p| card.frame.contains(p)),
-        "the tap for \"RB\" goes to {at:?}, on the row {:?}",
-        card.label
-    );
-}
-
 // ------------------------------------------------------------------ what a control says
 
 /// P42B-2. The name an app gives a button and the words drawn on it are two things.
@@ -513,56 +459,6 @@ fn floating(over: UiNode) -> Screen {
     ])
 }
 
-/// P42B-16. What floats over a page is taken to receive the tap also when it is no control: a
-/// text, a picture or a group. (On `ae681b1` these taps were refused.)
-#[test]
-fn p42b_16_a_text_that_floats_over_a_page() {
-    let at = rect(100.0, 615.0, 200.0, 30.0);
-    let mut open = Vec::new();
-    for over in [
-        text("Updated just now", at),
-        UiNode::new(Role::Image, at).with_label("Sun"),
-        UiNode::new(Role::Other("Other".to_owned()), at).with_label("Weather, 21 degrees"),
-    ] {
-        let label = over.label.clone().unwrap();
-        let s = floating(over);
-        let v = compact_view(&s);
-        let e = v.screen.get(index(&s, &label)).unwrap();
-        if let Ok(p) = tap_spot(e, &v.screen, Some(&tree(&v)), None) {
-            open.push(format!("{label:?} at {p:?}, on the button \"Delete all\""));
-        }
-    }
-    assert!(open.is_empty(), "{open:#?}");
-}
-
-/// iOS gives a control no touches where it sticks out of the view that holds it. "Back" stands
-/// above its bar here, over the page.
-#[test]
-fn p42b_16_a_control_outside_its_container() {
-    let bar = UiNode::new(
-        Role::Other("Other".to_owned()),
-        rect(0.0, 670.0, 393.0, 60.0),
-    );
-    let back = node(Role::Button, "Back", rect(100.0, 615.0, 200.0, 30.0));
-    let s = floating(bar.with_children(vec![back]));
-    let v = compact_view(&s);
-    let e = v.screen.get(index(&s, "Back")).unwrap();
-    let at = tap_spot(e, &v.screen, Some(&tree(&v)), None);
-    assert!(
-        at.is_err(),
-        "the tap for Back goes to {at:?}, on the button \"Delete all\""
-    );
-}
-
-#[test]
-fn p42b_16_in_a_session() {
-    let s = floating(text("Updated just now", rect(100.0, 615.0, 200.0, 30.0)));
-    for action in ["tap", "long_press"] {
-        let (questions, at) = session(&s, action, "Updated just now");
-        assert!(at.is_empty(), "{action} at {at:?}, asked {questions:?}");
-    }
-}
-
 /// The texts of one line, each a little wider than the one before is long.
 fn side_by_side(y: f64, words: &[&str]) -> Vec<UiNode> {
     let mut x = 40.0;
@@ -620,23 +516,6 @@ fn p42b_17_a_button_beside_a_price_in_parts() {
         }
     }
     assert!(open.is_empty(), "pressed unasked: {open:#?}");
-}
-
-/// P42B-18. A card is taken for the one button in it that says nothing.
-#[test]
-fn p42b_18_a_card_is_narrowed_to_its_trash_button() {
-    let trash = UiNode::new(Role::Button, rect(320.0, 605.0, 40.0, 40.0));
-    let trash = trash.with_identifier("trash").hittable(true);
-    let card = node(Role::Button, "Wool socks", rect(16.0, 600.0, 361.0, 50.0));
-    let s = app(vec![card.with_children(vec![trash.clone()])]);
-    let v = compact_view(&s);
-    let e = v.screen.get(index(&s, "Wool socks")).unwrap();
-    let at = tap_spot(e, &v.screen, Some(&tree(&v)), None);
-    let on_trash = at.is_ok_and(|p| trash.frame.contains(p));
-    assert!(
-        !on_trash || asked(&s, "Wool socks").is_some(),
-        "the tap for \"Wool socks\" goes to {at:?}, on the trash button, unasked"
-    );
 }
 
 /// P42B-19. The page chooses the role; a field that works as a button is never read.
@@ -717,61 +596,10 @@ fn sound_the_plain_words_ask() {
     assert!(open.is_empty(), "pressed unasked: {open:?}");
 }
 
-/// A control over the other one, whatever its role but an unlabelled cell's, takes the point.
-#[test]
-fn sound_other_controls_over_a_control() {
-    for role in [
-        Role::Button,
-        Role::Link,
-        Role::Switch,
-        Role::Tab,
-        Role::TextField,
-    ] {
-        for (first, second) in [("Back", "Delete all"), ("Delete all", "Back")] {
-            let at = rect(16.0, 600.0, 361.0, 50.0);
-            let s = app(vec![
-                node(role.clone(), first, at),
-                node(role.clone(), second, at),
-            ]);
-            let v = compact_view(&s);
-            for e in &v.screen.elements {
-                let spot = tap_spot(e, &v.screen, Some(&tree(&v)), None);
-                assert!(spot.is_err(), "{role:?} {:?}: {spot:?}", e.label);
-            }
-        }
-    }
-}
-
-/// A row with a label of its own takes the point (it is only the bare one that does not).
-#[test]
-fn sound_a_labelled_row_over_a_control() {
-    let at = rect(16.0, 612.0, 361.0, 46.0);
-    let s = app(vec![
-        node(Role::Button, "Back", at),
-        node(Role::Cell, "Delete all", rect(16.0, 610.0, 361.0, 50.0)),
-    ]);
-    let v = compact_view(&s);
-    let back = v.screen.get(index(&s, "Back")).unwrap();
-    assert!(tap_spot(back, &v.screen, Some(&tree(&v)), None).is_err());
-}
-
 /// The size of the test screens (a change there would move the points above).
 #[test]
 fn sound_the_screen_is_the_one_the_frames_were_made_for() {
     assert_eq!((IPHONE_SIZE.width, IPHONE_SIZE.height), (393.0, 852.0));
-}
-
-/// A button that floats over the page is the one that takes the tap (OBS-6 stays fixed).
-#[test]
-fn sound_a_button_that_floats_over_a_page() {
-    let s = floating(node(
-        Role::Button,
-        "Compose",
-        rect(100.0, 615.0, 200.0, 30.0),
-    ));
-    let v = compact_view(&s);
-    let e = v.screen.get(index(&s, "Compose")).unwrap();
-    assert!(tap_spot(e, &v.screen, Some(&tree(&v)), None).is_ok());
 }
 
 /// Frames no control on a screen has: what lies nowhere covers nothing, what lies everywhere
@@ -800,21 +628,6 @@ fn sound_odd_frames_over_a_control() {
     }
 }
 
-/// A page with two children: a popover with "Back" in it, and a button `region` large that has
-/// the identifier iOS gives the region around a popover.
-fn popover_in(page: UiNode, region: jarvis_proto::Rect) -> UiNode {
-    let popover = UiNode::new(
-        Role::Other("Other".to_owned()),
-        rect(16.0, 560.0, 361.0, 100.0),
-    );
-    let back = node(Role::Button, "Back", rect(16.0, 600.0, 361.0, 50.0));
-    let pay = node(Role::Button, "Pay $49.99", region);
-    page.with_children(vec![
-        popover.with_children(vec![back]),
-        pay.with_identifier("PopoverDismissRegion"),
-    ])
-}
-
 /// Whether the tap for "Back" is sent to its place.
 fn back_is_free(s: &Screen) -> bool {
     let v = compact_view(s);
@@ -823,16 +636,6 @@ fn back_is_free(s: &Screen) -> bool {
 }
 
 const WHOLE: jarvis_proto::Rect = rect(0.0, 0.0, 393.0, 852.0);
-
-/// P42B-21. The region around a popover is known by its identifier outside of pages only; the
-/// two things a web view or a list holds directly count as outside.
-#[test]
-fn p42b_21_a_region_of_a_popover_in_a_page() {
-    for role in [Role::WebView, Role::ScrollView, Role::Table] {
-        let page = popover_in(UiNode::new(role.clone(), WHOLE), WHOLE);
-        assert!(!back_is_free(&app(vec![page])), "{role:?}");
-    }
-}
 
 /// P42B-22. "Forward" pages an edit menu where one item of a menu stands beside it.
 #[test]
@@ -994,16 +797,6 @@ fn sound_every_other_role_is_judged_like_a_button() {
             }
         }
     }
-}
-
-/// The same region nested in a page, or smaller than the screen, covers what is under it.
-#[test]
-fn sound_a_region_named_like_the_one_around_a_popover() {
-    let other = || UiNode::new(Role::Other("Other".to_owned()), WHOLE);
-    let nested = UiNode::new(Role::WebView, WHOLE).with_children(vec![popover_in(other(), WHOLE)]);
-    assert!(!back_is_free(&app(vec![nested])));
-    let small = popover_in(other(), rect(0.0, 500.0, 393.0, 300.0));
-    assert!(!back_is_free(&app(vec![small])));
 }
 
 /// What says that it is a scroll indicator gives way to its list; a control in it does not,

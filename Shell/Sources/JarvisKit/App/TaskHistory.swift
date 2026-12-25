@@ -119,11 +119,12 @@ public struct TaskRecord: Codable, Sendable, Equatable, Identifiable {
 
     /// The entry of a finished workflow run, grouping `sessionIds`.
     public init(workflowRun runId: String, name: String, outcome: WorkflowOutcome, sessionIds: [String],
-                durationMs: Int, requestedBy: String? = nil, finishedAt: Date = Date()) {
+                durationMs: Int, requestedBy: String? = nil, heardByVoice: Bool = false, finishedAt: Date = Date()) {
         self.init(
             id: runId, task: name, status: Status(outcome.status), summary: outcome.summary,
             steps: Int(outcome.stepsRun), modelCalls: 0, durationMs: durationMs, apps: [], finishedAt: finishedAt,
-            isWorkflow: true, workflowRunId: runId, workflowName: name, sessionIds: sessionIds, requestedBy: requestedBy
+            isWorkflow: true, workflowRunId: runId, workflowName: name, sessionIds: sessionIds, requestedBy: requestedBy,
+            heardByVoice: heardByVoice ? true : nil
         )
     }
 
