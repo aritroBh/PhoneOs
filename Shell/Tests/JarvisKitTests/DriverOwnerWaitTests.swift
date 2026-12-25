@@ -22,6 +22,8 @@ final class SignInPhone: PhoneRunner {
         /// Whatever Jarvis typed.
         var typedByJarvis = 0
         var taps = 0
+        /// How often it heard that Jarvis's silence means nothing now.
+        var rests = 0
     }
 
     let state = Mutex(State())
@@ -58,6 +60,8 @@ final class SignInPhone: PhoneRunner {
         return RunnerObservation(root: root, appBundleId: "dev.jarvis.test.login", appName: "Login",
                                  screenSize: Size(width: 393, height: 852), lockState: .unlocked)
     }
+
+    func jarvisRests() async { state.withLock { $0.rests += 1 } }
 
     func perform(_ command: RunnerCommand) async throws -> RunnerResult {
         state.withLock { s in
@@ -138,6 +142,15 @@ private func signIn(
 
 @Suite("SessionDriver waits for what only the owner can do (real core)", .timeLimit(.minutes(1)))
 struct DriverOwnerWaitTests {
+    /// The runner opens a Jarvis that goes silent in the middle of its work (`RunnerHost`). Here it
+    /// would do so while the owner types their password.
+    @Test("the runner hears once when a wait for the owner begins, and when the run is over")
+    func silenceMeansNothing() async throws {
+        let phone = SignInPhone()
+        #expect(try await signIn(phone).result.outcome.status == .success)
+        try await eventually("the runner to hear of it") { phone.state.withLock { $0.rests } == 2 }
+    }
+
     /// Ten minutes of looks, one every 2 s, are 600 effects, and a run may wait several times: the
     /// 2,000 it may have would end it as "Cancelled by the owner."
     @Test("a long wait for the owner does not use up the effects a run may have")

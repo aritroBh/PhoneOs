@@ -106,6 +106,61 @@ struct RunCoverTests {
         #expect(screen.covers.shown == .workflow)
     }
 
+    /// GAP-8: a workflow's page had only the list of the elements, and nothing after a task's end.
+    /// One Live view serves the tasks of a workflow and tasks of their own (`RunScreen`); the page
+    /// shows it for its own tasks only.
+    @Test("a workflow's page shows the task that runs in it, then its replay until the next; no other task, and nothing before a step")
+    func liveViewOfAWorkflow() async throws {
+        let h = AppHarness("workflow-live")
+        defer { h.cleanUp() }
+        let screen = RunScreen()
+        /// What the page of the workflow shows after each event: the task and how far it is.
+        var seen: [String] = []
+        h.center.observe { [weak runner = h.runner] event in
+            switch event {
+            case .sessionStarted(let session):
+                screen.reset(to: LiveRun(task: session.text), of: session.origin.workflow?.runId, viewer: LiveViewModel())
+            case .session(_, let e): screen.apply(e)
+            case .workflowStarted: screen.reset(viewer: LiveViewModel())
+            case .sessionFinished, .workflowFinished, .sessionRefused, .workflowRefused: break
+            }
+            guard let page = runner?.progress else { return }
+            let now = screen.belongs(to: page) ? "\(screen.live.task): \(screen.live.result == nil ? "live" : "replay")" : "nothing"
+            if seen.last != now { seen.append(now) }
+        }
+        let steps = ["Turn off Wi-Fi", "Turn on Wi-Fi"]
+        let w = try h.library.save(WorkflowDraft(name: "Evening", steps: [
+            StepDraft(kind: .runTask, text: steps[0]), StepDraft(kind: .notify, text: "Off"), StepDraft(kind: .runTask, text: steps[1]),
+        ]))
+        guard case .success(let run) = h.runner.start(id: w.id) else {
+            Issue.record("refused")
+            return
+        }
+        _ = try await value(of: run, "the workflow to end")
+        #expect(seen.drop { $0 == "nothing" } == steps.flatMap { ["\($0): live", "\($0): replay"] }[...], "\(seen)")
+        let page = try #require(h.runner.progress)
+        #expect(screen.belongs(to: page) && !screen.timeline.steps.isEmpty, "after the end the last task can be played again")
+
+        // A task of its own over the open outcome is no part of that page, also once it has ended.
+        guard case .success(let task) = h.center.start(steps[0]) else {
+            Issue.record("refused")
+            return
+        }
+        #expect(screen.live.task == steps[0] && !screen.belongs(to: page))
+        _ = try await value(of: task, "the task to end")
+        #expect(screen.live.result != nil && !screen.belongs(to: page))
+
+        // The owner left the page, or the workflow runs once more: nothing of the run before.
+        screen.reset(to: LiveRun(task: steps[0]), of: page.runId, viewer: LiveViewModel())
+        #expect(screen.belongs(to: page))
+        screen.reset(viewer: LiveViewModel())
+        #expect(!screen.belongs(to: page))
+        // A task that ended before its first step has nothing to look at.
+        screen.reset(to: LiveRun(task: steps[0]), of: page.runId, viewer: LiveViewModel())
+        screen.apply(try #require(TaskRunOutcome.stoppedBeforeStart.endOfNoRun))
+        #expect(screen.live.result != nil && !screen.belongs(to: page))
+    }
+
     @Test("a tapped notification brings up what runs, over whatever was left open; a view on its way out keeps its content")
     func shown() {
         var covers = RunCovers()

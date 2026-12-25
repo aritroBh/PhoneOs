@@ -1330,7 +1330,11 @@ impl SimPhone {
         else {
             return;
         };
-        let by = ios26::clear_of_keyboard(hit.frame);
+        let web = self
+            .fg()
+            .and_then(|rt| rt.def.screens.get(rt.screen_name()))
+            .is_some_and(|s| s.web.is_some());
+        let by = ios26::clear_of_keyboard(hit.frame, web);
         let region = r
             .scrolls
             .iter()
@@ -1845,9 +1849,15 @@ impl SimPhone {
                 }
                 Effect::Focus { id } => {
                     let id = env_text(id, rt);
-                    notes.push(format!("the keyboard goes to {id}"));
-                    self.focus = Some(id);
                     self.caret = None;
+                    if id.is_empty() {
+                        notes.push("the keyboard goes away".to_owned());
+                        self.focus = None;
+                    } else {
+                        notes.push(format!("the keyboard goes to {id}"));
+                        self.focus = Some(id);
+                        self.reveal_focus();
+                    }
                 }
                 Effect::After { ms, then } => {
                     notes.push(format!("in {ms} ms: {} effects", then.len()));

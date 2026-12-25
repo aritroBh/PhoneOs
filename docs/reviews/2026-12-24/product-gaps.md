@@ -11,9 +11,9 @@ One reader compared the plan, the checklist and the owner's requests with the co
 | GAP-5 | medium | An app whose screen has no readable elements cannot be used (same work as IPH-18) | open, open |
 | GAP-6 | medium | Away mode ends with its first task: the screen lights up and the phone locks itself | fixed (`ComeBackTests`: a workflow of two tasks in Away mode; the Auto-Lock line in `testAwayModeEnterAndLongPressExit`); whether iOS keeps the screen dark under other apps: S7 |
 | GAP-7 | medium | A schedule that was missed leaves no trace | fixed in 05e77d0b (`MissedScheduleTests`; UI test `testMissedScheduleRunsWithATouch`) |
-| GAP-8 | medium | The visible cursor is behind the app it points at | open, live view |
+| GAP-8 | medium | The visible cursor is behind the app it points at | a workflow's page has the Live view of its task since efaa963f (`RunCoverTests`); open: a cursor over the other app |
 | GAP-9 | medium | "When you say goodnight" does not work when you say it | the microphone on Ask: fixed in `2a39a9ba` (ENT-2); open, voice: a phrase that was only heard ("Hey Jarvis, goodnight") runs as plain words |
-| GAP-10 | medium | Remote control: the controller cannot start skills or workflows, and nothing scans the QR code | open, remote control |
+| GAP-10 | medium | Remote control: the controller cannot start skills or workflows, and nothing scans the QR code | the code is scanned, and a phone in the list says what it needs, since e7b65872 (`PairingScanTests`; on a phone: PHONE-TEST.md); open: skills and workflows |
 | GAP-11 | medium | Filling in forms with the owner's data: the core has it, no screen and no bridge | open, backup |
 | GAP-12 | medium | Nothing can be forgotten or taken back: history, task log, apps once allowed | learned routines since e5330e5c (Activity, "What Jarvis does"), past tasks and the core's log of them since `385b341c` (`PastTasksTests`); apps, sites and tools once allowed since 56974f05 (Apps, "Allowed once": Ask again) |
 | GAP-13 | medium | "Show real screen in Live view" does nothing with Jarvis's own runner | built, its simulator test has not run yet: the runner takes the picture (`viewerScreenshot()`) |
@@ -26,7 +26,7 @@ One reader compared the plan, the checklist and the owner's requests with the co
 | GAP-20 | low | After a failed task the owner types everything again: "Change the words" is missing | fixed in `66df0218` |
 | GAP-21 | low | "No, the other Anna": the next request knows nothing of the run before | open, open |
 | GAP-22 | low | A workflow that waits for the unlock says "Doing" instead of "Unlock to continue" | fixed in b181b32d (`workflowNow`, `lockedWorkflow` in `ScreenDecisionTests`; picture `workflow-locked`) |
-| GAP-23 | medium | After a call the owner has to open Jarvis by hand, although the runner could bring it back | open, background, runner |
+| GAP-23 | medium | After a call the owner has to open Jarvis by hand, although the runner could bring it back | fixed (`SuspendedJarvisTests`): after 10 s without a word from a Jarvis at work, once a call is over; whether iOS lets the runner do it is for the phone to show |
 
 # The report
 
