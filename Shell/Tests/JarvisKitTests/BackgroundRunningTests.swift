@@ -16,9 +16,12 @@ final class BackgroundHarness {
     let clock = ManualClock()
     let running: BackgroundRunning
     var settings = JarvisSettings()
+    /// As iOS does: no Live Activity starts from behind another app.
+    var startsActivitiesInFrontOnly = false
     /// The model on this phone.
     let model = FakeRunningModel()
     let audio: AudioSessionCoordinator
+    private let away: AwayModeController?
     /// Whether Jarvis was awake at every event of every run so far.
     private(set) var heldAtEveryEvent = true
     private(set) var runEvents = 0
@@ -30,9 +33,12 @@ final class BackgroundHarness {
          phone: SimulatedAudioSession = SimulatedAudioSession(),
          settingsProblem: @escaping @MainActor () -> String? = { nil }, gate: StartGate? = nil,
          demoRunner: (@Sendable (Duration, Int) -> any PhoneRunner)? = nil,
-         demoModel: (@Sendable (String) -> any ModelProvider)? = nil, away: AwayModeController? = nil) {
+         demoModel: (@Sendable (String) -> any ModelProvider)? = nil, away: AwayModeController? = nil,
+         configuration: DriverConfiguration = DriverConfiguration()) {
         self.phone = phone
-        app = AppHarness(name, rules: rules, settingsProblem: settingsProblem, gate: gate, demoRunner: demoRunner, demoModel: demoModel)
+        self.away = away
+        app = AppHarness(name, rules: rules, settingsProblem: settingsProblem, gate: gate, demoRunner: demoRunner, demoModel: demoModel,
+                         configuration: configuration)
         notices = SimulatedNotices(delay: delay)
         screen = SimulatedRunActivity(delay: delay)
         audio = AudioSessionCoordinator(port: phone)
@@ -98,13 +104,29 @@ final class BackgroundHarness {
 
     func leave() {
         phone.set { $0.inBackground = true }
+        if startsActivitiesInFrontOnly { screen.set { $0.refuses = true } }
         running.setScene(.covered)
         running.setScene(.background)
     }
 
     func open() {
         phone.set { $0.inBackground = false }
+        if startsActivitiesInFrontOnly { screen.set { $0.refuses = false } }
         running.setScene(.front)
+    }
+
+    /// Jarvis's scene as iOS reports it: it follows the app in front of `phone`, a moment later.
+    /// The calls are those the app makes with every change.
+    func follow(_ phone: PhoneWithApps) -> Task<Void, Never> {
+        Task { @MainActor in
+            while !Task.isCancelled {
+                let isInFront = phone.isInFront(PhoneWithApps.jarvis)
+                if isInFront != (running.keepAlive.scene == .front) {
+                    if isInFront { away?.appReturnedToForeground(); open() } else { away?.appLeftForeground(); leave() }
+                }
+                try? await Task.sleep(for: .milliseconds(1))
+            }
+        }
     }
 
     func cleanUp() { app.cleanUp() }
@@ -120,7 +142,7 @@ struct BackgroundLaunchTests {
         let app = AppHarness("launch-\(scene)")
         defer { app.cleanUp() }
         let (notices, screen) = (SimulatedNotices(), SimulatedRunActivity())
-        for notice in [OwnerNotice.needsYourOK, .interrupted, .started, .done] { notices.leftBehind(notice) }
+        for notice in [OwnerNotice.needsYourOK, .interrupted, .startsSoon, .goesOnSoon, .done] { notices.leftBehind(notice) }
         try await screen.start(run: "before", since: Date(), RunActivityState(phase: .needsOK, step: 4, maxSteps: 40), staleAfter: .seconds(1))
         let running = BackgroundRunning(
             center: app.center,
@@ -130,7 +152,7 @@ struct BackgroundLaunchTests {
         )
         running.setScene(scene)
         running.start()
-        try await eventually("what nothing runs for to go") { notices.now.shown.isDisjoint(with: [.needsYourOK, .started]) }
+        try await eventually("what nothing runs for to go") { notices.now.shown.isDisjoint(with: [.needsYourOK, .startsSoon, .goesOnSoon]) }
         try await eventually("the activity to go") { screen.now.up == nil && running.activity.isSettled }
         if scene == .background {
             #expect(notices.now.shown == [.interrupted, .done])
@@ -292,7 +314,14 @@ struct AwakeForARunTests {
         try await eventually("the wait") { h.running.keepAlive.reasons.contains(.unlock) }
         try await h.beat()
         #expect(h.screen.now.up?.state.phase == .needsUnlock)
-        if !comes { h.app.center.cancelSession() }
+        if comes {
+            // The owner unlocked the phone for something of their own, perhaps: they are told that
+            // the run goes on, and it waits for ten seconds (GAP-4; before, it went on at once).
+            try await eventually("the unlock") { !h.running.keepAlive.reasons.contains(.unlock) }
+            while h.app.center.isBusy { try await h.beat() }
+        } else {
+            h.app.center.cancelSession()
+        }
         let outcome = try await value(of: task, "the run")
         #expect(outcome.outcome.status == (comes ? .success : .cancelled))
         try await h.expectReleased("unlock \(comes)", told: comes ? .done : .stopped)
@@ -429,66 +458,6 @@ struct QuestionNoticeTests {
         _ = try await value(of: task, "the run")
         try await eventually("the notification to go") { !h.notices.now.shown.contains(.needsYourOK) }
         try await h.expectReleased("a withdrawn question", told: .stopped)
-    }
-}
-
-@Suite("Background running: a run that begins behind another app reaches the owner", .timeLimit(.minutes(1)))
-@MainActor
-struct StartNoticeTests {
-    /// iOS starts no Live Activity from there, and the owner may be using the phone.
-    @Test("told once, a moment after the start; gone with the end, which is told instead")
-    func behindAnotherApp() async throws {
-        let h = BackgroundHarness("start-background", rules: .init(approve: []))
-        defer { h.cleanUp() }
-        #expect(OwnerNotice.started.text == "Jarvis started a task. Open it to stop it.")
-        h.leave()
-        let task = try h.app.center.start("Turn off Wi-Fi").get()
-        try await eventually("the question") { h.app.owner.broker.pending != nil }
-        h.pumpQuestions()
-        try await eventually("the notifications") { h.notices.now.shown == [.needsYourOK] && h.notices.now.waiting[.started] == KeepAlive.wakeGrace }
-        try await h.beat(3)
-        h.notices.timePasses()
-        #expect(h.notices.now.shown.isSuperset(of: [.started, .needsYourOK]))
-        h.app.center.cancelSession()
-        _ = try await value(of: task, "the run")
-        try await h.expectReleased("a run that began behind another app", told: .stopped)
-        #expect(h.notices.now.log.filter { $0.hasPrefix("post started") } == ["post started in 2 s"])
-    }
-
-    @Test("a workflow is told once, whatever it holds")
-    func workflow() async throws {
-        let h = BackgroundHarness("start-workflow")
-        defer { h.cleanUp() }
-        let task = StepDraft(kind: .runTask, text: "Turn off Wi-Fi")
-        let workflow = try h.app.library.save(WorkflowDraft(name: "Two", steps: [task, task]))
-        h.leave()
-        let run = try h.app.runner.start(id: workflow.id).get()
-        _ = try await value(of: run, "the workflow")
-        try await h.expectReleased("a workflow that began behind another app", told: .done)
-        #expect(h.notices.now.log.filter { $0.hasPrefix("post started") }.count == 1)
-    }
-
-    @Test("not told when Jarvis is in front, or comes there with the task")
-    func inFront() async throws {
-        let h = BackgroundHarness("start-front", rules: .init(approve: []))
-        defer { h.cleanUp() }
-        // Siri: the task begins while Jarvis is on its way.
-        h.leave()
-        _ = try h.app.center.start("Turn off Wi-Fi").get()
-        try await h.settle()
-        h.open()
-        try await eventually("nothing to tell") { h.notices.now.waiting[.started] == nil }
-        h.notices.timePasses()
-        #expect(!h.notices.now.shown.contains(.started))
-        h.app.center.cancelSession()
-        try await eventually("the end") { !h.app.center.isBusy }
-
-        _ = try h.app.center.start("Turn off Wi-Fi").get()
-        h.leave()
-        try await h.beat(3)
-        #expect(h.notices.now.log.filter { $0.hasPrefix("post started") }.count == 1, "only the first one began behind another app")
-        h.app.center.cancelSession()
-        try await eventually("the end") { !h.app.center.isBusy }
     }
 }
 

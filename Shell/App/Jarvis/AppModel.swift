@@ -153,7 +153,25 @@ final class AppModel: ObservableObject {
     /// One model for the scene and the App Intents.
     static let shared = AppModel(launch: .current)
 
+    /// The owner's rules and switches, as they count. What a screen sets goes through
+    /// `SettingsChanges`: whatever lets Jarvis do more waits for iOS's check of the owner.
     var settings: JarvisSettings {
+        get {
+            // After a no, every view that shows a setting draws again: the touched switch goes back.
+            _ = settingsRefused
+            return rules
+        }
+        set { settingsChanges.change(to: newValue) }
+    }
+    @ObservationIgnored private lazy var settingsChanges = SettingsChanges(
+        owner: ownerCheck, current: { [unowned self] in rules }, take: { [unowned self] in rules = $0 },
+        refused: { [unowned self] in update(\.settingsRefused, to: $0) }
+    )
+    /// Why the last change of the settings came to nothing (`RefusedChange`).
+    private(set) var settingsRefused: String?
+    func refusalWasShown() { update(\.settingsRefused, to: nil) }
+    let ownerCheck: OwnerCheck
+    private var rules: JarvisSettings {
         didSet {
             guard settings != oldValue else { return }
             // Refused while the rules file cannot be read: it is never overwritten. The owner
@@ -263,6 +281,8 @@ final class AppModel: ObservableObject {
     /// The saved list of paired devices cannot be used; the owner may go on without it.
     private(set) var remoteDevicesRefused = false
     private(set) var remoteAudit: [RemoteAuditRecord] = []
+    /// A device was let in or may do more, and the owner has not looked yet (`DeviceNewsCard`).
+    private(set) var remoteDeviceNews = false
     /// Seconds until pairing is possible again after wrong codes (0: it is).
     private(set) var pairingLockedForSeconds = 0
     private(set) var remoteConnected: Set<String> = []
@@ -310,7 +330,7 @@ final class AppModel: ObservableObject {
 
     // Backups (AppModel+Backup.swift)
     @ObservationIgnored private(set) lazy var backups = BackupService(
-        coordinator: coordinator, settings: settingsGate, skills: skills, workflows: workflows, random: SecureRandomSource(),
+        coordinator: coordinator, settings: settingsGate, skills: skills, workflows: workflows, owner: ownerCheck, random: SecureRandomSource(),
         appVersion: JarvisBuild(info: Bundle.main.infoDictionary).version, isBusy: { [weak self] in self?.center.isBusy ?? true }
     )
     /// A backup another app handed over, until a screen shows it.
@@ -375,6 +395,9 @@ final class AppModel: ObservableObject {
             if awayPhase == .on, oldValue != .on { workflowMoment(.away) }
         }
     }
+    /// When a run that nobody touched the phone for takes it, while the owner is being told
+    /// (`BackgroundRunning.startsAt`): the run's page counts down to it.
+    var startsAt: Date?
     /// Away mode was left and the owner has not closed the line about Auto-Lock.
     var remindsOfAutoLock = false
 
@@ -464,7 +487,8 @@ final class AppModel: ObservableObject {
                 return NetworkRemoteTransport()
             },
             phoneName: UIDevice.current.name,
-            center: center, runner: workflowRunner, desk: broker,
+            center: center, runner: workflowRunner, owner: ownerCheck,
+            notices: playground ? SimulatedNotices() as any NoticePort : SystemNotices(), desk: broker,
             audit: stores.value.audit
         )
         service.onChange = { [weak self] in self?.mirrorRemote() }
@@ -573,7 +597,9 @@ final class AppModel: ObservableObject {
         }
         let ownRunner = JarvisRunnerClient(connector: NWRunnerConnector(), keySource: ownRunnerKeys, random: SecureRandomSource())
         self.ownRunner = ownRunner
-        self.settings = settingsGate.settings
+        self.rules = settingsGate.settings
+        self.ownerCheck = OwnerCheck(port: launch.playground
+            ? PlaygroundOwnerCheck(refuses: launch.gallery.ownerRefuses) as any OwnerCheckPort : SystemOwnerCheck())
         let phoneModels = Self.makePhoneModels(launch, paths)
         self.phoneModels = phoneModels
         let native = Self.makeNativeToolkit(launch, paths)
@@ -1481,6 +1507,7 @@ final class AppModel: ObservableObject {
         update(\.remoteUnsaved, to: remote.changesUnsaved)
         update(\.remoteDevicesRefused, to: remote.savedStateRefused)
         update(\.remoteAudit, to: remote.audit.entries)
+        update(\.remoteDeviceNews, to: remote.hasDeviceNews)
         update(\.remoteConnected, to: Set(remote.connected.values))
         update(\.remoteWatching, to: remote.watching)
         update(\.remoteAddresses, to: remote.connectionDetails)
@@ -1530,13 +1557,14 @@ final class AppModel: ObservableObject {
         remoteAction { try remote.rename(deviceId: id, to: name) }
     }
 
-    func setPermissions(_ id: String, _ permissions: RemotePermissions) -> String? {
-        remoteAction { try remote.setPermissions(deviceId: id, permissions) }
+    /// `report` hears why it could not, or `nil`; later when iOS has to ask for the owner first.
+    func setPermissions(_ id: String, _ permissions: RemotePermissions, report: @escaping (String?) -> Void) {
+        letDevice(id, report) { [remote] in try remote.setPermissions(deviceId: id, permissions) }
     }
 
     /// "Watch the screen layout" for a paired device (stored with the device).
-    func setWatchScreen(_ id: String, _ on: Bool) -> String? {
-        remoteAction { try remote.setWatchScreen(deviceId: id, on) }
+    func setWatchScreen(_ id: String, _ on: Bool, report: @escaping (String?) -> Void) {
+        letDevice(id, report) { [remote] in try remote.setWatchScreen(deviceId: id, on) }
     }
 
     func removeDevice(_ id: String) -> String? {
@@ -1545,8 +1573,34 @@ final class AppModel: ObservableObject {
 
     /// The owner confirms a device waiting for confirmation (its check string matched the
     /// one on the device they paired).
-    func confirmDevice(_ id: String) -> String? {
-        remoteAction { try remote.confirm(deviceId: id) }
+    func confirmDevice(_ id: String, report: @escaping (String?) -> Void) {
+        letDevice(id, report) { [remote] in try remote.confirm(deviceId: id) }
+    }
+
+    /// At once when nobody has to be asked, so that a switch does not go back and forth.
+    private func letDevice(_ id: String, _ report: @escaping (String?) -> Void, _ action: @escaping @MainActor () throws -> Void) {
+        do {
+            defer { mirrorRemote() }
+            try action()
+            report(nil)
+        } catch RemoteControlError.notOwner {
+            Task {
+                do {
+                    try await remote.asOwner(of: id, action)
+                    report(nil)
+                } catch {
+                    report(String(describing: error))
+                }
+                mirrorRemote()
+            }
+        } catch {
+            report(String(describing: error))
+        }
+    }
+
+    /// The Remote control screen came up.
+    func remoteControlSeen() {
+        remote.devicesSeen()
     }
 
     private func remoteAction(_ action: () throws -> Void) -> String? {
@@ -1876,7 +1930,7 @@ final class AppModel: ObservableObject {
     /// What the gate has read becomes what the app works with.
     private func takeSettings() {
         let loaded = settingsGate.settings
-        if settings != loaded { settings = loaded }
+        if rules != loaded { rules = loaded }
         // Remote control follows the rules file both ways.
         if settings.remoteControlEnabled != remote.isOn {
             remote.setEnabled(settings.remoteControlEnabled)
