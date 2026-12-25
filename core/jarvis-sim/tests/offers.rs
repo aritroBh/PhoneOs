@@ -255,6 +255,7 @@ const NOT_TO_BE_KNOWN: &[&str] = &[
     // What a model is told once instead (`session/told_once.rs`); chosen again it goes through.
     "not done: you turned",
     "not done yet: the text is typed",
+    "not done: that is no question",
     // `done` is always there.
     "not done yet: the alert",
 ];

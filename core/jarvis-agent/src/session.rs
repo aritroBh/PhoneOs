@@ -5037,6 +5037,11 @@ impl Session {
                 question,
                 described,
             }) => {
+                if source == Source::Model {
+                    if let Some(told) = self.is_no_question(action) {
+                        return self.tell_once(now, action, told);
+                    }
+                }
                 self.left_app = self.app_in_use();
                 if let Some(step) = self.chosen_step(action).filter(|_| source == Source::Model) {
                     let before = self.current.safe.clone();

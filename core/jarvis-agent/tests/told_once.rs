@@ -361,3 +361,30 @@ fn a_text_that_waits_for_nothing_is_done() {
         assert_eq!(run.outcome.status, OutcomeStatus::Success, "{label}");
     }
 }
+
+// ---- an answer that is given as a question ------------------------------------------------------
+
+/// SMA-9. Seen: `ask_user "The iOS version on this phone is 26.5."` The owner is not bothered with
+/// it; the model is told where an answer goes.
+#[test]
+fn a_statement_is_not_put_to_the_owner_as_a_question() {
+    let says = r#"{"action":"ask_user","question":"The iOS version on this phone is 26.5."}"#;
+    let done = r#"{"action":"done","summary":"iOS 26.5"}"#;
+    let task = "Which iOS is on this phone?";
+    let told = "-> not done: that is no question. An answer to the task goes into done.";
+    let run = play(task, phone(true), &[says, done]);
+    assert_eq!(run.questions, [""; 0]);
+    assert!(run.last_user().contains(told), "{}", run.last_user());
+    assert_eq!(run.outcome.status, OutcomeStatus::Success);
+    assert_eq!(run.outcome.summary, "iOS 26.5");
+    // The second time it is asked.
+    let run = play(task, phone(true), &[says, says, done]);
+    assert_eq!(run.questions.len(), 1);
+    // What asks something is asked at once.
+    for question in ["Which one?", "Please tell me the name.", "どれですか"] {
+        let ask = format!(r#"{{"action":"ask_user","question":"{question}"}}"#);
+        let run = play(task, phone(true), &[&ask, done]);
+        assert_eq!(run.questions.len(), 1, "{question}");
+        assert!(!run.last_user().contains("no question"), "{question}");
+    }
+}

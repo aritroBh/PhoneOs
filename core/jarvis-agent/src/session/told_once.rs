@@ -4,6 +4,7 @@
 //! |---|---|
 //! | to set a switch back that this run has set with the owner's yes | `not done: you turned "Wi-Fi" off in step 3. If that is what the task wants, use done.` |
 //! | `done` right after it typed a text that can be sent and was not | `not done yet: the text is typed but not sent. If that is what the task wants, use done again.` |
+//! | `ask_user` with a text that asks nothing | `not done: that is no question. An answer to the task goes into done.` |
 //!
 //! Such a step is not carried out and the owner is not asked. It is no failure either: nothing is
 //! counted, and a `done` that follows is judged by what was done. Chosen a second time it goes
@@ -12,7 +13,7 @@
 use jarvis_safety::switch_is_on;
 
 use super::*;
-use crate::wording::{wants_again, wants_it_only_typed};
+use crate::wording::{asks, wants_again, wants_it_only_typed};
 
 /// A switch that this run has set with the owner's yes.
 #[derive(Debug, Clone)]
@@ -36,6 +37,8 @@ pub(super) struct ToldOnce {
     typed: bool,
     /// It was told that a text is not sent.
     unsent: bool,
+    /// It was told that what it asked is no question.
+    statement: bool,
 }
 
 impl ToldOnce {
@@ -136,6 +139,13 @@ impl Session {
         }
         self.told_once.unsent = true;
         Some(prompt::NOT_SENT)
+    }
+
+    /// What to say to an `ask_user` of the model that asks nothing.
+    pub(super) fn is_no_question(&mut self, action: &Action) -> Option<&'static str> {
+        let states = matches!(action, Action::AskUser { question } if !asks(question));
+        let told = states && !std::mem::replace(&mut self.told_once.statement, states);
+        told.then_some(prompt::NO_QUESTION)
     }
 
     /// Answers a step of the model with `told` instead of carrying it out.

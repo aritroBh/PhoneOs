@@ -48,6 +48,87 @@ const OPENING: &[&str] = &[
     "क्या कौन कौनसा कौनसी किस किसे किसका कब कहाँ कहां क्यों कैसे कितना कितने कितनी",
 ];
 
+/// Those of them that also stand in many a statement, of the same language ("that", "as") or of
+/// another one (English "was" is a German question word): they count only as the first word.
+const ONLY_FIRST: &str = "was wie waar comment qui que quoi che come cosa perché como quando \
+     care ce cum var co ile mi ki kim ne khi ai что що как як ما من";
+/// How a question begins in English that has no question word.
+const FIRST_VERB: &str = "is are am were do does did can could will would should shall may might \
+     have has had";
+/// Words that ask for something without a question, by language ("Please tell me the address").
+const REQUESTING: &[&str] = &[
+    "please tell give provide enter choose pick select specify confirm clarify let need",
+    "bitte sag sage nenne gib wähle bestätige brauche alstublieft graag zeg geef kies noem",
+    "veuillez donne donnez dis dites choisis choisissez indique indiquez précise précisez confirme",
+    "favor dime dame indícame elige confirma necesito favore dimmi dammi scegli conferma diga \
+     escolha confirme preciso rog spune alege",
+    "snälla vänligen ange välj säg venligst vennligst angiv oppgi vælg velg",
+    "proszę podaj wybierz powiedz prosím zadej zadejte vyber vyberte uveďte kérem kérlek válassz",
+    "lütfen söyle söyleyin seç seçin girin tolong mohon silakan sebutkan pilih lòng hãy chọn",
+    "пожалуйста укажите скажите выберите введите подтвердите назовите уточните",
+    "ласка вкажіть скажіть виберіть оберіть введіть назвіть уточніть",
+    "παρακαλώ πείτε πες επιλέξτε δώστε",
+    "يرجى الرجاء أخبرني اختر أدخل בבקשה אנא נא בחר ציין कृपया बताएं बताइए चुनें",
+];
+/// Question words and requests in languages that do not part words by spaces, or put endings to
+/// them.
+const ASKING_INSIDE: &[&str] = &[
+    "何",
+    "誰",
+    "どこ",
+    "いつ",
+    "なぜ",
+    "どう",
+    "どの",
+    "どちら",
+    "どれ",
+    "いくつ",
+    "いくら",
+    "ください",
+    "下さい",
+    "教えて",
+    "什么",
+    "什麼",
+    "哪",
+    "谁",
+    "几",
+    "幾",
+    "多少",
+    "怎么",
+    "怎麼",
+    "是否",
+    "请",
+    "請",
+    "告诉我",
+    "告訴我",
+    "무엇",
+    "뭐",
+    "어느",
+    "어떤",
+    "누구",
+    "언제",
+    "어디",
+    "왜",
+    "어떻게",
+    "몇",
+    "얼마",
+    "주세요",
+    "알려",
+    "อะไร",
+    "ไหน",
+    "ใคร",
+    "เมื่อไร",
+    "เมื่อไหร่",
+    "ทำไม",
+    "อย่างไร",
+    "กี่",
+    "เท่าไร",
+    "เท่าไหร่",
+    "กรุณา",
+    "โปรด",
+    "ช่วย",
+];
+
 /// What a question ends with in Japanese, Chinese, Korean and Thai, where nothing is parted
 /// from it by a space.
 const CLOSING: &[&str] = &[
@@ -319,6 +400,22 @@ pub(crate) fn wants_it_only_typed(text: &str) -> bool {
     NOT_TO_BE_SENT.iter().any(|w| small.contains(w)) || words(text).any(|w| listed(TYPING, &w))
 }
 
+/// `text` asks for something: with a question mark, a question word or a request. (A question
+/// that has none of them is known by its first word in English only.)
+pub(crate) fn asks(text: &str) -> bool {
+    let first_of_a_sentence = |sentence: &str| {
+        let first = words(sentence).next();
+        first.is_some_and(|w| listed(OPENING, &w) || listed(&[FIRST_VERB], &w))
+    };
+    let anywhere =
+        |w: String| (listed(OPENING, &w) && !listed(&[ONLY_FIRST], &w)) || listed(REQUESTING, &w);
+    is_marked(text)
+        || closes(text)
+        || text.split(['.', '!', ':', '\n']).any(first_of_a_sentence)
+        || words(text).any(anywhere)
+        || ASKING_INSIDE.iter().any(|w| text.contains(w))
+}
+
 /// The owner's words want something undone or done anew: "off and on again".
 pub(crate) fn wants_again(text: &str) -> bool {
     words(text).any(|w| listed(AGAIN, &w)) || AGAIN_INSIDE.iter().any(|w| text.contains(w))
@@ -441,6 +538,66 @@ mod tests {
             "",
         ] {
             assert!(!wants_again(one), "{one}");
+        }
+    }
+
+    #[test]
+    fn a_question_is_told_from_a_statement() {
+        for question in [
+            "Which Sam do you mean?",
+            "Which Sam do you mean",
+            "To which address should it go",
+            "Should I send it now",
+            "Two people are called Sam. Is it Sam Carter",
+            "Please tell me the address.",
+            "I need the name of the restaurant",
+            "Welchen Sam meinst du",
+            "An welche Adresse soll es gehen",
+            "Bitte nenne die Adresse.",
+            "À quelle heure",
+            "Veuillez indiquer l'adresse.",
+            "¿Es Sam Carter",
+            "Para quién es",
+            "Per favore, l'indirizzo.",
+            "Vilken Sam menar du",
+            "Proszę podać adres",
+            "На какой адрес отправить",
+            "Σε ποια διεύθυνση",
+            "إلى أي عنوان",
+            "לאיזה Sam? ",
+            "कौन सा पता",
+            "どの住所ですか",
+            "住所を教えてください。",
+            "请提供地址。",
+            "주소를 알려 주세요",
+            "ที่อยู่อะไร",
+        ] {
+            assert!(asks(question), "{question}");
+        }
+        for statement in [
+            "The iOS version on this phone is 26.5.",
+            "Wi-Fi is off",
+            "The message was sent to Sam Carter. Task completed.",
+            "7:30 PM",
+            "",
+            "Die iOS-Version auf diesem iPhone ist 26.5. Mit WLAN verbunden.",
+            "La version d'iOS est 26.5.",
+            "La versión de iOS es 26.5, como el mes pasado.",
+            "La versione di iOS è 26.5.",
+            "A versão do iOS é 26.5.",
+            "iOS-versionen är 26.5. Larmet var på.",
+            "Wersja iOS to 26.5.",
+            "Версия iOS 26.5, как и вчера.",
+            "Η έκδοση iOS είναι 26.5.",
+            "إصدار iOS هو 26.5.",
+            "גרסת iOS היא 26.5.",
+            "iOS का संस्करण 26.5 है।",
+            "iOSのバージョンは26.5です。",
+            "iOS 版本是 26.5。",
+            "iOS 버전은 26.5입니다.",
+            "เวอร์ชัน iOS คือ 26.5",
+        ] {
+            assert!(!asks(statement), "{statement}");
         }
     }
 

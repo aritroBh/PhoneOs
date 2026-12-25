@@ -1152,6 +1152,9 @@ fn closing_with(task: Option<String>, last: Option<&Entry>) -> String {
 /// To a `done` while the text typed last still stands in a form that sends.
 pub(crate) const NOT_SENT: &str =
     "not done yet: the text is typed but not sent. If that is what the task wants, use done again.";
+/// To an `ask_user` that asks nothing.
+pub(crate) const NO_QUESTION: &str =
+    "not done: that is no question. An answer to the task goes into done.";
 /// To a step that would set the switch `label` back, which step `step` of this run turned `on`.
 pub(crate) fn own_work(label: &str, on: bool, step: usize) -> String {
     let state = if on { "on" } else { "off" };
