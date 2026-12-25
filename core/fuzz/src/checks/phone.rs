@@ -16,7 +16,7 @@ use std::sync::OnceLock;
 
 use jarvis_memory::MemoryStore;
 use jarvis_proto::{Action, Direction, ModelOutput, ModelRequest, OutcomeStatus, RiskCategory};
-use jarvis_sim::model::{parse_screen_lines, ScreenLine};
+use jarvis_sim::model::{current_lines, ScreenLine};
 use jarvis_sim::{
     run_with, AutoCorrect, ClockCosts, DropChars, Faults, Human, LockSpec, Model, ModelError,
     ObserveFault, ObserveMode, PhoneSet, RunReport, RunSetup, ScreenChange, SimPhone, SimSnapshot,
@@ -258,7 +258,7 @@ impl Model for Wanderer<'_, '_> {
         let text = if s.chance(2) {
             text(s)
         } else {
-            reply::canonical(&choose(s, &parse_screen_lines(&req.user), self.apps))
+            reply::canonical(&choose(s, &current_lines(req), self.apps))
         };
         Ok(ModelOutput { text })
     }
@@ -555,7 +555,7 @@ pub fn check(data: &[u8]) {
         } else {
             ObserveMode::Structured
         },
-        context_tokens: *s.pick(&[8_192, 4_096, 32_768]),
+        context_tokens: *s.pick(&[8_192, 4_096, 32_768, 2_048]),
         max_steps: Some(1 + s.below(30) as u32),
         costs: ClockCosts {
             infer_ms: *s.pick(&[2_000, 100, 40_000]),

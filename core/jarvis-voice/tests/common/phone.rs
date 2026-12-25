@@ -15,7 +15,8 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use jarvis_proto::TaskOrigin;
 use jarvis_voice::{
-    AppScene, TaskEvent, VoiceEffect, VoiceEvent, VoicePhase, VoiceSession, VoiceSettings,
+    AppScene, TaskEvent, UtteranceKind, VoiceEffect, VoiceEvent, VoicePhase, VoiceSession,
+    VoiceSettings, ECHO_WINDOW_MS, SPEAKING_TAIL_MS,
 };
 
 /// How what listens reports what it hears.
@@ -30,8 +31,8 @@ pub enum Recognizer {
     /// whole utterance once more, then its text starts from empty.
     ClosingRepeat,
     /// An engine of its own listens for the wake phrase and gives no text at all. The
-    /// recogniser that is then started (a `ClosingRepeat`) is given the sound from shortly
-    /// before the end of the phrase on.
+    /// recogniser that is then started (a `ClosingRepeat`) is given the sound from the end of
+    /// the phrase on, or from before the phrase on when the engine is not sure.
     KeywordEngine {
         /// The engine can be believed alone.
         sure: bool,
@@ -73,15 +74,14 @@ const TICK_MS: u64 = 200;
 /// One spoken word.
 pub const WORD_MS: u64 = 300;
 /// From a word's end to the result that holds it.
-const RESULT_MS: u64 = 150;
+pub const RESULT_MS: u64 = 150;
 /// From the end of the sound to the final result.
 const FINAL_MS: u64 = 300;
 /// Starting the microphone: a word that began before it runs is lost.
 const START_MS: u64 = 100;
-/// After a phrase of the keyword engine the recogniser hears from this long before its end on
-/// (`KeywordWakeWord.lead`), when it is asked for within a second (`KeywordWakeWord.fresh`).
+/// The recogniser started for a phrase the keyword engine is not sure of hears from this long
+/// before the phrase's end on (`KeywordWakeWord.lead`); for one it is sure of, from its end on.
 const LEAD_MS: u64 = 1_600;
-const FRESH_MS: u64 = 1_000;
 /// From `StopTask` to the task's end.
 const TASK_STOPS_MS: u64 = 200;
 
@@ -89,6 +89,9 @@ const TASK_STOPS_MS: u64 = 200;
 #[derive(Debug, Clone)]
 struct Ear {
     id: u64,
+    /// The one it goes on for: a recogniser that was given the sound of the keyword engine is
+    /// one with it (else its own id).
+    of: u64,
     /// Words that began before are not heard.
     from_ms: u64,
     /// The words of its text now, as written.
@@ -108,7 +111,8 @@ enum Source {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum What {
-    Detected,
+    /// The wake phrase, which began then.
+    Detected(u64),
     Partial(String),
     Final(String),
     Failed(String),
@@ -127,6 +131,7 @@ struct Report {
 #[derive(Debug, Clone)]
 struct Line {
     id: u64,
+    kind: UtteranceKind,
     words: VecDeque<String>,
     /// When the word at the front of `words` ends.
     word_ends_ms: u64,
@@ -138,6 +143,19 @@ struct Task {
     /// The voice request it was started for.
     request: Option<u64>,
     ends_ms: Option<u64>,
+}
+
+/// A word that sounded.
+#[derive(Debug, Clone)]
+pub struct Sound {
+    pub began: u64,
+    pub ended: u64,
+    pub word: String,
+    /// Said by a person, not by the loudspeaker.
+    pub person: bool,
+    /// Which recognition or arming heard it (a recognition started for a phrase of the keyword
+    /// engine counts as that arming). Nothing when its result was dropped.
+    pub ear: Option<u64>,
 }
 
 /// The transcript row on Ask.
@@ -157,21 +175,45 @@ pub struct Phone {
     pub row: Option<Row>,
     /// The microphone hears what the loudspeaker says (no headphones).
     pub loudspeaker: bool,
+    /// Words of the loudspeaker that the recogniser makes others of (nothing: it misses them).
+    pub mishears: &'static [(&'static str, &'static str)],
     /// What a recogniser that starts over reports when its sound ends after a pause.
     pub late_final: LateFinal,
+    /// Closing repeats and finals are written out: numbers in digits, a full stop at the end.
+    pub writes_out: bool,
     /// The shell does not report the start of a task (it hangs).
     pub start_hangs: bool,
+    /// The shell answers a start with this and starts nothing.
+    pub refuses: Option<TaskEvent>,
     /// The audio session is active.
     pub audio_active: bool,
+    pub locked: bool,
+    pub scene: AppScene,
+    /// A call has the audio session.
+    pub in_a_call: bool,
+    pub settings: VoiceSettings,
+    /// Every word that sounded.
+    pub sounds: Vec<Sound>,
+    /// Since when a spoken request could start something, or could not.
+    pub barred: Vec<(u64, bool)>,
+    /// Called after every event that was worked off, with the number of effects in `log`
+    /// before it.
+    pub watch: Option<fn(&Phone, &VoiceEvent, usize)>,
+    /// The exchange that listens for a request: since when, and whether the microphone button
+    /// opened it.
+    pub exchange: Option<(u64, bool)>,
+    /// When the last read answer ended.
+    answer_ended: Option<u64>,
+    /// When the last line ended.
+    line_ended: Option<u64>,
     inbox: VecDeque<VoiceEvent>,
     next_id: u64,
     wake: Option<Ear>,
     recognizer: Option<Ear>,
     reports: Vec<Report>,
-    /// Every word that sounded: when it began, as written.
-    sounds: Vec<(u64, String)>,
-    /// When the keyword engine last heard the wake phrase (its end).
-    phrase_ended: Option<u64>,
+    /// The keyword engine (this arming of it) has just heard the wake phrase: a recognition
+    /// started for it is given the sound from then on.
+    woken: Option<(u64, u64)>,
     lines: VecDeque<Line>,
     task: Option<Task>,
     story: String,
@@ -186,16 +228,28 @@ impl Phone {
             log: Vec::new(),
             row: None,
             loudspeaker: false,
+            mishears: &[],
             late_final: LateFinal::Empty,
+            writes_out: false,
             start_hangs: false,
+            refuses: None,
             audio_active: false,
+            locked: false,
+            scene: AppScene::Active,
+            in_a_call: false,
+            settings,
+            sounds: Vec::new(),
+            barred: vec![(0, false)],
+            watch: None,
+            exchange: None,
+            answer_ended: None,
+            line_ended: None,
             inbox: VecDeque::new(),
             next_id: 1,
             wake: None,
             recognizer: None,
             reports: Vec::new(),
-            sounds: Vec::new(),
-            phrase_ended: None,
+            woken: None,
             lines: VecDeque::new(),
             task: None,
             story: String::new(),
@@ -213,7 +267,7 @@ impl Phone {
         self.tell(&format!("\"{text}\""));
         for word in text.split_whitespace() {
             self.pause(WORD_MS);
-            self.sound(word, self.now - WORD_MS);
+            self.sound(word, self.now - WORD_MS, true);
         }
     }
 
@@ -252,8 +306,69 @@ impl Phone {
         self.send(VoiceEvent::Task(TaskEvent::Started));
     }
 
+    /// The row dismissed.
+    pub fn tap_discard(&mut self) {
+        self.send(VoiceEvent::TranscriptDiscarded);
+    }
+
     pub fn scene(&mut self, scene: AppScene) {
+        self.scene = scene;
         self.send(VoiceEvent::SceneChanged { scene });
+    }
+
+    pub fn lock(&mut self, locked: bool) {
+        self.locked = locked;
+        self.send(VoiceEvent::LockChanged { locked });
+    }
+
+    /// A call comes in: iOS takes the audio session.
+    pub fn call_begins(&mut self) {
+        self.in_a_call = true;
+        self.audio_active = false;
+        self.send(VoiceEvent::AudioInterrupted {
+            began: true,
+            should_resume: false,
+        });
+    }
+
+    /// It is over, and iOS says so.
+    pub fn call_ends(&mut self, should_resume: bool) {
+        self.in_a_call = false;
+        self.send(VoiceEvent::AudioInterrupted {
+            began: false,
+            should_resume,
+        });
+    }
+
+    pub fn change_settings(&mut self, settings: VoiceSettings) {
+        self.settings = settings;
+        self.send(VoiceEvent::SettingsChanged(settings));
+    }
+
+    /// Words said now may start nothing later: Jarvis is shut or speaks, or a task runs (and
+    /// no request was being listened for when it began).
+    pub fn requests_are_barred(&self) -> bool {
+        let phase = self.phase();
+        let task = self.task.is_some() && phase != VoicePhase::Listening;
+        let speaks = self.speaks()
+            || self
+                .line_ended
+                .is_some_and(|at| self.now - at < SPEAKING_TAIL_MS);
+        self.is_shut() || task || speaks || phase == VoicePhase::Starting
+    }
+
+    /// Jarvis is locked, covered or away, a call is on, or an answer is read or still echoes.
+    pub fn is_shut(&self) -> bool {
+        let front = match self.scene {
+            AppScene::Active => true,
+            AppScene::Inactive => false,
+            AppScene::Background => self.settings.wake_word && self.settings.listen_in_background,
+        };
+        let answer = self.lines.iter().any(|l| l.kind == UtteranceKind::Answer)
+            || self
+                .answer_ended
+                .is_some_and(|at| self.now - at < ECHO_WINDOW_MS);
+        !front || self.locked || self.in_a_call || answer
     }
 
     // ---- the task ----------------------------------------------------------------------------
@@ -340,6 +455,10 @@ impl Phone {
         !self.lines.is_empty()
     }
 
+    pub fn reads_an_answer(&self) -> bool {
+        self.lines.iter().any(|l| l.kind == UtteranceKind::Answer)
+    }
+
     // ---- the shell -------------------------------------------------------------------------------
 
     /// Puts `event` into the inbox and works it off.
@@ -347,6 +466,8 @@ impl Phone {
         self.inbox.push_back(event);
         while let Some(event) = self.inbox.pop_front() {
             let quiet_tick = event == VoiceEvent::Tick;
+            let before = self.log.len();
+            let listened = self.phase() == VoicePhase::Listening;
             let effects = self.session.step(self.now, event.clone());
             if !quiet_tick || !effects.is_empty() {
                 self.tell(&format!("{event:?} -> {effects:?}"));
@@ -361,6 +482,19 @@ impl Phone {
                 && (phase == VoicePhase::Idle || self.row.as_ref().is_some_and(|r| r.waits))
             {
                 self.row = None;
+            }
+            if let Some(watch) = self.watch {
+                watch(self, &event, before);
+            }
+            let barred = self.requests_are_barred();
+            if self.barred.last().unwrap().1 != barred {
+                self.barred.push((self.now, barred));
+            }
+            if phase != VoicePhase::Listening {
+                self.exchange = None;
+            } else if !listened {
+                let ptt = matches!(event, VoiceEvent::PushToTalk { .. });
+                self.exchange = Some((self.now, ptt));
             }
         }
     }
@@ -385,13 +519,16 @@ impl Phone {
             VoiceEffect::StopRecognizer => self.recognizer = None,
             VoiceEffect::PlayCue(_) => {}
             VoiceEffect::Speak {
-                utterance_id, text, ..
+                utterance_id,
+                text,
+                kind,
             } => {
                 let after = self.lines.back().map_or(self.now, |l| {
                     l.word_ends_ms + WORD_MS * (l.words.len() as u64 - 1)
                 });
                 self.lines.push_back(Line {
                     id: *utterance_id,
+                    kind: *kind,
                     words: text.split_whitespace().map(str::to_owned).collect(),
                     word_ends_ms: after + WORD_MS,
                 });
@@ -399,6 +536,10 @@ impl Phone {
             VoiceEffect::StopSpeaking => {
                 // The synthesiser reports the end of what it was stopped at, too.
                 for line in std::mem::take(&mut self.lines) {
+                    self.line_ended = Some(self.now);
+                    if line.kind == UtteranceKind::Answer {
+                        self.answer_ended = Some(self.now);
+                    }
                     self.inbox.push_back(VoiceEvent::SpeechFinished {
                         utterance_id: line.id,
                     });
@@ -422,6 +563,8 @@ impl Phone {
                 }
                 let event = if self.task.is_some() {
                     TaskEvent::StartRefused { busy: true }
+                } else if let Some(refusal) = &self.refuses {
+                    refusal.clone()
                 } else {
                     self.task = Some(Task {
                         request: Some(request),
@@ -448,6 +591,7 @@ impl Phone {
         self.next_id += 1;
         Ear {
             id,
+            of: id,
             from_ms,
             text: Vec::new(),
             last_word_ms: from_ms,
@@ -457,26 +601,30 @@ impl Phone {
     }
 
     fn start_recognizer(&mut self) {
-        let phrase = self.phrase_ended.take();
-        let from = phrase
-            .filter(|at| self.now - at <= FRESH_MS)
-            .map(|at| at - LEAD_MS);
-        let ear = self.ear(from.unwrap_or(self.now + START_MS));
-        self.recognizer = Some(ear);
-        let Some(from) = from else { return };
+        let Some((of, from)) = self.woken.take() else {
+            self.recognizer = Some(self.ear(self.now + START_MS));
+            return;
+        };
+        let ear = self.ear(from);
+        self.recognizer = Some(Ear { of, ..ear });
         // The sound since then, at once.
-        let missed: Vec<_> = self
+        let missed: Vec<String> = self
             .sounds
             .iter()
-            .filter(|(began, _)| *began >= from)
-            .cloned()
+            .filter(|s| s.began >= from)
+            .map(|s| s.word.clone())
             .collect();
-        for (_, word) in missed {
+        for word in missed {
             self.recognizer_hears(&word);
         }
     }
 
     // ---- what listens --------------------------------------------------------------------------------
+
+    /// An engine without text listens for the wake phrase.
+    pub fn has_engine(&self) -> bool {
+        matches!(self.kind, Recognizer::KeywordEngine { .. })
+    }
 
     /// The kind of the recogniser that gives text.
     fn text_kind(&self) -> Recognizer {
@@ -484,6 +632,23 @@ impl Phone {
             Recognizer::KeywordEngine { .. } => Recognizer::ClosingRepeat,
             kind => kind,
         }
+    }
+
+    /// The text of a closing repeat or a final.
+    fn written(writes_out: bool, words: &[String]) -> String {
+        let text = words.join(" ");
+        if !writes_out || text.is_empty() {
+            return text;
+        }
+        let digits = [
+            (" seven thirty", " 7:30"),
+            (" five", " 5"),
+            (" fifty percent", " 50%"),
+        ];
+        let text = digits
+            .iter()
+            .fold(text, |text, (said, written)| text.replace(said, written));
+        format!("{text}.")
     }
 
     /// The pause after which the text starts over.
@@ -496,10 +661,22 @@ impl Phone {
     }
 
     /// A word sounded, from `began` until now.
-    fn sound(&mut self, word: &str, began: u64) {
-        self.sounds.push((began, word.to_owned()));
+    fn sound(&mut self, word: &str, began: u64, person: bool) {
+        let ear = self
+            .wake
+            .as_ref()
+            .or(self.recognizer.as_ref().filter(|e| e.final_ms.is_none()))
+            .filter(|e| began >= e.from_ms)
+            .map(|e| e.of);
+        self.sounds.push(Sound {
+            began,
+            ended: self.now,
+            word: word.to_owned(),
+            person,
+            ear,
+        });
         if self.wake.as_ref().is_some_and(|e| began >= e.from_ms) {
-            if matches!(self.kind, Recognizer::KeywordEngine { .. }) {
+            if self.has_engine() {
                 self.engine_hears();
             } else {
                 self.wake_word_hears(word);
@@ -523,12 +700,18 @@ impl Phone {
                 .collect::<String>()
                 .eq_ignore_ascii_case("jarvis")
         };
-        if !self.sounds.last().is_some_and(|(_, word)| name(word)) {
+        if !self.sounds.last().is_some_and(|s| name(&s.word)) {
             return;
         }
-        self.phrase_ended = Some(self.now);
-        let id = self.wake.as_ref().unwrap().id;
-        self.report(RESULT_MS, Source::Wake, id, What::Detected);
+        // (Never from before the arming: `MicrophoneRoute` keeps its sound only.)
+        let armed = self.wake.as_ref().unwrap();
+        let from = if self.kind == (Recognizer::KeywordEngine { sure: true }) {
+            self.now
+        } else {
+            (self.now - LEAD_MS).max(armed.from_ms)
+        };
+        let id = armed.id;
+        self.report(RESULT_MS, Source::Wake, id, What::Detected(from));
     }
 
     fn wake_word_hears(&mut self, word: &str) {
@@ -588,11 +771,21 @@ impl Phone {
             let began = line.word_ends_ms - WORD_MS;
             line.word_ends_ms += WORD_MS;
             let word = line.words.pop_front();
-            let ended = line.words.is_empty().then_some(line.id);
+            let (kind, ended) = (line.kind, line.words.is_empty().then_some(line.id));
             if let (Some(word), true) = (word, self.loudspeaker) {
-                self.sound(&word, began);
+                let said = word.trim_matches(|c: char| !c.is_alphanumeric());
+                let heard = self.mishears.iter().find(|(as_said, _)| *as_said == said);
+                match heard {
+                    Some((_, "")) => {}
+                    Some((_, heard)) => self.sound(heard, began, false),
+                    None => self.sound(&word, began, false),
+                }
             }
             if let Some(utterance_id) = ended {
+                self.line_ended = Some(self.now);
+                if kind == UtteranceKind::Answer {
+                    self.answer_ended = Some(self.now);
+                }
                 self.lines.pop_front();
                 self.send(VoiceEvent::SpeechFinished { utterance_id });
             }
@@ -615,7 +808,7 @@ impl Phone {
             if !ear.text.is_empty() && !ear.closed && now - ear.last_word_ms >= over {
                 ear.closed = true;
                 if repeats {
-                    closing.push((source, ear.id, ear.text.join(" ")));
+                    closing.push((source, ear.id, Self::written(self.writes_out, &ear.text)));
                 }
             }
         }
@@ -631,7 +824,7 @@ impl Phone {
         }
         let ear = self.recognizer.as_mut().unwrap();
         ear.final_ms = Some(u64::MAX);
-        let (id, text) = (ear.id, ear.text.join(" "));
+        let (id, text) = (ear.id, Self::written(self.writes_out, &ear.text));
         let late = ear.closed || text.is_empty();
         let what = match self.late_final {
             _ if !late => What::Final(text),
@@ -652,24 +845,35 @@ impl Phone {
         };
         if current.as_ref().map(|e| e.id) != Some(report.id) {
             self.tell(&format!("(late, dropped: {:?})", report.what));
+            if matches!(report.what, What::Partial(_)) {
+                for sound in &mut self.sounds {
+                    if sound.ended + RESULT_MS == self.now {
+                        sound.ear = None;
+                    }
+                }
+            }
             return;
         }
         let ends = match report.what {
             What::Failed(_) => true,
             // The wake word goes on after a final.
             What::Final(_) => report.source == Source::Recognizer,
-            What::Detected | What::Partial(_) => false,
+            What::Detected(_) | What::Partial(_) => false,
         };
         if ends {
             *current = None;
         }
+        if let What::Detected(from) = &report.what {
+            self.woken = Some((report.id, *from));
+        }
         let sure = self.kind == Recognizer::KeywordEngine { sure: true };
         self.send(match report.what {
-            What::Detected => VoiceEvent::WakeDetected { sure },
+            What::Detected(_) => VoiceEvent::WakeDetected { sure },
             What::Partial(text) => VoiceEvent::PartialTranscript { text },
             What::Final(text) => VoiceEvent::FinalTranscript { text },
             What::Failed(reason) => VoiceEvent::RecognizerFailed { reason },
         });
+        self.woken = None;
     }
 
     /// What listens now fails (the engine stopped, the input changed).

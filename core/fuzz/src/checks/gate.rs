@@ -9,7 +9,7 @@ use jarvis_safety::{takes_taps, Decision, ScreenSource};
 use super::screen::check_decision;
 use crate::bytes::Src;
 use crate::tally::count;
-use crate::text::{text, WORDS};
+use crate::text::{foreign_risks, text, WORDS};
 use crate::tree;
 
 /// The identifier that marks the control a run is about. No word in it means anything to
@@ -38,7 +38,9 @@ fn reported(what: Added, label: &str, cell: bool) -> bool {
         // host ("one.example") or a phone number, or beside the amount of a list row
         // ("Buy now $25.00").
         Added::Hidden => {
-            label.contains('.')
+            // A hidden character in a word of another language, in a list row above all.
+            foreign_risks().contains(&label)
+                || label.contains('.')
                 || is_phone_number(label)
                 || (cell && label.contains(|c: char| c.is_ascii_digit()))
         }
@@ -235,7 +237,9 @@ fn start(s: &mut Src<'_>) -> Screen {
             Role::Tab,
         ])
         .clone();
-    let button = UiNode::new(role, Rect::new(20.0, 400.0, 200.0, 44.0)).with_label(*s.pick(WORDS));
+    let words = if s.chance(30) { foreign_risks() } else { WORDS };
+    let label = *s.pick(words);
+    let button = UiNode::new(role, Rect::new(20.0, 400.0, 200.0, 44.0)).with_label(label);
     texts.push(button);
     let holder = s
         .pick(&[

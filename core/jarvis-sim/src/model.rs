@@ -188,7 +188,7 @@ impl Model for ScriptedModel {
         };
         // An output whose `@reference` matches nothing stays queued: the session retries a
         // failed request unchanged, and the retry fails the same way.
-        let text = resolve_labels(&chosen, &req.user)?;
+        let text = resolve_labels(&chosen, req)?;
         if used_up {
             self.outputs.pop_front();
         }
@@ -269,6 +269,48 @@ pub fn parse_screen_lines(user: &str) -> Vec<ScreenLine> {
         .collect()
 }
 
+/// The element lines of the screen in front as a request tells it: the last whole screen, with
+/// everything later turns said was different (`now`), new or gone.
+pub fn current_lines(req: &ModelRequest) -> Vec<ScreenLine> {
+    let number = |s: &str| s.trim_matches(['[', ']', ':']).parse::<u32>().unwrap_or(0);
+    let mut rows: Vec<ScreenLine> = Vec::new();
+    // Where the next new row goes.
+    let mut at = 0usize;
+    let texts = req.turns.iter().map(|t| &t.user).chain([&req.user]);
+    for line in texts.flat_map(|t| t.lines()) {
+        if line.starts_with("App: ") {
+            rows.clear();
+            at = 0;
+        } else if line == "new at the top:" {
+            at = 0;
+        } else if let Some(above) = line.strip_prefix("new after ") {
+            let above = number(above);
+            at = rows
+                .iter()
+                .position(|r| r.index == above)
+                .map_or(rows.len(), |i| i + 1);
+        } else if let Some(gone) = line.strip_prefix("gone: ") {
+            for part in gone.split_whitespace() {
+                let (from, to) = part.split_once('-').unwrap_or((part, part));
+                let gone = number(from)..=number(to);
+                rows.retain(|r| !gone.contains(&r.index));
+            }
+        } else if let Some(row) = line.strip_prefix("now ") {
+            for new in parse_screen_lines(row) {
+                if let Some(old) = rows.iter_mut().find(|r| r.index == new.index) {
+                    *old = new;
+                }
+            }
+        } else {
+            for new in parse_screen_lines(line) {
+                rows.insert(at.min(rows.len()), new);
+                at += 1;
+            }
+        }
+    }
+    rows
+}
+
 /// Resolves an `@label` reference to an element number.
 pub fn resolve_reference(spec: &str, lines: &[ScreenLine]) -> Result<u32, ModelError> {
     let (body, nth) = match spec.rsplit_once('#') {
@@ -327,7 +369,7 @@ fn conditional(entry: &str) -> Option<(String, String, String)> {
 }
 
 /// Rewrites `"element":"@..."` in a JSON output; any other text passes through untouched.
-fn resolve_labels(output: &str, user: &str) -> Result<String, ModelError> {
+fn resolve_labels(output: &str, req: &ModelRequest) -> Result<String, ModelError> {
     if !output.contains("\"@") {
         return Ok(output.to_owned());
     }
@@ -340,9 +382,119 @@ fn resolve_labels(output: &str, user: &str) -> Result<String, ModelError> {
     let Some(spec) = spec.strip_prefix('@') else {
         return Ok(output.to_owned());
     };
-    let index = resolve_reference(spec, &parse_screen_lines(user))?;
+    let index = resolve_reference(spec, &current_lines(req))?;
     obj.insert("element".to_owned(), Value::from(index));
     Ok(Value::Object(obj).to_string())
+}
+
+/// What a model would do at one step of a script.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Choice {
+    /// It does what the script does.
+    pub same: bool,
+    /// The script's reply.
+    pub script: String,
+    /// The model's reply.
+    pub reply: String,
+}
+
+/// Follows the script and asks another model at every step what it would do.
+///
+/// A task a small model plays by itself is passed or failed as a whole, and one wrong tap
+/// decides about all that follows; to see what a change of the prompt does takes hundreds of
+/// runs. Here every step is asked about in the situation the script leads to, so one pass over
+/// the tasks gives a few hundred answers, and two layouts are compared step by step. What it
+/// does not show is how a model gets on after a mistake of its own.
+pub struct Probe<'a> {
+    script: ScriptedModel,
+    asked: &'a mut dyn Model,
+    choices: Vec<Choice>,
+}
+
+impl<'a> Probe<'a> {
+    /// Asks `asked` at every step of `script`.
+    pub fn new(script: ScriptedModel, asked: &'a mut dyn Model) -> Self {
+        Self {
+            script,
+            asked,
+            choices: Vec::new(),
+        }
+    }
+
+    /// The answers, one per step.
+    pub fn into_choices(self) -> Vec<Choice> {
+        self.choices
+    }
+}
+
+impl Model for Probe<'_> {
+    fn generate(&mut self, req: &ModelRequest) -> Result<ModelOutput, ModelError> {
+        let script = self.script.generate(req)?;
+        let reply = self.asked.generate(req)?.text;
+        self.choices.push(Choice {
+            same: same_choice(&script.text, &reply),
+            script: script.text.clone(),
+            reply,
+        });
+        Ok(script)
+    }
+
+    fn name(&self) -> String {
+        format!("{}, asked along the script", self.asked.name())
+    }
+
+    fn take_note(&mut self) -> Option<String> {
+        self.asked.take_note()
+    }
+
+    fn take_real_ms(&mut self) -> Option<u64> {
+        self.asked.take_real_ms()
+    }
+
+    fn take_usage(&mut self) -> Option<ModelUsage> {
+        self.asked.take_usage()
+    }
+
+    fn response_format(&self) -> Option<String> {
+        self.asked.response_format()
+    }
+}
+
+/// Whether two replies do the same: the same action on the same row, with the same words where
+/// they decide something. The text of a question, a summary or a reason is free, and so are a
+/// tool's arguments (which have many right forms).
+fn same_choice(script: &str, reply: &str) -> bool {
+    use jarvis_proto::Action;
+    let (Ok(a), Ok(b)) = (
+        jarvis_agent::parse_model_output(script),
+        jarvis_agent::parse_model_output(reply),
+    ) else {
+        return false;
+    };
+    let words = |s: &str| -> String {
+        let letters = s.chars().filter(|c| c.is_alphanumeric());
+        letters.flat_map(char::to_lowercase).collect()
+    };
+    match (&a.action, &b.action) {
+        (
+            Action::Type {
+                element: x,
+                text: s,
+                ..
+            },
+            Action::Type {
+                element: y,
+                text: t,
+                ..
+            },
+        ) => (x == y || x.is_none() || y.is_none()) && words(s) == words(t),
+        (Action::Done { .. }, Action::Done { .. })
+        | (Action::Fail { .. }, Action::Fail { .. })
+        | (Action::AskUser { .. }, Action::AskUser { .. }) => true,
+        (Action::CallTool { name: x, .. }, Action::CallTool { name: y, .. }) => x == y,
+        (Action::OpenApp { app: x }, Action::OpenApp { app: y }) => words(x) == words(y),
+        (x, y) => x == y,
+    }
 }
 
 #[cfg(test)]
@@ -419,6 +571,37 @@ mod tests {
         let req = ModelRequest::default();
         assert_eq!(m.generate(&req).unwrap_err(), ModelError::Injected(1));
         assert_eq!(m.generate(&req).unwrap().text, "x");
+    }
+
+    #[test]
+    fn a_probe_follows_the_script_and_notes_what_the_model_would_do() {
+        let tap = |n: u32| format!("{{\"action\":\"tap\",\"element\":{n}}}");
+        let done = |s: &str| format!("{{\"action\":\"done\",\"summary\":\"{s}\"}}");
+        let mut asked = ScriptedModel::new([tap(3), tap(4), done("It is off."), "?".to_owned()]);
+        let mut probe = Probe::new(
+            ScriptedModel::new([tap(3), tap(5), done("Wi-Fi is off"), done("x")]),
+            &mut asked,
+        );
+        let said: Vec<String> = (0..4)
+            .map(|_| probe.generate(&ModelRequest::default()).unwrap().text)
+            .collect();
+        assert_eq!(said[1], tap(5), "the script goes on, not the model");
+        let same: Vec<bool> = probe.into_choices().iter().map(|c| c.same).collect();
+        assert_eq!(same, [true, false, true, false]);
+    }
+
+    #[test]
+    fn the_same_choice_is_the_same_action_on_the_same_row_with_the_same_words() {
+        let ty = |n: u32, t: &str| {
+            format!("{{\"action\":\"type\",\"element\":{n},\"text\":\"{t}\",\"submit\":false}}")
+        };
+        assert!(same_choice(&ty(4, "Milk"), &ty(4, "milk ")));
+        assert!(!same_choice(&ty(4, "Milk"), &ty(5, "Milk")));
+        assert!(!same_choice(&ty(4, "Milk"), &ty(4, "Eggs")));
+        let open = |a: &str| format!("{{\"action\":\"open_app\",\"app\":\"{a}\"}}");
+        assert!(same_choice(&open("Settings"), &open("settings")));
+        assert!(!same_choice(&open("Settings"), &open("Mail")));
+        assert!(!same_choice(&open("Settings"), "no JSON"));
     }
 
     #[test]

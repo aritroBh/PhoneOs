@@ -19,7 +19,7 @@ use jarvis_memory::MemoryStore;
 use jarvis_proto::{Key, ModelOutput, ModelRequest, OutcomeStatus, RunnerCommand};
 use jarvis_sim::app::AppDef;
 use jarvis_sim::builtin::builtin_apps;
-use jarvis_sim::model::{parse_screen_lines, resolve_reference};
+use jarvis_sim::model::{current_lines, resolve_reference};
 use jarvis_sim::{
     run_with, AutoCorrect, CutTyping, DropChars, Faults, Human, Model, ModelError, NoAnswer,
     ObserveMode, RunReport, RunSetup, ScriptedModel, SimPhone,
@@ -148,6 +148,12 @@ fn sent(r: &RunReport) -> Vec<&str> {
 /// What the model was told about its steps when it was asked for the last time.
 fn told(r: &RunReport) -> &str {
     &r.requests.last().unwrap().user
+}
+
+/// The line that says what became of the typing.
+fn typing_line(told: &str) -> Option<&str> {
+    let of_typing = |l: &&str| l.contains(". type ") && l.contains(" -> ");
+    told.lines().find(of_typing)
 }
 
 #[track_caller]
@@ -906,10 +912,7 @@ fn anything(seed: u64) {
     );
     assert!(typed(&r).len() <= 1 + 8, "{what}");
     let told = told(&r);
-    let line = told
-        .lines()
-        .find(|l| l.contains("type ["))
-        .unwrap_or_else(|| panic!("no step: {what}"));
+    let line = typing_line(told).unwrap_or_else(|| panic!("no step: {what}"));
     if line.contains("the text is in the field already") {
         assert_eq!((now, held.trim()), (held.as_str(), wanted.trim()), "{what}");
         return;
@@ -1007,7 +1010,7 @@ fn any_number(seed: u64) {
         r.transcript()
     );
     let plain = |s: &str| -> String { s.chars().filter(char::is_ascii_alphanumeric).collect() };
-    let line = told(&r).lines().find(|l| l.contains("type ["));
+    let line = typing_line(told(&r));
     let ok = line.is_some_and(|l| l.contains("-> ok"));
     let right = plain(text(&r)) == bare;
     assert_eq!(ok, right, "{line:?}, {what}");
@@ -1038,9 +1041,15 @@ impl Model for Careful {
     fn generate(&mut self, request: &ModelRequest) -> Result<ModelOutput, ModelError> {
         let user = &request.user;
         let last = user.lines().rfind(|l| l.contains(" -> "));
-        let on_screen = |l: &&str| l.starts_with('[') && l.contains(" \"Entry\"");
-        let entry = user.lines().find(on_screen);
+        // The input's row as the conversation last told it.
+        let row = |l: &str| {
+            let row = l.strip_prefix("now ").unwrap_or(l).to_owned();
+            (row.starts_with('[') && row.contains(" \"Entry\"")).then_some(row)
+        };
+        let said = request.turns.iter().map(|t| &t.user).chain([user]);
+        let entry = said.flat_map(|t| t.lines()).rev().find_map(row);
         let holds = entry
+            .as_deref()
             .and_then(|l| l.split_once(" value=\""))
             .and_then(|(_, v)| v.rsplit_once('"'))
             .map(|(v, _)| v.replace("\\\"", "\""));
@@ -1054,7 +1063,7 @@ impl Model for Careful {
         } else if unknown {
             r#"{"action":"wait","ms":3000}"#.to_owned()
         } else {
-            let number = resolve_reference("Entry", &parse_screen_lines(user)).unwrap_or(1);
+            let number = resolve_reference("Entry", &current_lines(request)).unwrap_or(1);
             let step = |action: &str, text: &str| json!({"action": action, "element": number, "text": text, "submit": true});
             let plain = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
             match holds {

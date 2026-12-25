@@ -204,16 +204,33 @@ public final class WorkflowLibrary: Sendable {
         }
     }
 
+    /// What "Run Jarvis workflow" finds for the word that an automation gives it, or that
+    /// somebody says to Siri.
+    public enum ExternalMatch: Sendable, Equatable {
+        case starts(Workflow)
+        /// There is a workflow of that name, and it does not start from there: by hand or with its
+        /// phrase, as its form says.
+        case startsOtherwise(Workflow)
+        case unknown
+    }
+
     /// The workflow a Shortcuts automation names: its external key first, then its name
     /// (ignoring case), then its id (no screen shows ids, and one keeps a name its workflow no
     /// longer has). One that is off counts as not there: it must not hide another that is on.
-    public func find(_ key: String) -> Workflow? {
+    ///
+    /// By name or id only one that is there to start by itself: on a schedule (the app tells the
+    /// owner to make an automation for it) or from Shortcuts. A name can be said to Siri by
+    /// anybody in the room, at the locked phone too, and any shortcut can hold one, so a workflow
+    /// that the owner starts by hand or with a phrase is not started by it.
+    public func find(_ key: String) -> ExternalMatch {
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        if let byKey = forExternal(key: trimmed).first { return byKey }
+        guard !trimmed.isEmpty else { return .unknown }
+        if let byKey = forExternal(key: trimmed).first { return .starts(byKey) }
         let on = workflows.filter(\.enabled)
-        return on.first { $0.name.compare(trimmed, options: [.caseInsensitive]) == .orderedSame }
-            ?? on.first { $0.id == trimmed }
+        let named = on.filter { $0.name.compare(trimmed, options: [.caseInsensitive]) == .orderedSame }
+        let meant = named.isEmpty ? on.filter { $0.id == trimmed } : named
+        if let one = meant.first(where: \.trigger.startsByItself) { return .starts(one) }
+        return meant.first.map(ExternalMatch.startsOtherwise) ?? .unknown
     }
 
     public static let unreadableAnswer = "Jarvis cannot read its workflows until the phone has been unlocked once."
@@ -382,6 +399,17 @@ public final class WorkflowLibrary: Sendable {
 
 }
 
+extension Trigger {
+    /// Whether the workflow is meant to start without the owner's touch or words: at a time, or
+    /// from Shortcuts. The others start by hand (Run now, a paired device) or with their phrase.
+    var startsByItself: Bool {
+        switch self {
+        case .schedule, .external: true
+        case .manual, .phrase: false
+        }
+    }
+}
+
 /// Local wall time as the core's schedules want it.
 public struct LocalTime: Sendable, Equatable {
     public var weekday: Weekday
@@ -454,5 +482,11 @@ public enum WorkflowSeeds {
         name: "Morning note",
         trigger: TriggerDraft(kind: .schedule, days: Set(WeekdayOption.allCases), hour: 5, minute: 30),
         steps: [StepDraft(kind: .notify, text: "Good morning")]
+    )
+    /// Starts when its phrase is said on Ask.
+    public static let spoken = WorkflowDraft(
+        name: "Lights out",
+        trigger: TriggerDraft(kind: .phrase, phrase: ScriptedVoice.uiTestPhrase),
+        steps: [StepDraft(kind: .notify, text: "Sleep well")]
     )
 }

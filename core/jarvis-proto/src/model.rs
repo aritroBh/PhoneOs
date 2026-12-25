@@ -25,11 +25,28 @@ pub struct Mark {
     pub frame: Rect,
 }
 
+/// One exchange of a conversation with the model that a later request goes on from.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ChatTurn {
+    /// The user part, exactly as it was sent.
+    pub user: String,
+    /// The model's reply, exactly as it came.
+    pub reply: String,
+}
+
 /// One inference request for the shell's model runtime.
+///
+/// The prompt is `system`, then every exchange of `turns`, then `user`. A runtime that keeps
+/// what it has evaluated finds everything before `user` there when it answered the request
+/// before: the first request of a conversation has no turns, each later one the turns of the
+/// one before plus that request's own exchange.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ModelRequest {
     /// System prompt.
     pub system: String,
+    /// What was said before in this conversation, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub turns: Vec<ChatTurn>,
     /// User prompt.
     pub user: String,
     /// Screenshot handle for vision requests.

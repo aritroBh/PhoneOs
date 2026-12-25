@@ -25,7 +25,7 @@ struct RunView: View {
                         UnlockCard(reason: live.lockReason, waitedMs: live.lockedWaitMs)
                     }
                     if let result = live.result {
-                        ResultCard(result: result)
+                        ResultCard(result: result, canChangeWords: live.canChangeWords)
                     }
                     // A task that never got to a step has nothing to look at or to play again.
                     if live.result == nil || !live.steps.isEmpty {
@@ -33,11 +33,11 @@ struct RunView: View {
                         switch sightMode {
                         case .screen:
                             LiveScreenView(viewer: model.viewer, timeline: model.viewerTimeline, frames: model.viewerFrames,
-                                           holdStill: model.prompt != nil)
+                                           holdStill: model.prompt != nil, isOver: live.result != nil)
                         case .elements:
                             SightCard(live: live)
                         }
-                        StepTimeline(steps: live.steps)
+                        StepTimeline(steps: live.shownSteps(captions: model.viewerTimeline.steps.map(\.caption)))
                     }
                 }
                 .padding(.bottom, Theme.edgeFade)
@@ -57,7 +57,7 @@ struct RunView: View {
     /// Where Jarvis is, the task in the owner's words, and what it runs under.
     private var heading: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(live.caption)
+            Text(live.caption(appName: model.name(ofApp:)))
                 .font(Theme.monoSmall.weight(.medium))
                 .tracking(0.6)
                 .foregroundStyle(Theme.textTertiary)
@@ -240,6 +240,7 @@ private struct UnlockCard: View {
 private struct ResultCard: View {
     @EnvironmentObject private var model: AppModel
     var result: RunResult
+    var canChangeWords: Bool
 
     private var status: TaskRecord.Status { TaskRecord.Status(result.outcome.status) }
 
@@ -257,11 +258,19 @@ private struct ResultCard: View {
                 .font(Theme.body)
                 .foregroundStyle(Theme.textSoft)
                 .accessibilityIdentifier("run.result")
-            if result.outcome.steps > 0 {
-                Text(OwnerText.stepsAndTime(steps: Int(result.outcome.steps), ms: Int(clamping: result.outcome.durationMs)))
+            let steps = OwnerText.stepsTaken(Int(result.outcome.steps), succeeded: status == .success, modelCalls: result.modelCalls)
+            if steps > 0 {
+                Text(OwnerText.stepsAndTime(steps: steps, ms: Int(clamping: result.outcome.durationMs)))
                     .font(Theme.meta)
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityIdentifier("run.stepsAndTime")
+            }
+            if canChangeWords {
+                Button("Change the words") { model.changeWords() }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .strayTapGuard()
+                    .accessibilityHint("Goes back to Ask with the words of this task in the field.")
+                    .accessibilityIdentifier("run.changeWords")
             }
             if result.learned {
                 Text("Jarvis has learned this task. Next time it goes faster, and it still asks you at the same points.")
@@ -294,7 +303,7 @@ struct SightCard: View {
                     .foregroundStyle(Theme.textSoft)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
-                Text(live.sightApp ?? "")
+                Text(live.sightAppName ?? "")
                     .font(Theme.monoSmall)
                     .foregroundStyle(Theme.textTertiary)
                     .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
@@ -336,11 +345,11 @@ struct SightCard: View {
                     .frame(minWidth: 22, minHeight: 22)
                     .background(RoundedRectangle(cornerRadius: Theme.radiusInner, style: .continuous)
                         .fill(chosen ? Theme.tally : Theme.raisedHigh))
-                Text(e.role)
+                Text(OwnerText.control(e.role))
                     .font(Theme.monoSmall)
                     .foregroundStyle(Theme.textTertiary)
                     .lineLimit(1)
-                    // A column at ordinary sizes ("NavigationBar" fits).
+                    // A column at ordinary sizes ("Password field" fits).
                     .frame(width: textSize.isAccessibilitySize ? nil : 92, alignment: .leading)
             }
             Text(e.label.isEmpty ? (e.placeholder ?? "") : e.label)
@@ -376,6 +385,9 @@ struct SightCard: View {
 /// worked out on the spot.
 struct StepTimeline: View {
     var steps: [LiveRun.Step]
+    /// How high above the line the middle of a word stands: half a capital letter of the 15 pt
+    /// text. A mark's middle goes there; the spinner has no line of its own to stand on.
+    @ScaledMetric(relativeTo: .subheadline) private var middle: CGFloat = 5
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -383,6 +395,7 @@ struct StepTimeline: View {
                 HStack(alignment: .firstTextBaseline, spacing: Theme.gap) {
                     marker(step.state)
                         .frame(minWidth: 20, minHeight: 20)
+                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + middle }
                     TextAndTrailing {
                         Text(step.label)
                             .font(Theme.body)
