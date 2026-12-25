@@ -11,7 +11,7 @@ use jarvis_core_ffi::*;
 const PASSPHRASE: &str = "four plain words here";
 const SKILLS: &str = r#"{"schema_version":1,"skills":[{"id":"garden","name":"Garden","triggers":["water it"],"enabled":true},{"id":"gate","name":"Gate","instructions":"The gate code is 471193."}]}"#;
 const WORKFLOWS: &str = r#"{"schema_version":1,"workflows":[{"id":"daily","name":"Daily","enabled":true,"trigger":{"type":"phrase","text":"good morning"},"steps":[{"type":"notify","text":"Hi"}]}]}"#;
-const MEMORY: &str = r#"{"flows":{"flows":[{"id":"x","app_bundle_id":"com.apple.Preferences","intent_key":"disable wifi","steps":[{"label":"Wi-Fi","app_bundle_id":"com.apple.Preferences","action":{"type":"tap"}}]}]},"approved_apps":["com.example.bank"]}"#;
+const MEMORY: &str = r#"{"flows":{"flows":[{"id":"x","app_bundle_id":"com.apple.Preferences","intent_key":"disable wifi","steps":[{"called":"Wi-Fi","app_bundle_id":"com.apple.Preferences","action":{"type":"tap"}}]}]},"approved_apps":["com.example.bank"]}"#;
 
 fn stores() -> BackupStores {
     BackupStores {
