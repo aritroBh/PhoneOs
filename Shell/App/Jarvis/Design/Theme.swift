@@ -137,6 +137,12 @@ enum Theme {
     /// Fixed sizes: these two are part of a drawing of a phone, smaller than the phone it shows.
     static let cursorTagFont = Font.system(size: 11, weight: .semibold)
     static let wireframeLabelMax: CGFloat = 10
+    /// Smaller cannot be read.
+    static let wireframeLabelMin: CGFloat = 7
+    /// In a box this wide about ten letters fit: words that are cut there still say something.
+    static let wireframeCutWidth: CGFloat = 50
+    /// What the arrow and its name take to the right of the arrow's tip.
+    static let cursorRoom: CGFloat = 64
     static let rippleStart: CGFloat = 14
     static let rippleGrowth: CGFloat = 40
     static let pressRing: CGFloat = 40

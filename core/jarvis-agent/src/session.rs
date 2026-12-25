@@ -990,8 +990,9 @@ impl Session {
 
     /// The category under which `decided` is asked although nothing else asks: it was sent
     /// before in this task, nobody knows what became of it, and doing it twice matters — a
-    /// step of a risk category, a tool call, text typed into a field that does not show it.
-    /// A harmless press is not asked: the screens since show that nothing came of it.
+    /// step of a risk category, a tool call, a switch (the second press undoes the first), text
+    /// typed into a field that does not show it. A harmless press is not asked: the screens
+    /// since show that nothing came of it.
     fn asked_as_tried(&self, decided: &Action, tool: Option<&ToolSpec>) -> Option<RiskCategory> {
         if !self.evidence.any_tried() {
             return None;
@@ -1005,11 +1006,16 @@ impl Session {
             return None;
         }
         // Text is asked about only while the field does not show whether it is there.
-        let unseen = || action_target(decided, screen).is_some_and(|e| e.value.is_none());
+        let target = action_target(decided, screen);
         match decided {
             _ if risk != RiskCategory::None => Some(risk),
             Action::CallTool { .. } => Some(RiskCategory::Unverified),
-            Action::Type { .. } if unseen() => Some(RiskCategory::Unverified),
+            Action::Type { .. } if target.is_some_and(|e| e.value.is_none()) => {
+                Some(RiskCategory::Unverified)
+            }
+            Action::Tap { .. } | Action::LongPress { .. } if target.is_some_and(toggles) => {
+                Some(RiskCategory::Unverified)
+            }
             _ => None,
         }
     }
@@ -6563,6 +6569,19 @@ fn in_words_for<'a>(pending: &Pending, result: &'a str) -> Cow<'a, str> {
     }
 }
 
+/// Whether pressing `e` a second time puts it back where it was: a switch, or another control
+/// that shows on or off as its value (a checkbox).
+fn toggles(e: &Element) -> bool {
+    let on_or_off = |v: &str| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "0" | "1" | "on" | "off" | "true" | "false" | "checked" | "unchecked"
+        )
+    };
+    e.role == jarvis_proto::Role::Switch
+        || (!e.role.is_text_input() && e.value.as_deref().is_some_and(on_or_off))
+}
+
 /// The field a step taps before it types, deletes or presses Return in it.
 fn focus_target(pending: &Pending) -> Option<u32> {
     match &pending.gate {
@@ -6740,10 +6759,12 @@ fn next_repair(
     let typed = check.typed.chars().count();
     let type_text = |text: String| VecDeque::from(type_commands(&text));
     // Jarvis's own Deletes took more than they were to take: what was there comes back first.
-    if check.keeps.is_some() {
+    // Not when nothing at all is left, or more is gone than they can have taken: then the app
+    // took the text away, and the old words are not to be typed into whatever comes next.
+    if let (Some(_), Some((_, Reverse(sent)))) = (&check.keeps, check.came) {
         if let Some(lost) = prior
             .and_then(|p| p.strip_prefix(reading))
-            .filter(|l| !l.is_empty())
+            .filter(|l| !l.is_empty() && !reading.is_empty() && l.chars().count() <= sent)
         {
             return Some((
                 type_text(format!("{lost}{}", check.typed)),
