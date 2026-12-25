@@ -496,6 +496,14 @@ impl Session {
                         element: e.index,
                     })));
                 }
+                if signin::asks_to_keep_password(screen)
+                    && in_alert(action, screen, Some(&self.tree()))
+                {
+                    return Ok(Some(Prepared::Owner(Handover {
+                        need: OwnerNeed::SavePassword,
+                        element: e.index,
+                    })));
+                }
             }
         }
         if let Action::AskUser { question } = action {
@@ -807,9 +815,17 @@ impl Session {
         })
     }
 
+    /// Whether the look shows nothing at all, and so says nothing of a form: the app's own tree is
+    /// bare while a sheet lies over it that is not on the list of sheets (iOS 27.2: the list of
+    /// saved passwords, which the process of the in-app browser draws).
+    fn shows_nothing(&self) -> bool {
+        self.current.screen.elements.is_empty()
+    }
+
     /// Whether the form `s` was tapped for is no longer on the screen.
     fn form_gone(&self, s: &SignIn) -> bool {
         !s.before.is_empty()
+            && !self.shows_nothing()
             && !self
                 .current
                 .inputs
@@ -1034,7 +1050,7 @@ impl Session {
         if !wait.sheet {
             if wait.no_offer {
                 reason.push_str(
-                    " iOS offers nothing saved for it: check that this is the right place.",
+                    " iOS shows nothing to fill in above the keyboard: check that this is the right place.",
                 );
             }
             // Of the page, not of a sheet of the system's over it.
@@ -1109,7 +1125,7 @@ impl Session {
             Until::Typed { field, seen } => {
                 let input = self.current.inputs.iter().find(|i| field.is_input(i));
                 match input {
-                    None => true,
+                    None => !self.shows_nothing(),
                     Some(i) => {
                         let mark = i.filled.map(u64::from).filter(|m| Some(*m) != field.mark);
                         let el = i
