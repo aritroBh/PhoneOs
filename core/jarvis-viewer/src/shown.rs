@@ -176,12 +176,15 @@ impl List {
     fn at(&self, point: p::Point) -> Option<Touched> {
         let element = match self.control(point) {
             Some(control) => control?,
-            // No control there: what the model tapped is a text or a picture of its list.
+            // No control there: what the model tapped is a text, a picture or a group of its
+            // list. Of two in one place the later is inside the other: the card in an open
+            // context menu's "Preview".
             None => self
                 .seen
                 .screen
                 .elements
                 .iter()
+                .rev()
                 .filter(|e| e.frame.contains(point))
                 .min_by(|a, b| a.frame.area().total_cmp(&b.frame.area()))?,
         };

@@ -949,7 +949,7 @@ as p15-springboard-01-home-tree
 
 == p2-pickers-01-photo-picker-tree
 App: Jarvis (dev.jarvis.app)
-[1] Other "Photos" @ 0,72 440x884
+[1] Other "Photos" @ 0,72 440x884 tap 220,661
 [2] Button "Cancel" @ 24,96 36x36
 [3] Button "Photos" (selected) @ 125,90 95x48
 [4] Button "Collections" @ 220,90 95x48
@@ -1251,7 +1251,7 @@ App: Jarvis (dev.jarvis.app)
 App: Jarvis (dev.jarvis.app)
 [1] Button "Probe context item" @ 95,450 250x42
 [2] Button "Delete from context menu" @ 95,492 250x62
-[3] Other "Preview" @ 20,584 400x90
+[3] Other "Preview" @ 20,584 400x90 no point
 [4] Other "Hold for the probe context menu" @ 20,584 400x90
 
 == p4d-controls-02-controls-before-swipes-runner-tree
@@ -1488,7 +1488,7 @@ App: Contacts (com.apple.MobileAddressBook)
 
 == p6a-safari-page-01-page-tree
 App: Safari (com.apple.mobilesafari)
-[1] Other "Probe3 web" @ 0,62 440x796
+[1] Other "Probe3 web" @ 0,62 440x796 tap 220,593
 [2] StaticText "Web probe" @ 10,72 111x27
 [3] Button "Probe tap target" @ 10,107 152x29
 [4] StaticText "taps:0" @ 166,111 46x20

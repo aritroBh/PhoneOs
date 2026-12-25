@@ -13,12 +13,14 @@ mod common;
 
 use common::ios::{capture, fixture};
 use common::*;
-use jarvis_observe::{compact, compact_view, diff, render, role_name, screen_digest};
+use jarvis_observe::{compact, compact_view, diff, render, role_name, screen_digest, CompactView};
 use jarvis_proto::fixtures::{node, text};
 use jarvis_proto::{
     Action, CompactScreen, Element, Point, Rect, RiskCategory, Role, Screen, UiNode,
 };
-use jarvis_safety::{classify, takes_taps, tap_spot, CoveredBy, ScreenTree};
+use jarvis_safety::{
+    classify, control_at, point_is_clear, takes_taps, tap_spot, CoveredBy, ScreenTree,
+};
 
 /// The folders with the same probes' captures: iOS 26.5, and iOS 27.2 (what the phone runs).
 const BOTH_SYSTEMS: [&str; 2] = ["ios26_probes3", "ios27_probes"];
@@ -192,14 +194,7 @@ fn obs3_a_text_holds_no_secret_and_loses_nothing() {
 /// Where a tap on each listed control of `s` lands, or what takes it.
 fn taps(s: &Screen) -> Vec<(Element, Result<Point, String>)> {
     let v = compact_view(s);
-    let tree = ScreenTree {
-        sources: &v.sources,
-        parents: &v.parents,
-        ends: &v.ends,
-        bars: &v.bars,
-        nodes: &v.nodes,
-        inputs: &v.inputs,
-    };
+    let tree = tree_of(&v);
     let name = |c: CoveredBy| match c {
         CoveredBy::Control(i) => v.screen.elements[(i - 1) as usize].label.clone(),
         CoveredBy::Node(i) | CoveredBy::Inner(i) => v
@@ -221,6 +216,17 @@ fn taps(s: &Screen) -> Vec<(Element, Result<Point, String>)> {
             (e.clone(), spot.map_err(|c| name(c.by)))
         })
         .collect()
+}
+
+fn tree_of(v: &CompactView) -> ScreenTree<'_> {
+    ScreenTree {
+        sources: &v.sources,
+        parents: &v.parents,
+        ends: &v.ends,
+        bars: &v.bars,
+        nodes: &v.nodes,
+        inputs: &v.inputs,
+    }
 }
 
 /// [`taps`] of the first control called `label`.
@@ -1551,4 +1557,80 @@ fn obs17_a_menu_in_a_list_reaches_beyond_it() {
     );
     assert_eq!(tap(&s, "Delete"), Ok(over.center()));
     assert_eq!(tap(&s, "Collection row 1"), Err("Delete".to_owned()));
+}
+
+// ---- Relatives of OBS-22 and OBS-6: a tap on a group, a point on what floats -------------------
+
+/// The photo picker is a group "Photos" around its photos, and its middle is a photo: a tap on
+/// the group chose that photo. The tap lands beside everything listed in it, while a drag may
+/// start anywhere, since it moves the group. A group that is filled by one thing is refused and
+/// names it: an open context menu's "Preview", which is the card that was held.
+#[test]
+fn a_tap_on_a_group_is_no_tap_on_what_is_in_it() {
+    let s = capture("ios26_probes3/p2-pickers-01-photo-picker-tree");
+    let v = compact_view(&s);
+    let tree = tree_of(&v);
+    let group = by_label(&v.screen, "Photos");
+    assert_eq!(group.role, Role::Other("Other".into()));
+    let photo_at = |p: Point| {
+        let mut photos = v.screen.elements.iter().filter(|e| e.role == Role::Image);
+        photos.any(|e| e.frame.contains(p))
+    };
+    let middle = group.frame.center();
+    assert!(photo_at(middle));
+    let at = tap_spot(group, &v.screen, Some(&tree), None).unwrap();
+    assert!(!photo_at(at), "{at:?}");
+    assert!(point_is_clear(middle, group, &v.screen, Some(&tree)).is_ok());
+
+    for name in ["ios26_probes/context_menu", "ios27/fact-c-menus-03"] {
+        let s = capture(name);
+        let v = compact_view(&s);
+        let group = by_label(&v.screen, "Preview");
+        let card = by_label(&v.screen, "Hold for the context menu");
+        let refused = tap_spot(group, &v.screen, Some(&tree_of(&v)), None).unwrap_err();
+        assert_eq!(refused.by, CoveredBy::Control(card.index), "{name}");
+        assert!(tap_spot(card, &v.screen, Some(&tree_of(&v)), None).is_ok());
+    }
+}
+
+/// A row that runs behind Spotlight's field: a point on the field is the field's, wherever the
+/// row behind it is the smaller of the two; a tap on the picture of the screen was refused
+/// there. Beside the field the row has its own points, and where two controls lie over each
+/// other as far as the tree says, neither has them.
+#[test]
+fn a_point_on_what_floats_over_a_row_is_not_the_rows() {
+    let s = capture("ios26_probes/spotlight_settings_134");
+    let at = |s: &Screen, x: f64, y: f64| {
+        let v = compact_view(s);
+        let found = control_at(Point::new(x, y), &v.screen, Some(&tree_of(&v)));
+        found
+            .map(|e| e.map(|e| e.label.clone()))
+            .map_err(|_| "refused")
+    };
+    let row = "Always On Display";
+    let v = compact_view(&s);
+    let field = (v.screen.elements.iter()).find(|e| e.role == Role::TextField);
+    let (field, behind) = (field.unwrap(), by_label(&v.screen, row));
+    assert_eq!(field.label, "Settings");
+    assert!(behind.frame.area() < field.frame.area());
+    // In the middle, and on the words in it, which are nodes of their own.
+    for x in [220.0, 60.0] {
+        assert_eq!(at(&s, x, 610.0), Ok(Some("Settings".to_owned())), "{x}");
+    }
+    assert_eq!(at(&s, 404.0, 606.0), Ok(Some("Clear text".to_owned())));
+    assert_eq!(at(&s, 4.0, 610.0), Ok(Some(row.to_owned())));
+
+    // The same field listed before the page: the page may lie over it.
+    let before = changed(
+        &s,
+        |n| {
+            n.children.len() > 1
+                && holds(n, &Role::CollectionView)
+                && n.children
+                    .last()
+                    .is_some_and(|c| holds(c, &Role::TextField))
+        },
+        |n| n.children.rotate_right(1),
+    );
+    assert_eq!(at(&before, 220.0, 610.0), Err("refused"));
 }

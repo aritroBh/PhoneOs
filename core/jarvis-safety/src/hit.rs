@@ -27,7 +27,8 @@
 //!    the inner control covers at least 80 % of it, and the refined element's label then
 //!    carries the inner control's labels and icon names, so the exempt control is
 //!    classified and named in the question). Only controls of the target's own subtree
-//!    contest; its labelled content and its other nodes never do;
+//!    contest; its labelled content and its other nodes never do, except in a tap on
+//!    something that is no control itself (*groups*, below);
 //! 2. it is part of the **keyboard**: the `Keyboard` node or its subtree, or the input
 //!    assistant's (prediction bar) subtree, each clipped to its subtree root's frame, in
 //!    either order; not the keyboard window's containers; a node of those subtrees reaching
@@ -51,6 +52,12 @@
 //!   popover, a scroll indicator takes no tap from what its scroll view shows, the text field
 //!   that fills a button is the button's title. For every other target it contests by the
 //!   rules above and below: what the popover hides stays covered.
+//! * **Groups** (review of 2026-12-24, relative of OBS-22). A group listed for its words
+//!   (the photo picker "Photos", a web page) holds other listed things, and its centre is
+//!   where one of them lies: a tap on "Photos" chose the photo in the middle. A tap or press
+//!   on a target that takes no taps itself is contested by everything listed inside it: it
+//!   lands on a free place of the group, or is refused and names the part. A drag that starts
+//!   there moves the group as before ([`point_is_clear`]).
 //! * **What floats over a page** (review of 2026-12-24, OBS-6). A node that scrolls in a page
 //!   never contests a control the tree lists after that page ([`RawNode::page_end`]): it
 //!   lies under it. A *page* is a scroll, table, collection or web view that is wide
@@ -102,7 +109,9 @@
 //! * A raw point (`tap_point`, [`control_at`]) on the keyboard is refused in every app
 //!   ([`PointError::Keyboard`]: Jarvis does not tap keys; `type` enters text). Otherwise it
 //!   resolves to the smallest listed control containing it (inside a system bar, that bar's
-//!   controls), contested by the same rule; a point on no listed control is the session's
+//!   controls), contested by the same rule. When what contests it is, or belongs to, a
+//!   control that nothing contests there, the point is that control's: the row behind
+//!   Spotlight's field takes no touch from it. A point on no listed control is the session's
 //!   to gate.
 //!
 //! Without the raw tree's nodes (hand-built screens) the listed controls stand in, enabled
@@ -667,23 +676,49 @@ fn out_of_view(target: &Element, screen: &CompactScreen) -> bool {
     screen.cues.cover_of(target.index) == Some(CoverKind::OutOfView)
 }
 
-/// Whether raw node `n` contests a point for `target` (compact element, raw node `own`)
-/// under `rule` (see the module docs).
-///
-/// `offer`: the target is one of iOS's own suggestions in the bar above the keyboard
-/// (`ScreenCues::offers`). It is part of the keyboard, so the keyboard's surface under it does
-/// not contest it; another button of the bar, or a key, at the point still does.
-fn contests(
-    n: &RawNode,
-    target: &Element,
+/// What a touch is meant for, as the contest rule reads it.
+struct Aim<'a> {
+    target: &'a Element,
+    /// Its raw node.
     own: Option<u32>,
-    tree: &ScreenTree<'_>,
-    rule: OccluderRule,
+    /// The target is one of iOS's own suggestions in the bar above the keyboard
+    /// (`ScreenCues::offers`). It is part of the keyboard, so the keyboard's surface under it
+    /// does not contest it; another button of the bar, or a key, at the point still does.
     offer: bool,
-) -> bool {
+    /// The raw nodes of what is listed inside the target, ascending, when a tap is meant for
+    /// a target that takes no taps itself (*groups* in the module docs); else empty.
+    parts: Vec<u32>,
+}
+
+impl<'a> Aim<'a> {
+    /// A touch at a given point of `target`.
+    fn at(target: &'a Element, screen: &CompactScreen, tree: Option<&ScreenTree<'_>>) -> Self {
+        Aim {
+            target,
+            own: tree.and_then(|t| t.source(target)),
+            offer: screen.cues.offer_of(target.index).is_some(),
+            parts: Vec::new(),
+        }
+    }
+
+    /// A tap or a press on `target`, wherever it is free.
+    fn tap(target: &'a Element, screen: &CompactScreen, tree: Option<&ScreenTree<'_>>) -> Self {
+        let mut aim = Aim::at(target, screen, tree);
+        if let (false, Some(t), Some(own)) = (takes_taps(&target.role), tree, aim.own) {
+            let inside = t.sources.iter().filter(|n| t.node_inside(**n, own));
+            aim.parts = inside.copied().collect();
+            aim.parts.sort_unstable();
+        }
+        aim
+    }
+}
+
+/// Whether raw node `n` contests a point for `aim` under `rule` (see the module docs).
+fn contests(n: &RawNode, aim: &Aim<'_>, tree: &ScreenTree<'_>, rule: OccluderRule) -> bool {
+    let target = aim.target;
     // 1. A control, enabled or not, either order (an unlabelled cell is a container).
     let control = takes_taps(&n.role) && !(n.role == Role::Cell && !n.text);
-    if let Some(t) = own {
+    if let Some(t) = aim.own {
         if t == n.node || tree.node_inside(t, n.node) {
             // The target itself, or an ancestor of it.
             return false;
@@ -699,19 +734,21 @@ fn contests(
         }
         if tree.node_inside(n.node, t) {
             // Inside the target: only a nested control contests (rule v3), never the
-            // target's own refined inner control.
-            return rule == OccluderRule::LabelledNested && control && !refined_inner(n, target);
+            // target's own refined inner control; and in a group what is listed inside it.
+            let nested = control && !refined_inner(n, target);
+            return rule == OccluderRule::LabelledNested
+                && (nested || aim.parts.binary_search(&n.node).is_ok());
         }
     }
     // 2. The keyboard: its subtree and the prediction bar's, either order.
-    if control || (n.keyboard && !offer) {
+    if control || (n.keyboard && !aim.offer) {
         return true;
     }
     if matches!(rule, OccluderRule::V0 | OccluderRule::Controls) {
         return false;
     }
     // 3. Labelled content drawn after the target's subtree.
-    let after = own.is_none_or(|t| {
+    let after = aim.own.is_none_or(|t| {
         let end = usize::try_from(t)
             .ok()
             .and_then(|i| tree.ends.get(i))
@@ -722,7 +759,7 @@ fn contests(
     if !n.text || !after || n.role == Role::Keyboard || is_container(&n.role) {
         return false;
     }
-    let own_label = own.is_some_and(|t| {
+    let own_label = aim.own.is_some_and(|t| {
         let parent = |i: u32| {
             usize::try_from(i)
                 .ok()
@@ -739,7 +776,10 @@ fn contests(
     match rule {
         OccluderRule::LabelledNotOwnLabel => !own_label,
         OccluderRule::LabelledOtherSubtree => {
-            !own_label && own.is_none_or(|t| top_path(t, tree) != top_path(n.node, tree))
+            !own_label
+                && aim
+                    .own
+                    .is_none_or(|t| top_path(t, tree) != top_path(n.node, tree))
         }
         _ => true,
     }
@@ -761,16 +801,14 @@ fn refined_inner(n: &RawNode, target: &Element) -> bool {
     n.role == target.role && holds && compatible
 }
 
-/// What a contesting raw node is, as a cover: the keyboard, a listed control, a control
-/// nested inside the target, or a node.
-fn cover_of(n: &RawNode, target: &Element, tree: &ScreenTree<'_>) -> CoveredBy {
+/// What a contesting raw node is, as a cover: the keyboard, a listed control (or what is
+/// listed inside a group), a control nested inside the target, or a node.
+fn cover_of(n: &RawNode, aim: &Aim<'_>, tree: &ScreenTree<'_>) -> CoveredBy {
     if n.keyboard {
         return CoveredBy::Keyboard;
     }
-    if tree
-        .source(target)
-        .is_some_and(|t| tree.node_inside(n.node, t))
-    {
+    let inside = aim.own.is_some_and(|t| tree.node_inside(n.node, t));
+    if inside && aim.parts.binary_search(&n.node).is_err() {
         return CoveredBy::Inner(n.node);
     }
     match tree.element_of(n.node) {
@@ -779,7 +817,8 @@ fn cover_of(n: &RawNode, target: &Element, tree: &ScreenTree<'_>) -> CoveredBy {
     }
 }
 
-/// What would take a touch at `p` meant for `target` (see the module docs), if anything: a
+/// What would take a touch at `p` meant for `target` (see the module docs; the parts of a
+/// group do not count), if anything: a
 /// system bar over a target outside it; else, with the raw tree's drawn nodes, the first
 /// contesting node containing `p` (keyboard nodes first, then the smallest); without them
 /// (a hand-built screen), the first other listed control containing `p` that is not
@@ -795,8 +834,9 @@ fn blocker(
     if out_of_view(target, screen) {
         return Some(CoveredBy::OutOfView);
     }
+    let aim = Aim::at(target, screen, tree);
     let all = tree.map(|t| t.nodes.iter());
-    blocker_among(p, target, screen, tree, rule, all, Ask::Which).map(|b| b.cover(target, tree))
+    blocker_among(p, &aim, screen, tree, rule, all, Ask::Which).map(|b| b.cover(&aim, tree))
 }
 
 /// What [`blocker`] found, before a contesting raw node is named as a cover (which looks
@@ -809,10 +849,10 @@ enum Blocker<'n> {
 }
 
 impl Blocker<'_> {
-    fn cover(self, target: &Element, tree: Option<&ScreenTree<'_>>) -> CoveredBy {
+    fn cover(self, aim: &Aim<'_>, tree: Option<&ScreenTree<'_>>) -> CoveredBy {
         match (self, tree) {
             (Blocker::Cover(c), _) => c,
-            (Blocker::Node(n), Some(t)) => cover_of(n, target, t),
+            (Blocker::Node(n), Some(t)) => cover_of(n, aim, t),
             (Blocker::Node(n), None) => CoveredBy::Node(n.node),
         }
     }
@@ -835,13 +875,14 @@ enum Ask {
 /// controls stand in.
 fn blocker_among<'n>(
     p: Point,
-    target: &Element,
+    aim: &Aim<'_>,
     screen: &CompactScreen,
     tree: Option<&ScreenTree<'_>>,
     rule: OccluderRule,
     drawn: Option<impl Iterator<Item = &'n RawNode>>,
     ask: Ask,
 ) -> Option<Blocker<'n>> {
+    let target = aim.target;
     // Precedence holds only where the bar is drawn: a control the tree puts inside a bar but
     // that lies outside the bar's frame at `p` is ordinary content there.
     let home = bar_of(target, screen, tree).filter(|(h, _)| h.frame.contains(p));
@@ -865,11 +906,9 @@ fn blocker_among<'n>(
         tree.filter(|t| !t.nodes.is_empty() && rule != OccluderRule::V0),
         drawn,
     ) {
-        let own = t.source(target);
-        let offer = screen.cues.offer_of(target.index).is_some();
         let mut found = drawn
             .filter(|n| n.frame.contains(p))
-            .filter(|n| ask == Ask::Whether || contests(n, target, own, t, rule, offer))
+            .filter(|n| ask == Ask::Whether || contests(n, aim, t, rule))
             .filter(|n| n.keyboard || yields(n.node, t));
         return match ask {
             Ask::Whether => found.next(),
@@ -944,10 +983,11 @@ pub fn tap_spot_under(
     tree: Option<&ScreenTree<'_>>,
     preferred: Option<Point>,
 ) -> Result<Point, Covered> {
+    let aim = Aim::tap(target, screen, tree);
     let all = tree.map(|t| t.nodes.iter());
-    spot_among(rule, target, screen, tree, preferred, all).map_err(|by| Covered {
+    spot_among(rule, &aim, screen, tree, preferred, all).map_err(|by| Covered {
         target: target.index,
-        by: by.map_or(CoveredBy::Control(target.index), |b| b.cover(target, tree)),
+        by: by.map_or(CoveredBy::Control(target.index), |b| b.cover(&aim, tree)),
     })
 }
 
@@ -967,7 +1007,8 @@ pub fn cover_near(
     let drawn = near
         .iter()
         .filter_map(|i| usize::try_from(*i).ok().and_then(|i| tree.nodes.get(i)));
-    let by = spot_among(OCCLUDER_RULE, target, screen, Some(tree), None, Some(drawn)).err()?;
+    let aim = Aim::tap(target, screen, Some(tree));
+    let by = spot_among(OCCLUDER_RULE, &aim, screen, Some(tree), None, Some(drawn)).err()?;
     Some(match by {
         Some(Blocker::Cover(CoveredBy::Bar(bar))) => match bar {
             Bar::Navigation => CoverKind::NavigationBar,
@@ -980,21 +1021,21 @@ pub fn cover_near(
     })
 }
 
-/// The first usable point for `target`, or what takes the first candidate (`None` when the
+/// The first usable point for `aim`, or what takes the first candidate (`None` when the
 /// frame has no point to try), among `drawn`: drawn nodes in node order, at least every one
 /// whose frame reaches the target's.
 fn spot_among<'n>(
     rule: OccluderRule,
-    target: &Element,
+    aim: &Aim<'_>,
     screen: &CompactScreen,
     tree: Option<&ScreenTree<'_>>,
     preferred: Option<Point>,
     drawn: Option<impl Iterator<Item = &'n RawNode> + Clone>,
 ) -> Result<Point, Option<Blocker<'n>>> {
-    if out_of_view(target, screen) {
+    if out_of_view(aim.target, screen) {
         return Err(Some(Blocker::Cover(CoveredBy::OutOfView)));
     }
-    let f = target.frame;
+    let f = aim.target.frame;
     let first = preferred
         .filter(|p| f.contains(*p))
         .unwrap_or_else(|| f.center());
@@ -1008,7 +1049,7 @@ fn spot_among<'n>(
         return Err(None);
     };
     // The first candidate against every node; it is the one a refusal names.
-    let taker = blocker_among(p0, target, screen, tree, rule, drawn.clone(), Ask::Which);
+    let taker = blocker_among(p0, aim, screen, tree, rule, drawn.clone(), Ask::Which);
     let Some(taker) = taker else {
         return Ok(p0);
     };
@@ -1017,15 +1058,13 @@ fn spot_among<'n>(
     // those is found on the point.
     let rest: Vec<Point> = candidates.collect();
     let reach = drawn.zip(tree).map(|(d, t)| {
-        let own = t.source(target);
-        let offer = screen.cues.offer_of(target.index).is_some();
         let mut reach = near(d, &rest);
-        reach.retain(|n| contests(n, target, own, t, rule, offer));
+        reach.retain(|n| contests(n, aim, t, rule));
         reach
     });
     for p in rest {
         let drawn = reach.as_ref().map(|r| r.iter().copied());
-        if blocker_among(p, target, screen, tree, rule, drawn, Ask::Whether).is_none() {
+        if blocker_among(p, aim, screen, tree, rule, drawn, Ask::Whether).is_none() {
             return Ok(p);
         }
     }
@@ -1034,7 +1073,7 @@ fn spot_among<'n>(
 
 /// Whether the drag or press starting at `p` on `target` is uncontested (no point is
 /// moved: a gesture's path is what the classifier read). Bar precedence applies as for
-/// [`tap_spot`].
+/// [`tap_spot`]. What is listed inside a group contests no drag: it moves with the group.
 pub fn point_is_clear(
     p: Point,
     target: &Element,
@@ -1055,9 +1094,11 @@ pub fn point_is_clear(
 /// A point on the keyboard (a drawn node of the `Keyboard` subtree or of the prediction
 /// bar's) is [`PointError::Keyboard`], in every app. Otherwise the smallest listed control
 /// that takes taps and contains `p` (inside a system bar, only that bar's controls: the bar
-/// is on top of the rest) is the target, contested by [`tap_spot`]'s rule
-/// ([`PointError::Covered`]); `Ok(None)` when no listed control contains it (the session
-/// gates such a point as it always did).
+/// is on top of the rest) is the target, contested by [`tap_spot`]'s rule. What contests it
+/// takes the point when it is (part of) a listed control that nothing contests there: Safari's
+/// own button over a link of the page. Else the point is refused ([`PointError::Covered`]).
+/// `Ok(None)` when no listed control contains it (the session gates such a point as it always
+/// did).
 pub fn control_at<'a>(
     p: Point,
     screen: &'a CompactScreen,
@@ -1081,13 +1122,45 @@ pub fn control_at<'a>(
     else {
         return Ok(None);
     };
-    match blocker(p, smallest, screen, tree, OCCLUDER_RULE) {
-        None => Ok(Some(smallest)),
-        Some(by) => Err(PointError::Covered(Covered {
+    let Some(by) = blocker(p, smallest, screen, tree, OCCLUDER_RULE) else {
+        return Ok(Some(smallest));
+    };
+    match control_on_top(p, by, screen, tree) {
+        Some(top) => Ok(Some(top)),
+        None => Err(PointError::Covered(Covered {
             target: smallest.index,
             by,
         })),
     }
+}
+
+/// The listed control that `by`, which takes a touch at `p` from another, is or belongs to,
+/// when nothing takes the point from it in turn. Two controls that lie over each other as far
+/// as the tree says contest each other, and neither is on top.
+fn control_on_top<'a>(
+    p: Point,
+    by: CoveredBy,
+    screen: &'a CompactScreen,
+    tree: Option<&ScreenTree<'_>>,
+) -> Option<&'a Element> {
+    let t = tree?;
+    let node = match by {
+        CoveredBy::Control(i) => t.source(screen.get(i)?)?,
+        CoveredBy::Node(n) | CoveredBy::Inner(n) => n,
+        _ => return None,
+    };
+    let top = screen
+        .elements
+        .iter()
+        .filter(|e| takes_taps(&e.role) && e.frame.contains(p) && !screen.cues.is_unplaced(e.index))
+        .filter(|e| {
+            t.source(e)
+                .is_some_and(|s| s == node || t.node_inside(node, s))
+        })
+        .max_by_key(|e| t.source(e))?;
+    blocker(p, top, screen, tree, OCCLUDER_RULE)
+        .is_none()
+        .then_some(top)
 }
 
 /// The tap-point search as it was before the candidates after the first were checked only
@@ -1100,11 +1173,12 @@ pub mod reference {
 
     fn blocker(
         p: Point,
-        target: &Element,
+        aim: &Aim<'_>,
         screen: &CompactScreen,
         tree: Option<&ScreenTree<'_>>,
         rule: OccluderRule,
     ) -> Option<CoveredBy> {
+        let target = aim.target;
         if out_of_view(target, screen) {
             return Some(CoveredBy::OutOfView);
         }
@@ -1121,12 +1195,10 @@ pub mod reference {
             })
         };
         if let Some(t) = tree.filter(|t| !t.nodes.is_empty() && rule != OccluderRule::V0) {
-            let own = t.source(target);
-            let offer = screen.cues.offer_of(target.index).is_some();
             return t
                 .nodes
                 .iter()
-                .filter(|n| n.frame.contains(p) && contests(n, target, own, t, rule, offer))
+                .filter(|n| n.frame.contains(p) && contests(n, aim, t, rule))
                 .filter(|n| n.keyboard || yields(n.node, t))
                 .min_by(|a, b| {
                     b.keyboard
@@ -1134,7 +1206,7 @@ pub mod reference {
                         .then(a.frame.area().total_cmp(&b.frame.area()))
                         .then(a.node.cmp(&b.node))
                 })
-                .map(|n| cover_of(n, target, t));
+                .map(|n| cover_of(n, aim, t));
         }
         screen
             .elements
@@ -1159,6 +1231,7 @@ pub mod reference {
         tree: Option<&ScreenTree<'_>>,
         preferred: Option<Point>,
     ) -> Result<Point, Covered> {
+        let aim = Aim::tap(target, screen, tree);
         let f = target.frame;
         let first = preferred
             .filter(|p| f.contains(*p))
@@ -1171,7 +1244,7 @@ pub mod reference {
             if !f.contains(p) {
                 continue;
             }
-            match blocker(p, target, screen, tree, rule) {
+            match blocker(p, &aim, screen, tree, rule) {
                 None => return Ok(p),
                 Some(b) => {
                     first_blocker.get_or_insert(b);
