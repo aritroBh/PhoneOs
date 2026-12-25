@@ -232,6 +232,7 @@ class Answers(unittest.TestCase):
         self.check(10, reader.CHANGE, "actTimeout from 20 s to 28 s", steps={"page": {"open_ms": 11000}})
         self.check(10, reader.CHANGE, "to 25 s", steps={"home": {"read_ms": [900, 10000]}})
         self.check(10, reader.CHANGE, "no time limit", "DirectTree", steps={"runner_link": {"lacks_direct_tree": True}})
+        self.check(10, reader.CHANGE, "may not hold", "DirectTree", steps={"runner_link": {"lacks_tree_limit": True}})
         self.check(10, reader.CHANGE, "can take 30 s", steps={"runner_link": {"lacks_answer_limit": True}})
         self.check(10, reader.CHANGE, "Shorten", steps={"settings": {"elements": 1600}})
         self.check(20, reader.CHANGE, "BannerCover.identifier", steps={"banner": {"seen": False}})
