@@ -666,18 +666,13 @@ fn sanitize(msg: ServerMessage) -> ServerMessage {
 }
 
 /// Catalog entries as the hub keeps them: ids within [`MAX_ID_CHARS`] (left exact: they
-/// are sent back), names and summaries cleaned and capped, at most
-/// [`MAX_CATALOG_ENTRIES`].
+/// are sent back), texts cleaned and capped, at most [`MAX_CATALOG_ENTRIES`].
 fn clean_entries(entries: Vec<CatalogEntry>) -> Vec<CatalogEntry> {
     entries
         .into_iter()
         .filter(|e| !e.id.is_empty() && e.id.chars().count() <= MAX_ID_CHARS)
         .take(MAX_CATALOG_ENTRIES)
-        .map(|e| CatalogEntry {
-            id: e.id,
-            name: clean_text(&e.name, 64, false),
-            summary: clean_text(&e.summary, 200, false),
-        })
+        .map(CatalogEntry::cleaned)
         .collect()
 }
 
@@ -825,6 +820,7 @@ mod tests {
             id,
             name: "Morning".into(),
             summary: String::new(),
+            params: vec![],
         };
         let longest = "i".repeat(MAX_ID_CHARS);
         let list = ServerMessage::Skills {

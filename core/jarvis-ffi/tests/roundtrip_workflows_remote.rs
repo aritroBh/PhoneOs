@@ -457,6 +457,11 @@ fn catalog() -> Vec<r::CatalogEntry> {
         id: "wifi-off".into(),
         name: "Wi-Fi off".into(),
         summary: "Turns Wi-Fi off".into(),
+        params: vec![r::CatalogParam {
+            name: "until".into(),
+            description: "Until when".into(),
+            required: true,
+        }],
     }]
 }
 

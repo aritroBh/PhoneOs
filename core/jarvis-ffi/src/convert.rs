@@ -2701,15 +2701,65 @@ impl TryFrom<DeviceInfo> for r::DeviceInfo {
 
 impl From<r::CatalogEntry> for CatalogEntry {
     fn from(v: r::CatalogEntry) -> Self {
-        let r::CatalogEntry { id, name, summary } = v;
-        CatalogEntry { id, name, summary }
+        let r::CatalogEntry {
+            id,
+            name,
+            summary,
+            params,
+        } = v;
+        CatalogEntry {
+            id,
+            name,
+            summary,
+            params: params.into_iter().map(Into::into).collect(),
+        }
     }
 }
 
 impl From<CatalogEntry> for r::CatalogEntry {
     fn from(v: CatalogEntry) -> Self {
-        let CatalogEntry { id, name, summary } = v;
-        r::CatalogEntry { id, name, summary }
+        let CatalogEntry {
+            id,
+            name,
+            summary,
+            params,
+        } = v;
+        r::CatalogEntry {
+            id,
+            name,
+            summary,
+            params: params.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<r::CatalogParam> for SkillParam {
+    fn from(v: r::CatalogParam) -> Self {
+        let r::CatalogParam {
+            name,
+            description,
+            required,
+        } = v;
+        SkillParam {
+            name,
+            description,
+            required,
+        }
+    }
+}
+
+impl From<SkillParam> for r::CatalogParam {
+    fn from(v: SkillParam) -> Self {
+        let SkillParam {
+            name,
+            description,
+            required,
+        } = v;
+        r::CatalogParam {
+            name,
+            description,
+            required,
+        }
     }
 }
 

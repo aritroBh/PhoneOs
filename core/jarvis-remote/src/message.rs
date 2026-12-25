@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::codec::MAX_PLAINTEXT_LEN;
 use crate::error::MessageError;
+use crate::hub::{MAX_CATALOG_TEXT_CHARS, MAX_SKILL_ARGS, MAX_SKILL_ARG_KEY_CHARS};
 use crate::permissions::RemotePermissions;
 use crate::text::clean_text;
 
@@ -107,8 +108,10 @@ impl ClientMessage {
 }
 
 /// One skill or workflow as the shell lists it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+///
+/// Unlike a message, an entry may gain fields without a new protocol version: a device passes
+/// over those it does not know, and reads one that an older phone does not send as empty.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CatalogEntry {
     /// Stable id, used in `RunSkill` / `RunWorkflow`.
     pub id: String,
@@ -116,6 +119,41 @@ pub struct CatalogEntry {
     pub name: String,
     /// One-line description.
     pub summary: String,
+    /// The values a skill asks for, in its order; none for a workflow. A phone from before
+    /// this field names none, and refuses such a skill when it is started without them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub params: Vec<CatalogParam>,
+}
+
+/// A value a skill asks for.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CatalogParam {
+    /// Its key in the `args` of `RunSkill`.
+    pub name: String,
+    /// What it means, for the person who fills it in.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    /// Whether the skill cannot run without it.
+    #[serde(default)]
+    pub required: bool,
+}
+
+impl CatalogEntry {
+    /// The entry with its texts cleaned and capped. The id and the names of the values are
+    /// sent back, so they stay exact: a value whose name the hub would not take back as it is
+    /// goes.
+    pub(crate) fn cleaned(mut self) -> Self {
+        self.name = clean_text(&self.name, 64, false);
+        self.summary = clean_text(&self.summary, MAX_CATALOG_TEXT_CHARS, false);
+        self.params.retain(|p| {
+            !p.name.is_empty() && p.name == clean_text(&p.name, MAX_SKILL_ARG_KEY_CHARS, false)
+        });
+        self.params.truncate(MAX_SKILL_ARGS);
+        for p in &mut self.params {
+            p.description = clean_text(&p.description, MAX_CATALOG_TEXT_CHARS, false);
+        }
+        self
+    }
 }
 
 /// Why a request was refused. Every refusal is also audited on the phone.

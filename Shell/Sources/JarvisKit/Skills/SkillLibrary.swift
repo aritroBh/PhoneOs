@@ -449,7 +449,7 @@ public final class SkillLibrary: Sendable {
 
     /// Enabled skills, for remote control's catalog.
     public var catalog: [CatalogEntry] {
-        skills.filter(\.enabled).map { CatalogEntry(id: $0.id, name: $0.name, summary: $0.summary) }
+        skills.filter(\.enabled).map { CatalogEntry(id: $0.id, name: $0.name, summary: $0.summary, params: $0.params) }
     }
 
     private var nowMs: UInt64 {

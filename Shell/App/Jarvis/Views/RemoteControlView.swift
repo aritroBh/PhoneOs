@@ -300,6 +300,9 @@ private struct DeviceCard: View {
                 p.startTasks = on
                 p.seeProgress = on
             }
+            note("It can give Jarvis a task and run your skills and workflows, so it sees their names and what they are for. One with a password or a code in its name is not shown there.")
+                .padding(.bottom, Theme.gap)
+                .accessibilityIdentifier("\(prefix).startTasksNote")
             Divider().overlay(Theme.bezel)
             permissionRow("See what Jarvis sees", isOn: device.permissions.seeScreenText, id: "seeScreen") { p, on in
                 p.seeScreenText = on
