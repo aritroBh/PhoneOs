@@ -411,6 +411,9 @@ fn learned(s: &mut Src<'_>) {
     }
     let mut m = MemoryStore::default();
     m.flows.upsert(f);
+    // As a file it loses what a routine must not hold (this one was not made by the recorder).
+    let t = m.to_json().expect("memory is written");
+    let m = MemoryStore::from_json(&t).expect("what was written is read");
     let before = m.flows.find(&r).map(|(f, b)| (f.steps.clone(), b));
     let t = m.to_json().expect("memory is written");
     let back = MemoryStore::from_json(&t).expect("what was written is read");
@@ -462,21 +465,34 @@ fn recorded(s: &mut Src<'_>) {
         return;
     };
     count("a routine learned from a run");
+    let has_values = jarvis_memory::intent::is_slotted(&flow.intent_key);
     let mut m = MemoryStore::default();
     m.flows.upsert(flow);
-    let (flow, bindings) = m
-        .flows
-        .find(&task)
-        .unwrap_or_else(|| panic!("what was learned from {task:?} is not found by it"));
+    let Some((flow, bindings)) = m.flows.find(&task) else {
+        // Values that may be more than one (a name goes on, a second request follows) are the
+        // model's every time.
+        assert!(
+            has_values,
+            "what was learned from {task:?} is not found by it"
+        );
+        count("a routine whose values go to the model");
+        return;
+    };
     let t = m.to_json().expect("memory is written");
     for secret in [IN_SECURE_FIELD, SENSITIVE] {
         assert!(!t.contains(secret), "{secret} is remembered: {t}");
     }
     let back = MemoryStore::from_json(&t).expect("what was written is read");
+    // A text that was typed and is not in the request is left out in the file: from there on
+    // the routine stays as it is.
+    let kept = back.flows.find(&task);
+    let kept = kept.unwrap_or_else(|| panic!("what was learned from {task:?} is gone"));
+    let t = back.to_json().expect("memory is written");
+    let again = MemoryStore::from_json(&t).expect("what was written is read");
     assert_eq!(
-        back.flows.find(&task),
-        Some((flow.clone(), bindings.clone())),
-        "what was learned from {task:?} changes with a restart"
+        again.flows.find(&task),
+        Some(kept),
+        "what was learned from {task:?} changes with a second restart"
     );
     let mut replay = Replayer::new(flow, bindings);
     for (was, screen) in done {

@@ -697,6 +697,48 @@ fn sent(view: &f::JarvisViewer) -> serde_json::Value {
     t
 }
 
+/// A device that may watch the layout alone gets nothing that stands on the screen.
+fn nothing_to_read(timeline: &serde_json::Value) {
+    for screen in screens(timeline) {
+        assert_eq!(screen["bundle_id"], "", "an app is named: {screen}");
+        assert!(
+            screen.get("app_name").is_none(),
+            "an app is named: {screen}"
+        );
+        for e in screen["elements"].as_array().into_iter().flatten() {
+            assert!(e.get("label").is_none(), "words of the screen: {e}");
+        }
+    }
+}
+
+/// `v` without every text the layout alone does not have.
+fn without_words(mut v: serde_json::Value) -> serde_json::Value {
+    let mut open = vec![&mut v];
+    while let Some(v) = open.pop() {
+        match v {
+            serde_json::Value::Object(o) => {
+                for word in [
+                    "label",
+                    "app_name",
+                    "bundle_id",
+                    "caption",
+                    "text",
+                    "app",
+                    "url",
+                    "host",
+                    "role",
+                ] {
+                    o.remove(word);
+                }
+                open.extend(o.values_mut());
+            }
+            serde_json::Value::Array(a) => open.extend(a),
+            _ => {}
+        }
+    }
+    v
+}
+
 fn screens(timeline: &serde_json::Value) -> &[serde_json::Value] {
     timeline["screens"].as_array().map_or(&[], Vec::as_slice)
 }
@@ -914,14 +956,23 @@ fn remote_control(s: &mut Src<'_>) {
         let fx = hub.tick(w.now);
         w.carry(fx.expect("a tick"));
     }
-    let here = sent(&phone);
+    let whole = sent(&phone);
+    let devices = hub.devices().expect("a list");
     for link in &w.links {
         let watching = hub.is_watching(link.conn).expect("an answer");
         if !watching || link.view.needs_resync().expect("an answer") {
             continue;
         }
-        count("a device watches to the end");
-        let there = sent(&link.view);
+        let id = link.client.device_id().expect("an answer");
+        let device = devices.iter().find(|d| Some(&d.id) == id.as_ref());
+        let (mut here, mut there) = (whole.clone(), sent(&link.view));
+        if device.is_some_and(|d| d.permissions.see_screen_text) {
+            count("a device watches to the end");
+        } else {
+            count("a device watches the layout alone to the end");
+            nothing_to_read(&there);
+            (here, there) = (without_words(here), without_words(there));
+        }
         for part in [
             "task_id",
             "steps",

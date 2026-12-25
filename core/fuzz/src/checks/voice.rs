@@ -184,14 +184,19 @@ fn session(s: &mut Src<'_>) {
             eprintln!("{now} ms: {event:?}\n    -> {effects:?}");
         }
         let owner_acts = match &event {
-            VoiceEvent::PushToTalk { pressed } => {
-                *pressed && !locked && scene == AppScene::Active
-            }
+            VoiceEvent::PushToTalk { pressed } => *pressed && !locked && scene == AppScene::Active,
             VoiceEvent::SceneChanged { scene } => *scene == AppScene::Active,
             VoiceEvent::SettingsChanged(_) => true,
             _ => false,
         };
-        interrupted &= !owner_acts && !effects.contains(&VoiceEffect::RetryAudioSession);
+        // Whoever asks iOS for the sound and is not refused has it back.
+        let asks = effects.iter().any(|e| {
+            matches!(
+                e,
+                VoiceEffect::ActivateAudioSession | VoiceEffect::RetryAudioSession
+            )
+        });
+        interrupted &= !owner_acts && !asks;
         assert!(
             effects.len() < 20,
             "{} effects for {event:?}",
