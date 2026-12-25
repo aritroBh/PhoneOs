@@ -514,7 +514,9 @@ pub enum TrustLevel {
 /// stricter.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct AppRule {
-    /// Bundle id or bundle id prefix (matched at `.` boundaries).
+    /// Bundle id or bundle id prefix (matched at `.` boundaries). One of three or more parts is
+    /// one app's: for the apps whose ids go on after it the rule counts only where it is the
+    /// stricter one, unless it ends with `.` or `*`.
     pub bundle_id_prefix: String,
     /// Trust level for matching apps.
     pub level: TrustLevel,

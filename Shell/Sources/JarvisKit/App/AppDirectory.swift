@@ -25,7 +25,7 @@ public struct AppDirectory: Sendable, Equatable {
 
     /// The app's name, its bundle id when it is not known.
     public func name(of bundleId: String) -> String {
-        byKey[AppTrust.key(bundleId)] ?? KnownApps.name(of: bundleId) ?? bundleId
+        names[bundleId] ?? byKey[AppTrust.key(bundleId)] ?? KnownApps.name(of: bundleId) ?? bundleId
     }
 
     /// Whether the app has a row in Apps, in whatever capitals the owner typed its id.
