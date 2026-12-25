@@ -245,7 +245,7 @@ const MAX_REFUSED_ANSWERS: u32 = 2;
 /// The way out when none of them fitted, after the reason.
 const ANSWERS_DO_NOT_FIT: &str =
     "Start again with a shorter request, or choose a model with a larger window.";
-/// Approved actions not carried out because the screen changed after the approval, after
+/// Approved actions in a row not carried out because the screen changed after the approval, after
 /// which the session ends `Failed`: a screen that keeps changing must not keep the owner
 /// answering prompts until the step budget runs out (a harmless step between prompts
 /// resets the failure count, so the failure budget alone does not bound it).
@@ -701,8 +701,8 @@ pub struct Session {
     /// A lock, or a runner that never answered, left some action's result unknown: the
     /// recording is not trustworthy, so no learned flow is saved from this session.
     result_unknown: bool,
-    /// Approved actions not carried out because the screen changed after the approval
-    /// (see [`MAX_STALE_APPROVALS`]).
+    /// Approved actions not carried out because the screen changed after the approval, since the
+    /// last one that was (see [`MAX_STALE_APPROVALS`]).
     stale_approvals: u32,
     /// Where the observation being handled came from (`Observed` or `ObservedRunnerText`).
     incoming_source: ScreenSource,
@@ -2287,7 +2287,7 @@ impl Session {
                 ObservePurpose::Reconsider(pending) => (Resume::Reconsider(pending), None),
                 ObservePurpose::Approved(look) => (self.approval_interrupted(look.pending), None),
                 ObservePurpose::Verify(pending) => {
-                    self.locked_result(&pending, prompt::RESULT_LOCK_UNVERIFIED);
+                    self.locked_unseen(&pending);
                     (Resume::Decide, None)
                 }
                 // The text was typed; its Return was not pressed and is not pressed after
@@ -2352,7 +2352,7 @@ impl Session {
             // The wait before another look at the typed field: as a lock during that look
             // (the text was typed; what the field holds is unknown).
             State::AwaitingTypeWait { pending } => {
-                self.locked_result(&pending, prompt::RESULT_LOCK_UNVERIFIED);
+                self.locked_unseen(&pending);
                 (Resume::Decide, by_event.then_some(Late::Act))
             }
             // Run 147: the settle wait or repeated tap of a typing's focus check: as a lock
@@ -2364,7 +2364,7 @@ impl Session {
             // Run 146: the settle wait before the one more verify look: as a lock during the
             // verify look (the action was sent; what it did is unknown).
             State::AwaitingVerifyWait { pending } => {
-                self.locked_result(&pending, prompt::RESULT_LOCK_UNVERIFIED);
+                self.locked_unseen(&pending);
                 (Resume::Decide, by_event.then_some(Late::Act))
             }
             // The settle wait before one more look for a learned routine's next step: as a
@@ -2776,6 +2776,8 @@ impl Session {
             if matches!(fresh.action, Action::Look) {
                 return self.look_now(now, &fresh.action);
             }
+            // An answer that comes in time shows that this screen can be asked about.
+            self.stale_approvals = 0;
             return self.execute(now, fresh);
         }
         self.look_again(now, look)
@@ -2894,6 +2896,7 @@ impl Session {
             .change_note(&pending.gate, &self.current.safe)
             .unwrap_or_else(|| prompt::CHANGE_UNSEEN.to_owned());
         let result = prompt::approval_stale(&change, pending.stage == Stage::Return);
+        self.not_tried();
         let step = self.tried_step(pending);
         if self.evidence.came_late(&step, &self.current.screen) {
             // Nothing was sent, and nothing was missed: what changed is most likely what the
@@ -2962,8 +2965,13 @@ impl Session {
         }
         // A1: the raw digest; A2: the compact content (and the target's position, the app,
         // and the Return key); A3: the target is the same raw node. FLO-5: and the places on
-        // the screen are those the question named.
-        if !self.as_asked(pending) || self.places.every() != look.on {
+        // the screen are those the question named; so are the ones under a drag, which is
+        // planned again here and begins elsewhere when the keyboard has gone.
+        let drag = matches!(gate, Action::Scroll { .. } | Action::Swipe { .. });
+        if !self.as_asked(pending)
+            || self.places.every() != look.on
+            || (drag && !self.same_places(pending))
+        {
             return None;
         }
         if is_launcher(&screen.app_bundle_id)
@@ -3084,9 +3092,7 @@ impl Session {
     /// step is spent, but nothing of the text is in the field, so it may be chosen (or
     /// replayed) again like a new one.
     fn put_off(&mut self, pending: &Pending, msg: &str) {
-        if let Some(tries) = self.last_try.take().and_then(|k| self.tries.get_mut(&k)) {
-            tries.times = tries.times.saturating_sub(1);
-        }
+        self.not_tried();
         // A model said "Wi-Fi is off" after the tap that was to switch it off had been refused.
         if self.shows(pending, true) == Weight::Did {
             let what = clean(&pending.described, 120);
@@ -3097,6 +3103,15 @@ impl Session {
             self.recorder.step_refused();
             self.tell(pending, msg);
         }
+    }
+
+    /// The step chosen last was given back before it was done: chosen again it is no repetition,
+    /// and it stays on offer. (What gives it back has a limit of its own.)
+    fn not_tried(&mut self) {
+        if let Some(tries) = self.last_try.take().and_then(|k| self.tries.get_mut(&k)) {
+            tries.times = tries.times.saturating_sub(1);
+        }
+        self.dead_ends.given_back();
     }
 
     /// Writes what became of `pending` into the history the model reads.
@@ -3111,6 +3126,17 @@ impl Session {
     /// An action whose result the lock made unknown ([`Self::unknown_result`]).
     fn locked_result(&mut self, pending: &Pending, msg: &str) {
         self.unknown_result(pending, msg, Silence::Lock);
+    }
+
+    /// The phone locked before a look showed what came of `pending`. That it was done is only
+    /// known when the runner said so.
+    fn locked_unseen(&mut self, pending: &Pending) {
+        let msg = if pending.unanswered {
+            prompt::RESULT_LOCK_UNKNOWN
+        } else {
+            prompt::RESULT_LOCK_UNVERIFIED
+        };
+        self.locked_result(pending, msg);
     }
 
     /// An action whose result is not known (the phone locked while it ran, or it was not
@@ -3465,9 +3491,7 @@ impl Session {
         };
         // Chosen again it is no circle: the screen is the same because of the notification, and
         // the task must not end with "Stuck", which says nothing of it.
-        if let Some(tries) = self.last_try.take().and_then(|k| self.tries.get_mut(&k)) {
-            tries.times = tries.times.saturating_sub(1);
-        }
+        self.not_tried();
         self.record_failure(pending, result);
         self.banner_failures = self.failures_in_a_row();
         self.observe(Owed::AfterCommand, ObservePurpose::Decide)
