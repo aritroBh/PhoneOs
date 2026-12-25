@@ -12,7 +12,7 @@ public enum NotificationAccess: Sendable, Equatable {
     case allowed
     case denied
 
-    public static let deniedWarning = "Notifications are off for Jarvis, so it cannot tell you when it needs an unlock."
+    public static let deniedWarning = "Notifications are off for Jarvis. When it has a question or needs an unlock behind another app, nothing tells you: open Jarvis to look, or allow them in Settings > Notifications > Jarvis."
 
     /// The line Control shows, `nil` unless notifications are denied.
     public var warning: String? { self == .denied ? Self.deniedWarning : nil }

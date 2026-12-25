@@ -200,13 +200,14 @@ private struct Composer: View {
             HStack(spacing: Theme.gapSmall) {
                 if model.voiceAvailable {
                     // Push to talk: tap to listen, tap again to end the request. The transcript
-                    // then waits on the row above for Start.
+                    // then waits on the row above for Start. A task that starts meanwhile (a
+                    // workflow, a paired device) leaves the second tap to the owner.
                     let listening = model.voicePhase == .listening
                     Button { model.toggleTalk() } label: {
                         RoundIconLabel(icon: listening ? .stop : .microphone, filled: listening)
                     }
                     .buttonStyle(.plain)
-                    .disabled(model.isRunning)
+                    .disabled(model.isRunning && !listening)
                     .accessibilityLabel(listening ? "Stop listening" : "Speak a task")
                     .accessibilityIdentifier("ask.mic")
                 }

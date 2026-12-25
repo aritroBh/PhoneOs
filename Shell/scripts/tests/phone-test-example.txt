@@ -201,6 +201,8 @@ It holds numbers, times, versions and words of Jarvis's own. Nothing that was on
    charging: no
    speed: 180, 180, 180, 180, 180, 180, 180, 180, 180, 180
    heat: 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+   sleep 1s late: 4 ms
+   sleep 10s late: 21 ms
    runner step: 150 ms
    serious after: none
    highest 60: 30
@@ -267,7 +269,7 @@ Over the whole test
 {"seconds":13.72,"state":"done","step":"speed_behind","values":{"busy_1":1,"busy_2":2,"busy_4":4,"limit_mb":3400,"limit_over_s":60,"limit_percent":80,"rate_1":90,"rate_2":180,"rate_4":234,"works_with":"fixed_load"}}
 {"seconds":28.7,"state":"done","step":"apple_behind","values":{"again_in_front":"answered","answered":7,"asked_at_most":15,"charging":false,"max_ms":700,"ms":700,"stopped_by":"rate_limited"}}
 {"seconds":2,"state":"done","step":"sound_again","values":{"back_after_s":2,"plays_again":true}}
-{"seconds":634.96,"state":"done","step":"work","values":{"battery_after":0.82,"battery_before":0.82,"charging":false,"heat":[0,0,0,0,0,0,0,0,0,0],"highest_60":30,"missed_touches":0,"read_ms":[260,260,260,260,260,260,260,260],"runner_step_ms":150,"serious_after_s":"none","speed":[180,180,180,180,180,180,180,180,180,180],"still_unlocked":true,"works_with":"fixed_load"}}
+{"seconds":634.96,"state":"done","step":"work","values":{"battery_after":0.82,"battery_before":0.82,"charging":false,"heat":[0,0,0,0,0,0,0,0,0,0],"highest_60":30,"missed_touches":0,"read_ms":[260,260,260,260,260,260,260,260],"runner_step_ms":150,"serious_after_s":"none","sleep_10s_late_ms":21,"sleep_1s_late_ms":4,"speed":[180,180,180,180,180,180,180,180,180,180],"still_unlocked":true,"works_with":"fixed_load"}}
 {"seconds":265.74,"state":"done","step":"limit_two","values":{"began_after_s":58.1,"charging":false,"highest_60":72,"share":0.6,"sound":true,"survived":true,"threads":2}}
 {"seconds":207.4,"state":"done","step":"limit_new","values":{"began_after_s":0,"charging":false,"highest_60":72,"share":1,"sound":true,"survived":true,"threads":1}}
 {"ending":{"afterSeconds":47.69,"byPulse":"processor","bySystem":"processor","freeMB":3300,"processor60":46.8},"seconds":47.69,"state":"ended","step":"limit_one","values":{"began_after_s":0,"charging":false,"share":1,"sound":true,"threads":1}}

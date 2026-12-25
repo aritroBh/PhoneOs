@@ -374,6 +374,24 @@ struct PhoneTestPartsTests {
         #expect(load.threadsMade == 3)
     }
 
+    @Test("waits beside the work: how late the latest of each length was, and every start begins anew")
+    func waits() async throws {
+        let waits = PhoneTestSystemWaits(short: .milliseconds(5), long: .milliseconds(20))
+        #expect(waits.latest() == PhoneTestLateness())
+        waits.start()
+        try await waitUntil { waits.latest().short != nil && waits.latest().long != nil }
+        let late = waits.latest()
+        #expect((late.short ?? -1) >= 0 && (late.long ?? -1) >= 0, "a wait ended too early: \(late)")
+        waits.stop()
+        #expect(waits.latest().short != nil, "what was measured stays")
+        // Too long to end here.
+        let slow = PhoneTestSystemWaits(short: .seconds(600), long: .seconds(600))
+        slow.start()
+        slow.start()
+        #expect(slow.latest() == PhoneTestLateness())
+        slow.stop()
+    }
+
     @Test("a processor's limits that the system does not tell are unknown, not zero")
     func processorUnknown() async {
         #if !canImport(Darwin)

@@ -98,6 +98,32 @@ public struct RawElement: Sendable, Equatable {
         return readable ? false : nil
     }
 
+    /// What `other`, another reading of the same screen, tells somewhere and this one nowhere.
+    /// For a new way to read: a tree without any label must not pass for a screen without any.
+    public func lacks(_ other: RawElement) -> [String] {
+        func told(_ tree: RawElement) -> (kinds: Set<String>, count: Int) {
+            var kinds: Set<String> = []
+            var count = 0
+            var stack = [tree]
+            while let e = stack.popLast() {
+                count += 1
+                if e.elementType > XCUIElementTypeCode.other { kinds.insert("types") }
+                if !e.label.isEmpty { kinds.insert("labels") }
+                if e.value?.isEmpty == false { kinds.insert("values") }
+                if !e.identifier.isEmpty { kinds.insert("identifiers") }
+                if e.placeholder?.isEmpty == false { kinds.insert("placeholders") }
+                if e.frame.width > 0, e.frame.height > 0 { kinds.insert("frames") }
+                if !e.isEnabled { kinds.insert("disabled elements") }
+                if e.isSelected { kinds.insert("selected elements") }
+                if e.hasFocus != nil { kinds.insert("the focus") }
+                stack.append(contentsOf: e.children)
+            }
+            return (kinds, count)
+        }
+        let (mine, others) = (told(self), told(other))
+        return others.kinds.subtracting(mine.kinds).sorted() + (mine.count * 2 < others.count ? ["half of the elements"] : [])
+    }
+
     /// Number of elements in this subtree (itself included). Iterative.
     public var count: Int {
         var n = 0

@@ -206,6 +206,13 @@ const MAX_APP_DENIALS: u32 = 2;
 /// Commands in a row that may be refused by a lock and count as "nothing happened" (decided
 /// again after the unlock, at no cost). One: the phone locks by itself when nobody touches it.
 const MAX_LOCK_REFUSALS: u32 = 1;
+/// Times in a row a question is asked again because its answer was too long. Not without end:
+/// the request, the skill and earlier answers can fill the model's window so that no answer
+/// fits beside them, not even "Yes".
+const MAX_REFUSED_ANSWERS: u32 = 2;
+/// The way out when none of them fitted, after the reason.
+const ANSWERS_DO_NOT_FIT: &str =
+    "Start again with a shorter request, or choose a model with a larger window.";
 /// Approved actions not carried out because the screen changed after the approval, after
 /// which the session ends `Failed`: a screen that keeps changing must not keep the owner
 /// answering prompts until the step budget runs out (a harmless step between prompts
@@ -511,6 +518,8 @@ pub struct Session {
     guidance: Option<String>,
     /// The owner's answers to the model's questions, oldest first.
     answers: Vec<prompt::Answer>,
+    /// Answers in a row that were too long to be used.
+    refused_answers: u32,
     /// The last field whose text is longer than iOS gives back, by its fingerprint, and what
     /// it holds as far as the session knows: what it held before and what was typed.
     long_field: Option<(u64, String)>,
@@ -809,6 +818,7 @@ impl Session {
             log_steps: Vec::new(),
             guidance,
             answers: Vec::new(),
+            refused_answers: 0,
             long_field: None,
             apps,
             last_try: None,
@@ -980,8 +990,9 @@ impl Session {
 
     /// The category under which `decided` is asked although nothing else asks: it was sent
     /// before in this task, nobody knows what became of it, and doing it twice matters — a
-    /// step of a risk category, a tool call, text typed into a field that does not show it.
-    /// A harmless press is not asked: the screens since show that nothing came of it.
+    /// step of a risk category, a tool call, a switch (the second press undoes the first), text
+    /// typed into a field that does not show it. A harmless press is not asked: the screens
+    /// since show that nothing came of it.
     fn asked_as_tried(&self, decided: &Action, tool: Option<&ToolSpec>) -> Option<RiskCategory> {
         if !self.evidence.any_tried() {
             return None;
@@ -995,11 +1006,16 @@ impl Session {
             return None;
         }
         // Text is asked about only while the field does not show whether it is there.
-        let unseen = || action_target(decided, screen).is_some_and(|e| e.value.is_none());
+        let target = action_target(decided, screen);
         match decided {
             _ if risk != RiskCategory::None => Some(risk),
             Action::CallTool { .. } => Some(RiskCategory::Unverified),
-            Action::Type { .. } if unseen() => Some(RiskCategory::Unverified),
+            Action::Type { .. } if target.is_some_and(|e| e.value.is_none()) => {
+                Some(RiskCategory::Unverified)
+            }
+            Action::Tap { .. } | Action::LongPress { .. } if target.is_some_and(toggles) => {
+                Some(RiskCategory::Unverified)
+            }
             _ => None,
         }
     }
@@ -1753,6 +1769,11 @@ impl Session {
             return self.protocol_error(now, &event, state);
         };
         if let Some(problem) = self.answer_problem(&text) {
+            self.refused_answers = self.refused_answers.saturating_add(1);
+            if self.refused_answers > MAX_REFUSED_ANSWERS {
+                let summary = format!("{problem} {ANSWERS_DO_NOT_FIT}");
+                return self.finish(now, OutcomeStatus::Failed, &summary);
+            }
             let again = format!("{problem} {question}");
             self.state = State::AwaitingAnswer {
                 question,
@@ -1775,6 +1796,7 @@ impl Session {
 
     /// Records the owner's answer to a question.
     fn record_answer(&mut self, question: String, described: String, text: String) {
+        self.refused_answers = 0;
         self.answers.push(prompt::Answer { question, text });
         self.history.push(described, prompt::RESULT_ANSWERED, false);
         self.budget.record_success();
@@ -6547,6 +6569,19 @@ fn in_words_for<'a>(pending: &Pending, result: &'a str) -> Cow<'a, str> {
     }
 }
 
+/// Whether pressing `e` a second time puts it back where it was: a switch, or another control
+/// that shows on or off as its value (a checkbox).
+fn toggles(e: &Element) -> bool {
+    let on_or_off = |v: &str| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "0" | "1" | "on" | "off" | "true" | "false" | "checked" | "unchecked"
+        )
+    };
+    e.role == jarvis_proto::Role::Switch
+        || (!e.role.is_text_input() && e.value.as_deref().is_some_and(on_or_off))
+}
+
 /// The field a step taps before it types, deletes or presses Return in it.
 fn focus_target(pending: &Pending) -> Option<u32> {
     match &pending.gate {
@@ -6724,10 +6759,12 @@ fn next_repair(
     let typed = check.typed.chars().count();
     let type_text = |text: String| VecDeque::from(type_commands(&text));
     // Jarvis's own Deletes took more than they were to take: what was there comes back first.
-    if check.keeps.is_some() {
+    // Not when nothing at all is left, or more is gone than they can have taken: then the app
+    // took the text away, and the old words are not to be typed into whatever comes next.
+    if let (Some(_), Some((_, Reverse(sent)))) = (&check.keeps, check.came) {
         if let Some(lost) = prior
             .and_then(|p| p.strip_prefix(reading))
-            .filter(|l| !l.is_empty())
+            .filter(|l| !l.is_empty() && !reading.is_empty() && l.chars().count() <= sent)
         {
             return Some((
                 type_text(format!("{lost}{}", check.typed)),

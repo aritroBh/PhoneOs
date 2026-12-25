@@ -50,6 +50,7 @@ enum GalleryScreens {
     static let skills: [GalleryScreen] = [
         .start("skills-none", .tab("Skills"), .wait("skills.empty")),
         .start("skills-problems", with: ["-jarvis-seed-damaged-skills"], .tab("Skills"), .wait("skills.issues")),
+        .then("skills-problems-details", .tap("skills.issues.details"), .wait("skills.issue.0")),
         .start("skills", with: [examples], pages: true, .tab("Skills"), .wait("skills.row.leaving-work")),
         .then("skill-details", pages: true, .tap("skills.row.send-the-shopping-list"), .wait("skill.detail.name")),
         .then("skill-delete", .tap("skill.detail.delete"), .waitName("Delete this skill?")),
@@ -188,6 +189,7 @@ enum GalleryScreens {
         .start("ask-not-ready", with: setup("fresh"), .wait("ask.setup.text")),
         .then("ask-task-refused", .tap("ask.suggestion.0"), .waitText("ask.setup.text", contains: "did not start")),
         .start("ask-downloading", with: setup("downloading"), .wait("ask.setup.text")),
+        .start("ask-no-notifications", with: setup("quiet"), .wait("ask.setup.text")),
         .start("ask-ending", with: setup("ending"), .wait("ask.setup.text")),
         .then("setup-installation", pages: true, .tap("ask.setup.fix"), .wait("setup.guide.title")),
     ]

@@ -127,11 +127,15 @@ struct AppsView: View {
             if showEndpoints {
                 // Jarvis runner: the typed tree from Jarvis's own runner (docs/JARVIS-RUNNER.md).
                 // Text runner: every action on its screens asks first.
-                Picker("Runner", selection: $model.settings.runnerKind) {
-                    Text("Jarvis runner").tag(RunnerKind.jarvis)
-                    Text("Text runner").tag(RunnerKind.textRunner)
+                FlowLayout(spacing: Theme.gapSmall) {
+                    ForEach([(RunnerKind.jarvis, "Jarvis runner"), (.textRunner, "Text runner")], id: \.1) { kind, title in
+                        ChoiceChip(title: title, selected: model.settings.runnerKind == kind, identifier: "apps.runnerKind.\(kind.rawValue)") {
+                            model.settings.runnerKind = kind
+                        }
+                    }
                 }
-                .pickerStyle(.segmented)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Runner")
                 .accessibilityIdentifier("apps.runnerKind")
                 LabeledField(label: "Address of the runner", text: $model.settings.runnerBaseURL, identifier: "apps.runnerURL")
             }
