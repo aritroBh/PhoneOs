@@ -28,9 +28,14 @@ use crate::harness::RunSetup;
 use crate::model::{in_form, ScriptedModel};
 
 /// Milliseconds per new prompt token and per reply token on an iPhone 17 Pro Max with llama.cpp
-/// and Apple's Accelerate: 191 and 20 tokens a second for the smaller model, 79 and 5 for the
-/// other (docs/research/iphone/cpu-speed.md: what others measured, nothing on our phone yet).
-const PHONE: [(&str, f64, f64); 2] = [("Gemma 4 E2B", 5.2, 50.0), ("Qwen3.5-4B", 12.7, 200.0)];
+/// and Apple's Accelerate: 191 and 20 tokens a second, 96 and 5, 79 and 5
+/// (docs/research/iphone/cpu-speed.md: what others measured, nothing on our phone yet; the
+/// files were smaller than the app's for Gemma, larger for Qwen).
+const PHONE: [(&str, f64, f64); 3] = [
+    ("Gemma 4 E2B", 5.2, 50.0),
+    ("Gemma 4 E4B", 10.4, 196.0),
+    ("Qwen3.5-4B", 12.7, 200.0),
+];
 /// The request the captured and generated screens are shown with.
 const SCREEN_TASK: &str = "Find the entry I need and open it";
 

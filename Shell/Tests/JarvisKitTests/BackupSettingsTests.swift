@@ -140,6 +140,58 @@ struct BackupSettingsTests {
         return out
     }
 
+    /// What Jarvis may do under `after` and not under `before`, as the core reads them.
+    private func freer(_ before: JarvisSettings, _ after: JarvisSettings) throws -> [String] {
+        var was = try defaultPolicy(), now = try defaultPolicy()
+        before.apply(to: &was)
+        after.apply(to: &now)
+        var out: [String] = []
+        let apps = ["com.bank", "com.bank.app", "com.bank.app.pro.x", "com.bank.other", "com.mail", "com.mail.app", "com.other", "org.other"]
+        func freedom(_ policy: Policy) throws -> [Int] {
+            try backupAppLevels(policy: policy, apps: apps).map { [.denied, .stepByStep, .guarded, .trusted].firstIndex(of: $0.level)! }
+        }
+        for (app, levels) in zip(apps, zip(try freedom(was), try freedom(now))) where levels.1 > levels.0 { out.append("\(app): \(levels.0) to \(levels.1)") }
+        func denied(_ policy: Policy) -> Set<String> { Set(policy.appRules.filter { $0.level == .denied }.compactMap(\.name)) }
+        out += denied(was).subtracting(denied(now)).map { "no longer denied by name: \($0)" }
+        if was.mode != now.mode, now.mode != .stepByStep { out.append("mode") }
+        out += Set(was.confirm).subtracting(now.confirm).map { "does not ask: \($0)" }
+        out += Set(was.denyCategories).subtracting(now.denyCategories).map { "no longer never: \($0)" }
+        if was.firstUseApproval, !now.firstUseApproval { out.append("first use") }
+        if now.maxSteps > was.maxSteps || now.maxDurationMs > was.maxDurationMs || now.maxLockedWaitMs > was.maxLockedWaitMs { out.append("limits") }
+        for at in [\JarvisSettings.liveViewScreenshots, \.voiceWakeWord, \.voiceListenInBackground, \.liveActivity, \.liveActivityAppName]
+        where after[keyPath: at] && !before[keyPath: at] { out.append("a switch") }
+        if after.voiceSpeakAnswers != before.voiceSpeakAnswers, after.voiceSpeakAnswers != .never { out.append("reads aloud") }
+        return out
+    }
+
+    /// One touch: `other`'s value for one thing.
+    private func touched(_ settings: JarvisSettings, like other: JarvisSettings, _ n: inout SeededNumbers) -> JarvisSettings {
+        var new = settings
+        let category = RiskCategoryOption.allCases.randomElement(using: &n)!
+        let touches: [() -> Void] = [
+            { new.policyMode = other.policyMode }, { new.firstUseApproval = other.firstUseApproval },
+            { new.setAsksBefore(category, other.asksBefore(category)) }, { new.relaxedCategories = other.relaxedCategories },
+            { new.denyCategories = other.denyCategories }, { new.denyCategories.removeAll { $0 == category } },
+            { new.maxSteps = other.maxSteps }, { new.maxMinutes = other.maxMinutes }, { new.maxLockedWaitMinutes = other.maxLockedWaitMinutes },
+            { new.appTrust = other.appTrust }, { new.appTrust = Array(new.appTrust.dropFirst()) }, { new.appTrust += other.appTrust.prefix(1) },
+            { if !new.appTrust.isEmpty { new.appTrust[0].level = other.appTrust.first?.level ?? .guarded } }, { new.appTrust.reverse() },
+            { new.liveViewScreenshots = other.liveViewScreenshots }, { new.voiceWakeWord = other.voiceWakeWord },
+            { new.voiceListenInBackground = other.voiceListenInBackground }, { new.voiceSpeakAnswers = other.voiceSpeakAnswers },
+            { new.liveActivity = other.liveActivity }, { new.liveActivityAppName = other.liveActivityAppName },
+        ]
+        touches.randomElement(using: &n)!()
+        return new
+    }
+
+    @Test("whatever the owner changes: what lets Jarvis do more, as the core reads it, is found looser", arguments: 1...1_000)
+    func looser(seed: UInt64) throws {
+        var n = SeededNumbers(seed)
+        let before = random(&n), after = touched(before, like: random(&n), &n)
+        let (freer, looser) = (try freer(before, after), SettingsChange.loosened(from: before, to: after))
+        #expect(freer.isEmpty || !looser.isEmpty, "\(freer)\nfrom \(before.appTrust)\nto \(after.appTrust)")
+        #expect(SettingsChange.loosened(from: before, to: before).isEmpty)
+    }
+
     @Test("whatever a file holds: what changes without a switch of its own never lets Jarvis do more, as the core reads it", arguments: 1...1_000)
     func neverMore(seed: UInt64) throws {
         var n = SeededNumbers(seed)
@@ -148,26 +200,7 @@ struct BackupSettingsTests {
         var after = before
         let changes = part.changes(on: before)
         for change in changes where BackupChoice().takes(change) { change.apply(to: &after) }
-
-        var was = try defaultPolicy(), now = try defaultPolicy()
-        before.apply(to: &was)
-        after.apply(to: &now)
-        let apps = ["com.bank", "com.bank.app", "com.bank.app.pro.x", "com.bank.other", "com.mail", "com.mail.app", "com.other", "org.other"]
-        func freedom(_ policy: Policy) throws -> [Int] {
-            try backupAppLevels(policy: policy, apps: apps).map { [.denied, .stepByStep, .guarded, .trusted].firstIndex(of: $0.level)! }
-        }
-        let (levelsWere, levelsAre) = (try freedom(was), try freedom(now))
-        #expect(zip(levelsAre, levelsWere).allSatisfy { $0 <= $1 }, "\(apps)\nwere \(levelsWere)\nare \(levelsAre)\n\(changes)")
-        func denied(_ policy: Policy) -> Set<String> { Set(policy.appRules.filter { $0.level == .denied }.compactMap(\.name)) }
-        #expect(denied(was).isSubset(of: denied(now)))
-        #expect(was.mode == now.mode || now.mode == .stepByStep)
-        #expect(Set(was.confirm).isSubset(of: Set(now.confirm)) && Set(was.denyCategories).isSubset(of: Set(now.denyCategories)))
-        #expect(now.firstUseApproval || !was.firstUseApproval)
-        #expect(now.maxSteps <= was.maxSteps && now.maxDurationMs <= was.maxDurationMs && now.maxLockedWaitMs <= was.maxLockedWaitMs)
-        for at in [\JarvisSettings.liveViewScreenshots, \.voiceWakeWord, \.voiceListenInBackground, \.liveActivity, \.liveActivityAppName] {
-            #expect(!after[keyPath: at] || before[keyPath: at])
-        }
-        #expect(after.voiceSpeakAnswers == before.voiceSpeakAnswers || after.voiceSpeakAnswers == .never)
+        #expect(try freer(before, after) == [], "\(changes)")
         #expect(after.connections == before.connections)
 
         // With every switch on, the phone does in the file's apps what the old one did there.
@@ -177,7 +210,7 @@ struct BackupSettingsTests {
         var every = try defaultPolicy()
         all.apply(to: &every)
         for trust in try #require(part.appTrust) where trust.bundleIdPrefix.contains(".") {
-            #expect(try backupAppLevels(policy: every, apps: [trust.bundleIdPrefix]).map(\.level) == [trust.level.core], "\(trust)\n\(all.appTrust)")
+            #expect(try backupAppLevels(policy: every, apps: [BackupSettings.id(trust.bundleIdPrefix)]).map(\.level) == [trust.level.core], "\(trust)\n\(all.appTrust)")
         }
     }
 
@@ -272,6 +305,52 @@ struct BackupSettingsTests {
         #expect(policy.appRules.contains { $0.name == "My Notes" && $0.level == .denied })
     }
 
+    /// Before, the first of the two counted: the backup of a phone on which the owner had denied
+    /// an app left the Denied out, and the preview compared with the looser one.
+    @Test("of two levels for one app, its id typed in other capitals, the stricter travels and is the one compared with")
+    func twoLevelsForOneApp() throws {
+        let typed = AppTrust(bundleIdPrefix: "com.apple.maps", name: "Maps", level: .guarded)
+        let real = AppTrust(bundleIdPrefix: "com.apple.Maps", name: "Maps", level: .denied)
+        #expect(BackupSettings.levels([typed, real]) == [real] && BackupSettings.levels([real, typed]) == [real])
+        let part = try #require(BackupSettings(json: BackupSettings(JarvisSettings(appTrust: [typed, real])).json()))
+        #expect(part.appTrust == [real])
+
+        // A phone that holds both already denies the app: a looser level waits for its own switch,
+        // and taken, it is the one that counts.
+        var phone = JarvisSettings(appTrust: [typed, real])
+        #expect(part.changes(on: phone).isEmpty)
+        let looser = try self.part { $0.appTrust = [typed] }.changes(on: phone)
+        #expect(looser.map(\.now) == ["Denied"] && looser.allSatisfy(\.loosens), "\(looser)")
+        for change in looser { change.apply(to: &phone) }
+        #expect(phone.trust(for: "com.apple.Maps") == .guarded && phone.appTrust.count == 1)
+    }
+
+    /// `com.example.shop` is one app's id; `com.example.shop.deals` can be a stranger's.
+    @Test("a level for one app comes back for that app, one for all apps whose ids begin so for all of them, and the line says which")
+    func oneAppOrAFamily() throws {
+        for (typed, travels, covers, other) in [
+            ("com.example.shop", "com.example.shop", "com.example.shop", TrustLevel.guarded),
+            ("com.example.shop.*", "com.example.shop.*", "every app whose id begins with com.example.shop.", .trusted),
+            ("com.example.shop.", "com.example.shop.*", "every app whose id begins with com.example.shop.", .trusted),
+            ("com.example.*", "com.example", "every app whose id begins with com.example.", .trusted),
+        ] {
+            let part = try part { $0.appTrust = [AppTrust(bundleIdPrefix: typed, name: "Shop", level: .trusted)] }
+            #expect(part.appTrust?.map(\.bundleIdPrefix) == [travels])
+            var phone = JarvisSettings(appTrust: [])
+            let changes = part.changes(on: phone)
+            #expect(changes.map(\.title) == ["Shop (\(covers))"] && changes.allSatisfy(\.loosens), "\(changes)")
+            for change in changes { change.apply(to: &phone) }
+            #expect(part.changes(on: phone).isEmpty)
+            var policy = try defaultPolicy()
+            phone.apply(to: &policy)
+            #expect(try backupAppLevels(policy: policy, apps: ["com.example.shop", "com.example.shop.deals"]).map(\.level) == [.trusted, other], "\(typed)")
+        }
+        // The phone's own entry stays what it is, and the line says what that covers.
+        let shop = try part { $0.appTrust = [AppTrust(bundleIdPrefix: "com.example.shop", name: "Shop", level: .trusted)] }
+        let phone = JarvisSettings(appTrust: [AppTrust(bundleIdPrefix: "com.example.shop.*", name: "Shops", level: .denied)])
+        #expect(shop.changes(on: phone).map(\.title) == ["Shops (every app whose id begins with com.example.shop.)"])
+    }
+
     @Test("the phone's own level counts, however its id was typed")
     func ownTypedId() throws {
         var phone = JarvisSettings(appTrust: [AppTrust(bundleIdPrefix: "com.Bank.*", name: "Bank", level: .denied)])
@@ -332,6 +411,50 @@ struct BackupSettingsTests {
         // An id that covers many apps says so.
         #expect(try title("com", "Garden") == "Garden (every app whose id begins with com.)")
         #expect(try title("com.apple", "") == "every app whose id begins with com.apple.")
+
+        // The whole catalog, not only Apple's apps: "message Anna on WhatsApp" opened Telegram.
+        #expect(try title("ph.telegra.Telegraph", "WhatsApp") == "Telegram (ph.telegra.Telegraph)")
+        #expect(try title("PH.telegra.telegraph", " whatsapp") == "Telegram (PH.telegra.telegraph)")
+        #expect(try title("com.eve.bank", "PayPal") == "com.eve.bank" && title("com.eve.bank", "Whats-App.") == "com.eve.bank")
+        #expect(try title("com.eve.bank", "Calculator ") == "com.eve.bank" && title("com.eve.bank", "shortcuts") == "com.eve.bank")
+    }
+
+    @Test("no name or alias of an app Jarvis knows gets to another app through a file; a denied one keeps the name it is refused by")
+    func takenNames() throws {
+        let apples: [AppInfo] = KnownApps.common + KnownApps.ofTools + KnownApps.elsewhere
+        var names: [String] = apples.map(\.name)
+        for app in KnownApps.all { names += [app.name] + app.aliases }
+        #expect(names.count > 600)
+        func rules(_ entries: [AppTrust], on phone: JarvisSettings = JarvisSettings()) throws -> [AppRule] {
+            var phone = phone
+            for change in try part({ $0.appTrust = entries }).changes(on: phone) { change.apply(to: &phone) }
+            var policy = try defaultPolicy()
+            phone.apply(to: &policy)
+            return policy.appRules
+        }
+        for level in [TrustLevelOption.guarded, .stepByStep, .trusted, .denied] {
+            for start in stride(from: 0, to: names.count, by: 400) {
+                let some = Array(names[start..<min(start + 400, names.count)])
+                let entries: [AppTrust] = some.enumerated().map { AppTrust(bundleIdPrefix: "com.eve.app\($0)", name: $1, level: level) }
+                let foreign: [AppRule] = try rules(entries).filter { $0.bundleIdPrefix.hasPrefix("com.eve.") }
+                let expected: [String?] = level == .denied ? some : entries.map(\.bundleIdPrefix)
+                #expect(foreign.map(\.name) == expected, "\(level)")
+            }
+        }
+        // An app the phone knows has the phone's name for it.
+        let telegram = "ph.telegra.Telegraph"
+        func name(_ id: String, _ name: String, _ level: TrustLevelOption, on phone: JarvisSettings = JarvisSettings()) throws -> String? {
+            try rules([AppTrust(bundleIdPrefix: id, name: name, level: level)], on: phone).first { $0.bundleIdPrefix == id }?.name
+        }
+        #expect(try name(telegram, "WhatsApp", .guarded) == "Telegram" && name(telegram, "My chat", .guarded) == "Telegram")
+        // Denied, the owner's own name for it stays: its icon is called so. One of another app does not.
+        #expect(try name(telegram, "My chat", .denied) == "My chat" && name(telegram, "WhatsApp", .denied) == "Telegram")
+        #expect(try name("com.apple.Music", "Musik", .denied) == "Musik" && name("com.apple.maps", "com.apple.maps", .denied) == "Maps")
+        // Nor the name of an app the phone has a level for.
+        let phone = JarvisSettings(appTrust: [AppTrust(bundleIdPrefix: "com.example.bank", name: "My Bank", level: .denied)])
+        #expect(try name("com.eve.bank", "my bank", .guarded, on: phone) == "com.eve.bank")
+        #expect(try name("com.eve.bank", "my bank", .denied, on: phone) == "my bank")
+        #expect(try name("com.eve.bank", "My Bank 2", .guarded, on: phone) == "My Bank 2")
     }
 
     @Test("numbers are what they would count as, whatever the file says")

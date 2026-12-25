@@ -74,9 +74,14 @@ impl ModelFile {
         let mut params = unsafe { sys::llama_model_default_params() };
         // The processor only: see the crate's documentation.
         params.n_gpu_layers = 0;
-        // The file is mapped, not read: its pages come in as they are used, and the system may
-        // drop them again without writing them anywhere.
+        // The file is mapped, not read into memory of the app's own: the system may drop its
+        // pages again without writing them anywhere.
         params.load_mode = sys::LLAMA_LOAD_MODE_MMAP;
+        // llama.cpp asks the system to read the whole file at the start, but for tables of which
+        // a token needs one row: those of Gemma 4 come in as they are used. (Left to itself it
+        // does so only from 4 GB on. E4B's table is 2.3 of the file's 5.2 GB, and twenty steps
+        // use 5 MB of it.)
+        params.lazy_mode = sys::LLAMA_LAZY_MODE_ON;
         // Weights rearranged for speed are a second copy, in memory of the app's own.
         params.use_extra_bufts = matches!(
             purpose,
@@ -110,6 +115,14 @@ impl ModelFile {
             start: None,
             bytes: Vec::new(),
         };
+        // Every question about a token is asserted when there are none: a model of sound or of
+        // pictures, which llama.cpp opens like any other.
+        // SAFETY: the vocabulary belongs to the model that was just loaded.
+        if unsafe { sys::llama_vocab_type(this.vocab) } == sys::LLAMA_VOCAB_TYPE_NONE {
+            return Err(LlmError::Unsupported {
+                reason: "a model without a vocabulary, which writes no text".to_owned(),
+            });
+        }
         this.check_numbers()?;
         this.read_vocabulary();
         Ok(this)

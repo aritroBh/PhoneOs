@@ -135,7 +135,7 @@ App: Jarvis (dev.jarvis.app)
 
 == spotlight_example_com
 App: Spotlight (com.apple.Spotlight)
-Keyboard: visible (Return key: "go")
+Keyboard: visible, "go" = submit:true
 [1] StaticText "Top Hit" @ 20,74 51x18
 [2] Cell "Example Domain, This domain is for use in documentation examples without needing permission. L’usage de ce domaine est réservé à des exemples de documentation, sans autorisation préalable. Il ne s’agit pas d’un service ; son utilisation à des fins de test ou de surveillance est à éviter. Это не сервис; не рекомендуется его использование для тестирования и мониторинга., example.com" @ 20,98 400x100
 [3] StaticText "Suggestions" @ 20,221 89x18
@@ -154,7 +154,7 @@ as spotlight_example_com
 
 == spotlight_search_key
 App: Spotlight (com.apple.Spotlight)
-Keyboard: visible (Return key: "search")
+Keyboard: visible, "search" = submit:true
 [1] StaticText "Suggestions" @ 20,74 89x18
 [2] Cell "settings" @ 0,100 440x56
 [3] Cell "settings app" @ 0,156 440x56
@@ -172,7 +172,7 @@ Keyboard: visible (Return key: "search")
 
 == spotlight_settings
 App: Spotlight (com.apple.Spotlight)
-Keyboard: visible (Return key: "go")
+Keyboard: visible, "go" = submit:true
 [1] StaticText "Top Hit" @ 20,74 51x18
 [2] Button "Settings" @ 38,116 72x95
 [3] StaticText "Suggestions" @ 20,247 89x18
@@ -189,7 +189,7 @@ Keyboard: visible (Return key: "go")
 
 == spotlight_settings_134
 App: Spotlight (com.apple.Spotlight)
-Keyboard: visible (Return key: "go")
+Keyboard: visible, "go" = submit:true
 [1] StaticText "Top Hit" @ 20,74 51x18
 [2] Button "Settings" @ 38,116 72x95
 [3] StaticText "Suggestions" @ 20,247 89x18

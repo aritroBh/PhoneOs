@@ -18,7 +18,7 @@ use jarvis_proto::{
 };
 use jarvis_safety::{
     app_level, changes_state, check_app, classify, evaluate, first_use_app, first_use_request,
-    gate, gate_in, label_is_foreign, Decision, Gate, TRUSTED_ALLOWED,
+    gate, gate_in, label_is_foreign, mode_level, Decision, Gate, TRUSTED_ALLOWED,
 };
 
 fn tap(i: u32) -> Action {
@@ -368,6 +368,212 @@ fn app_rules_set_the_level_with_longest_prefix() {
     ));
     let s = screen("com.other", "Other", vec![button(1, "Next")]);
     assert_eq!(evaluate(&p, &tap(1), &s, None), Decision::Allow);
+}
+
+/// The owner typed `com.apple.maps` and later denied the app under its real id: both rules
+/// fit it equally well, and the first one used to count. The stricter one does, in any order.
+#[test]
+fn two_rules_for_one_app_take_the_stricter() {
+    use TrustLevel::{Denied, Guarded, StepByStep, Trusted};
+    let from_strict = [Denied, StepByStep, Guarded, Trusted];
+    for (i, strict) in from_strict.iter().enumerate() {
+        for loose in &from_strict[i..] {
+            for (first, second) in [(strict, loose), (loose, strict)] {
+                let p = Policy {
+                    app_rules: vec![
+                        AppRule::new("com.apple.maps", *first),
+                        AppRule::new("com.apple.Maps.*", *second),
+                    ],
+                    ..Policy::default()
+                };
+                for app in ["com.apple.Maps", "com.apple.maps", "COM.APPLE.MAPS"] {
+                    assert_eq!(app_level(&p, app), *strict, "{first:?} then {second:?}");
+                    assert_eq!(check_app(&p, app).is_denied(), *strict == Denied);
+                }
+            }
+        }
+    }
+
+    // Denied counts everywhere the id is asked about: acting there, opening it, a link to it.
+    let p = Policy {
+        app_rules: vec![
+            AppRule::new("com.apple.maps", Trusted),
+            AppRule::new("com.apple.Maps", Denied),
+        ],
+        ..Policy::default()
+    };
+    let there = screen("com.apple.Maps", "Maps", vec![button(1, "Directions")]);
+    let home = screen("com.apple.springboard", "Home", vec![]);
+    let open = Action::OpenApp {
+        app: "com.apple.Maps".to_owned(),
+    };
+    let link = Action::OpenUrl {
+        url: "maps://?q=coffee".to_owned(),
+    };
+    for (action, on) in [(&tap(1), &there), (&open, &home), (&link, &home)] {
+        assert!(
+            matches!(evaluate(&p, action, on, None), Decision::Deny(_)),
+            "{action:?}"
+        );
+    }
+}
+
+/// SEC-8: a level set for one app is no word about another whose id goes on after it: that can
+/// be a stranger's app. Only what holds Jarvis back covers it as well.
+#[test]
+fn a_rule_for_one_app_frees_no_other() {
+    use TrustLevel::{Denied, Guarded, StepByStep, Trusted};
+    let level = |mode, rules: &[(&str, TrustLevel)], app: &str| {
+        let policy = Policy {
+            mode,
+            app_rules: rules.iter().map(|(p, l)| AppRule::new(*p, *l)).collect(),
+            ..Policy::default()
+        };
+        app_level(&policy, app)
+    };
+    let (shop, deals) = ("com.example.shop", "com.example.shop.deals");
+    for (mode, unset) in [
+        (PolicyMode::Guarded, Guarded),
+        (PolicyMode::StepByStep, StepByStep),
+    ] {
+        for own in [Trusted, Guarded, StepByStep, Denied] {
+            // The app itself has its level, in any capitals.
+            assert_eq!(level(mode, &[("COM.example.Shop", own)], shop), own);
+            // The other one: the stricter of that level and the one for all apps.
+            let strict = own == Denied || (own == StepByStep && unset == Guarded);
+            let other = if strict { own } else { unset };
+            assert_eq!(
+                level(mode, &[(shop, own)], deals),
+                other,
+                "{mode:?} {own:?}"
+            );
+            // Below a denied maker it stays denied, whatever the shop is set to.
+            let maker = [("com.example", Denied), (shop, own)];
+            assert_eq!(level(mode, &maker, shop), own);
+            assert_eq!(level(mode, &maker, deals), Denied, "{mode:?} {own:?}");
+            // Below a trusted maker the shop's own level still holds it back.
+            let maker = [("com.example", Trusted), (shop, own)];
+            assert_eq!(level(mode, &maker, deals), own);
+            // One or two parts, or a `*` or `.` at the end, stand for all of them.
+            for family in [
+                "com",
+                "com.example",
+                "com.example.shop.*",
+                "com.example.shop.",
+            ] {
+                assert_eq!(level(mode, &[(family, own)], deals), own, "{family}");
+            }
+        }
+    }
+    // The one such pair in the shell's catalog.
+    let music = [("com.apple.Music", Trusted)];
+    let mode = PolicyMode::Guarded;
+    assert_eq!(level(mode, &music, "com.apple.Music"), Trusted);
+    assert_eq!(level(mode, &music, "com.apple.music.classical"), Guarded);
+    let music = [("com.apple.Music", Denied)];
+    assert_eq!(level(mode, &music, "com.apple.music.classical"), Denied);
+}
+
+/// Numbers from a seed (xorshift), so a failure can be repeated.
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        usize::try_from(self.0 % n as u64).unwrap()
+    }
+
+    fn pick<'a, T: ?Sized>(&mut self, from: &[&'a T]) -> &'a T {
+        from[self.below(from.len())]
+    }
+
+    /// `id` in random capitals.
+    fn spelled(&mut self, id: &str) -> String {
+        id.chars()
+            .map(|c| match self.below(3) {
+                0 => c.to_ascii_uppercase(),
+                _ => c,
+            })
+            .collect()
+    }
+}
+
+/// Whether a rule for `rule` (small letters, no `*`) is about `app`: that very id, or one that
+/// goes on after it at a dot.
+fn is_about(rule: &str, app: &str) -> bool {
+    app == rule || app.starts_with(&format!("{rule}."))
+}
+
+/// Whatever rules stand beside each other, in whatever order and capitals: an app whose longest
+/// rules hold a `Denied` one is denied, and no app is freer than the strictest of its longest
+/// rules, or without any the mode, makes it.
+#[test]
+fn a_denied_app_stays_denied_among_any_other_rules() {
+    use TrustLevel::{Denied, Guarded, StepByStep, Trusted};
+    const IDS: &[&str] = &[
+        "com",
+        "com.example",
+        "com.examples",
+        "com.example.shop",
+        "com.example.shop.lite",
+        "com.example.shop.lite.beta",
+        "com.example.shopping",
+    ];
+    let strictness = |level| {
+        [Trusted, Guarded, StepByStep, Denied]
+            .iter()
+            .position(|l| *l == level)
+    };
+    let (mut denied, mut stricter) = (0, 0);
+    for seed in 1..=20_000_u64 {
+        let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        let rules: Vec<(&str, TrustLevel)> = (0..=rng.below(6))
+            .map(|_| {
+                let level = *rng.pick(&[&Denied, &StepByStep, &Guarded, &Trusted]);
+                (rng.pick(IDS), level)
+            })
+            .collect();
+        let policy = Policy {
+            mode: *rng.pick(&[&PolicyMode::Guarded, &PolicyMode::StepByStep]),
+            app_rules: rules
+                .iter()
+                .map(|(id, level)| {
+                    let end = rng.pick(&["", "", ".", "*", ".*"]);
+                    AppRule::new(format!("{}{end}", rng.spelled(id)), *level)
+                })
+                .collect(),
+            ..Policy::default()
+        };
+        let app = rng.pick(IDS);
+        let longest = rules
+            .iter()
+            .filter(|(id, _)| is_about(id, app))
+            .max_by_key(|(id, level)| (id.len(), strictness(*level)))
+            .map(|(_, level)| *level);
+        let (told, app) = (longest.unwrap_or(mode_level(&policy)), rng.spelled(app));
+        let context = format!(
+            "seed {seed}: {app} under {:?} {:?}",
+            policy.mode, policy.app_rules
+        );
+        let level = app_level(&policy, &app);
+        assert!(
+            strictness(level) >= strictness(told),
+            "{level:?} for {told:?}, {context}"
+        );
+        stricter += usize::from(level != told);
+        if longest == Some(Denied) {
+            denied += 1;
+            assert!(check_app(&policy, &app).is_denied(), "{context}");
+            assert_eq!(level, Denied, "{context}");
+        }
+    }
+    assert!(denied > 3_000, "only {denied} cases with a denied app");
+    assert!(
+        stricter > 200,
+        "only {stricter} cases where a rule for one app did not free another"
+    );
 }
 
 #[test]

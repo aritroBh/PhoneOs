@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use jarvis_observe::parse_runner_text;
 use jarvis_proto::{
-    AppInfo, Key, Observation, Orientation, Point, RiskCategory, RunnerCommand, RunnerFailure,
-    RunnerResult, Screen, ToolCall, ToolResult, ToolSpec,
+    AppInfo, Key, Observation, Orientation, Point, Rect, RiskCategory, RunnerCommand,
+    RunnerFailure, RunnerResult, Screen, ToolCall, ToolResult, ToolSpec,
 };
 use serde_json::{json, Value};
 
@@ -21,6 +21,7 @@ use crate::faults::{Faults, ANSWER_TIMEOUT_MS};
 use crate::input::{caret_at, InputDef};
 use crate::ios26;
 use crate::runner_text::to_runner_text;
+use crate::search::search;
 use crate::tools::{failed, SimTool};
 
 /// Id of the home screen "app".
@@ -159,6 +160,8 @@ impl SimSnapshot {
 pub struct SimPhone {
     apps: BTreeMap<String, AppRuntime>,
     foreground: String,
+    /// Where the element is that was pressed or held last (a menu opens beside it).
+    touched: Rect,
     focus: Option<String>,
     /// Characters of the focused input in front of the caret (`None`: all of them).
     caret: Option<usize>,
@@ -270,7 +273,34 @@ fn check_expr(app: &str, expr: &str) -> Result<(), SimError> {
         })
 }
 
-fn check_effects(def: &AppDef, effects: &[Effect]) -> Result<(), SimError> {
+/// Adds `effects` and those inside them to `out`; what a `launch` does in the other app stays
+/// inside it.
+fn walk<'d>(effects: &'d [Effect], out: &mut Vec<&'d Effect>) {
+    for e in effects {
+        out.push(e);
+        match e {
+            Effect::If {
+                then, otherwise, ..
+            } => {
+                walk(then, out);
+                walk(otherwise, out);
+            }
+            Effect::After { then, .. } => walk(then, out),
+            Effect::Sheet {
+                confirmed,
+                cancelled,
+                ..
+            } => {
+                walk(confirmed, out);
+                walk(cancelled, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Whether `effects` name only screens and alerts `def` has, and conditions that parse.
+fn check_effects(def: &AppDef, effects: &[&Effect]) -> Result<(), SimError> {
     let bad = |reason: String| SimError::AppInvalid {
         app: def.id.clone(),
         reason,
@@ -286,52 +316,62 @@ fn check_effects(def: &AppDef, effects: &[Effect]) -> Result<(), SimError> {
             Effect::Alert { id } if !def.alerts.contains_key(id) => {
                 return Err(bad(format!("unknown alert `{id}`")));
             }
-            Effect::If {
-                cond,
-                then,
-                otherwise,
-            } => {
-                check_expr(&def.id, cond)?;
-                check_effects(def, then)?;
-                check_effects(def, otherwise)?;
-            }
-            Effect::After { then, .. } => check_effects(def, then)?,
-            Effect::Sheet {
-                confirmed,
-                cancelled,
-                ..
-            } => {
-                check_effects(def, confirmed)?;
-                check_effects(def, cancelled)?;
-            }
+            Effect::If { cond, .. } => check_expr(&def.id, cond)?,
             _ => {}
         }
     }
     Ok(())
 }
 
-fn check_element(def: &AppDef, el: &ElementDef) -> Result<(), SimError> {
-    for e in [
-        &el.when,
-        &el.enabled,
-        &el.selected,
-        &el.for_each,
-        &el.options,
-    ]
-    .into_iter()
-    .flatten()
-    {
-        check_expr(&def.id, e)?;
+/// The elements `el` holds, itself included.
+fn with_children<'d>(el: &'d ElementDef, out: &mut Vec<&'d ElementDef>) {
+    out.push(el);
+    for c in el.children.iter().chain(&el.actions) {
+        with_children(c, out);
     }
-    check_effects(def, &el.on_tap)?;
-    check_effects(def, &el.on_submit)?;
-    check_effects(def, &el.input.on_full)?;
-    check_effects(def, &el.on_end)?;
-    check_effects(def, &el.on_full_swipe)?;
-    el.children
-        .iter()
-        .chain(&el.actions)
-        .try_for_each(|c| check_element(def, c))
+}
+
+/// Every element of `def`.
+fn elements(def: &AppDef) -> Vec<&ElementDef> {
+    let mut out = Vec::new();
+    for s in def.screens.values() {
+        let all = [&s.elements, &s.nav_buttons, &s.toolbar, &s.overlays];
+        for el in all.into_iter().flatten() {
+            with_children(el, &mut out);
+        }
+    }
+    for el in &def.tabs {
+        with_children(el, &mut out);
+    }
+    out
+}
+
+/// Every effect of `def` that acts in the app itself.
+fn effects(def: &AppDef) -> Vec<&Effect> {
+    let mut out = Vec::new();
+    for el in elements(def) {
+        for list in [
+            &el.on_tap,
+            &el.on_hold,
+            &el.on_submit,
+            &el.input.on_full,
+            &el.on_end,
+            &el.on_full_swipe,
+        ] {
+            walk(list, &mut out);
+        }
+    }
+    let screens = def.screens.values().map(|s| &s.on_enter);
+    let buttons = def.alerts.values().flat_map(|a| &a.buttons);
+    let lists = screens
+        .chain(buttons.map(|b| &b.then))
+        .chain(def.offers.iter().map(|o| &o.then))
+        .chain(def.finds.iter().map(|f| &f.then))
+        .chain([&def.on_launch]);
+    for list in lists {
+        walk(list, &mut out);
+    }
+    out
 }
 
 /// Checks an app definition for dangling screens, alerts and unparsable expressions.
@@ -342,27 +382,42 @@ pub fn validate_app(def: &AppDef) -> Result<(), SimError> {
             reason: format!("start screen `{}` does not exist", def.start),
         });
     }
-    for s in def.screens.values() {
-        s.elements.iter().try_for_each(|e| check_element(def, e))?;
-        s.nav_buttons
-            .iter()
-            .chain(&s.toolbar)
-            .chain(&s.overlays)
-            .try_for_each(|e| check_element(def, e))?;
-        check_effects(def, &s.on_enter)?;
+    let mut exprs: Vec<&String> = Vec::new();
+    for el in elements(def) {
+        let own = [
+            &el.when,
+            &el.enabled,
+            &el.selected,
+            &el.for_each,
+            &el.options,
+        ];
+        exprs.extend(own.into_iter().flatten());
     }
-    def.tabs.iter().try_for_each(|e| check_element(def, e))?;
-    check_effects(def, &def.on_launch)?;
-    for a in def.alerts.values() {
-        for b in &a.buttons {
-            check_effects(def, &b.then)?;
-        }
+    exprs.extend(def.offers.iter().filter_map(|o| o.when.as_ref()));
+    exprs.extend(def.finds.iter().flat_map(|f| [&f.for_each, &f.when]));
+    let buttons = def.alerts.values().flat_map(|a| &a.buttons);
+    exprs.extend(buttons.filter_map(|b| b.when.as_ref()));
+    for e in exprs {
+        check_expr(&def.id, e)?;
     }
-    for o in &def.offers {
-        if let Some(w) = &o.when {
-            check_expr(&def.id, w)?;
+    check_effects(def, &effects(def))
+}
+
+/// Checks what the apps make each other do: a `launch` names an app of the phone, and its
+/// effects fit that app. An app that is not on the phone is no error (a phone may be made of
+/// a few apps only).
+fn check_launches(apps: &BTreeMap<String, AppRuntime>) -> Result<(), SimError> {
+    for from in apps.values() {
+        for e in effects(&from.def) {
+            let Effect::Launch { app, then, .. } = e else {
+                continue;
+            };
+            if let Some(to) = apps.get(app) {
+                let mut inside = Vec::new();
+                walk(then, &mut inside);
+                check_effects(&to.def, &inside)?;
+            }
         }
-        check_effects(def, &o.then)?;
     }
     Ok(())
 }
@@ -389,9 +444,11 @@ impl SimPhone {
         if !apps.contains_key(HOME_APP) {
             return Err(SimError::UnknownApp(HOME_APP.to_owned()));
         }
+        check_launches(&apps)?;
         Ok(Self {
             apps,
             foreground: HOME_APP.to_owned(),
+            touched: Rect::default(),
             focus: None,
             caret: None,
             mode: ObserveMode::Structured,
@@ -655,9 +712,10 @@ impl SimPhone {
                 let fg = self.foreground.clone();
                 if let Some(rt) = self.apps.get_mut(&fg) {
                     if rt.def.alerts.contains_key(id) {
-                        rt.alert = Some(crate::engine::ActiveAlert {
+                        rt.alert = Some(ActiveAlert {
                             id: id.clone(),
                             scope: Value::Null,
+                            at: Rect::default(),
                         });
                         self.focus = None;
                         notes.push(format!("alert {id} appeared"));
@@ -788,12 +846,13 @@ impl SimPhone {
         self.apps.get(id).map(|a| &a.def)
     }
 
-    /// Apps the agent may open by name (everything except the home screen and the app that
-    /// stands for those the runner cannot identify).
+    /// Apps the agent may open by name (everything except the home screen, its search and the
+    /// app that stands for those the runner cannot identify).
     pub fn known_apps(&self) -> Vec<AppInfo> {
+        let system = [HOME_APP, ios26::ELSEWHERE, ios26::SPOTLIGHT];
         self.apps
             .values()
-            .filter(|a| a.def.id != HOME_APP && a.def.id != ios26::ELSEWHERE)
+            .filter(|a| !system.contains(&a.def.id.as_str()))
             .map(|a| AppInfo::new(a.def.bundle_id.clone(), a.def.name.clone()))
             .collect()
     }
@@ -809,6 +868,7 @@ impl SimPhone {
 
     /// The app in front from now on; its `on_launch` effects run the first time.
     fn bring_to_front(&mut self, id: &str, notes: &mut Vec<String>, depth: usize) {
+        self.close_menu();
         self.foreground = id.to_owned();
         self.focus = None;
         if self.launched.insert(id.to_owned()) {
@@ -819,6 +879,15 @@ impl SimPhone {
                 .unwrap_or_default();
             self.run_effects(id, &effects, &Value::Null, notes, depth + 1);
         }
+    }
+
+    /// Closes the menu of the app in front, if one is up.
+    fn close_menu(&mut self) -> bool {
+        let up = self.fg().is_some_and(ios26::menu_up);
+        if let Some(rt) = self.apps.get_mut(&self.foreground).filter(|_| up) {
+            rt.alert = None;
+        }
+        up
     }
 
     /// The look of the app in front.
@@ -897,7 +966,13 @@ impl SimPhone {
     }
 
     fn render_fg(&self) -> Option<Rendered> {
-        self.fg().map(|rt| render_app(rt, self.focus.as_deref()))
+        let rt = self.fg()?;
+        let focus = self.focus.as_deref();
+        Some(if rt.def.id == ios26::SPOTLIGHT {
+            ios26::render_with(rt, focus, &search(&self.apps))
+        } else {
+            render_app(rt, focus)
+        })
     }
 
     fn refresh_focus(&mut self) {
@@ -1089,13 +1164,7 @@ impl SimPhone {
         }
         match cmd {
             RunnerCommand::Tap { x, y, .. } => self.tap(Point::new(*x, *y)),
-            RunnerCommand::LongPress { x, y, .. } => {
-                let p = Point::new(*x, *y);
-                let what = self.hit_description(p);
-                good(format!(
-                    "long press at ({x:.0}, {y:.0}) on {what}: no effect"
-                ))
-            }
+            RunnerCommand::LongPress { x, y, .. } => self.hold(Point::new(*x, *y)),
             RunnerCommand::Swipe { from, to, .. } => self.swipe(*from, *to),
             RunnerCommand::TypeText { text, .. } => self.type_text(text, true),
             RunnerCommand::PressKey { key, .. } => self.press_key(*key),
@@ -1137,16 +1206,34 @@ impl SimPhone {
         }
     }
 
-    fn hit_description(&self, p: Point) -> String {
-        self.render_fg()
-            .and_then(|r| {
-                r.hits
-                    .iter()
-                    .rev()
-                    .find(|h| h.frame.contains(p))
-                    .map(|h| h.describe())
-            })
-            .unwrap_or_else(|| "empty space".to_owned())
+    /// Touching and holding: the element's own effects (`on_hold`, a menu), else what a tap
+    /// does, since iOS acts when the finger leaves a control, however long it was down. A link
+    /// of a page and a key do something else then (a preview, other letters) that is not
+    /// simulated, and nothing is held in the plain look.
+    fn hold(&mut self, p: Point) -> ActOutcome {
+        let hit = self
+            .render_fg()
+            .and_then(|r| r.hits.into_iter().rev().find(|h| h.frame.contains(p)));
+        let what = hit
+            .as_ref()
+            .map_or_else(|| "empty space".to_owned(), |h| h.describe());
+        let at = format!("long press at ({:.0}, {:.0}) on {what}", p.x, p.y);
+        let Some(hit) = hit.filter(|h| {
+            self.look() == Look::Ios26
+                && h.enabled
+                && h.action == HitAction::Effects
+                && h.role != jarvis_proto::Role::Link
+        }) else {
+            return good(format!("{at}: no effect"));
+        };
+        if hit.on_hold.is_empty() {
+            return self.tap(p);
+        }
+        self.touched = hit.frame;
+        let mut notes = Vec::new();
+        let app = self.foreground.clone();
+        self.run_effects(&app, &hit.on_hold, &hit.scope, &mut notes, 0);
+        good(format!("{at}: {}", notes.join("; ")))
     }
 
     fn tap(&mut self, p: Point) -> ActOutcome {
@@ -1163,7 +1250,13 @@ impl SimPhone {
         match &hit.action {
             HitAction::Swallow => good(format!("{at}: absorbed, no effect")),
             HitAction::Key(k) => {
-                let note = self.key_label(k);
+                let note = match k.as_str() {
+                    "shift" | "numbers" | "letters" => "other keys".to_owned(),
+                    k => self.key_label(k),
+                };
+                if let Some(rt) = self.apps.get_mut(&self.foreground) {
+                    rt.page = rt.page.after(k);
+                }
                 good(format!("{at}: {note}"))
             }
             HitAction::Offer(i) => {
@@ -1178,6 +1271,7 @@ impl SimPhone {
                     self.focus.clone_from(&hit.key);
                     self.reveal_focus();
                 }
+                self.touched = hit.frame;
                 let mut notes = Vec::new();
                 let app = self.foreground.clone();
                 self.run_effects(&app, &hit.on_tap, &hit.scope, &mut notes, 0);
@@ -1236,7 +1330,11 @@ impl SimPhone {
         else {
             return;
         };
-        let by = ios26::clear_of_keyboard(hit.frame);
+        let web = self
+            .fg()
+            .and_then(|rt| rt.def.screens.get(rt.screen_name()))
+            .is_some_and(|s| s.web.is_some());
+        let by = ios26::clear_of_keyboard(hit.frame, web);
         let region = r
             .scrolls
             .iter()
@@ -1287,11 +1385,18 @@ impl SimPhone {
         good(note)
     }
 
-    /// A sideways swipe on the home screen turns its pages.
+    /// A sideways swipe on the home screen turns its pages. Behind the last one is the App
+    /// Library, which the runner reports without any content
+    /// (`ios27/p15-springboard-06-app-library-runner`).
     fn turn_home_page(&mut self, travel: f64) -> Option<ActOutcome> {
         let rt = self.apps.get_mut(&self.foreground)?;
         let pages = get_path(&rt.state, "pages").as_array().map(Vec::len)?;
         let page = usize::try_from(get_path(&rt.state, "page").as_u64().unwrap_or(0)).ok()?;
+        if travel > 0.0 && page + 1 >= pages && self.apps.contains_key(ios26::ELSEWHERE) {
+            self.bring_to_front(ios26::ELSEWHERE, &mut Vec::new(), 0);
+            return Some(good("the App Library".to_owned()));
+        }
+        let rt = self.apps.get_mut(&self.foreground)?;
         let to = if travel > 0.0 {
             (page + 1).min(pages.saturating_sub(1))
         } else {
@@ -1305,9 +1410,25 @@ impl SimPhone {
         let Some(r) = self.render_fg() else {
             return fail("no foreground app".to_owned());
         };
+        // A drag beside a menu closes it.
+        if self.close_menu() {
+            return good("swipe: the menu closed".to_owned());
+        }
         let dy = from.y - to.y;
         if dy.abs() < (from.x - to.x).abs() {
             return self.row_swipe(&r, from, to);
+        }
+        // Down on the Home Screen: the system's search.
+        if dy <= -40.0 && self.foreground == HOME_APP && self.look() == Look::Ios26 {
+            let mut notes = Vec::new();
+            self.run_effects(
+                HOME_APP,
+                &[ios26::open_search()],
+                &Value::Null,
+                &mut notes,
+                0,
+            );
+            return good(format!("swipe down: {}", notes.join("; ")));
         }
         let alert = self.fg().is_some_and(|a| a.alert.is_some());
         if let (false, Some(w)) = (
@@ -1556,6 +1677,12 @@ impl SimPhone {
     fn press_key(&mut self, key: Key) -> ActOutcome {
         match key {
             Key::Home => {
+                self.close_menu();
+                // Pressed on the Home Screen itself it goes to the first page.
+                let ios26 = self.foreground == HOME_APP && self.look() == Look::Ios26;
+                if let Some(rt) = self.apps.get_mut(HOME_APP).filter(|_| ios26) {
+                    set_path(&mut rt.state, "page", Value::from(0));
+                }
                 self.foreground = HOME_APP.to_owned();
                 self.focus = None;
                 good("home".to_owned())
@@ -1679,6 +1806,7 @@ impl SimPhone {
                     rt.alert = Some(ActiveAlert {
                         id: id.clone(),
                         scope: scope.clone(),
+                        at: self.touched,
                     });
                     self.focus = None;
                     notes.push(format!("alert {id}"));
@@ -1700,19 +1828,36 @@ impl SimPhone {
                     });
                     notes.push(format!("the sheet of {owner} came up"));
                 }
-                Effect::Launch { app: target } => {
+                Effect::Launch {
+                    app: target,
+                    with,
+                    then,
+                } => {
+                    let target = &env_text(target, rt);
+                    let mut inside = scope.as_object().cloned().unwrap_or_default();
+                    for (name, value) in with {
+                        let v = render_json(value, &Env::new().with(scope).with(&rt.state));
+                        inside.insert(name.clone(), v);
+                    }
                     if self.apps.contains_key(target) {
                         notes.push(format!("launched {target}"));
                         self.bring_to_front(target, notes, depth);
+                        self.run_effects(target, then, &Value::Object(inside), notes, depth + 1);
                     } else {
                         notes.push(format!("cannot launch unknown app {target}"));
                     }
                 }
                 Effect::Focus { id } => {
                     let id = env_text(id, rt);
-                    notes.push(format!("the keyboard goes to {id}"));
-                    self.focus = Some(id);
                     self.caret = None;
+                    if id.is_empty() {
+                        notes.push("the keyboard goes away".to_owned());
+                        self.focus = None;
+                    } else {
+                        notes.push(format!("the keyboard goes to {id}"));
+                        self.focus = Some(id);
+                        self.reveal_focus();
+                    }
                 }
                 Effect::After { ms, then } => {
                     notes.push(format!("in {ms} ms: {} effects", then.len()));

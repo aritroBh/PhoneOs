@@ -52,13 +52,12 @@ public struct RunActivityState: Sendable, Equatable {
     /// A name longer than this is cut: the activity has one line for it.
     static let longestAppName = 30
 
-    /// The name to show for `bundleId`: the owner's name for it in Apps, else Jarvis's own list.
-    /// `nil` for any other app: the name such an app gives itself is text from the phone's
-    /// screen, and it could say anything.
+    /// The name to show for `bundleId`: the owner's name for this very app in Apps, else Jarvis's
+    /// own list. `nil` for any other app: the name such an app gives itself is text from the
+    /// phone's screen, and it could say anything; and one whose id goes on after the id of an app
+    /// in the list can be a stranger's.
     public static func name(ofApp bundleId: String, settings: JarvisSettings, knownApps: [AppInfo]) -> String? {
-        let owners = settings.appTrust
-            .filter { bundleId == $0.bundleIdPrefix || bundleId.hasPrefix($0.bundleIdPrefix + ".") }
-            .max { $0.bundleIdPrefix.count < $1.bundleIdPrefix.count }?.name
+        let owners = settings.levels.entry(for: bundleId)?.name
         guard let name = owners ?? knownApps.first(where: { $0.bundleId == bundleId })?.name else { return nil }
         let line = name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return line.isEmpty ? nil : String(line.prefix(longestAppName))

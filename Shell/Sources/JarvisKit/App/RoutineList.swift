@@ -36,13 +36,22 @@ extension JarvisCoordinator {
 
     /// `choose` gets the saved memory and says which routines are to go.
     private func forget(_ choose: @escaping @Sendable (String) throws -> [String]) async throws {
-        let forgotten = forgotten
-        try await memoryFile.change { json in
+        try await changeMemory { json -> MemoryChanges.Change? in
             let gone = try choose(json)
             guard !gone.isEmpty else { return nil }
+            return { try memoryWithoutRoutines(memoryJson: $0, ids: gone) }
+        }
+    }
+
+    /// Takes something out of the saved memory for good. `choose` gets the memory and says what to
+    /// do to it (`nil`: nothing); a run that is going on does the same to the one it saves.
+    func changeMemory(_ choose: @escaping @Sendable (String) throws -> MemoryChanges.Change?) async throws {
+        let changes = memoryChanges
+        try await memoryFile.change { json in
+            guard !json.isEmpty, let change = try choose(json) else { return nil }
             // Before the file is written, so that no run saves in between.
-            forgotten.add(gone)
-            return try memoryWithoutRoutines(memoryJson: json, ids: gone)
+            changes.add(change)
+            return try change(json)
         }
     }
 
@@ -56,31 +65,31 @@ extension JarvisCoordinator {
     }
 }
 
-/// The routines the owner had Jarvis forget since it was opened, in order.
-final class ForgottenRoutines: Sendable {
-    private let ids = Mutex<[String]>([])
+/// What the owner had taken out of the memory since Jarvis was opened, in order.
+final class MemoryChanges: Sendable {
+    /// The memory's text to the one without it.
+    typealias Change = @Sendable (String) throws -> String
 
-    var count: Int { ids.withLock { $0.count } }
+    private let changes = Mutex<[Change]>([])
 
-    func add(_ more: [String]) { ids.withLock { $0 += more } }
+    var count: Int { changes.withLock { $0.count } }
+
+    func add(_ change: @escaping Change) { changes.withLock { $0.append(change) } }
 
     /// The ones after the first `count`.
-    func since(_ count: Int) -> [String] { ids.withLock { Array($0.dropFirst(count)) } }
+    func since(_ count: Int) -> [Change] { changes.withLock { Array($0.dropFirst(count)) } }
 }
 
-/// Where a run saves its memory at the end: without the routines that were forgotten since it
-/// read it. They would come back otherwise.
+/// Where a run saves its memory at the end: without what was taken out since it read it. That
+/// would come back otherwise.
 struct MemoryOfRun: MemoryPersisting {
     let store: FileMemoryStore
-    let forgotten: ForgottenRoutines
-    /// `forgotten.count` before the run read the memory.
+    let changes: MemoryChanges
+    /// `changes.count` before the run read the memory.
     let before: Int
 
     func save(_ memoryJSON: String) async throws {
-        let (forgotten, before) = (forgotten, before)
-        try await store.save {
-            let gone = forgotten.since(before)
-            return gone.isEmpty ? memoryJSON : try memoryWithoutRoutines(memoryJson: memoryJSON, ids: gone)
-        }
+        let (changes, before) = (changes, before)
+        try await store.save { try changes.since(before).reduce(memoryJSON) { try $1($0) } }
     }
 }

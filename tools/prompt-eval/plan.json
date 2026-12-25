@@ -1,7 +1,6 @@
 {
   "ways": [
     {"way": "conversation", "flags": ""},
-    {"way": "whole-prompts", "flags": "--whole-prompts"},
     {"way": "no-thought", "flags": "--no-thought"}
   ],
   "models": [
@@ -11,8 +10,6 @@
   ],
   "runs": [
     {"run": "greedy", "temperature": 0, "seed": 0},
-    {"run": "seed1", "temperature": 0.3, "seed": 1},
-    {"run": "seed2", "temperature": 0.3, "seed": 2},
-    {"run": "seed3", "temperature": 0.3, "seed": 3}
+    {"run": "seed1", "temperature": 0.3, "seed": 1}
   ]
 }

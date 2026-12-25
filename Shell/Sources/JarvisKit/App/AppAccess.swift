@@ -93,29 +93,45 @@ public enum AppAccessCatalog {
         tools: [ToolSpec],
         coreDeniedApps: [String] = []
     ) -> [AppAccess] {
+        // One row for one app, whatever capitals the owner typed its id in: two rows could show
+        // two levels, and the core applies one. The id is shown as the phone spells it.
+        let known = Dictionary((knownApps.map(\.bundleId) + tools.compactMap(\.app)).map { (AppTrust.key($0), $0) },
+                               uniquingKeysWith: { first, _ in first })
         var order: [String] = []
+        var ids: [String: String] = [:]
         var names: [String: String] = [:]
         func add(_ id: String, _ name: String?) {
             let id = id.trimmingCharacters(in: .whitespaces)
             guard !id.isEmpty else { return }
-            if !order.contains(id) { order.append(id) }
-            if names[id] == nil, let name, !name.isEmpty { names[id] = name }
+            let key = AppTrust.key(id)
+            if ids[key] == nil {
+                order.append(key)
+                ids[key] = known[key] ?? KnownApps.app(id)?.bundleId ?? id
+            }
+            // An app the owner added without a name has its id for one.
+            if names[key] == nil, let name, !name.isEmpty, name != id { names[key] = name }
         }
         for trust in settings.appTrust { add(trust.bundleIdPrefix, trust.name) }
         for app in knownApps { add(app.bundleId, app.name) }
         for tool in tools { if let app = tool.app { add(app, KnownApps.name(of: app)) } }
 
-        func matches(_ bundleId: String, _ prefix: String) -> Bool {
-            bundleId == prefix || bundleId.hasPrefix(prefix + ".")
+        /// Ignoring capitals, as `key` does.
+        func matches(_ key: String, _ prefix: String) -> Bool {
+            key == prefix || key.hasPrefix(prefix + ".")
         }
-        return order.map { id in
-            let own = tools.filter { $0.app.map { matches($0, id) || matches(id, $0) } ?? false }
-            let connection = ConnectionGroup.allCases.first { $0.app == id }
+        let levels = settings.levels
+        let denied = coreDeniedApps.map(AppTrust.key)
+        let toolKeys = tools.map { $0.app.map(AppTrust.key) }
+        let groups = ConnectionGroup.allCases.map { ($0, $0.app.map(AppTrust.key)) }
+        return order.map { key in
+            let id = ids[key] ?? key
+            let own = zip(tools, toolKeys).filter { _, app in app.map { matches($0, key) || matches(key, $0) } ?? false }.map(\.0)
+            let connection = groups.first { $0.1 == key }?.0
             return AppAccess(
                 bundleId: id,
-                name: names[id] ?? id,
-                trust: KnownApps.app(id).flatMap(settings.suggestion(for:)) ?? settings.trust(for: id),
-                deniedByCore: coreDeniedApps.contains { matches(id, $0) },
+                name: names[key] ?? KnownApps.name(of: id) ?? id,
+                trust: levels.level(for: id),
+                deniedByCore: denied.contains { matches(key, $0) },
                 appActions: own.filter { $0.tier == .shortcut }.map(\.name),
                 directTools: own.filter { $0.tier == .native }.map(\.name),
                 connection: connection,

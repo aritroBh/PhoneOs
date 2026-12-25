@@ -721,18 +721,25 @@ const ADDRESS_LABELS: &[&str] = &["address", "url", "address bar", "website addr
 /// Whether a raw node may be an address bar of the app's chrome, by its label or by one of
 /// the identifiers browsers give it — broad on purpose: only to count them (two on screen
 /// make the host unreadable, fail closed).
-fn address_like(n: &UiNode) -> bool {
+pub fn address_like(n: &UiNode) -> bool {
     let label = n
         .label
         .as_deref()
         .map(|l| l.trim().to_lowercase())
         .unwrap_or_default();
-    let id = n.identifier.as_deref().unwrap_or_default().trim();
-    ADDRESS_LABELS.contains(&label.as_str())
-        || matches!(
-            id,
-            "URL" | "url" | "TabBarItemTitle" | "Address" | "AddressBar"
-        )
+    ADDRESS_LABELS.contains(&label.as_str()) || is_address_input(n.identifier.as_deref())
+}
+
+/// Whether a text input with this identifier is a browser's address field, by the names browsers
+/// give it (Safari on iOS 26 and 27: `URL` while it is edited, else `TabBarItemTitle`). By the
+/// identifier alone: a form of the browser's own has an "Address" to fill in too, a
+/// bookmark's. Says nothing about where the input is: a page can name its fields so.
+pub fn is_address_input(identifier: Option<&str>) -> bool {
+    let id = identifier.unwrap_or_default().trim();
+    matches!(
+        id,
+        "URL" | "url" | "TabBarItemTitle" | "Address" | "AddressBar"
+    )
 }
 
 /// Nineteenth review (R-D): whether a raw node is the browser's address **field**, the only
@@ -1657,7 +1664,10 @@ impl ScreenPlaces {
             return;
         };
         for &w in &self.webviews {
-            if crate::hit::raw_node(t, w).is_some_and(|n| n.frame.contains(p)) {
+            // A web view that is not among the drawn nodes stands behind an alert or a sheet.
+            // Whether that lets a touch beside it through is not known (FLO-3), nor is where
+            // the page is: it counts as under the point.
+            if crate::hit::raw_node(t, w).is_none_or(|n| n.frame.contains(p)) {
                 out.push(self.of_node(w, t).clone());
             }
         }

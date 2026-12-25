@@ -47,6 +47,8 @@ struct GalleryStates {
     /// `-jarvis-long-tap-guard`: `strayTapGuard` holds back for 8 s, long enough for a test on a
     /// slow simulator to tap into it.
     var longTapGuard = false
+    /// `-jarvis-owner-refuses`: whatever takes the owner's check is refused (`PlaygroundOwnerCheck`).
+    var ownerRefuses = false
 
     init(arguments: [String]) {
         guard arguments.contains("-jarvis-playground") else { return }
@@ -65,6 +67,7 @@ struct GalleryStates {
         remoteStarts = arguments.contains("-jarvis-remote-starts")
         asksLongQuestion = arguments.contains("-jarvis-ask-long-question")
         longTapGuard = arguments.contains("-jarvis-long-tap-guard")
+        ownerRefuses = arguments.contains("-jarvis-owner-refuses")
     }
 
     /// Time the demo phone spends in each call.

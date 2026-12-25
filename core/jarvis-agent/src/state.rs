@@ -325,6 +325,10 @@ pub(crate) struct TypeCheck {
     pub repairs: u32,
     /// How many of them typed (the others only deleted).
     pub retyped: u32,
+    /// The text goes on key by key: sending it as a whole lost characters again.
+    pub by_keys: bool,
+    /// How many times in a row other keys were brought up for the next character.
+    pub turned: u8,
     /// How far the text had come at the last repair: the next one needs it to be further, so
     /// a field that takes no more, or changes the text each time, ends it.
     pub came: Option<Came>,
@@ -662,6 +666,9 @@ pub(crate) enum State {
         /// The look it prepares.
         look: Box<ApprovalLook>,
     },
+    /// `Effect::Act` is outstanding that brings back the app the owner was asked in (see
+    /// `Session::bring_back`). A look to decide on follows either way.
+    AwaitingReturn,
     /// `Effect::Act` is outstanding for the settle wait before another look at a typed field
     /// that did not match yet (see `Session::verify_typing`). A `Verify` observation follows.
     AwaitingTypeWait {
@@ -744,6 +751,7 @@ impl State {
             State::AwaitingModel { .. } => "waiting for the model",
             State::AwaitingAct { .. }
             | State::AwaitingRelook { .. }
+            | State::AwaitingReturn
             | State::AwaitingTypeWait { .. }
             | State::AwaitingVerifyWait { .. }
             | State::AwaitingRoutineWait
@@ -782,6 +790,7 @@ impl State {
             State::AwaitingFocusRetry { .. } => Phase::Acting,
             State::AwaitingObservation { .. }
             | State::AwaitingRelook { .. }
+            | State::AwaitingReturn
             | State::AwaitingRoutineWait
             | State::AwaitingHome => Phase::Observing,
             State::AwaitingModel { .. } => Phase::Thinking,

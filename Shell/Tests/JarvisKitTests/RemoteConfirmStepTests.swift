@@ -293,6 +293,171 @@ struct RemoteConfirmStepTests {
     }
 }
 
+/// A clock that a test moves.
+private final class MovedClock: Sendable {
+    private let ms = Mutex<UInt64>(UInt64(Date().timeIntervalSince1970 * 1_000))
+    var now: UInt64 { ms.withLock { $0 } }
+    func pass(hours: Double) { ms.withLock { $0 += UInt64(hours * 3_600_000) } }
+}
+
+@Suite("Remote control: only the owner lets a device in, and hears of it (SEC-16)", .timeLimit(.minutes(2)))
+@MainActor
+struct RemoteOwnerTests {
+    @Test("the check says no: the device goes on waiting, nothing is told")
+    func refused() async throws {
+        let r = RemoteHarness("owner-refused")
+        defer { r.cleanUp() }
+        let (c, pending) = try await pendingController(r)
+        r.owner.locks(isThere: false)
+        // Without the check there is no way in either.
+        #expect(throws: RemoteControlError.notOwner) { try r.service.confirm(deviceId: pending.device.id) }
+        #expect(r.owner.asked.isEmpty)
+        await #expect(throws: RemoteControlError.notOwner) {
+            try await r.service.asOwner(of: pending.device.id) { try r.service.confirm(deviceId: pending.device.id) }
+        }
+        #expect(r.owner.asked == [OwnerCheck.Reason.device.text])
+        #expect(r.service.devices.isEmpty && r.service.pendingDevices.count == 1)
+        #expect(c.state.awaitingConfirmation == pending.check && c.state.permissions == nil)
+        #expect(!r.service.hasDeviceNews && r.notices.now.log.isEmpty)
+        // A yes for one device lets no other in.
+        r.owner.isThere = true
+        try await r.service.asOwner(of: "another") {}
+        #expect(throws: RemoteControlError.notOwner) { try r.service.confirm(deviceId: pending.device.id) }
+        c.disconnect()
+    }
+
+    @Test("the check says yes: confirmed, and one notice comes a little later that names nothing")
+    func passed() async throws {
+        let r = RemoteHarness("owner-passed")
+        defer { r.cleanUp() }
+        let (c, pending) = try await pendingController(r)
+        r.owner.locks(isThere: true)
+        try await r.service.asOwner(of: pending.device.id) { try r.service.confirm(deviceId: pending.device.id) }
+        #expect(r.service.devices.map(\.id) == [pending.device.id] && r.service.hasDeviceNews)
+        try await eventually("the notice") { !r.notices.now.log.isEmpty }
+        #expect(r.notices.now.log == ["post devicePaired in 600 s"], "not while whoever paired it holds the phone")
+        let text = OwnerNotice.devicePaired.text
+        #expect(!text.contains(pending.device.name) && !text.contains(pending.check))
+        try await eventually("the welcome") { c.state.permissions != nil }
+        c.disconnect()
+    }
+
+    @Test("more for a device takes the check, less does not, and neither does its removal")
+    func permissions() async throws {
+        let r = RemoteHarness("owner-permissions")
+        defer { r.cleanUp() }
+        let device = try await r.pairDevice()
+        defer { withExtendedLifetime(device) {} }
+        let id = try #require(r.service.devices.first?.id)
+        let new = try newDeviceRemotePermissions()
+        r.owner.locks(isThere: false)
+        func set(_ change: (inout RemotePermissions) -> Void) throws {
+            var permissions = try #require(r.service.devices.first).permissions
+            change(&permissions)
+            try r.service.setPermissions(deviceId: id, permissions)
+        }
+        for more: (inout RemotePermissions) -> Void in [{ $0.approve = true }, { $0.seeScreenText = true }, { $0.approve = true; $0.startTasks = false }] {
+            // The app tries it like this first, and has iOS ask only when it is refused.
+            #expect(throws: RemoteControlError.notOwner) { try set(more) }
+            await #expect(throws: RemoteControlError.notOwner) { try await r.service.asOwner(of: id) { try set(more) } }
+        }
+        #expect(throws: RemoteControlError.notOwner) { try r.service.setWatchScreen(deviceId: id, true) }
+        await #expect(throws: RemoteControlError.notOwner) {
+            try await r.service.asOwner(of: id) { try r.service.setWatchScreen(deviceId: id, true) }
+        }
+        #expect(r.service.devices.first?.permissions == new && !r.service.watchScreen(id))
+        #expect(r.owner.asked.count == 4)
+
+        r.owner.isThere = true
+        try await r.service.asOwner(of: id) { try set { $0.approve = true; $0.seeScreenText = true } }
+        // The same device a moment later: one yes for all of its card.
+        try r.service.setWatchScreen(deviceId: id, true)
+        #expect(r.owner.asked.count == 5 && r.service.watchScreen(id))
+        try await eventually("the notices") { r.notices.now.waiting.count == 2 }
+        #expect(r.notices.now.waiting == [.devicePaired: .seconds(600), .deviceMayMore: .seconds(600)])
+
+        r.owner.locks(isThere: false)
+        let strict = RemoteHarness("owner-permissions-again", relaunchOf: r)
+        defer { strict.cleanUp() }
+        strict.owner.locks(isThere: false)
+        strict.service.setEnabled(true)
+        try strict.service.setWatchScreen(deviceId: id, false)
+        try strict.service.setPermissions(deviceId: id, RemotePermissions(startTasks: false, seeProgress: false, seeScreenText: false, approve: false))
+        try strict.service.rename(deviceId: id, to: "Desk")
+        try strict.service.revoke(deviceId: id)
+        #expect(strict.service.devices.isEmpty && strict.owner.asked.isEmpty)
+    }
+
+    @Test("a phone without a passcode goes on as before, and its owner hears of the device all the same")
+    func noPasscode() async throws {
+        let r = RemoteHarness("owner-no-passcode")
+        defer { r.cleanUp() }
+        let (c, pending) = try await pendingController(r)
+        try r.service.confirm(deviceId: pending.device.id)
+        #expect(r.service.devices.count == 1 && r.owner.asked.isEmpty && r.service.hasDeviceNews)
+        try await eventually("the notice") { r.notices.now.waiting[.devicePaired] != nil }
+        c.disconnect()
+    }
+
+    @Test("the line on Ask outlasts a look at once and a new start; a look twelve hours later ends it")
+    func line() async throws {
+        let clock = MovedClock()
+        let r = RemoteHarness("owner-line", clock: { clock.now })
+        defer { r.cleanUp() }
+        let device = try await r.pairDevice()
+        defer { withExtendedLifetime(device) {} }
+        let id = try #require(r.service.devices.first?.id)
+        r.service.devicesSeen()
+        clock.pass(hours: 11.9)
+        r.service.devicesSeen()
+        #expect(r.service.hasDeviceNews, "whoever paired it could look there as well")
+        // Off, no device gets in and there is nothing to say; on again, there is.
+        r.service.setEnabled(false)
+        #expect(!r.service.hasDeviceNews)
+
+        let next = RemoteHarness("owner-line-2", clock: { clock.now }, relaunchOf: r)
+        defer { next.cleanUp() }
+        #expect(!next.service.hasDeviceNews)
+        next.service.setEnabled(true)
+        #expect(next.service.hasDeviceNews)
+        clock.pass(hours: 0.2)
+        next.service.devicesSeen()
+        #expect(!next.service.hasDeviceNews)
+        try await eventually("the notices") { next.notices.now.log == ["remove devicePaired", "remove deviceMayMore"] }
+
+        // More for the same device is news again; without the device there is none.
+        try next.service.setWatchScreen(deviceId: id, true)
+        #expect(next.service.hasDeviceNews)
+        try await eventually("the notice") { next.notices.now.waiting == [.deviceMayMore: .seconds(600)] }
+        try next.service.revoke(deviceId: id)
+        #expect(!next.service.hasDeviceNews)
+        try await eventually("no notice any more") { next.notices.now.waiting.isEmpty }
+        #expect(try next.secrets.read(DeviceNews.secretKey) == nil)
+    }
+
+    @Test("what did not happen is no news")
+    func failed() async throws {
+        let clock = MovedClock()
+        let r = RemoteHarness("owner-failed", clock: { clock.now })
+        defer { r.cleanUp() }
+        let device = try await r.pairDevice()
+        defer { withExtendedLifetime(device) {} }
+        let id = try #require(r.service.devices.first?.id)
+        clock.pass(hours: 13)
+        // Confirmed already, and one the phone does not know.
+        for id in [id, String(repeating: "0", count: 32)] {
+            #expect(throws: RemoteControlError.self) { try r.service.confirm(deviceId: id) }
+        }
+        r.service.devicesSeen()
+        #expect(!r.service.hasDeviceNews)
+    }
+
+    @Test("only the two notices about devices show while Jarvis is in front")
+    func inFront() {
+        #expect(OwnerNotice.allCases.filter { OwnerNotice.showsInFront("\($0.identifier).launch") } == [.devicePaired, .deviceMayMore])
+    }
+}
+
 private extension RemoteControllerModel.Phase {
     var disconnectText: String? {
         if case .disconnected(let d) = self { return d.reason.text }

@@ -187,6 +187,26 @@ fn jarviss_own_island_that_counts_on_changes_nothing() {
     }
 }
 
+/// The same on iOS 27.2, as whole Home Screens: 20 seconds lie between the two, the island counts
+/// on, the clock beside it too, and SpringBoard lists the apps of a closed folder in another order.
+#[test]
+fn jarviss_own_island_on_ios_27() {
+    let own = |n: &str| ios::capture(&format!("ios27/own-island-{n}"));
+    let (first, second, large) = (own("01-home"), own("02-home"), own("03-large"));
+    assert_ne!(first, second);
+    assert_eq!(screen_digest(&first), screen_digest(&second));
+    let (a, b) = (view(&first), view(&second));
+    assert_eq!(a.screen, b.screen);
+    assert_eq!(a.sources, b.sources);
+    assert_eq!(a.nodes, b.nodes);
+    let shown = compact_text(&b.screen);
+    for word in ["Test 1", "Test 2", "Block"] {
+        assert!(!shown.contains(word), "{word}: {shown}");
+    }
+    // Held open it lies over the icons and has a button: then it counts like any other.
+    assert_ne!(screen_digest(&second), screen_digest(&large));
+}
+
 /// Each of the four differences on its own, and others of the same kind: no other screen.
 #[test]
 fn what_changes_by_itself_does_not_count() {

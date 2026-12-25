@@ -880,7 +880,9 @@ fn sound_random_sequences_keep_the_microphone_and_audio_invariants() {
                 match effect {
                     VoiceEffect::RetryAudioSession => {
                         assert!(!audio, "{ctx}: activated twice {out:?}");
-                        assert!(e == VoiceEvent::Tick && foreground && !locked, "{ctx}");
+                        // (Behind another app too since IPH-14, with the owner's setting: iOS
+                        // may let a microphone go on there after a call.)
+                        assert!(e == VoiceEvent::Tick && here && !locked, "{ctx}");
                         interrupted = false;
                         audio = true;
                     }

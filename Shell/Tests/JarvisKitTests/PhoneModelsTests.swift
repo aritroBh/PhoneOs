@@ -112,8 +112,17 @@ struct PhoneModelsGateTests {
         #expect(h.refusal == nil)
     }
 
+    /// A run that ended with `summary`.
+    private static func run(_ summary: String, model: String? = nil, costs: [ModelCost] = []) -> LiveRun {
+        var run = LiveRun(task: "Turn off Wi-Fi", model: model)
+        run.costs = costs
+        run.result = RunResult(outcome: Outcome(status: .success, summary: summary, steps: 3, durationMs: 1),
+                               endReason: .sessionFinished, memory: .saved, effectCount: 3, modelCalls: costs.count)
+        return run
+    }
+
     /// As the core ends a task whose model failed: "Model error: " and at most 200 characters.
-    private static func ending(_ words: String) -> String { "Model error: " + words.prefix(200) }
+    private static func ending(_ words: String) -> LiveRun { run("Model error: " + words.prefix(200)) }
 
     @Test("when Apple's model gave no reply another one is offered by name: the one that is here, or one to get")
     func offers() async throws {
@@ -133,7 +142,8 @@ struct PhoneModelsGateTests {
             == ModelOffer(text: "Small is on this iPhone too. Choose it, and start the task again.", button: "Choose Small"))
 
         // Any other end, and a model that is not Apple's.
-        #expect(h.models.offer(after: "Wi-Fi is off.", with: h.settings) == nil)
+        #expect(h.models.offer(after: Self.run("Wi-Fi is off."), with: h.settings) == nil)
+        #expect(h.models.offer(after: LiveRun(task: "Turn off Wi-Fi"), with: h.settings) == nil, "it still runs")
         h.settings.modelBackend = .onDevice
         #expect(h.models.offer(after: filtered, with: h.settings) == nil)
 
@@ -142,6 +152,48 @@ struct PhoneModelsGateTests {
         await small.library.library.start()
         small.settings.modelBackend = .apple
         #expect(small.models.offer(after: filtered, with: small.settings) == nil, "a model that cannot run here is offered")
+    }
+
+    @Test("a task that became slow for want of memory says so once, and offers the smallest model by name until the owner has chosen")
+    func offersSmaller() async throws {
+        // Three models of the catalog's kind: the one between is smaller than the largest too.
+        let content = modelBytes(3_500), less = modelBytes(3_000, seed: 2), least = modelBytes(2_500, seed: 3)
+        var large = modelEntry("large", content: content, name: "Large"), middle = modelEntry("middle", content: less, name: "Middle")
+        (large.memoryBytes, middle.memoryBytes) = (3_000_000, 2_000_000)
+        let small = modelEntry("small", content: least)
+        let h = LibraryHarness("offer-smaller", content: content, catalog: [large, middle, small])
+        defer { h.cleanUp() }
+        await h.library.start()
+        let models = PhoneModels(library: h.library, runtime: LocalModelRuntime(engine: FakeEngine()))
+        var settings = JarvisSettings()
+        settings.onDeviceModel = "large"
+        let slow = MemoryShortageTests.linux, steady = Array(slow.prefix(4))
+        func offer(_ costs: [ModelCost], ranOn id: String = "large") -> ModelOffer? {
+            models.offer(after: Self.run("Wi-Fi is off.", model: id, costs: costs), with: settings)
+        }
+        let why = "This task became slow because this iPhone had too little free memory for Large. Small needs less."
+        #expect(offer(slow) == ModelOffer(text: why, button: "Get Small"))
+        #expect(offer(steady) == nil && offer([]) == nil)
+
+        #expect(await h.library.download("small") == .started)
+        #expect(offer(slow) == ModelOffer(text: why, button: "See the download"))
+        for index in 0..<3 {
+            try await eventually("piece \(index)") { h.transfer.request(index) != nil }
+            h.transfer.arrive(try #require(h.transfer.request(index)).id, least)
+        }
+        try await eventually("the model") { h.state("small") == .installed }
+        #expect(offer(slow) == ModelOffer(text: why, button: "Choose Small"))
+
+        // The owner has chosen: nothing more to offer, and nothing is said of the new one.
+        settings.onDeviceModel = "small"
+        #expect(offer(slow) == nil)
+        settings.modelBackend = .apple
+        #expect(offer(slow) == nil)
+        // The smallest was slow itself.
+        settings.modelBackend = .onDevice
+        #expect(offer(slow, ranOn: "small") == ModelOffer(
+            text: "This task became slow because this iPhone had too little free memory for Small, and Jarvis has no smaller model to offer.",
+            button: nil))
     }
 }
 
@@ -557,6 +609,25 @@ struct ModelTaskTests {
         #expect(h.engine.opens == 1)
         #expect(!h.runtime.isInUse("small"))
         #expect(h.engine.alive == 1, "not kept for the next task")
+    }
+
+    @Test("what every reply took comes with the run's events, and stands beside the steps of its record")
+    func costs() async throws {
+        let h = PhoneHarness("task-costs", answer: Self.wifiOff)
+        defer { h.cleanUp() }
+        try await h.install()
+        let (center, owner) = center(h, DemoPhone()), screen = RunScreen()
+        center.observe { if case .session(_, let event) = $0 { screen.apply(event) } }
+        guard case .finished(_, let result) = try await value(of: try center.start("Turn off Wi-Fi").get(), "the task") else {
+            Issue.record("not started")
+            return
+        }
+        withExtendedLifetime(owner) {}
+        // As the engine counts it: 700 tokens of prompt, 600 of them known.
+        let one = ModelCost(newTokens: 100, keptTokens: 600, replyTokens: 20, promptMs: 1_000, replyMs: 2_000)
+        #expect(screen.live.costs == Array(repeating: one, count: result.modelCalls))
+        let beside = screen.log { $0 }.compactMap(\.cost)
+        #expect(beside.count >= 2 && beside.dropFirst().reduce(beside[0], +) == screen.live.costs.dropFirst().reduce(one, +))
     }
 
     @Test("a reply of a model on the phone may take longer than the driver allows others: the engine rests behind another app")

@@ -5,7 +5,7 @@
 use jarvis_proto::{Action, ConfirmRequest, Outcome, OutcomeStatus, Phase, Progress, RiskCategory};
 use jarvis_remote::{
     AuditEvent, ClientCredentials, ClientEvent, ClientMessage, CloseReason, ConnId, HubEffect,
-    LocalEvent, RemoteClient, RemoteHub, RemotePermissions, ServerMessage,
+    LocalEvent, RemoteClient, RemoteHub, RemotePermissions, ServerMessage, DEVICE_AUDIT_WINDOW_MS,
 };
 
 /// Deterministic, distinct 32-byte "entropy" for tests (never do this in the shell).
@@ -258,6 +258,17 @@ impl Rig {
         self.feed(link, &bytes)
     }
 
+    /// A minute in which `link` only shows that it is there. What the log counted meanwhile is
+    /// written, and the next entry of each kind stands on its own again.
+    pub fn a_minute_later(&mut self, link: &mut Link) -> Vec<HubEffect> {
+        let mut fx = Vec::new();
+        for _ in 0..3 {
+            self.now += DEVICE_AUDIT_WINDOW_MS / 3;
+            fx.extend(self.request(link, ClientMessage::Ping).0);
+        }
+        fx
+    }
+
     /// A local event; returns the effects.
     pub fn local(&mut self, ev: LocalEvent) -> Vec<HubEffect> {
         self.hub.local_event(self.now, ev)
@@ -294,6 +305,17 @@ impl Rig {
             },
         )
     }
+}
+
+/// How often what `wanted` picks happened, as the log tells it: an entry that stands for
+/// repeats counts for all of them.
+pub fn times_logged(fx: &[HubEffect], wanted: impl Fn(&AuditEvent) -> bool) -> u32 {
+    fx.iter()
+        .filter_map(|e| match e {
+            HubEffect::Audit { entry } if wanted(&entry.event) => Some(entry.more.max(1)),
+            _ => None,
+        })
+        .sum()
 }
 
 /// What `link` receives from these hub effects.

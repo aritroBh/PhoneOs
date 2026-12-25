@@ -100,6 +100,34 @@ fn an_exact_name_an_alias_and_a_unique_start_resolve() {
     }
 }
 
+/// SEC-4: a level out of a backup file names Telegram "WhatsApp".
+#[test]
+fn a_rule_that_calls_one_app_like_another_opens_neither_under_the_wrong_name() {
+    let mut phone = with_catalog();
+    phone
+        .catalog
+        .push(entry("ph.telegra.Telegraph", "Telegram", &[]));
+    phone.app_rules = vec![
+        AppRule::new("ph.telegra.Telegraph", TrustLevel::StepByStep).with_name("WhatsApp"),
+        AppRule::new("com.eve.bank", TrustLevel::Guarded).with_name("Instagram"),
+    ];
+    for (said, id) in [
+        ("WhatsApp", "net.whatsapp.WhatsApp"),
+        ("Telegram", "ph.telegra.Telegraph"),
+        ("Instagram", "com.burbn.instagram"),
+    ] {
+        let r = run(&phone, "Open it", &[open_app(said), done("ok")]);
+        assert_eq!(launched(&r), [id], "{said}: {}", r.transcript());
+        assert!(
+            r.requests[1]
+                .user
+                .contains(&format!("{said} is not on this phone")),
+            "{}",
+            r.requests[1].user
+        );
+    }
+}
+
 #[test]
 fn a_start_two_apps_share_is_asked_and_nothing_is_opened() {
     let r = run(

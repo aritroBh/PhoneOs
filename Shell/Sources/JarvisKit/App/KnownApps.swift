@@ -84,10 +84,33 @@ public enum KnownApps {
         AppInfo(bundleId: "com.apple.weather", name: "Weather"),
     ]
 
-    /// The display name of an app Jarvis knows.
-    public static func name(of bundleId: String) -> String? {
-        (common + ofTools + elsewhere).first { $0.bundleId == bundleId }?.name
-            ?? all.first { $0.bundleId == bundleId }?.name
+    /// The display name of an app Jarvis knows, by its id in whatever capitals.
+    public static func name(of bundleId: String) -> String? { names[AppTrust.key(bundleId)] }
+
+    private static let names: [String: String] = Dictionary(
+        (common + ofTools + elsewhere).map { (AppTrust.key($0.bundleId), $0.name) } + all.map { (AppTrust.key($0.bundleId), $0.name) },
+        uniquingKeysWith: { first, _ in first }
+    )
+
+    /// Whether an app Jarvis knows, other than `bundleId`, is called `name` or has it for an alias.
+    static func isCalled(_ name: String, besides bundleId: String) -> Bool {
+        let id = AppTrust.key(bundleId)
+        return owners[spoken(name)]?.contains { $0 != id } ?? false
+    }
+
+    /// The ids behind every name and alias.
+    private static let owners: [String: Set<String>] = {
+        var out: [String: Set<String>] = [:]
+        for app in common + ofTools + elsewhere { out[spoken(app.name), default: []].insert(AppTrust.key(app.bundleId)) }
+        for app in all { for name in [app.name] + app.aliases { out[spoken(name), default: []].insert(AppTrust.key(app.bundleId)) } }
+        return out
+    }()
+
+    /// A name as an owner reads it: its letters and digits, whatever their capitals and accents.
+    /// "Whats-App." is WhatsApp to everybody. (A name without any stands for itself.)
+    static func spoken(_ name: String) -> String {
+        let folded = fold(name), plain = folded.filter { $0.isLetter || $0.isNumber }
+        return plain.isEmpty ? folded : plain
     }
 
     /// The whole catalog in the table's order.
@@ -104,10 +127,11 @@ public enum KnownApps {
     }
 
     private static let byId: [String: KnownApp] = Dictionary(
-        all.map { ($0.bundleId, $0) }, uniquingKeysWith: { first, _ in first }
+        all.map { (AppTrust.key($0.bundleId), $0) }, uniquingKeysWith: { first, _ in first }
     )
 
-    public static func app(_ bundleId: String) -> KnownApp? { byId[bundleId] }
+    /// The catalog's app with this id, in whatever capitals the owner typed it.
+    public static func app(_ bundleId: String) -> KnownApp? { byId[AppTrust.key(bundleId)] }
 
     /// The most results the Apps screen shows for a search.
     public static let searchLimit = 8

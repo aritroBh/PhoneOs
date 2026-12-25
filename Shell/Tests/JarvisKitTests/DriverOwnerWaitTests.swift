@@ -22,6 +22,8 @@ final class SignInPhone: PhoneRunner {
         /// Whatever Jarvis typed.
         var typedByJarvis = 0
         var taps = 0
+        /// How often it heard that Jarvis's silence means nothing now.
+        var rests = 0
     }
 
     let state = Mutex(State())
@@ -58,6 +60,8 @@ final class SignInPhone: PhoneRunner {
         return RunnerObservation(root: root, appBundleId: "dev.jarvis.test.login", appName: "Login",
                                  screenSize: Size(width: 393, height: 852), lockState: .unlocked)
     }
+
+    func jarvisRests() async { state.withLock { $0.rests += 1 } }
 
     func perform(_ command: RunnerCommand) async throws -> RunnerResult {
         state.withLock { s in
@@ -138,6 +142,15 @@ private func signIn(
 
 @Suite("SessionDriver waits for what only the owner can do (real core)", .timeLimit(.minutes(1)))
 struct DriverOwnerWaitTests {
+    /// The runner opens a Jarvis that goes silent in the middle of its work (`RunnerHost`). Here it
+    /// would do so while the owner types their password.
+    @Test("the runner hears once when a wait for the owner begins, and when the run is over")
+    func silenceMeansNothing() async throws {
+        let phone = SignInPhone()
+        #expect(try await signIn(phone).result.outcome.status == .success)
+        try await eventually("the runner to hear of it") { phone.state.withLock { $0.rests } == 2 }
+    }
+
     /// Ten minutes of looks, one every 2 s, are 600 effects, and a run may wait several times: the
     /// 2,000 it may have would end it as "Cancelled by the owner."
     @Test("a long wait for the owner does not use up the effects a run may have")
@@ -162,7 +175,7 @@ struct DriverOwnerWaitTests {
         #expect(ran.waits.allSatisfy { $0.need == .password })
         #expect(ran.waits.map(\.waitedMs) == ran.waits.map(\.waitedMs).sorted(), "waited time only grows")
         #expect(ran.waits.first?.reason
-            == "Please enter the password in Login. iOS offers nothing saved for it: check that this is the right place.")
+            == "Please enter the password in Login. iOS shows nothing to fill in above the keyboard: check that this is the right place.")
         #expect(ran.ended == 1)
         #expect(attention.log == ["owner", "owner ended"], "the owner is told once per wait")
         #expect(ran.result.modelCalls == 3, "no model call for the wait")
@@ -229,7 +242,7 @@ struct DriverOwnerWaitTests {
     /// The Live view keeps no picture of Face ID, a purchase, or a password being typed.
     @Test("no picture of the screen while it waits")
     func noPicture() async throws {
-        #expect(!SessionDriver.viewerFrameSurvives(answer: .awaitOwner(need: .identity, place: "Acme", reason: "", waitedMs: 0)))
+        #expect(!SessionDriver.viewerFrameSurvives(answer: .awaitOwner(need: .identity, app: "com.example.acme", place: "Acme", reason: "", waitedMs: 0)))
         let phone = PicturePhone(DemoPhone(ownerLooks: 6))
         let frames = ViewerFrameStore()
         frames.isEnabled = true
@@ -256,7 +269,7 @@ struct DriverOwnerWaitTests {
         t.record(.awaitingOwner(need: .purchase, reason: "A purchase needs your confirmation in Arcade.", waitedMs: 4_000))
         t.record(.ownerWaitEnded)
         #expect(t.timeline().contains("owner: waiting for the owner: purchase (waited 4000 ms)"), "\(t.timeline())")
-        #expect(Transcript.effectName(.awaitOwner(need: .purchase, place: "Arcade", reason: "", waitedMs: 0)) == "await_owner")
+        #expect(Transcript.effectName(.awaitOwner(need: .purchase, app: "com.example.arcade", place: "Arcade", reason: "", waitedMs: 0)) == "await_owner")
     }
 }
 

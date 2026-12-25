@@ -99,8 +99,9 @@ public enum ExampleData {
     }
 
     /// What Jarvis did in two of them: one of its tools for an answer, and a longer way through a
-    /// web page with a question, typed words and a step that did not work. Of the others nothing is
-    /// kept, as after more than `RunLogStore.capacity` tasks.
+    /// web page with a question, typed words and a step that did not work. The model on this phone
+    /// chose some of the steps, one of them behind Safari with rests and little memory. Of the
+    /// others nothing is kept, as after more than `RunLogStore.capacity` tasks.
     public static let logs: [String: [RunLog.Line]] = [
         "example-7": [
             RunLog.Line(kind: .question, text: "Let Jarvis act in Calendar?", note: "Approved by you"),
@@ -109,7 +110,8 @@ public enum ExampleData {
         "example-3": [
             RunLog.Line(kind: .question, text: "Let Jarvis act in Safari?", note: "Approved by you"),
             RunLog.Line(kind: .step, text: "Open Safari"),
-            RunLog.Line(kind: .step, text: "Tap “Address”"),
+            RunLog.Line(kind: .step, text: "Tap “Address”",
+                        cost: ModelCost(newTokens: 312, keptTokens: 1_804, replyTokens: 11, promptMs: 3_100, replyMs: 1_200)),
             RunLog.Line(kind: .step, text: "Type 13 characters into “Address” and submit"),
             RunLog.Line(kind: .question, text: "From which station do you leave?", note: "You answered, 12 characters"),
             RunLog.Line(kind: .step, text: "Type 12 characters into “From”"),
@@ -117,7 +119,9 @@ public enum ExampleData {
             RunLog.Line(kind: .step, text: "Tap “Friday, 1 January”"),
             RunLog.Line(kind: .step, text: "Tap “Search”"),
             RunLog.Line(kind: .step, text: "Scroll down"),
-            RunLog.Line(kind: .step, text: "Tap “Evening”", note: "Did not work", failed: true),
+            RunLog.Line(kind: .step, text: "Tap “Evening”", note: "Did not work", failed: true,
+                        cost: ModelCost(newTokens: 540, keptTokens: 1_804, replyTokens: 11, promptMs: 9_800, replyMs: 14_300,
+                                        waitedMs: 21_000, pageReads: 38_120)),
         ],
     ]
 
