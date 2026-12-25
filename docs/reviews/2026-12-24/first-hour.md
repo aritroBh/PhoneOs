@@ -4,18 +4,18 @@ One reviewer attacked what landed on 24 December in this area, across the border
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| HOUR-1 | medium | iOS asks an owner who uses a model server for the local network with a text that says it is only for Remote control, and after a no Jarvis reports "this phone has no network" | reported |
-| HOUR-2 | medium | When iOS does not allow UI automation, the guide, the script and the app never name the switch or the missed passcode, and send the owner round in a circle | reported |
-| HOUR-3 | medium | After "Don't Allow" for notifications, a question that comes up while another app is in front is announced nowhere, and the only line about it speaks of unlocking | reported |
+| HOUR-1 | medium | iOS asks an owner who uses a model server for the local network with a text that says it is only for Remote control, and after a no Jarvis reports "this phone has no network" | in progress: setup |
+| HOUR-2 | medium | When iOS does not allow UI automation, the guide, the script and the app never name the switch or the missed passcode, and send the owner round in a circle | in progress: setup (the app's pages) |
+| HOUR-3 | medium | After "Don't Allow" for notifications, a question that comes up while another app is in front is announced nowhere, and the only line about it speaks of unlocking | in progress: setup |
 | HOUR-4 | medium | Way A never says how the project gets onto the Mac, and it announces two stops where a new Mac has at least four | reported |
-| HOUR-5 | medium | Newest tree only: the app's pages for a runner that closes again and for the weekly renewal know only a Mac and SideStore, so an owner who installed from a PC with iloader is told nothing he can do | reported |
+| HOUR-5 | medium | Newest tree only: the app's pages for a runner that closes again and for the weekly renewal know only a Mac and SideStore, so an owner who installed from a PC with iloader is told nothing he can do | fixed in `5cd25bf` |
 | HOUR-6 | low | "Wait for Wi-Fi" waits for nothing: the download is not remembered, and at home there is still no model | reported |
-| HOUR-7 | low | The command that the guide and the app name for a runner that closes again does not run as written | reported |
+| HOUR-7 | low | The command that the guide and the app name for a runner that closes again does not run as written | in progress: setup |
 | HOUR-8 | low | The report the owner is asked to send says that the runner was not built, right after the script built and installed it | reported |
-| HOUR-9 | medium | In the newest app an owner who refused the local network can start no task with his model server, and Setup shows the line Local network as ready | reported |
+| HOUR-9 | medium | In the newest app an owner who refused the local network can start no task with his model server, and Setup shows the line Local network as ready | in progress: setup |
 | HOUR-10 | low | A paused model download also stays paused for good after "Wait for Wi-Fi" | reported |
 | HOUR-11 | low | After a refused local network both screens of Remote control name the wrong cause | reported |
-| HOUR-12 | low | The commands on the app's new Setup pages do not run where the new guide leaves the owner | reported |
+| HOUR-12 | low | The commands on the app's new Setup pages do not run where the new guide leaves the owner | fixed in `5cd25bf` |
 
 ## HOUR-1. iOS asks an owner who uses a model server for the local network with a text that says it is only for Remote control, and after a no Jarvis reports "this phone has no network"
 

@@ -6,7 +6,7 @@ Run 51668506539 on `77993a9`: iPhone 18 Pro Max simulator, iOS 27.2, Xcode 27. 7
 |---|---|---|---|
 | SIM-1 | high | While an app is opening the runner calls it an app Jarvis cannot identify, and the owner is asked about it: `testSpringboardOpensAnApp`, `testSpringboardUnknownIconAsksOnce`, `testSafariFillsAndSubmitsAForm` | fixed: the runner watches the app in front for up to 10 s (`OpeningWatch`); to be seen on the Mac |
 | SIM-2 | medium | The Home Screen's widgets load late: the screen under a question changes by itself, the yes is thrown away and the same question comes again (`testSpringboardUnknownIconAsksOnce`) | fixed: a yes is bound to what the owner can see or touch there (digest v7); to be seen on the Mac |
-| SIM-3 | medium | A look that shows nothing at all counts as something Jarvis has read, so even waiting asks the owner | in progress: core |
+| SIM-3 | medium | A look that shows nothing at all counts as something Jarvis has read, so even waiting asks the owner | fixed with SIM-1: the runner waits for an app that is opening, so that look does not happen there; an unknown layer in front still asks, on purpose |
 | SIM-4 | medium | A button inside a card loses its own identifier to the card (`testRefusedRequestStaysInTheComposer`) | fixed in `f6989ac` |
 | SIM-5 | low | The runner's tile says "Not reachable, Not running", the test expects "Not started yet" (`testJarvisFindsTheRunnerThatStartedIt`) | open, install |
 | SIM-6 | medium | Stop on the Live Activity: the run goes from the question back to working before it stops (`testStopOnTheLiveActivityStopsTheRunAndJarvisMaySleepAgain`) | fixed in `07b4245` |

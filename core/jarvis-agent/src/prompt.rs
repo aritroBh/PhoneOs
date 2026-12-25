@@ -9,11 +9,12 @@
 //! dropped, then tools, and only then the screen goes below its floor. Rules, notes and the
 //! owner's words (the task, the guidance, answers) are never dropped or cut: words that do not
 //! fit are refused before anything is done with half of them ([`request_problem`],
-//! [`answer_problem`]).
+//! [`answer_problem`]). When the rest of a prompt still leaves no room for the screen (a long
+//! profile, a small window) it is not sent, and the task ends ([`does_not_fit`]).
 
 use jarvis_observe::{estimate_tokens, render};
 use jarvis_proto::{
-    AppInfo, CompactScreen, ModelProfile, QuestionRow, QuestionRowKind, SkillContext,
+    AppInfo, CompactScreen, ModelProfile, ModelRequest, QuestionRow, QuestionRowKind, SkillContext,
 };
 use jarvis_safety::{SCREEN_BLOCK_END, SCREEN_BLOCK_START};
 
@@ -850,6 +851,30 @@ pub(crate) fn reply_tokens<'a>(
         .min(model.context_tokens / 4)
         .min(room)
         .max(ACTION_MAX_TOKENS)
+}
+
+/// Why `request` cannot be sent, in words for the owner; `None` when it can. It must fit the
+/// model's window together with its reply, and show at least one control of a screen that has
+/// any: a model that sees none can only waste steps.
+pub(crate) fn does_not_fit(
+    request: &ModelRequest,
+    screen: &CompactScreen,
+    window: u32,
+) -> Option<String> {
+    let needed = [&request.system, &request.user]
+        .iter()
+        .map(|t| estimate_tokens(t))
+        .fold(request.max_tokens, u32::saturating_add);
+    let blind =
+        request.image.is_none() && !screen.elements.is_empty() && last_element(&request.user) == 0;
+    if needed <= window && !blind {
+        return None;
+    }
+    let needed = needed.saturating_add(if blind { MIN_SCREEN_TOKENS } else { 0 });
+    Some(format!(
+        "The task does not fit the model: it needs about {needed} tokens, the model takes \
+         {window}. Choose a model with a larger window, or remove fields from your profile."
+    ))
 }
 
 /// Whether the user part of a prompt lists a tool.

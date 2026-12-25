@@ -1179,7 +1179,7 @@ impl Session {
         }
         match purpose {
             ObservePurpose::Decide => self.decide(now),
-            ObservePurpose::Vision => self.infer(RequestKind::Vision),
+            ObservePurpose::Vision => self.infer(now, RequestKind::Vision),
             ObservePurpose::Verify(pending) => self.verify(now, *pending),
             ObservePurpose::Reconsider(pending) => self.reconsider(now, *pending),
             ObservePurpose::Approved(look) => self.act_approved(now, *look),
@@ -1318,7 +1318,7 @@ impl Session {
         } else {
             prompt::correction(e, last)
         });
-        self.infer(kind)
+        self.infer(now, kind)
     }
 
     fn on_act(
@@ -3393,7 +3393,7 @@ impl Session {
                 return out;
             }
         }
-        self.infer(RequestKind::Text)
+        self.infer(now, RequestKind::Text)
     }
 
     /// The tree is too thin to act on, the model can see, and this screen has not had a
@@ -3416,7 +3416,8 @@ impl Session {
         }
     }
 
-    fn infer(&mut self, kind: RequestKind) -> Out {
+    /// Asks the model for the next action; ends the task when the question does not fit it.
+    fn infer(&mut self, now: u64, kind: RequestKind) -> Out {
         // Sixteenth review (Rule T): everything this prompt carries — the screen, history
         // lines and notes derived from earlier screens, tool results — is now read.
         // Seventeenth review: the places of the screen in front are read last (a question
@@ -3425,7 +3426,7 @@ impl Session {
         // first), after the embedded content it shows.
         let front = self.places.read_places();
         let exposed = std::mem::take(&mut self.exposed);
-        let (now, earlier): (Vec<FlowContext>, Vec<FlowContext>) =
+        let (in_front, earlier): (Vec<FlowContext>, Vec<FlowContext>) =
             exposed.into_iter().partition(|c| front.contains(c));
         for context in earlier {
             self.confine.read(context);
@@ -3451,10 +3452,24 @@ impl Session {
         if vision {
             self.confine.read(FlowContext::ScreenPicture);
         }
-        for context in front.iter().rev().filter(|c| now.contains(c)) {
+        for context in front.iter().rev().filter(|c| in_front.contains(c)) {
             self.confine.read(context.clone());
         }
-        let request = self.build_request(screenshot);
+        let longest = prompt::reply_tokens(
+            &self.config.model,
+            self.truncation_retried,
+            self.texts_of_owner(),
+        );
+        let mut request = self.build_request(screenshot.clone(), longest);
+        let window = self.config.model.context_tokens;
+        let problem = |r: &ModelRequest| prompt::does_not_fit(r, &self.current.safe, window);
+        if longest > prompt::ACTION_MAX_TOKENS && problem(&request).is_some() {
+            // No room for the longer reply: the usual one then.
+            request = self.build_request(screenshot, prompt::ACTION_MAX_TOKENS);
+        }
+        if let Some(why) = problem(&request) {
+            return self.finish(now, OutcomeStatus::Failed, &why);
+        }
         self.last_request_vision = vision;
         self.model_calls = self.model_calls.saturating_add(1);
         self.last_request = Some(request.clone());
@@ -3472,7 +3487,8 @@ impl Session {
         )
     }
 
-    fn build_request(&self, screenshot: Option<ImageRef>) -> ModelRequest {
+    /// The request for the current screen, with room for a reply of `max_tokens`.
+    fn build_request(&self, screenshot: Option<ImageRef>, max_tokens: u32) -> ModelRequest {
         let cur = &self.current;
         let offered = self.offered_tools();
         let tools: Vec<String> = offered
@@ -3499,11 +3515,6 @@ impl Session {
             vision,
             guidance: self.guidance.as_deref(),
         };
-        let max_tokens = prompt::reply_tokens(
-            &self.config.model,
-            self.truncation_retried,
-            self.texts_of_owner(),
-        );
         let (system, user) = prompt::build(&parts, &self.config.model, max_tokens);
         let marks = if vision {
             marks(&cur.screen)
