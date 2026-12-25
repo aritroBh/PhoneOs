@@ -493,6 +493,7 @@ mod tests {
             action: action.to_owned(),
             result: prompt::RESULT_OK.to_owned(),
             change: None,
+            own_change: None,
             remark: String::new(),
             unsent: false,
             replayed: false,

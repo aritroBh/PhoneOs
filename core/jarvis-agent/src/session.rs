@@ -166,7 +166,9 @@ use jarvis_safety::{
 };
 
 use crate::act::{Out, TypedState};
-use crate::changes::{describe_change, describe_return, place};
+use crate::changes::{
+    describe_change, describe_change_since, describe_own_change, describe_return, place,
+};
 use crate::commands::{
     by_keys, home_launch, is_widget, launcher_launch, launches, plan, resolve_app, should_change,
     spotlight_launch, type_commands, AppTarget, HomeLaunch, PlanError, MAX_BY_KEYS,
@@ -7269,6 +7271,7 @@ impl Session {
         }
         let is = &self.current.safe;
         let change = describe_change(&pending.action, &pending.before_safe, is);
+        let own_change = describe_own_change(&pending.action, &pending.before_safe, is);
         let mut remark = String::new();
         let unsent = pending.note.is_none() && left_unsent(&pending.action, &change);
         let here = place(is);
@@ -7283,6 +7286,7 @@ impl Session {
         }
         remark.push_str(&self.went_round(&pending));
         self.record_success(&pending, prompt::RESULT_OK, Some(change), remark);
+        self.history.mark_own_change(own_change);
         self.history.mark_unsent(unsent);
         if pending.unseen && !(is_return && changed) {
             let what = clean(&pending.described, 120);
@@ -7455,6 +7459,7 @@ impl Session {
         action: &Action,
     ) -> Option<String> {
         let what = described.to_owned();
+        let chosen_on = Arc::clone(&before);
         if self.rounds.took(step, what, before, &self.current.screen) {
             // What works on this screen may come again in the next round of a task that goes
             // on. What did nothing here stays counted: it will do nothing again.
@@ -7473,7 +7478,8 @@ impl Session {
         };
         let (note, words) = match circle.steps.as_slice() {
             [one] => {
-                let since = describe_change(action, circle.since, &self.current.safe);
+                let now = &self.current.safe;
+                let since = describe_change_since(action, &chosen_on, circle.since, now);
                 let note = prompt::repeat_note(one, times, &since, last);
                 (note, format!(" (done {times} times in a row)"))
             }
@@ -7506,6 +7512,7 @@ impl Session {
             action: pending.described.clone(),
             result: result.to_owned(),
             change,
+            own_change: None,
             remark,
             unsent: false,
             replayed: pending.source == Source::Replay,
