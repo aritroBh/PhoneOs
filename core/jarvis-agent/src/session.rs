@@ -134,7 +134,8 @@ use std::sync::Arc;
 
 use jarvis_memory::{Around, LogEntry, LogStep, MemoryStore, RecordedStep, Recorder, Replayer};
 use jarvis_observe::{
-    compact_view, diff, estimate_tokens, marks, screen_digest, screen_hash, InputText, ScreenDigest,
+    compact_view, diff, estimate_tokens, marks, screen_digest, screen_digest_any_case, screen_hash,
+    InputText, ScreenDigest,
 };
 use std::collections::VecDeque;
 
@@ -142,8 +143,8 @@ use jarvis_proto::{
     render_rows, Action, Answerer, AppInfo, BarNode, CompactScreen, ConfirmRequest, ConfirmStage,
     ConfirmTarget, Effect, Element, Event, ImageRef, Key, ModelRequest, Observation, Outcome,
     OutcomeStatus, Point, Progress, QuestionRow, QuestionRowKind, RawInput, RawNode, RequestKind,
-    RiskCategory, RunnerCommand, SessionConfig, Size, TaskSpec, TimedEvent, ToolCall, ToolResult,
-    ToolSpec,
+    RiskCategory, RunnerCommand, Screen, SessionConfig, Size, TaskSpec, TimedEvent, ToolCall,
+    ToolResult, ToolSpec,
 };
 use jarvis_safety::gestures::denormalize;
 use jarvis_safety::{
@@ -189,6 +190,7 @@ use crate::typing::{
     arrived_inside, begins_like, check_typed, may_go_on, repair, MismatchKind, Repair, TypedVerdict,
 };
 
+mod again;
 mod routine;
 
 use routine::Fit;
@@ -335,6 +337,10 @@ pub(crate) struct Current {
     /// [`jarvis_observe::screen_digest`]): what an approval is checked against. Kept here,
     /// beside the screen, so no FFI-visible type carries it.
     digest: ScreenDigest,
+    /// That raw tree, for the question whether two looks differ in more than letter case or a
+    /// row that came ([`Session::recheck_approved`], [`Session::found_again`]). Nothing of it is
+    /// shown to anyone: on the Home Screen it holds the widgets.
+    raw: Option<Arc<Screen>>,
     /// The digest of the tree as the runner sent it: the same, but where a password or code
     /// field's content was taken out. It names the screen to the shell (`ConfirmTarget`),
     /// nothing is decided by it.
@@ -416,6 +422,7 @@ impl Default for Current {
             source: ScreenSource::Typed,
             hash: 0,
             digest: ScreenDigest::default(),
+            raw: None,
             shown_digest: ScreenDigest::default(),
             secret_field: false,
             screenshot: None,
@@ -2480,9 +2487,12 @@ impl Session {
     /// - the asked app (or, before the activation, the agent's own app or the home screen)
     ///   in front: wait [`APPROVAL_SETTLE_MS`] once (the screen may still be settling) and
     ///   look again;
-    /// - else (another app in front, or both retries used): stale.
+    /// - else (another app in front, or both retries used): stale, unless the question was
+    ///   about neither the screen nor the step and its control is still there
+    ///   ([`Self::found_again`]; only on the look after the wait, when what moved has come to
+    ///   rest).
     ///
-    /// So at most: look, [activate, look], wait, look. Nothing is acted on unless a look
+    /// So at most: look, [activate, look], wait, look. Nothing else is acted on unless a look
     /// equals the record.
     fn act_approved(&mut self, now: u64, mut look: ApprovalLook) -> Out {
         if let Some(fresh) = self.recheck_approved(&look.pending, look.approved.as_ref()) {
@@ -2529,6 +2539,9 @@ impl Session {
                 },
                 None,
             );
+        }
+        if let Some(step) = self.found_again(&look) {
+            return self.execute(now, step);
         }
         self.approval_stale(now, &look.pending)
     }
@@ -2625,18 +2638,32 @@ impl Session {
             fresh.bound = screen.clone();
             fresh.bound_safe = self.current.safe.clone();
             fresh.before_digest = self.current.digest;
+            fresh.bound_raw = self.current.raw.clone();
             fresh.position = self.current.position;
             fresh.before_target_source = None;
             return Some(fresh);
         }
         // A1: the raw digest; A2: the compact content (and the target's position, the app,
         // and the Return key); A3: the target is the same raw node.
-        if self.current.digest != pending.before_digest
-            || !approval_context(&gate, &pending.bound).holds_on(&gate, screen)
-            || self.target_source(&gate) != pending.before_target_source
+        // REAL-5: in A1 and A2 the letter case of a text that is not the target's is no
+        // difference, whatever was asked. The same words name the same things, so what the
+        // owner said yes to is what is there; and every place, number, state and name is still
+        // compared, the target's own words and what a field holds letter for letter.
+        let source = self.target_source(&gate);
+        let asked_on = approval_context(&gate, &pending.bound);
+        let exact =
+            self.current.digest == pending.before_digest && asked_on.holds_on(&gate, screen);
+        if source != pending.before_target_source
+            || !(exact
+                || (asked_on.holds_in_any_case(&gate, screen)
+                    && self.same_tree_in_any_case(pending, source)))
         {
             return None;
         }
+        // The question quotes the screen, so it may differ in the same way and in no other.
+        let same_question = |asked: &str, now: &str| {
+            asked == now || (!exact && asked.to_lowercase() == now.to_lowercase())
+        };
         if is_launcher(&screen.app_bundle_id)
             && matches!(
                 launcher_launch(&gate, screen, Some(&self.tree()), &self.apps),
@@ -2674,8 +2701,8 @@ impl Session {
         match decision {
             Decision::Allow if flow_only => {
                 let same = approved.is_some_and(|a| {
-                    a.category == self.flow_category(&gate)
-                        && a.summary == self.risk_summary(&gate, pending.stage, a.category, flow)
+                    let now = self.risk_summary(&gate, pending.stage, a.category, flow);
+                    a.category == self.flow_category(&gate) && same_question(&a.summary, &now)
                 });
                 if !same {
                     return None;
@@ -2690,9 +2717,8 @@ impl Session {
             Decision::Confirm(_) if flow_only => return None,
             Decision::Confirm(request) => {
                 let same = approved.is_some_and(|a| {
-                    a.category == request.category
-                        && a.summary
-                            == self.risk_summary(&gate, pending.stage, request.category, flow)
+                    let now = self.risk_summary(&gate, pending.stage, request.category, flow);
+                    a.category == request.category && same_question(&a.summary, &now)
                 });
                 if !same {
                     return None;
@@ -2736,12 +2762,22 @@ impl Session {
         fresh.bound = screen.clone();
         fresh.bound_safe = self.current.safe.clone();
         fresh.before_digest = self.current.digest;
+        fresh.bound_raw = self.current.raw.clone();
         fresh.position = self.current.position;
-        fresh.before_target_source = self.target_source(&gate);
+        fresh.before_target_source = source;
         fresh.exec = Exec::Runner(queue);
         fresh.check = check;
         fresh.clear = clear;
         Some(fresh)
+    }
+
+    /// Whether the raw tree in front is the one `pending` was asked on, but for the letter case
+    /// of texts outside its target (the raw node `own`) and outside text fields.
+    fn same_tree_in_any_case(&self, pending: &Pending, own: Option<u32>) -> bool {
+        let (Some(asked), Some(now)) = (&pending.bound_raw, &self.current.raw) else {
+            return false;
+        };
+        screen_digest_any_case(asked, own) == screen_digest_any_case(now, own)
     }
 
     /// An action dropped before any of it ran: its step is refunded (it will be decided
@@ -3650,6 +3686,7 @@ impl Session {
             position: view.position,
             source,
             screen: Arc::new(screen),
+            raw: Some(Arc::new(obs.screen)),
             screenshot: obs.screenshot.filter(|_| !at_home),
             seen: true,
             at_ms: 0,
@@ -5030,6 +5067,7 @@ impl Session {
             bound: screen.clone(),
             bound_safe: self.current.safe.clone(),
             before_digest: self.current.digest,
+            bound_raw: self.current.raw.clone(),
             position: self.current.position,
             described,
             exec,
@@ -6380,6 +6418,7 @@ impl Session {
         pending.bound = self.current.screen.clone();
         pending.bound_safe = self.current.safe.clone();
         pending.before_digest = self.current.digest;
+        pending.bound_raw = self.current.raw.clone();
         pending.exec = Exec::Runner(VecDeque::from([RunnerCommand::PressKey {
             key: Key::Return,
             expect: None,

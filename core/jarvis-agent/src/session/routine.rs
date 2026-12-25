@@ -100,7 +100,7 @@ pub(super) fn around(view: &mut CompactView, places: &ScreenPlaces) -> Around {
 
 impl Current {
     /// This observation as a routine reads it.
-    fn look(&self) -> Look {
+    pub(super) fn look(&self) -> Look {
         Look {
             screen: self.screen.clone(),
             around: self.around.clone(),

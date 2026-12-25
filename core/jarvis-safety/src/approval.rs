@@ -8,6 +8,13 @@
 //! [`ApprovalContext::holds_on`] is the A2 check; [`ApprovalContext::change_note`] tells
 //! the model and the owner what changed.
 //!
+//! One difference is none, for every kind of question: the letter case of a text that is not
+//! the target's ([`ApprovalContext::holds_in_any_case`]). iOS writes the headings of a list in
+//! small letters once the list is complete ("A" is "a" in Contacts on iOS 27.2). The same
+//! word in other letters names the same thing, so nothing the owner said yes to is another
+//! thing. The target's own words still count letter for letter, and so does what a text field
+//! holds: that is what a step sends, and in a link or a code a capital is another letter.
+//!
 //! Earlier designs tolerated digit changes in free-standing texts (so a live ETA or a
 //! clock could tick). A fourth review showed that tolerance let a list shift by one card
 //! (`Order #1001` → `#1002` under "Delete order"), a phone number, an account suffix, a
@@ -111,6 +118,39 @@ impl ApprovalContext {
                 .all(|(a, b)| self.same_fact(a, b))
     }
 
+    /// [`Self::holds_on`], but the letter case of a text that is not the target's makes no
+    /// difference (module docs).
+    pub fn holds_in_any_case(&self, action: &Action, screen: &CompactScreen) -> bool {
+        let now = record(action, screen);
+        self.same_app(&now)
+            && self.return_key == now.return_key
+            && self.target == now.target
+            && self.facts.len() == now.facts.len()
+            && self
+                .facts
+                .iter()
+                .zip(&now.facts)
+                .all(|(a, b)| self.same_fact(a, b) || self.differs_in_case_only(a, b))
+    }
+
+    /// Whether `a` (asked) and `b` (fresh) say the same in other letters, where that makes no
+    /// difference: not in the target, and not in what a text field holds.
+    fn differs_in_case_only(&self, a: &Fact, b: &Fact) -> bool {
+        let small = |f: &Fact| {
+            let small = |t: &Option<String>| t.as_ref().map(|t| t.to_lowercase());
+            Fact {
+                label: f.label.to_lowercase(),
+                value: match f.role.is_text_input() {
+                    true => f.value.clone(),
+                    false => small(&f.value),
+                },
+                placeholder: small(&f.placeholder),
+                ..f.clone()
+            }
+        };
+        self.target != Some(a.index) && small(a) == small(b)
+    }
+
     /// A short human-readable note of the first difference, for the model and the owner
     /// (screen text cleaned like a summary's: redacted, sanitised, quotes neutralised,
     /// bounded): `the text "Order #1001" is now "Order #1002"`, `an element appeared or
@@ -123,7 +163,8 @@ impl ApprovalContext {
             return Some("another app is in front".to_owned());
         }
         for (a, b) in self.facts.iter().zip(&now.facts) {
-            if self.same_fact(a, b) {
+            // (Letter case alone voids no approval, so it is not what changed.)
+            if self.same_fact(a, b) || self.differs_in_case_only(a, b) {
                 continue;
             }
             let role = crate::evaluate::role_words(&a.role);

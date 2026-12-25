@@ -25,7 +25,7 @@ pub use compact::{compact, compact_view, compact_view_unverified, CompactView, I
 pub use diff::{diff, screen_hash, ScreenDiff};
 #[doc(hidden)]
 pub use digest::order_free_census;
-pub use digest::{screen_digest, screen_digest_input, ScreenDigest};
+pub use digest::{screen_digest, screen_digest_any_case, screen_digest_input, ScreenDigest};
 pub use fingerprint::{fingerprint, fnv1a64, identity_key};
 pub use layout::{is_input_assistant, offered};
 pub use lookup::{find_by_fingerprint, marks, resolve, ResolveError};

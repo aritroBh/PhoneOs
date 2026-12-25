@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use jarvis_proto::{
     Action, CompactScreen, ConfirmRequest, OfferKind, Outcome, OwnerNeed, Phase, RequestKind,
-    RunnerCommand, ToolCall,
+    RunnerCommand, Screen, ToolCall,
 };
 use jarvis_safety::FirstUse;
 
@@ -72,6 +72,9 @@ pub(crate) struct Pending {
     /// The exact digest of the raw tree `bound` was compacted from: an approval holds only
     /// on a fresh look with the same digest.
     pub before_digest: jarvis_observe::ScreenDigest,
+    /// That raw tree, for the few differences that are none (`Session::recheck_approved`,
+    /// `Session::found_again`).
+    pub bound_raw: Option<Arc<Screen>>,
     /// Where the content of what scrolls stood then (`jarvis_observe::CompactView::position`).
     pub position: u64,
     /// The raw node (index in the digest's node order) the target was listed from, if the

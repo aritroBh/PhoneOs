@@ -144,14 +144,26 @@
 //! app (an ETA, a countdown, a ticking clock) never shows the same digest twice, so an
 //! approval on it cannot be confirmed and is not acted on.
 //!
+//! # Letter case
+//!
+//! iOS writes the headings of a list in small letters once the list is complete (Contacts on
+//! iOS 27.2: `Cell "A"` is `Cell "a"` some seconds later), and a yes given in between was
+//! thrown away. [`screen_digest_any_case`] is the same digest in which capitals do not count,
+//! for the session to ask with when the exact digests differ. It is taken for one control:
+//! that control's own texts, and those of everything inside it, count letter for letter, and
+//! so does what a text field holds (it is what a step sends: in a link or a code a capital is
+//! another letter). Identifiers are no words and always count as they are.
+//!
 //! # Hash
 //!
 //! SHA-256 (the workspace's `sha2`), kept whole: a page cannot be crafted to collide with
 //! another. Linear in the size of the tree, plus sorting within each order-free run
 //! (`k log k` for `k` siblings); both traversals are iterative (any depth).
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
+use std::ops::Range;
 
 use jarvis_proto::{Rect, Role, Screen, UiNode, SPRINGBOARD_BUNDLE_ID};
 use jarvis_safety::home_bound;
@@ -159,7 +171,7 @@ use sha2::{Digest, Sha256};
 
 use crate::compact::return_key;
 use crate::indicator::{holds_only_its_bar, indicator};
-use crate::layout::{addr, Layout, Quiet};
+use crate::layout::{addr, Layout, Quiet, RawIndex};
 
 /// The version tag the digest input starts with. v8 (review of 2026-12-24, OBS-13): the bar
 /// inside a scroll indicator left out, and its position in every language and number format.
@@ -246,10 +258,44 @@ fn put_frame(sink: &mut impl Sink, frame: Option<Rect>) {
     }
 }
 
+/// How the texts of a tree are hashed (module docs, *Letter case*).
+enum Letters<'a> {
+    /// As they are written.
+    AsWritten,
+    /// In small letters, but for the nodes `own` of one control (by their numbers in `index`).
+    AnyCase {
+        index: &'a RawIndex,
+        own: Range<u32>,
+    },
+}
+
+impl Letters<'_> {
+    /// `text`, a label, value or placeholder of `node`, as it is hashed.
+    fn of<'t>(&self, node: &UiNode, text: &'t str) -> Cow<'t, str> {
+        match self {
+            Letters::AnyCase { index, own }
+                if index
+                    .by_addr
+                    .get(&addr(node))
+                    .is_some_and(|i| !own.contains(i)) =>
+            {
+                Cow::Owned(text.to_lowercase())
+            }
+            _ => Cow::Borrowed(text),
+        }
+    }
+}
+
 /// A node's text fields and flags (the `T` part of its record): label (an icon's badge cut
 /// on SpringBoard), value (never a secure field's, nor a scroll indicator's position),
 /// identifier, placeholder, `enabled`, `selected`, `secure`, `visible` and `shown`.
-fn put_content(sink: &mut impl Sink, node: &UiNode, springboard: bool, shown: bool) {
+fn put_content(
+    sink: &mut impl Sink,
+    node: &UiNode,
+    springboard: bool,
+    shown: bool,
+    letters: &Letters<'_>,
+) {
     let secure = node.secure || node.role == Role::SecureTextField;
     let label = node.label.as_deref().map(|l| {
         if springboard && is_icon(&node.role) {
@@ -263,10 +309,16 @@ fn put_content(sink: &mut impl Sink, node: &UiNode, springboard: bool, shown: bo
     } else {
         node.value.as_deref()
     };
-    put_opt(sink, label);
-    put_opt(sink, value);
+    let written = |t| letters.of(node, t);
+    put_opt(sink, label.map(written).as_deref());
+    // What a field holds counts as it is typed.
+    let value = value.map(|v| match node.role.is_text_input() {
+        true => Cow::Borrowed(v),
+        false => written(v),
+    });
+    put_opt(sink, value.as_deref());
     put_opt(sink, node.identifier.as_deref());
-    put_opt(sink, node.placeholder.as_deref());
+    put_opt(sink, node.placeholder.as_deref().map(written).as_deref());
     sink.put(&[
         u8::from(node.enabled),
         u8::from(node.selected),
@@ -319,6 +371,7 @@ fn order_free_runs(
     screen: &Screen,
     layout: &Layout<'_>,
     springboard: bool,
+    letters: &Letters<'_>,
 ) -> (HashMap<usize, RunAt>, Vec<[u8; 32]>) {
     struct Open<'n> {
         node: &'n UiNode,
@@ -377,7 +430,7 @@ fn order_free_runs(
             h.put(b"S");
             put_str(&mut h, done.node.role.as_str());
             put_frame(&mut h, layout.on_screen(done.node.frame));
-            put_content(&mut h, done.node, springboard, false);
+            put_content(&mut h, done.node, springboard, false, letters);
             put_len(&mut h, kids.len());
             for k in kids.iter() {
                 h.put(&k.2);
@@ -415,11 +468,15 @@ fn order_free_runs(
     (runs, hashes)
 }
 
-/// Writes the digest input of `screen` (see the module docs) to `sink`.
-fn feed(screen: &Screen, sink: &mut impl Sink) {
+/// Writes the digest input of `screen` (see the module docs) to `sink`. `any_case`: capitals do
+/// not count but in this raw node, if there is one, and in what is inside it.
+fn feed(screen: &Screen, sink: &mut impl Sink, any_case: Option<Option<u32>>) {
     let home = home_bound(screen);
     let screen = home.as_ref().unwrap_or(screen);
     sink.put(DIGEST_VERSION);
+    if any_case.is_some() {
+        sink.put(b" any case");
+    }
     put_str(sink, screen.app_bundle_id.trim());
     put_frame(sink, Some(screen.bounds()));
     let springboard = screen
@@ -427,7 +484,15 @@ fn feed(screen: &Screen, sink: &mut impl Sink) {
         .trim()
         .eq_ignore_ascii_case(SPRINGBOARD_BUNDLE_ID);
     let layout = Layout::of(screen);
-    let (runs, run_hashes) = order_free_runs(screen, &layout, springboard);
+    let index = any_case.map(|own| (RawIndex::build(&layout, &screen.root), own));
+    let letters = match &index {
+        None => Letters::AsWritten,
+        Some((index, own)) => Letters::AnyCase {
+            index,
+            own: own.map_or(0..0, |i| i..index.end(i)),
+        },
+    };
+    let (runs, run_hashes) = order_free_runs(screen, &layout, springboard, &letters);
     layout.walk_pruning(&screen.root, |node, v| {
         match runs.get(&addr(node)) {
             Some(RunAt::First { start, len }) => {
@@ -494,7 +559,7 @@ fn feed(screen: &Screen, sink: &mut impl Sink) {
             Quiet::Offer => return true,
             Quiet::No => sink.put(b"T"),
         }
-        put_content(sink, node, springboard, v.shown);
+        put_content(sink, node, springboard, v.shown, &letters);
         if holds_only_its_bar(node) {
             // The frame of a scroll indicator's bar moves by itself.
             sink.put(b"B");
@@ -507,7 +572,17 @@ fn feed(screen: &Screen, sink: &mut impl Sink) {
 /// The exact digest of `screen`'s raw tree (see the module docs).
 pub fn screen_digest(screen: &Screen) -> ScreenDigest {
     let mut h = Sha256::new();
-    feed(screen, &mut h);
+    feed(screen, &mut h, None);
+    ScreenDigest(h.finalize().into())
+}
+
+/// [`screen_digest`] in which letter case does not count, but in the texts of the raw node
+/// `own` (a control, by its number in [`crate::CompactView::sources`]) and of what is inside
+/// it, and in what text fields hold (module docs, *Letter case*). Equal to no
+/// [`screen_digest`].
+pub fn screen_digest_any_case(screen: &Screen, own: Option<u32>) -> ScreenDigest {
+    let mut h = Sha256::new();
+    feed(screen, &mut h, Some(own));
     ScreenDigest(h.finalize().into())
 }
 
@@ -521,7 +596,7 @@ pub fn order_free_census(screen: &Screen) -> (usize, usize, usize) {
         .trim()
         .eq_ignore_ascii_case(SPRINGBOARD_BUNDLE_ID);
     let layout = Layout::of(screen);
-    let (runs, _) = order_free_runs(screen, &layout, springboard);
+    let (runs, _) = order_free_runs(screen, &layout, springboard, &Letters::AsWritten);
     let (mut count, mut members, mut nodes) = (0, 0, 0);
     let mut in_run = 0usize;
     layout.walk_pruning(&screen.root, |node, _| match runs.get(&addr(node)) {
@@ -549,6 +624,6 @@ pub fn order_free_census(screen: &Screen) -> (usize, usize, usize) {
 /// a secure field's value.
 pub fn screen_digest_input(screen: &Screen) -> Vec<u8> {
     let mut out = Vec::new();
-    feed(screen, &mut out);
+    feed(screen, &mut out, None);
     out
 }

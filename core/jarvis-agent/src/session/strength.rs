@@ -402,6 +402,7 @@ fn typing(before: CompactScreen, into: Option<u32>, text: &str) -> Pending {
         bound: screen.clone(),
         bound_safe: screen,
         before_digest: Default::default(),
+        bound_raw: None,
         position: 0,
         before_target_source: None,
         described: String::new(),
