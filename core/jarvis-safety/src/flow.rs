@@ -1634,7 +1634,10 @@ impl ScreenPlaces {
             return;
         };
         for &w in &self.webviews {
-            if crate::hit::raw_node(t, w).is_some_and(|n| n.frame.contains(p)) {
+            // A web view that is not among the drawn nodes stands behind an alert or a sheet.
+            // Whether that lets a touch beside it through is not known (FLO-3), nor is where
+            // the page is: it counts as under the point.
+            if crate::hit::raw_node(t, w).is_none_or(|n| n.frame.contains(p)) {
                 out.push(self.of_node(w, t).clone());
             }
         }

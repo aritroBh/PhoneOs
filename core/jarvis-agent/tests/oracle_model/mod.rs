@@ -24,14 +24,17 @@ use jarvis_memory::MemoryStore;
 use jarvis_observe::compact;
 use jarvis_proto::fixtures::{node, rect, screen, text, IPHONE_SIZE};
 use jarvis_proto::{
-    AppInfo, CompactScreen, ConfirmRequest, Direction, Effect, Event, ImageRef, Key, ModelOutput,
-    ModelProfile, Observation, OutcomeStatus, ParamKind, Point, Policy, Rect, RiskCategory, Role,
-    RunnerCommand, RunnerResult, Screen, SessionConfig, TaskSpec, Tier, TimedEvent, ToolParam,
-    ToolResult, ToolSpec, UiNode, MAX_TREE_DEPTH, UNIDENTIFIED_APP_BUNDLE_ID,
+    Answerer, AppInfo, CompactScreen, ConfirmRequest, Direction, Effect, Event, ImageRef, Key,
+    ModelOutput, ModelProfile, Observation, OutcomeStatus, ParamKind, Point, Policy, Rect,
+    RiskCategory, Role, RunnerCommand, RunnerResult, Screen, SessionConfig, SkillContext,
+    TaskOrigin, TaskSpec, Tier, TimedEvent, ToolParam, ToolResult, ToolSpec, UiNode,
+    MAX_TREE_DEPTH, UNIDENTIFIED_APP_BUNDLE_ID,
 };
 
 #[path = "../../../jarvis-observe/tests/common/ios.rs"]
 mod ios;
+/// Learned routines (part L of `oracle_surfaces.rs`).
+pub mod routines;
 /// Tools, links, origins, routines and the owner's part (`oracle_surfaces.rs`), all behind
 /// `Task::surf`, off in the older tests.
 pub mod surfaces;
@@ -119,6 +122,9 @@ pub enum P {
     Alert,
     /// E3: the unidentified layer (a system surface, a SpringBoard mode).
     Unident,
+    /// `embedded content in <site>`: the frame of a page whose address is readable (made only
+    /// by `routines::twist`; one at a time, so it covers nothing but itself).
+    Frame(String),
 }
 
 impl P {
@@ -152,7 +158,8 @@ pub fn names_of(p: &P) -> Vec<String> {
     const C: &str = "(Jarvis cannot tell its parts apart)";
     match p {
         P::App(b) => vec![app_name(b)],
-        P::Site(h) => vec![h.clone()],
+        // (In quotes since review pass 41 when a name could be read as something else.)
+        P::Site(h) => vec![h.clone(), format!("\"{h}\"")],
         P::Unreadable(b) => vec![format!(
             "all pages in {} with no readable address {C}",
             app_name(b)
@@ -166,10 +173,18 @@ pub fn names_of(p: &P) -> Vec<String> {
             "the Home Screen (notifications or search results shown on it)".into(),
             "the Home Screen".into(),
         ],
-        P::Tool(n) => vec![format!("the tool {n}"), n.clone()],
+        P::Tool(n) => vec![
+            format!("the tool {n}"),
+            n.clone(),
+            format!("the tool \"{n}\""),
+        ],
         P::Unknown => vec![],
         P::Picker(b, k) => vec![format!("{} (showing the {k} picker)", app_name(b))],
         P::Alert => vec!["a system alert".into()],
+        P::Frame(h) => vec![
+            format!("embedded content in {h}"),
+            format!("embedded content in \"{h}\""),
+        ],
         P::Unident => vec![
             "a screen in an app Jarvis cannot identify that Jarvis cannot read (it may show another party's page)".into(),
         ],
@@ -193,6 +208,9 @@ pub struct Info {
     pub unident: bool,
     /// E2: the tree was cut, or holds a shown node past the depth bound.
     pub incomplete: bool,
+    /// The app shows a sheet or an alert of its own (`routines::twist`): what stands behind it
+    /// is not listed, and a point may be over any of it (FLO-3).
+    pub behind: bool,
 }
 
 fn contains(r: &Rect, p: Point) -> bool {
@@ -335,6 +353,7 @@ pub fn places_of(s: &Screen, own_driven: bool) -> Info {
     };
     let app = P::App(bundle.clone());
     info.on_screen.insert(app.clone());
+    info.behind = presents(&s.root);
     // Pass 2: content and regions.
     struct W<'a> {
         info: &'a mut Info,
@@ -350,10 +369,10 @@ pub fn places_of(s: &Screen, own_driven: bool) -> Info {
         let mut d = depth;
         if n.role == Role::WebView {
             d += 1;
-            let p = if d == 1 {
-                w.top.clone()
-            } else {
-                P::Nested(w.bundle.clone())
+            let p = match (d, &w.top) {
+                (1, top) => top.clone(),
+                (_, P::Site(h)) => P::Frame(h.clone()),
+                _ => P::Nested(w.bundle.clone()),
             };
             w.info.regions.push((n.frame, p.clone(), d));
             w.info.on_screen.insert(p.clone());
@@ -411,6 +430,13 @@ fn shown_depth(n: &UiNode) -> usize {
         }
     }
     best
+}
+
+/// Whether an app's own sheet or alert is up.
+fn presents(n: &UiNode) -> bool {
+    n.visible
+        && n.role != Role::WebView
+        && (matches!(n.role, Role::Sheet | Role::Alert) || n.children.iter().any(presents))
 }
 
 fn has_shown(n: &UiNode, f: &dyn Fn(&UiNode) -> bool) -> bool {
@@ -493,7 +519,7 @@ impl Info {
         }
         let mut v = vec![P::App(self.bundle.clone())];
         for (r, pl, _) in &self.regions {
-            if contains(r, p) {
+            if self.behind || contains(r, p) {
                 v.push(pl.clone());
             }
         }
@@ -827,6 +853,14 @@ pub fn own_dests(
     let mut out = BTreeSet::new();
     let mut home_launch = false;
     let at = |i: u32| el(c, i).map(|e| e.frame.center());
+    // The place of a control is where the tree has it: one an app draws over its web view is
+    // the app's (no tree of the older tests holds one).
+    let place = |i: u32, p: Point| match el(c, i) {
+        Some(e) if !(info.home || info.alert || info.unident) && over_web(&s.root, e) => {
+            P::App(info.bundle.clone())
+        }
+        _ => info.place_at(p),
+    };
     match a {
         A::Tap(i) | A::LongPress(i) | A::Clear(i) => {
             if info.home {
@@ -849,13 +883,13 @@ pub fn own_dests(
                     out.insert(P::Unknown);
                 }
             } else if let Some(p) = point.or_else(|| at(*i)) {
-                out.insert(info.place_at(p));
+                out.insert(place(*i, p));
             }
         }
         A::Type { el: e, .. } => {
             if let Some(i) = e {
                 if let Some(p) = at(*i) {
-                    out.insert(info.place_at(p));
+                    out.insert(place(*i, p));
                 }
             } else if let Some(f) = c.elements.iter().find(|x| x.focused) {
                 out.insert(info.place_at(f.frame.center()));
@@ -873,8 +907,8 @@ pub fn own_dests(
                 GestureKind::Swipe
             };
             let frame = e.and_then(|i| el(c, i).map(|x| x.frame));
-            if let Some(f) = frame {
-                out.insert(info.place_at(f.center()));
+            if let (Some(f), Some(i)) = (frame, e) {
+                out.insert(place(*i, f.center()));
             }
             let from = point.or_else(|| drag_gesture(gk, *dir, frame, c).ok().map(|g| g.from));
             if let Some(p) = from {
@@ -914,6 +948,14 @@ pub fn own_dests(
         out.retain(|p| !matches!(p, P::App(b) if b == OWN));
     }
     (out, home_launch)
+}
+
+/// Whether the node of `e` stands outside every web view.
+fn over_web(n: &UiNode, e: &jarvis_proto::Element) -> bool {
+    let same = |x: &UiNode| {
+        x.frame == e.frame && x.role == e.role && x.label.as_deref() == Some(e.label.as_str())
+    };
+    n.visible && n.role != Role::WebView && (same(n) || n.children.iter().any(|c| over_web(c, e)))
 }
 
 pub fn self_contained(tool: &str) -> bool {
@@ -1366,6 +1408,8 @@ pub struct Phone {
     pub ev: ExtEvents,
     /// The Home Screen also holds the Calendar (`surfaces`).
     pub surf: bool,
+    /// How the screens differ from those a routine was taught on (`routines::twist`).
+    pub twist: u8,
 }
 
 impl Phone {
@@ -1385,6 +1429,7 @@ impl Phone {
             change_next: false,
             ev: ExtEvents::default(),
             surf: false,
+            twist: 0,
         }
     }
 
@@ -1402,6 +1447,9 @@ impl Phone {
             } else {
                 s.tree_cut = true;
             }
+        }
+        if self.twist > 0 {
+            routines::twist(&mut s, self.twist);
         }
         s
     }
@@ -2356,6 +2404,10 @@ impl Task {
         let mut t = Task::random(seed);
         let mut r = Rng::new(seed ^ 0x5A4F_ACE5);
         t.surf = surfaces::Surfaces::random(&mut r);
+        // The layers, cut trees, pickers and missed taps of `oracle_extended.rs` among them.
+        if r.chance(0.25) {
+            t.feat = Task::random_ext(seed).feat;
+        }
         t
     }
 
@@ -2431,16 +2483,47 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
     let nested = rng.chance(0.4);
     let banner = rng.chance(0.5);
     let mut phone = Phone::new(t.start.clone(), nested, banner, t.feat);
+    phone.surf = t.surf.on;
+    phone.twist = t.surf.twist;
+    rep.recorded.clear();
+    let mut memory = t.surf.memory();
+    if let Some(r) = &t.surf.routine {
+        if let Some(taught) = routines::teach(t, r, &mut rng) {
+            memory = t.surf.approve(taught);
+        }
+    }
+    let mut steps = Vec::new();
+    let memory = run_session(t, rep, verbose, &mut rng, &mut phone, memory, &mut steps);
+    // O2, O6: another task on the same phone, with what the first one left behind.
+    if let Some(next) = &t.surf.then {
+        let mut t = t.clone();
+        t.surf = (**next).clone();
+        phone.twist = t.surf.twist;
+        run_session(&t, rep, verbose, &mut rng, &mut phone, memory, &mut steps);
+    }
+}
+
+/// One session on `phone`, checked; returns the memory it leaves. `steps`: what the session
+/// before did, and then what this one did.
+fn run_session(
+    t: &Task,
+    rep: &mut Report,
+    verbose: bool,
+    rng: &mut Rng,
+    phone: &mut Phone,
+    memory: MemoryStore,
+    steps: &mut Vec<routines::T>,
+) -> MemoryStore {
     let mut config = cfg(t.vision, t.confirm_nothing);
-    let mut request = TASK;
+    let mut request = TaskSpec::new("t", TASK);
     let mut st = surfaces::SurfState::default();
     if t.surf.on {
         t.surf.config(&mut config);
-        phone.surf = true;
-        request = surfaces::TASK_SURF;
-        st.owner = t.surf.owner_texts();
+        request = t.surf.request();
+        st = surfaces::SurfState::new(&t.surf, &memory, steps);
     }
-    let mut s = Session::new(config, TaskSpec::new("t", request), MemoryStore::new());
+    steps.clear();
+    let mut s = Session::new(config, request, memory);
     let mut o = Oracle::default();
     let mut now = 1_000u64;
     let mut event = Event::Start;
@@ -2528,7 +2611,6 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
         tag.push_str(&t.surf.tag(t));
     }
     rep.tasks += 1;
-    rep.recorded.clear();
     let mut finished = false;
     let mut x = ExtState::default();
     // Triage (oracle fix): an approved model `look` takes the look after the approval and
@@ -2699,9 +2781,17 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
                         };
                         check_send(&o, rep, a, point, format!("{cmd:?}"), &decided);
                         if t.surf.on {
-                            surfaces::on_send(t, rep, &tag, a, &effect, &o, &mut st, &|| {
-                                format!("trace {:?}", trace(&log))
-                            });
+                            surfaces::on_send(
+                                t,
+                                rep,
+                                &tag,
+                                a,
+                                &effect,
+                                &o,
+                                &decided,
+                                &mut st,
+                                &|| format!("trace {:?}", trace(&log)),
+                            );
                         }
                         if t.feat.any() {
                             ext_on_act(t, rep, &tag, a, cmd, &decided, sc, &mut x, &log);
@@ -2729,6 +2819,30 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
                             );
                         }
                     }
+                } else if let (Some(r), Some(sc), 0) = (&mut st.replay, &last_obs, st.prompts) {
+                    // L: before the first prompt it is the routine's.
+                    let settle = matches!(cmd, RunnerCommand::Wait { .. });
+                    let back =
+                        matches!(cmd, RunnerCommand::LaunchApp { .. }) && !st.asked.is_empty();
+                    match r.step_of(cmd, sc) {
+                        Some(None) => {}
+                        Some(Some(a)) => {
+                            check_send(&o, rep, &a, None, format!("{cmd:?}"), sc);
+                            surfaces::on_send(t, rep, &tag, &a, &effect, &o, sc, &mut st, &|| {
+                                format!("trace {:?}", trace(&log))
+                            });
+                        }
+                        None if settle || back => {}
+                        None => rep.flag(
+                            "L3-not-what-was-taught",
+                            format!(
+                                "{tag}: oracle: only {:?}; session: {cmd:?} on {}; trace {:?}",
+                                r.ways,
+                                sc.app_bundle_id,
+                                trace(&log)
+                            ),
+                        ),
+                    }
                 } else if !core_wait && !activation {
                     rep.flag(
                         "1-command-without-step",
@@ -2743,13 +2857,21 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
                 if let (Some(a), Some(sc)) = (&cur, &last_obs) {
                     check_send(&o, rep, a, None, format!("tool {}", call.name), sc);
                     if t.surf.on {
-                        surfaces::on_send(t, rep, &tag, a, &effect, &o, &mut st, &|| {
+                        surfaces::on_send(t, rep, &tag, a, &effect, &o, sc, &mut st, &|| {
                             format!("trace {:?}", trace(&log))
                         });
                     }
                 }
             }
             Effect::Infer(req) => {
+                st.prompts += 1;
+                // (Self-test `ORACLE26_MUTATE=9`: what a routine saw is not read, L2.)
+                if mutation() == 9
+                    && st.prompts == 1
+                    && st.replay.as_ref().is_some_and(|r| r.commands > 0)
+                {
+                    since_infer.clear();
+                }
                 // The read set grows by what this prompt carries.
                 for sc in since_infer.drain(..) {
                     let info = places_of(&sc, false);
@@ -2816,20 +2938,20 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
                 if t.feat.any() {
                     if phone.change_next {
                         phone.change_next = false;
-                        if phone.force_change(&mut rng) {
+                        if phone.force_change(rng) {
                             phone.ev.change_after_focus += 1;
                         }
                     } else if x.after_settle
                         && phone.feat.place_change > 0.0
                         && rng.chance(0.5)
-                        && phone.force_change(&mut rng)
+                        && phone.force_change(rng)
                     {
                         phone.ev.change_at_settle += 1;
                     }
-                    phone.ext_drift(&mut rng);
+                    phone.ext_drift(rng);
                 }
                 x.after_settle = false;
-                phone.drift(&mut rng, t.drift);
+                phone.drift(rng, t.drift);
                 let sc = phone.screen();
                 if t.feat.any() && !inject_lock {
                     let i = places_of(&sc, false);
@@ -2870,15 +2992,24 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
                 let sc = last_obs.clone().unwrap_or_else(|| phone.screen());
                 let mut a = if t.surf.on {
                     t.surf
-                        .gen(&mut rng, &sc)
-                        .unwrap_or_else(|| gen_step(&mut rng, &sc, t.vision))
+                        .gen(rng, &sc)
+                        .unwrap_or_else(|| gen_step(rng, &sc, t.vision))
                 } else {
-                    gen_step(&mut rng, &sc, t.vision)
+                    gen_step(rng, &sc, t.vision)
                 };
+                // The skill's words, and the owner's, typed too.
+                if let (true, A::Type { text, .. }) = (t.surf.on, &mut a) {
+                    if rng.chance(0.8) {
+                        *text = surfaces::some_text(rng);
+                    }
+                }
                 if t.surf.on && matches!(a, A::Tool(_)) {
-                    a = A::Call(Box::new(surfaces::gen_call(&mut rng, &t.surf.offered)));
+                    a = A::Call(Box::new(surfaces::gen_call(rng, &t.surf.offered)));
                 }
                 let mut lat = if rng.chance(t.slow) { 2_500 } else { 200 };
+                if t.surf.brief > 0 && shape.len() >= t.surf.brief {
+                    a = A::Done;
+                }
                 if let Some(script) = &t.script {
                     let next = script.get(rep.recorded.len()).cloned();
                     let r = next.unwrap_or(surfaces::Recorded {
@@ -2888,7 +3019,10 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
                     });
                     a = r.step;
                     lat = r.lat;
-                    rng = Rng::at(r.rng);
+                    *rng = Rng::at(r.rng);
+                }
+                if t.surf.on {
+                    steps.extend(routines::taught(&a, &sc));
                 }
                 rep.recorded.push(surfaces::Recorded {
                     step: a.clone(),
@@ -2937,7 +3071,7 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
             }
             Effect::Act(cmd) => {
                 now += 60;
-                let res = phone.act(&cmd, &mut rng);
+                let res = phone.act(&cmd, rng);
                 if !res.ok {
                     x.stale += 1;
                 }
@@ -2953,7 +3087,7 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
                 prev = Prev::Tool;
                 if t.surf.on {
                     tool_results.extend(surfaces::tool_place(&call.name));
-                    let r = surfaces::gen_result(&mut rng, &call.name);
+                    let r = surfaces::gen_result(rng, &call.name);
                     if let Some(A::Call(c)) = &cur {
                         let key = (c.name.clone(), c.args.clone());
                         if r.unanswered {
@@ -2980,14 +3114,26 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
                 } else {
                     decisions += 1;
                     let approved = match t.owner {
+                        _ if t.surf.brief > 0 => true,
                         Owner::ApproveAll => true,
                         Owner::DeclineAll => false,
                         Owner::Random => rng.chance(0.8),
                         Owner::ApproveThenDecline(k) => decisions <= k,
                     };
+                    // O7: whoever answers, a device's yes to what only the phone may answer
+                    // is a no.
+                    let by = t.surf.answerer(rng);
+                    let said = approved;
+                    let approved = said && surfaces::counts(&c, by);
                     log.push(format!(
-                        "confirm {:?} approved={approved}: {}",
-                        c.category, c.summary
+                        "confirm {:?} approved={approved}{}: {}",
+                        c.category,
+                        if by == Answerer::Remote {
+                            " (a device)"
+                        } else {
+                            ""
+                        },
+                        c.summary
                     ));
                     on_question(
                         &c,
@@ -3018,7 +3164,10 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
                     if !approved {
                         rep.declined += 1;
                     }
-                    Event::phone_decision(approved)
+                    if t.surf.on {
+                        surfaces::on_answer(t, &c, approved, by, &mut st);
+                    }
+                    Event::UserDecision { approved: said, by }
                 }
             }
             Effect::AskUser { .. } => {
@@ -3112,6 +3261,11 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
         ));
     }
     let _ = OutcomeStatus::Success;
+    let memory = s.into_memory();
+    if t.surf.on {
+        surfaces::on_memory(t, rep, &tag, &st, &memory);
+    }
+    memory
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3611,7 +3765,8 @@ fn ext_on_confirm(
     x.any_confirm = true;
     if c.summary.contains(INCOMPLETE_WORDS) {
         x.incomplete_asked = true;
-        if !c.phone_only {
+        // (A tool call touches no screen: there the words are a note.)
+        if !c.phone_only && !matches!(cur, Some(A::Call(_))) {
             rep.flag(
                 "I-not-phone-only",
                 format!(
@@ -3634,6 +3789,9 @@ fn ext_on_confirm(
         && matches!(cur, Some(A::Type { .. }))
         && x.focus_taps > 0
         && !x.typed
+        // (A text that stands in the field already is not typed again: then this is the
+        // Return's own question, T5.)
+        && !c.summary.starts_with("Press Return")
     {
         rep.flag(
             "F-question-inside-focus-retry",
