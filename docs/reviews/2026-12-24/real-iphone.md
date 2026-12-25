@@ -15,7 +15,7 @@ Eleven questions about a real iPhone were researched, each result was corrected 
 | IPH-9 | medium | The silent sound stops (call, alarm, Siri, headphones) and iOS suspends Jarvis five seconds later | fixed in `b0a9167`; left: the model does not pause while the sound is gone (engine), the runner as a rescuer (GAP-23) |
 | IPH-10 | high | iOS 27 keeps counting the memory of an unloaded model: every reload adds up to 500 MB | fixed in `17a4f26` (llama.cpp's own correction); that iOS 27 then stops counting it, only the phone shows |
 | IPH-11 | low | A blocked Apple ID or a runner that is refused: offer the backup with the reminder on day 5 | fixed in `25a81c8` (the reminder) and `72455dd` (the guide: a second Apple ID, iloader, the backup before each renewal) |
-| IPH-12 | medium | The runner can be wrong about the app in front for seconds: ask what lies at the point of the tap | in progress, runner |
+| IPH-12 | medium | The runner can be wrong about the app in front for seconds: ask what lies at the point of the tap | built, its simulator test has not run yet: asked directly before every touch, and at up to three points for the app launched last (`PointOwner`) |
 | IPH-13 | medium | The Live Activity stands still while Jarvis works: only a running clock and Stop, questions as notifications | fixed in `cbd5985` and `9c8016f` |
 | IPH-14 | medium | The microphone cannot be opened again behind another app: keep its engine running between two listens | open, wake word, voice |
 | IPH-15 | medium | The model turns ten times slower when memory is short: log page-ins and speed at every step | the engine counts them (`pageReads` in every reply, `17a4f26`); left: the app writes them down and offers a smaller model |
@@ -23,8 +23,8 @@ Eleven questions about a real iPhone were researched, each result was corrected 
 | IPH-17 | low | Two documents disagree on whether llama.cpp takes over when Apple's model stops answering | fixed in 35262cd: nothing takes over |
 | IPH-18 | medium | Some apps show almost nothing to the element list: read the picture's text then | open, open |
 | IPH-19 | medium | Heat: nothing reads the phone's temperature state | open, engine, background |
-| IPH-20 | medium | The iPhone locks itself while the model thinks, because reading the screen is no touch | in progress, runner |
-| IPH-21 | medium | iOS ends the runner for processor time as well: a picture only when somebody asked for one | in progress, runner |
+| IPH-20 | medium | The iPhone locks itself while the model thinks, because reading the screen is no touch | built: Shift when the phone was not used for 10 s, only while the model or a tool works, later and seldom with a keyboard up (`KeepAwake`); that iOS counts it as use, only the phone shows (a simulator ignores it) |
+| IPH-21 | medium | iOS ends the runner for processor time as well: a picture only when somebody asked for one | built: pictures only when asked, as JPEG; above 30 s of processor time in 60 the runner rests (`RunnerPace`); whether it ever comes near, only the phone shows |
 | IPH-22 | note | HomeKit and Health would be missing in builds signed by iloader (no such tool exists yet) | open, tools |
 
 ## Where each stands in the report

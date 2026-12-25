@@ -51,6 +51,81 @@ struct ScheduleRecoveryTests {
         #expect(WorkflowScheduler(library: h.library, stateURL: url).due(at: at(0, 7, 42)).isEmpty)
     }
 
+    @Test("there is room again after the time for a missed run is over: nothing is on hold, and nothing says so (START-5)")
+    func holdEnds() async throws {
+        let h = AppHarness("sched-hold", libraryNow: { Self.start })
+        defer { h.cleanUp() }
+        _ = try daily(h)
+        h.files.setFault { _, call in if case .write(let name) = call, name.contains("workflow-schedule") { .full } else { nil } }
+        let s = WorkflowScheduler(library: h.library, stateURL: h.coordinator.paths.workflowSchedule, files: h.files)
+        #expect(s.tick(at: at(0, 7, 30), runner: h.runner) == nil)
+        #expect(s.problem != nil)
+        #expect(s.tick(at: at(0, 7, 50), runner: h.runner) == nil)
+        #expect(s.problem != nil, "there is still no room")
+        h.files.setFault { _, _ in nil }
+        #expect(s.tick(at: at(0, 8, 0), runner: h.runner) == nil)
+        #expect(s.problem == nil, "it says so until the next run: \(s.problem ?? "")")
+    }
+
+    @Test("the runner did not answer at the minute of a schedule: it is tried again, also after a relaunch, runs once, and not after the window (TIME-12)")
+    func silentRunner() async throws {
+        func block(_ runner: RunnerReadiness) -> ReadinessBlock {
+            ReadinessBlock(use: .task, missing: [ReadinessRow(id: .runner, title: "Runner", noun: "the runner", purpose: "Taps.",
+                                                              needs: ReadinessNeeds(required: [.task]), state: RunnerCheck.state(runner))])!
+        }
+        // (the runner at 7:30, the minute from which it answers, the minute in which the workflow
+        // starts)
+        for (runner, answers, runs) in [(RunnerReadiness.silent, 31, 31), (.stuck, 40, 40), (.silent, 41, 41), (.silent, 99, nil), (.notRunning, 31, nil)]
+            as [(RunnerReadiness, Int, Int?)] {
+            let gate = StartGate(block(runner))
+            let h = AppHarness("sched-silent", rules: ScriptedOwner.Rules(approve: [.firstUse]), libraryNow: { Self.start }, gate: gate)
+            defer { h.cleanUp() }
+            let w = try h.library.save(WorkflowDraft(name: "Wi-Fi", trigger: TriggerDraft(kind: .schedule, days: [.mon], hour: 7, minute: 30),
+                                                     steps: [StepDraft(kind: .runTask, text: "Turn off Wi-Fi")]))
+            let url = h.coordinator.paths.workflowSchedule
+            var now = at(0, 7, 30)
+            var s = WorkflowScheduler(library: h.library, stateURL: url)
+            h.center.observe { s.heard($0, at: now) }
+            var began: [Int] = []
+            for minute in 30..<60 {
+                now = at(0, 7, minute)
+                if minute == answers { gate.block = nil }
+                let looked = gate.block == nil
+                if s.tick(at: now, runner: h.runner) == w.id, looked { began.append(minute) }
+                try await eventually("the start to come to its end") { !h.runner.isRunning && !h.center.isBusy }
+                // Closed and opened again now and then: nothing of it is lost, and nothing doubled.
+                if minute % 10 == 9 { s = WorkflowScheduler(library: h.library, stateURL: url) }
+            }
+            #expect(began == (runs.map { [$0] } ?? []), "\(runner), answers from 7:\(answers): started at \(began)")
+            #expect(h.library.workflow(id: w.id)?.runs == (runs == nil ? 0 : 1))
+        }
+    }
+
+    @Test("a damaged record, and Jarvis is ended (or the disk is full) before the new one is written: what ran does not run again (START-6)",
+          arguments: [FaultyFiles.Fault.kill, .full])
+    func damagedThenEnded(fault: FaultyFiles.Fault) async throws {
+        let h = AppHarness("sched-damaged-end", libraryNow: { Self.start })
+        defer { h.cleanUp() }
+        let w = try daily(h)
+        let url = h.coordinator.paths.workflowSchedule
+        #expect(WorkflowScheduler(library: h.library, stateURL: url).tick(at: at(0, 7, 30), runner: h.runner) == w.id)
+        try await eventually("the run") { !h.runner.isRunning }
+        try Data("damaged".utf8).write(to: url)
+
+        // The next launch finds it, sets it aside and cannot write the new one.
+        let found = utc.date(from: DateComponents(year: 2026, month: 11, day: 23, hour: 7, minute: 32))!
+        let failing = FaultyFiles { _, call in if case .write = call { fault } else { nil } }
+        _ = WorkflowScheduler(library: h.library, stateURL: url, files: failing, now: { found })
+        #expect(!FileManager.default.fileExists(atPath: url.path), "it was written all the same")
+
+        let next = WorkflowScheduler(library: h.library, stateURL: url)
+        #expect(next.due(at: at(0, 7, 33)).isEmpty, "the run of 7:30 comes a second time")
+        // Closed once more, and on the next day as always.
+        let last = WorkflowScheduler(library: h.library, stateURL: url)
+        #expect(last.due(at: at(0, 7, 34)).isEmpty)
+        #expect(last.due(at: at(1, 7, 30)).map(\.workflow.id) == [w.id])
+    }
+
     @Test("a workflow is recorded as fired before its first step, so a kill in it cannot repeat it")
     func recordedBeforeTheRun() async throws {
         let h = AppHarness("sched-order", rules: ScriptedOwner.Rules(yes: nil), libraryNow: { Self.start })

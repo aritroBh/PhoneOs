@@ -276,12 +276,13 @@ final class WorkflowRemoteUITests: QATestCase {
         require(delete, "Delete on the workflow's page", in: app)
         if !delete.isHittable { app.swipeUp() }
         delete.tap()
-        require(app.buttons["workflow.detail.confirmDelete"].firstMatch, "the question", in: app)
+        // An alert since the dialog of iOS 26 had no Cancel and cut large text off: it has both.
+        let question = app.alerts["Delete this workflow?"]
+        require(question, "the question", in: app)
+        require(question.buttons["Delete"], "its Delete", in: app)
         // The workflow starts a second later.
         RunLoop.current.run(until: Date().addingTimeInterval(3))
-        // On an iPhone with iOS 26 the question may have no Cancel: a tap beside it closes it.
-        let cancel = app.buttons["Cancel"].firstMatch
-        if cancel.exists { cancel.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap() }
+        question.buttons["Cancel"].tap()
 
         let done = app.buttons["workflow.run.done"]
         require(done, "the workflow's outcome once the question is gone", timeout: 20, in: app)

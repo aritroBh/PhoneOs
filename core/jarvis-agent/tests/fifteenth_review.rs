@@ -12,7 +12,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use common::*;
-use jarvis_memory::MemoryStore;
+use jarvis_memory::{FlowAction, FlowText, MemoryStore};
 use jarvis_proto::fixtures::{keyboard, node, rect, screen, text, IPHONE_SIZE};
 use jarvis_proto::{Effect, RiskCategory, Role, RunnerCommand, Screen, UiNode};
 
@@ -645,30 +645,39 @@ fn r1_profile_values_follow_the_owners_flag() {
 
 /// R1: a learned flow's recorded typing replays through the same gate; the recorded text is
 /// not the owner's for a later task unless that task's words hold it.
+///
+/// Before: such a flow was learned from a run in which the model wrote the text. Now no run
+/// teaches one (what the model wrote is written anew each time) and loading a store drops
+/// it, so it is put together here from a flow whose text was the owner's.
 #[test]
 fn r1_a_replayed_typing_is_held_to_the_later_tasks_words() {
     let first = run(
         config(),
-        "Greet Mallory",
+        "Tell Mallory running late",
         MemoryStore::new(),
         chat_phone(),
         Script::model(&[
-            &send("Running late"),
+            &send("running late"),
             r#"{"action":"done","summary":"sent"}"#,
         ])
         .decisions(&[true]),
     );
     assert_eq!(first.confirms.len(), 1, "{:#?}", first.confirms);
-    assert_eq!(
-        first.memory.flows.len(),
-        1,
-        "no flow was learned: {:?}",
-        first.outcome
-    );
+    let mut flow = first.memory.flows.flows()[0].clone();
+    flow.intent_key = "greet mallory".into();
+    let typing = &mut flow.steps[0].action;
+    let FlowAction::Type { text, .. } = typing else {
+        panic!("{typing:?}")
+    };
+    *text = FlowText::Literal {
+        text: "Running late".into(),
+    };
+    let mut memory = MemoryStore::new();
+    memory.flows.upsert(flow);
     let replay = run(
         config(),
         "Greet Mallory",
-        first.memory,
+        memory,
         chat_phone(),
         Script::model(&[]),
     );

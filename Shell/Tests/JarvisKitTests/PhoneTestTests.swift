@@ -57,6 +57,8 @@ struct PhoneTestTests {
         #expect(readings(record, .settings).flag("emptied") == true)
         #expect(readings(record, .settings).numbers("read_ms")?.count == 5)
         #expect(readings(record, .home).number("updates_seen") == 6)
+        #expect(readings(record, .home).word("activity_role") == "static_text" && readings(record, .home).numbers("activity_frame") == [300, 14, 40, 37])
+        #expect(readings(record, .runnerLink).number("runner_free_mb") == 3_300)
         #expect(readings(record, .home).number("home_came") == 4)
         #expect(readings(record, .thereAndBack).numbers("to_jarvis_ms")?.count == 3)
         #expect(readings(record, .thereAndBack).number("first_taps_landed") == 3)
@@ -222,7 +224,7 @@ struct PhoneTestTests {
 
     @Test("a runner that has its key from before brings Jarvis to the front as it is: nothing starts again, and the report says that it was the runner")
     func runnerBringsJarvis() async throws {
-        let phone = TestPhone("as-it-is", traits: PhoneTraits(start: .bringsJarvis(after: 25)))
+        let phone = TestPhone("as-it-is", traits: PhoneTraits(start: .bringsJarvis(after: 25), bannersStay: true))
         defer { phone.cleanUp() }
         phone.open().test.start(ticked: [], quick: true)
         let record = try await phone.untilDone()
@@ -231,6 +233,8 @@ struct PhoneTestTests {
         #expect(readings(record, .runnerStart).word("opened_by") == "runner")
         #expect(readings(record, .runnerStart).flag("afresh") == false)
         #expect(record[.runnerLink]?.state == .done)
+        // The banners of this phone stay until they are swiped away.
+        #expect(readings(record, .banner).flag("held_back") == true)
     }
 
     @Test("the installed model does the work when it can be opened; when it does not fit, the fixed load does, and the report says why")

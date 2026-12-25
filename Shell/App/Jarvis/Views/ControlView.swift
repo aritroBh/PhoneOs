@@ -142,17 +142,19 @@ struct ControlView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 4)
                             .accessibilityIdentifier("control.liveView.footnote")
-                        SwitchRow(title: "Show the real screen when Jarvis asks", icon: .wayScreen, isOn: Binding(
-                            get: { model.settings.approvalScreenshots },
-                            set: { model.setApprovalScreenshots($0) }
-                        ), identifier: "control.approval.realScreen")
-                        .card()
-                        Text("When Jarvis asks for your OK, it shows the screen it looked at and marks what it will tap. The picture is gone once you have answered. When this is off, you see a drawing of the screen.")
-                            .font(Theme.meta)
-                            .foregroundStyle(Theme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, 4)
-                            .accessibilityIdentifier("control.approval.footnote")
+                        if ModelBackendFactory.modelReadsPictures {
+                            SwitchRow(title: "Show the real screen when Jarvis asks", icon: .wayScreen, isOn: Binding(
+                                get: { model.settings.approvalScreenshots },
+                                set: { model.setApprovalScreenshots($0) }
+                            ), identifier: "control.approval.realScreen")
+                            .card()
+                            Text("When Jarvis asks for your OK, it shows the screen it looked at and marks what it will tap. The picture is gone once you have answered. When this is off, you see a drawing of the screen.")
+                                .font(Theme.meta)
+                                .foregroundStyle(Theme.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 4)
+                                .accessibilityIdentifier("control.approval.footnote")
+                        }
                     }
 
                     VStack(alignment: .leading, spacing: 10) {
@@ -210,7 +212,7 @@ struct ControlView: View {
                                 .accessibilityIdentifier("voice.background.footnote")
                         }
                         Text((model.settings.voice.listensBehindOtherApps ? "" : "Jarvis only listens while it is open in front of you. ")
-                            + "A video or another person can also say \u{201C}Hey Jarvis\u{201D}, so a task started by voice asks before it types anything, and only a tap can approve. A locked phone never reads answers aloud.")
+                            + "A video or another person can also say \u{201C}Hey Jarvis\u{201D}, so a task started by voice asks before it types anything, and only a tap can approve. A locked phone never reads answers aloud. Siri keeps to this setting too.")
                             .font(Theme.meta)
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)

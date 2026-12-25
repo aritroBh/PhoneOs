@@ -43,7 +43,7 @@ fn quote(s: &str) -> String {
 /// - `OpenUrl`, which can land in any app;
 /// - `CallTool` when the tool's spec is unknown, when it acts in an app outside the skill's
 ///   apps, or when it declares no app and is not named in `skill.tools` (a tool without an
-///   app can open links or act anywhere).
+///   app can open links or act anywhere), unless it is the clock (`ToolSpec::is_public_fact`).
 ///
 /// `PressHome`, `Wait`, `AskUser`, `Done` and `Fail` are always allowed. `OpenApp` must
 /// carry a bundle id here (the agent resolves display names first); an unresolved name
@@ -109,7 +109,11 @@ pub fn check_confinement(
                     quote(tool_name),
                     quote(app)
                 )),
-                None if skill.tools.iter().any(|t| t == tool_name) => Verdict::Allow,
+                // The clock reads nothing of the owner's and changes nothing, and the prompt
+                // itself asks for it before a date is given.
+                None if spec.is_public_fact() || skill.tools.iter().any(|t| t == tool_name) => {
+                    Verdict::Allow
+                }
                 None => Verdict::Deny(format!(
                     "the skill \"{name}\" works only in its own apps, and tool {} is not tied \
                      to one of them nor allowed by the skill",

@@ -1,11 +1,13 @@
 //! Tool routing: which tools the model sees, and checking a call against its `ToolSpec`.
 
-use std::collections::BTreeSet;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
 
-use jarvis_proto::{ParamKind, Tier, ToolSpec};
+use jarvis_proto::{ParamKind, Tier, ToolSpec, SHORTCUT_TOOL_PREFIX};
 use serde_json::{Map, Value};
 
 use crate::dates;
+use crate::history::clean;
 
 /// Most tools shown in one prompt: two groups of the shell's native tools (at most four
 /// each) with the clock among them. A line is about 45 tokens.
@@ -29,14 +31,54 @@ const STOPWORDS: &[&str] = &[
 /// Lowercase alphanumeric words of 3+ characters (split on `_` too), minus stopwords, without
 /// a plural's `s` ("alarms" is "alarm").
 fn words(text: &str) -> BTreeSet<String> {
-    text.split(|c: char| !c.is_alphanumeric())
-        .map(str::to_lowercase)
+    // "To-dos" are one word, and too short in its parts to be any.
+    text.to_lowercase()
+        .replace("to-do", "todo")
+        .split(|c: char| !c.is_alphanumeric())
+        .map(str::to_owned)
         .filter(|w| w.chars().count() >= 3 && !STOPWORDS.contains(&w.as_str()))
         .map(|w| match w.strip_suffix('s') {
             Some(stem) if stem.chars().count() >= 3 => stem.to_owned(),
             _ => w,
         })
         .collect()
+}
+
+/// Every word of `text`, the short ones too, in their order.
+fn spoken(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// Whether `name` stands in `text` in whole words, in a row, however either puts the spaces:
+/// "TV on" in "turn the TV on", "Good night" in "goodnight, Jarvis".
+fn stands_in(name: &[String], text: &[String]) -> bool {
+    let whole = name.concat();
+    !whole.is_empty()
+        && (0..text.len()).any(|at| {
+            let mut left = whole.as_str();
+            for word in text.get(at..).unwrap_or_default() {
+                match left.strip_prefix(word.as_str()) {
+                    Some("") => return true,
+                    Some(rest) => left = rest,
+                    None => return false,
+                }
+            }
+            false
+        })
+}
+
+/// How well a tool fits what is wanted: the greater, the earlier in the list.
+#[derive(PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
+struct Fit {
+    /// 2 for a Shortcut the request names, 1 for one the skill's instructions name.
+    named: u8,
+    /// Words of the request in the tool's name, description or keywords.
+    asked: usize,
+    /// Words of the skill's instructions in them.
+    told: usize,
 }
 
 /// Whether `t` takes a day or a time.
@@ -52,9 +94,12 @@ pub(crate) fn tells_today(t: &ToolSpec) -> bool {
     t.is_public_fact() && t.keywords.iter().any(|k| k.eq_ignore_ascii_case(TODAY))
 }
 
-/// Tools for the current step, at most `cap`: ranked by how many task words appear in their
-/// name, description or keywords (ties: those of the app in front, the clock, the cheaper
-/// tier, then the name).
+/// Tools for the current step, at most `cap`: a Shortcut whose name stands in the request or in
+/// the `instructions` of the skill that runs, then by how many words of the request, and then of
+/// the instructions, appear in their name, description or keywords. Where none does, the tools
+/// of an app of which another one fits come before those of any other ("put milk on my list"
+/// fits one tool of Reminders, and the next step may need another). Ties: those of the app in
+/// front, the clock, the cheaper tier, then the name.
 ///
 /// A native tool or a Shortcut works from any screen, so it is offered whatever app is in
 /// front (it was offered only inside the app it declares, where it saves nothing). A tool of
@@ -63,15 +108,29 @@ pub(crate) fn tells_today(t: &ToolSpec) -> bool {
 /// A listed tool that takes a date brings the one that says what day it is along: without it
 /// "Friday" can only be guessed.
 pub(crate) fn relevant<'a>(
-    tools: &'a [ToolSpec],
+    tools: impl IntoIterator<Item = &'a ToolSpec>,
     foreground: &str,
     task: &str,
+    instructions: &str,
     cap: usize,
 ) -> Vec<&'a ToolSpec> {
-    let task_words = words(task);
+    let (task_words, told_words) = (words(task), words(instructions));
+    let (request, guidance) = (spoken(task), spoken(instructions));
     let in_front = |t: &ToolSpec| t.app.as_deref() == Some(foreground);
-    let mut scored: Vec<(usize, &ToolSpec)> = tools
-        .iter()
+    let named = |t: &ToolSpec| {
+        let Some(name) = t.name.strip_prefix(SHORTCUT_TOOL_PREFIX).map(spoken) else {
+            return 0;
+        };
+        // "Turn on the TV" asks for "TV on" too; in long instructions words meet by chance.
+        let all_said = name.len() > 1 && name.iter().all(|w| request.contains(w));
+        if all_said || stands_in(&name, &request) {
+            2
+        } else {
+            u8::from(stands_in(&name, &guidance))
+        }
+    };
+    let fits: Vec<(Fit, &ToolSpec)> = tools
+        .into_iter()
         .filter(|t| t.tier != Tier::Ui || t.app.is_none() || in_front(t))
         .map(|t| {
             let tool_words = words(&format!(
@@ -80,17 +139,42 @@ pub(crate) fn relevant<'a>(
                 t.description,
                 t.keywords.join(" ")
             ));
-            (task_words.intersection(&tool_words).count(), t)
+            let fit = Fit {
+                named: named(t),
+                asked: task_words.intersection(&tool_words).count(),
+                told: told_words.intersection(&tool_words).count(),
+            };
+            (fit, t)
         })
         .collect();
-    scored.sort_by(|(sa, a), (sb, b)| {
-        sb.cmp(sa)
-            .then(in_front(b).cmp(&in_front(a)))
-            .then(tells_today(b).cmp(&tells_today(a)))
-            .then(a.tier.cmp(&b.tier))
-            .then(a.name.cmp(&b.name))
-    });
-    let ranked: Vec<&ToolSpec> = scored.into_iter().map(|(_, t)| t).collect();
+    // What the tools of one app fit together. A Shortcut has nothing to do with another one.
+    let app = |t: &'a ToolSpec| {
+        t.app
+            .as_deref()
+            .filter(|_| !t.name.starts_with(SHORTCUT_TOOL_PREFIX))
+    };
+    let mut apps: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+    for (fit, t) in &fits {
+        if let Some(app) = app(t) {
+            let sum = apps.entry(app).or_default();
+            sum.0 += fit.asked;
+            sum.1 += fit.told;
+        }
+    }
+    let mut scored: Vec<_> = fits
+        .into_iter()
+        .map(|(fit, t)| {
+            let of_its_app = app(t)
+                .and_then(|a| apps.get(a))
+                .copied()
+                .unwrap_or_default();
+            let ties = (t.tier, t.name.as_str());
+            let key = (fit, of_its_app, in_front(t), tells_today(t));
+            (Reverse(key), ties, t)
+        })
+        .collect();
+    scored.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+    let ranked: Vec<&ToolSpec> = scored.into_iter().map(|(_, _, t)| t).collect();
     let mut shown: Vec<&ToolSpec> = ranked.iter().copied().take(cap).collect();
     if shown.iter().any(|t| takes_date(t)) && !shown.iter().any(|t| tells_today(t)) {
         if let Some(clock) = ranked.iter().copied().find(|t| tells_today(t)) {
@@ -250,21 +334,32 @@ fn coerce(name: &str, v: &Value, kind: &ParamKind) -> Result<Value, ToolError> {
     .ok_or_else(wrong)
 }
 
+/// The tool a model means by `name`: the one called exactly so, or so but for case, or the one
+/// whose name reads so in the prompt ([`clean`] changes brackets, arrows and quotes there and
+/// drops what is not drawn). Two that read the same are none.
+fn meant<'a>(tools: &'a [ToolSpec], name: &str) -> Option<&'a ToolSpec> {
+    let as_shown = |n: &str| clean(n, MAX_TOOL_LINE_CHARS).to_lowercase();
+    let exact = tools.iter().find(|t| t.name == name);
+    exact
+        .or_else(|| {
+            tools
+                .iter()
+                .find(|t| t.name.eq_ignore_ascii_case(name.trim()))
+        })
+        .or_else(|| {
+            let given = as_shown(name);
+            let mut like = tools.iter().filter(|t| as_shown(&t.name) == given);
+            like.next().filter(|_| like.next().is_none())
+        })
+}
+
 /// Checks a call against the offered tools and returns the spec and normalised arguments.
 pub(crate) fn check_call<'a>(
     tools: &'a [ToolSpec],
     name: &str,
     args: &Value,
 ) -> Result<(&'a ToolSpec, Value), ToolError> {
-    let spec = tools
-        .iter()
-        .find(|t| t.name == name)
-        .or_else(|| {
-            tools
-                .iter()
-                .find(|t| t.name.eq_ignore_ascii_case(name.trim()))
-        })
-        .ok_or_else(|| ToolError::Unknown(name.to_owned()))?;
+    let spec = meant(tools, name).ok_or_else(|| ToolError::Unknown(name.to_owned()))?;
     let empty = Map::new();
     let given = match args {
         Value::Object(m) => m,
@@ -349,7 +444,7 @@ mod tests {
             ),
         ];
         let names = |front: &str, task: &str, cap: usize| -> Vec<String> {
-            relevant(&tools, front, task, cap)
+            relevant(&tools, front, task, "", cap)
                 .iter()
                 .map(|t| t.name.clone())
                 .collect()
@@ -390,14 +485,14 @@ mod tests {
         let others =
             ["alarm_add", "alarm_dentist"].map(|n| tool(n, "Dentist alarms", Tier::Native, None));
         let tools: Vec<ToolSpec> = others.into_iter().chain([clock, find]).collect();
-        let shown = relevant(&tools, "", "When are my dentist appointments", 2);
+        let shown = relevant(&tools, "", "When are my dentist appointments", "", 2);
         let names: Vec<&str> = shown.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, ["calendar_find", "clock_now"]);
         assert!(!signature(shown[0]).contains("dentist"));
         let note = date_note(&shown).unwrap();
         assert!(note.contains("YYYY-MM-DDTHH:MM") && note.contains("Call clock_now first"));
         // No date among them: no clock forced in, no note.
-        let shown = relevant(&tools[..3], "", "dentist alarms", 2);
+        let shown = relevant(&tools[..3], "", "dentist alarms", "", 2);
         assert_eq!(shown.len(), 2);
         assert!(date_note(&shown).is_none());
     }
