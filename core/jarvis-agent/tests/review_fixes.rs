@@ -678,6 +678,7 @@ fn a_confined_skill_cannot_carry_a_drag_past_the_gate() {
         confine_to_apps: true,
         args: BTreeMap::new(),
         tools: Vec::new(),
+        not_owners_words: false,
     });
     let i = index_of(&checkout_screen(), "Slide to pay");
     for a in [

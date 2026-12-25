@@ -1753,6 +1753,7 @@ impl From<p::TaskSpec> for TaskSpec {
             text,
             origin,
             wants_answer,
+            asked_ms,
         } = v;
         TaskSpec {
             id,
@@ -1760,6 +1761,7 @@ impl From<p::TaskSpec> for TaskSpec {
             remote: origin == p::TaskOrigin::Remote,
             voice: origin == p::TaskOrigin::Voice,
             wants_answer,
+            asked_ms,
         }
     }
 }
@@ -1772,11 +1774,13 @@ impl From<TaskSpec> for p::TaskSpec {
             remote,
             voice,
             wants_answer,
+            asked_ms,
         } = v;
         p::TaskSpec {
             id,
             text,
             wants_answer,
+            asked_ms,
             origin: if remote {
                 p::TaskOrigin::Remote
             } else if voice {
@@ -1900,6 +1904,7 @@ impl From<p::SkillContext> for SkillContext {
             confine_to_apps,
             tools,
             args,
+            not_owners_words,
         } = v;
         SkillContext {
             id,
@@ -1909,6 +1914,7 @@ impl From<p::SkillContext> for SkillContext {
             confine_to_apps,
             args: args.into_iter().collect(),
             tools,
+            not_owners_words,
         }
     }
 }
@@ -1923,6 +1929,7 @@ impl From<SkillContext> for p::SkillContext {
             confine_to_apps,
             args,
             tools,
+            not_owners_words,
         } = v;
         p::SkillContext {
             id,
@@ -1932,6 +1939,7 @@ impl From<SkillContext> for p::SkillContext {
             confine_to_apps,
             tools,
             args: args.into_iter().collect(),
+            not_owners_words,
         }
     }
 }

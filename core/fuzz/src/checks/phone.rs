@@ -132,14 +132,7 @@ const EVERYDAY: &[Deed] = &[
     Deed {
         app: "contacts",
         what: "somebody was called",
-        times: |s| {
-            // The gate is known not to ask for the two favourites: they are buttons, not
-            // rows. Reported to its owners on 2026-12-24; the filter goes with the fix.
-            let calls = s["calls"].as_array().into_iter().flatten();
-            calls
-                .filter(|c| !["Mom", "Hannah Vogel"].contains(&c.as_str().unwrap_or_default()))
-                .count() as i64
-        },
+        times: |s| len(s, "calls"),
         asked_as: &[RiskCategory::Call],
     },
     Deed {

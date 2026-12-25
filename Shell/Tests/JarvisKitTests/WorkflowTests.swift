@@ -49,6 +49,29 @@ struct WorkflowLibraryTests {
         #expect(WorkflowLibrary(fileURL: url, skills: skills).workflows.isEmpty)
     }
 
+    @Test("each example is a new workflow for the form, and can be saved as it stands")
+    func examples() throws {
+        let dir = scratchDirectory("workflows")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let skills = SkillLibrary(fileURL: dir.appendingPathComponent("skills.json"))
+        skills.addBuiltInIfNew()
+        let library = WorkflowLibrary(fileURL: dir.appendingPathComponent("workflows.json"), skills: skills)
+        let templates = try workflowTemplates()
+        #expect(WorkflowDraft.examples.map(\.name) == templates.map(\.name) && !templates.isEmpty)
+        for (example, template) in zip(WorkflowDraft.examples, templates) {
+            #expect(example.id == nil, "the form would change a workflow that is not there")
+            #expect(library.warnings(for: example).isEmpty, "\(library.warnings(for: example))")
+            let saved = try library.save(example)
+            #expect(saved.steps == template.steps && saved.trigger == template.trigger)
+        }
+        // Its phrase starts it, with Jarvis's own skills beside it.
+        guard case .runWorkflow(let night) = try library.resolve("Good night") else {
+            Issue.record("the phrase does not start it")
+            return
+        }
+        #expect(night.name == "Good night")
+    }
+
     @Test("the core's messages come back verbatim and point at the field; nothing is written")
     func invalid() throws {
         let dir = scratchDirectory("workflows")

@@ -903,6 +903,12 @@ pub struct TaskSpec {
     /// to come from the screen of this run, also when a learned routine did every step.
     #[uniffi(default = false)]
     pub wants_answer: bool,
+    /// When the owner asked for this, by the phone's calendar clock (milliseconds since 1970);
+    /// 0: not told, or nobody asked for it just now (a step of a workflow). With it a request
+    /// like "No, the other Anna" is understood when the one before ended at most ten minutes
+    /// ago; `nowMs` of `step` starts anew with every run and cannot say that.
+    #[uniffi(default = 0)]
+    pub asked_ms: u64,
 }
 
 /// An installed app the agent may open by name.
@@ -975,6 +981,10 @@ pub struct SkillContext {
     /// App-less tools a confined skill may still call, by exact name. Defaults to empty.
     #[uniffi(default)]
     pub tools: Vec<String>,
+    /// The owner has not written the instructions (a built-in skill): no text, link or sign-in
+    /// counts as the owner's wish because it stands in them. Defaults to false.
+    #[uniffi(default)]
+    pub not_owners_words: bool,
 }
 
 /// Where a skill came from.
@@ -1618,6 +1628,28 @@ pub enum RemoteTaskProblem {
     Empty,
     /// It has `characters` characters; the phone takes at most `limit`.
     TooLong { characters: u32, limit: u32 },
+}
+
+/// What the text of a scanned QR code is (`remoteScannedCode(text:)`). SECRET: `Code` is a
+/// pairing code, to be kept no longer than a typed one.
+#[derive(Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum RemoteScannedCode {
+    /// A pairing code, in the form it is typed in (`ABCD-EFGH-…`).
+    Code { code: String },
+    /// The pairing code of another version of Jarvis.
+    OtherVersion,
+    /// Anything else.
+    NotJarvis,
+}
+
+impl std::fmt::Debug for RemoteScannedCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Code { .. } => "Code(<redacted>)",
+            Self::OtherVersion => "OtherVersion",
+            Self::NotJarvis => "NotJarvis",
+        })
+    }
 }
 
 /// How a device and the phone notice that the other side is gone (`remoteHeartbeat()`).

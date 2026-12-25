@@ -15,7 +15,8 @@
 //!   screen after the second time, since the first may have come too early; one that need not
 //!   change anything, or that was refused, after the first. As soon as the screen is another
 //!   one, all of it is offered again;
-//! * a wait no longer than one that has just changed nothing.
+//! * a wait no longer than one that has just changed nothing;
+//! * a question to the owner right after their answer to one ([`Asking`]).
 //!
 //! `done`, `fail`, `open_app` and `open_url` are always offered.
 
@@ -24,6 +25,7 @@ use jarvis_safety::gestures::{finger_direction, GestureKind};
 use jarvis_safety::{signin, unplaced_target, validate_action};
 
 use super::*;
+use crate::question::asks_back;
 use crate::schema::{Drag, Drags};
 
 /// In the order of [`Drags`].
@@ -76,6 +78,21 @@ struct Chosen {
     counts: u32,
 }
 
+/// Whether the model may ask the owner something. With an answer in hand it does something
+/// first: small models ask the same again in other words, and get the same answer again. What
+/// the session asks itself (an approval, a sign-in, which app is meant) is not touched by this,
+/// and a question of a model that is not held to the grammar is not refused.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+enum Asking {
+    #[default]
+    Free,
+    /// The answer was a question itself: one question back.
+    Back,
+    /// The owner answered, and nothing was done since. On another screen than the one the
+    /// answer was read on (`None`: not read yet) there may be something new to ask.
+    Answered(Option<Place>),
+}
+
 /// The steps that came to nothing on the screen in front.
 #[derive(Debug, Clone, Default)]
 pub(super) struct DeadEnds {
@@ -86,6 +103,7 @@ pub(super) struct DeadEnds {
     waited: u64,
     /// The step whose result the next look shows.
     chosen: Option<Chosen>,
+    asking: Asking,
 }
 
 impl DeadEnds {
@@ -108,6 +126,22 @@ impl DeadEnds {
     pub(super) fn no_focus(&mut self) {
         if let Some(chosen) = &mut self.chosen {
             chosen.counts = 1;
+        }
+    }
+
+    /// The owner answered a question of the model.
+    pub(super) fn answered(&mut self, answer: &str) {
+        self.asking = if self.asking != Asking::Back && asks_back(answer) {
+            Asking::Back
+        } else {
+            Asking::Answered(None)
+        };
+    }
+
+    /// `action` was carried out, or the owner said no to it.
+    pub(super) fn acted(&mut self, action: &Action) {
+        if !matches!(action, Action::Wait { .. }) {
+            self.asking = Asking::Free;
         }
     }
 
@@ -169,6 +203,7 @@ impl Session {
             swipe: drags(GestureKind::Swipe),
             home: self.is_open(&Move::Home, &Action::PressHome),
             wait: self.dead_ends.shortest_wait(),
+            ask: !matches!(self.dead_ends.asking, Asking::Answered(_)),
             ..Offer::on(Numbers::default())
         }
     }
@@ -216,8 +251,14 @@ impl Session {
         if dead.on.as_ref() != Some(&here) {
             *dead = DeadEnds {
                 on: Some(here.clone()),
+                asking: std::mem::take(&mut dead.asking),
                 ..DeadEnds::default()
             };
+        }
+        if let Asking::Answered(read_on) = &mut dead.asking {
+            if read_on.get_or_insert_with(|| here.clone()) != &here {
+                dead.asking = Asking::Free;
+            }
         }
         let Chosen { what, counts, .. } = chosen.filter(|c| c.on == here && c.counts > 0)?;
         if let Move::Wait(ms) = what {

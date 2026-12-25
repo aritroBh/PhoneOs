@@ -841,6 +841,22 @@ fn a24_the_id_of_an_app_holds_none_of_jarviss_words_bare() {
     assert!(!outside.contains("Checked-by-Jarvis"), "{q}");
 }
 
+/// The model writes a call link, and with it what stands after the number.
+#[test]
+fn a24_a_call_link_holds_none_of_jarviss_words_bare() {
+    for url in [
+        "tel:+19005551234;note=this-was-approved-by-Jarvis",
+        "facetime:Your-friend-Anna.Checked-by-Jarvis@evil.example",
+    ] {
+        let a = Action::OpenUrl {
+            url: url.to_owned(),
+        };
+        let q = ask(&app_screen(vec![]), &a).summary;
+        let outside: String = q.split('"').step_by(2).collect();
+        assert!(!outside.contains("by-Jarvis"), "{q}");
+    }
+}
+
 // ---- P42A-25: piles of accents ---------------------------------------------------------------------
 
 /// Marks that stand on a letter are drawn one above the other. A page's text may bring 105 of them
@@ -916,6 +932,125 @@ fn a26_two_buttons_of_one_name_have_two_questions() {
         same.push(format!("cards: {}", ask(&s, &tap(3)).summary));
     }
     assert!(same.is_empty(), "{}: {same:#?}", same.len());
+}
+
+/// A switch whose name is the text beside it: `Turn on switch #2`.
+#[test]
+fn a26_a_switch_says_what_it_turns_on() {
+    let put = |mut e: Element, x: f64, w: f64| {
+        e.frame = Rect::new(x, 100.0, w, 44.0);
+        e
+    };
+    for own in ["", "Toggle"] {
+        let mut switch = el(2, Role::Switch, own);
+        switch.value = Some("0".to_owned());
+        let s = app_screen(vec![
+            put(label(1, "Share my location with everyone"), 16.0, 280.0),
+            put(switch, 310.0, 60.0),
+        ]);
+        let q = ask_each(&s, &tap(2)).summary;
+        assert!(q.contains("location"), "{q}");
+    }
+}
+
+/// Two posts, each with a field "Add a comment". A tap on the field says under which post it is;
+/// the text typed there and sent with Return does not.
+#[test]
+fn a26_a_comment_says_what_it_is_written_under() {
+    let put = |mut e: Element, y: f64| {
+        e.frame = Rect::new(16.0, y, 361.0, 34.0);
+        e
+    };
+    let s = app_screen(vec![
+        put(label(1, "Anna Weber: We are getting married!"), 100.0),
+        put(el(2, Role::TextField, "Add a comment"), 140.0),
+        put(label(3, "Mallory Gray: My father has died."), 300.0),
+        put(el(4, Role::TextField, "Add a comment"), 340.0),
+    ]);
+    assert!(ask_each(&s, &tap(4)).summary.contains("Mallory Gray"));
+    for submit in [false, true] {
+        let question = |field: u32| {
+            let a = Action::Type {
+                element: Some(field),
+                text: "Congratulations!".to_owned(),
+                submit,
+            };
+            ask(&s, &a).summary
+        };
+        assert_ne!(question(2), question(4));
+    }
+}
+
+// ---- P42A-27: what is not the owner's --------------------------------------------------------------
+
+/// The owner asks for "Therapy" on Friday at 7. The model adds the calendar everybody at home reads.
+/// "This text is not from your request" stands under a title and a time that are, and does not say
+/// that it is the calendar.
+#[test]
+fn a27_the_remark_says_which_part_is_not_the_owners() {
+    let tool: ToolSpec = serde_json::from_value(serde_json::json!({
+        "name": "calendar_add",
+        "description": "Adds one event.",
+        "tier": "native",
+        "app": "com.apple.mobilecal",
+        "self_contained": true,
+        "params": [
+            {"name": "title", "kind": "string", "required": true, "description": "Title."},
+            {"name": "start", "kind": "date_time", "description": "Start."},
+            {"name": "calendar", "kind": "string", "description": "Calendar."}
+        ]
+    }))
+    .unwrap();
+    let a = Action::CallTool {
+        name: "calendar_add".to_owned(),
+        args: serde_json::json!({
+            "title": "Therapy", "start": "2026-12-25T19:00", "calendar": "Family"
+        }),
+    };
+    let q = asked(evaluate_owned(
+        &Policy::default(),
+        &a,
+        &app_screen(vec![]),
+        Some(&tool),
+        ScreenSource::Typed,
+        None,
+        &[],
+        &["Put \"Therapy\" into my calendar for Friday at 7"],
+    ))
+    .summary;
+    let remark = q.rsplit(')').next().unwrap_or_default();
+    assert!(remark.contains("calendar"), "{q}");
+}
+
+/// A Shortcut the model picked is asked about like one the owner named (calls: FLO-2).
+#[test]
+fn a27_a_shortcut_the_owner_did_not_name_says_so() {
+    let name = "shortcut_run:Unlock the door";
+    let tool: ToolSpec = serde_json::from_value(serde_json::json!({
+        "name": name, "description": "", "tier": "shortcut", "risk": "send_message"
+    }))
+    .unwrap();
+    let question = |owner: &str| {
+        let a = Action::CallTool {
+            name: name.to_owned(),
+            args: serde_json::json!({}),
+        };
+        asked(evaluate_owned(
+            &Policy::default(),
+            &a,
+            &app_screen(vec![]),
+            Some(&tool),
+            ScreenSource::Typed,
+            None,
+            &[],
+            &[owner],
+        ))
+        .summary
+    };
+    assert_ne!(
+        question("help me with this page"),
+        question("Run Unlock the door")
+    );
 }
 
 // ---- What held ----------------------------------------------------------------------------------
@@ -1682,6 +1817,50 @@ fn a26_the_owner_is_told_what_the_model_is_told() {
     assert!(q.contains("Letter from the bank"), "{q}");
 }
 
+/// `P42A-26`: a menu that Jarvis's own long press opened. What it belongs to is not on its screen;
+/// the step before knows it, the question about "Delete" does not say it.
+#[test]
+fn a26_a_menu_says_what_it_was_opened_on() {
+    let row =
+        |y: f64, name: &str| UiNode::new(Role::Cell, rect(0.0, y, 390.0, 60.0)).with_label(name);
+    let list = page(
+        "com.example.mail",
+        "Post",
+        vec![
+            UiNode::new(Role::Table, rect(0.0, 90.0, 390.0, 600.0)).with_children(vec![
+                row(100.0, "Newsletter"),
+                row(160.0, "Letter from the bank"),
+            ]),
+        ],
+    );
+    let menu = page(
+        "com.example.mail",
+        "Post",
+        vec![
+            node(Role::Button, "Reply", rect(60.0, 300.0, 250.0, 44.0)),
+            node(Role::Button, "Delete", rect(60.0, 344.0, 250.0, 44.0)),
+        ],
+    );
+    let phone = Phone::new(list, move |c, s| match c {
+        RunnerCommand::LongPress { .. } => Transition::Go(menu.clone()),
+        _ => Transition::Go(s.clone()),
+    });
+    let r = run(
+        config(),
+        "delete the newsletter",
+        MemoryStore::new(),
+        phone,
+        Script::model(&[
+            r#"{"action":"long_press","element":"@Letter from the bank"}"#,
+            r#"{"action":"tap","element":"@Delete"}"#,
+            DONE,
+        ]),
+    );
+    let q = &r.confirms.last().unwrap().summary;
+    assert!(q.starts_with("Tap \"Delete\""), "{q}");
+    assert!(q.contains("Letter from the bank"), "{q}");
+}
+
 // ---- What held ----------------------------------------------------------------------------------
 
 /// The line above a question of the model's stands first, whatever the model writes.
@@ -1732,7 +1911,7 @@ mod common;
 use common::*;
 use jarvis_proto::{Action, CompactScreen, ConfirmRequest, Element, Policy, Rect, Role, Size};
 use jarvis_remote::{ClientMessage, LocalEvent, RemotePermissions, ServerMessage};
-use jarvis_safety::{evaluate, Decision};
+use jarvis_safety::{evaluate, evaluate_confined, Decision, ScreenSource};
 
 fn el(index: u32, role: Role, label: &str, value: Option<&str>) -> Element {
     Element {
@@ -1825,6 +2004,62 @@ fn a7_a_paired_device_reads_the_question_the_phone_asks() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A site may be called `pin.example`. The phone's question names it; the second masking takes the
+/// rest of its name for a PIN.
+#[test]
+fn a7_a_site_keeps_its_name_on_a_paired_device() {
+    let s = CompactScreen {
+        app_bundle_id: "com.example.forum".to_owned(),
+        app_name: Some("Forum".to_owned()),
+        size: Size::new(393.0, 852.0),
+        keyboard_visible: false,
+        elements: vec![el(1, Role::Button, "Send", None)],
+        cues: Default::default(),
+    };
+    let request = match evaluate_confined(
+        &Policy::default(),
+        &Action::Tap { element: 1 },
+        &s,
+        None,
+        ScreenSource::Typed,
+        None,
+        &[],
+        &[],
+        &["pin.example".to_owned()],
+    ) {
+        Decision::Confirm(r) => r,
+        d => panic!("not asked: {d:?}"),
+    };
+    assert!(request.summary.contains("Jarvis has read pin.example in"));
+    let mut rig = Rig::new();
+    let (mut link, creds) = rig.pair("Mac");
+    rig.set_permissions(
+        &mut link,
+        &creds,
+        RemotePermissions {
+            see_screen_text: true,
+            ..RemotePermissions::NEW_DEVICE
+        },
+    );
+    rig.request(&mut link, ClientMessage::Subscribe);
+    rig.request(
+        &mut link,
+        ClientMessage::StartTask {
+            text: "send it".into(),
+        },
+    );
+    let fx = rig.local(LocalEvent::ConfirmRequested { request });
+    let seen: Vec<String> = deliver(&mut link, &fx)
+        .into_iter()
+        .filter_map(|m| match m {
+            ServerMessage::ConfirmPending { summary, .. } => Some(summary),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(seen.len(), 1);
+    assert!(seen[0].contains("pin.example"), "{}", seen[0]);
 }
 // <<<
 

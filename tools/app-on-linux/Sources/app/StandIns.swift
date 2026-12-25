@@ -28,11 +28,32 @@ struct KeychainSecretStore: SecretStore {
     }
 }
 
+/// Nobody can be asked here, as on a phone without a passcode.
+struct SystemOwnerCheck: OwnerCheckPort {
+    var hasPasscode: Bool { false }
+    func isOwner(_ reason: String) async -> Bool { false }
+}
+
+struct PlaygroundOwnerCheck: OwnerCheckPort {
+    var refuses: Bool
+    var hasPasscode: Bool { refuses }
+    func isOwner(_ reason: String) async -> Bool { false }
+}
+
 struct SecureRandomSource: RandomSource {
     func bytes(count: Int) throws -> Data { try GeneratorRandomSource().bytes(count: count) }
 }
 
 struct UserNotificationWorkflowNotifier: WorkflowNotifier { func post(_ note: WorkflowNote, workflow: String) async throws {} }
+
+/// No page of iOS to come up: a phone without a passcode.
+typealias SystemOwnerCheck = PhoneWithoutPasscode
+
+struct PlaygroundOwnerCheck: OwnerCheckPort {
+    var refuses: Bool
+    var hasPasscode: Bool { refuses }
+    func isOwner(_ reason: String) async -> Bool { false }
+}
 
 struct UnlockNotifier: OwnerAttention {
     func awaitUnlock(reason: String, waitedMs: UInt64) async {}
@@ -199,7 +220,9 @@ final class PhoneTestExitCounter: PhoneTestExits {
 struct GalleryStates {
     var regularTabs: Bool
     var demoSlow = false
+    var ownerRefuses = false
     var demoPictures = false
+    var ownerRefuses = false
 
     init(arguments: [String]) { regularTabs = arguments.contains("-jarvis-regular-tabs") }
 

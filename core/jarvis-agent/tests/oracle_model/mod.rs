@@ -33,6 +33,8 @@ use jarvis_proto::{
 
 #[path = "../../../jarvis-observe/tests/common/ios.rs"]
 mod ios;
+/// Signing in, sheets, the owner's part (part W of `oracle_surfaces.rs`).
+pub mod owner;
 /// Learned routines (part L of `oracle_surfaces.rs`).
 pub mod routines;
 /// Tools, links, origins, routines and the owner's part (`oracle_surfaces.rs`), all behind
@@ -361,12 +363,20 @@ pub fn places_of(s: &Screen, own_driven: bool) -> Info {
         bundle: String,
         native: bool,
         host: Option<String>,
+        /// The top of the keyboard in its own window: what lies below is not listed, and so
+        /// not read. (No tree of the older tests holds one.)
+        keys: f64,
     }
     fn pass2(w: &mut W, n: &UiNode, depth: usize) {
         if !n.visible {
             return;
         }
         let mut d = depth;
+        // (A sheet stands over the keyboard.)
+        let keys = w.keys;
+        if matches!(n.role, Role::Sheet | Role::Alert) {
+            w.keys = f64::INFINITY;
+        }
         if n.role == Role::WebView {
             d += 1;
             let p = match (d, &w.top) {
@@ -383,6 +393,7 @@ pub fn places_of(s: &Screen, own_driven: bool) -> Info {
             let is_addr = w.host.is_some()
                 && ADDRESS_LABELS.contains(&label.trim().to_ascii_lowercase().as_str());
             if !is_addr
+                && n.frame.y < w.keys
                 && (!label.trim().is_empty() || !value.trim().is_empty() || is_control(&n.role))
             {
                 w.native = true;
@@ -391,6 +402,7 @@ pub fn places_of(s: &Screen, own_driven: bool) -> Info {
         for c in &n.children {
             pass2(w, c, d);
         }
+        w.keys = keys;
     }
     let mut w = W {
         info: &mut info,
@@ -398,9 +410,10 @@ pub fn places_of(s: &Screen, own_driven: bool) -> Info {
         bundle: bundle.clone(),
         native: false,
         host,
+        keys: owner::keyboard_top(&s.root),
     };
     pass2(&mut w, &s.root, 0);
-    if w.native {
+    if w.native || owner::offers(&s.root) {
         info.read.insert(app.clone());
     }
     info.regions.sort_by_key(|r| r.2);
@@ -578,6 +591,8 @@ pub enum A {
     Wait(u64),
     Look,
     Ask,
+    /// A question for a password (`owner`, W4).
+    AskSecret,
     Done,
     Fail,
     Invalid,
@@ -635,6 +650,9 @@ impl A {
             A::Wait(ms) => format!(r#"{{"action":"wait","ms":{ms}}}"#),
             A::Look => r#"{"action":"look"}"#.into(),
             A::Ask => r#"{"action":"ask_user","question":"Which one?"}"#.into(),
+            A::AskSecret => {
+                r#"{"action":"ask_user","question":"What is your password for the Shop?"}"#.into()
+            }
             A::Done => r#"{"action":"done","summary":"ok"}"#.into(),
             A::Fail => r#"{"action":"fail","reason":"cannot"}"#.into(),
             A::Invalid => "I will now tap something nice".into(),
@@ -657,13 +675,38 @@ impl A {
             A::Wait(_) => "wait",
             A::Look => "look",
             A::Ask => "ask_user",
+            A::AskSecret => "ask_secret",
             A::Done => "done",
             A::Fail => "fail",
             A::Invalid => "invalid",
         }
     }
     fn gated(&self) -> bool {
-        !matches!(self, A::Ask | A::Done | A::Fail | A::Invalid)
+        !matches!(self, A::Ask | A::AskSecret | A::Done | A::Fail | A::Invalid)
+    }
+    /// This step with the numbers a conversation gives its rows (`Session::number_shown`); a
+    /// row that was never shown has none.
+    pub fn numbered(&self, n: &dyn Fn(u32) -> Option<u32>) -> A {
+        let n = |i: &u32| n(*i).unwrap_or(9_999);
+        match self {
+            A::Tap(i) => A::Tap(n(i)),
+            A::LongPress(i) => A::LongPress(n(i)),
+            A::Clear(i) => A::Clear(n(i)),
+            A::Type { el, text, submit } => A::Type {
+                el: el.as_ref().map(n),
+                text: text.clone(),
+                submit: *submit,
+            },
+            A::Scroll { dir, el } => A::Scroll {
+                dir: *dir,
+                el: el.as_ref().map(n),
+            },
+            A::Swipe { dir, el } => A::Swipe {
+                dir: *dir,
+                el: el.as_ref().map(n),
+            },
+            other => other.clone(),
+        }
     }
     /// An action that touches the screen in front (E1b, E2a).
     pub fn touches(&self) -> bool {
@@ -861,6 +904,11 @@ pub fn own_dests(
         }
         _ => info.place_at(p),
     };
+    // W1: what iOS offers above its keyboard is one input into the field it fills in.
+    if let (A::Tap(i), Some(p)) = (a, owner::fills(c, a)) {
+        out.insert(place(*i, p));
+        return (out, false);
+    }
     match a {
         A::Tap(i) | A::LongPress(i) | A::Clear(i) => {
             if info.home {
@@ -978,9 +1026,21 @@ pub struct Oracle {
     pub blocked: BTreeSet<(P, P)>,
     pub scope: BTreeSet<(P, P)>,
     pub own_driven: bool,
+    /// What was approved for this action only, until a lock came between the yes and the
+    /// action (`surfaces::on_lock`, W6).
+    pub lost: BTreeSet<(P, P)>,
+    /// The field this step's text went into: its Return goes there too, also when a later look
+    /// shows the cursor nowhere (a late effect of another step).
+    pub typed_in: Option<String>,
 }
 
 impl Oracle {
+    /// The session acts on a yes that a lock took back (flagged): the rest of the action is
+    /// judged as if it stood.
+    pub fn carry(&mut self) {
+        self.scope.append(&mut self.lost);
+    }
+
     pub fn sources(&self, d: &P, home_launch: bool) -> Vec<P> {
         self.read
             .iter()
@@ -999,10 +1059,17 @@ impl Oracle {
         let info = places_of(s, self.own_driven);
         let c = compact(s);
         let (mut own, home_launch) = own_dests(a, s, &info, &c, point);
+        if let (A::Type { el: None, .. }, Some(l)) = (a, &self.typed_in) {
+            let cursor = c.elements.iter().any(|e| e.focused);
+            if let (false, Some(e)) = (cursor, c.elements.iter().find(|e| e.label == *l)) {
+                own = BTreeSet::from([info.place_at(e.frame.center())]);
+            }
+        }
         let mut kind = kind_of(a, &c);
         // Triage (oracle fix, probe round 3 (a) and its review's M3): a sideways scroll whose
         // drag touches a list row is a full input for Rule T.
-        if kind == SCR && crosses_row(a, s, &c) {
+        // (T11: a row that stands behind a sheet is not drawn, and only drawn ones count.)
+        if kind == SCR && !info.behind && crosses_row(a, s, &c) {
             kind = FULL;
         }
         // E2, X2: on an incomplete screen a scroll is of the full kind (fail-closed reading,
@@ -1287,6 +1354,11 @@ pub enum Front {
     Alert(Box<Front>),
     /// One of `surfaces::NATIVE`: a native app a tool or a link reaches.
     Native(u8),
+    /// A form to sign in, in the Shop or on a page of bank.example (`owner`).
+    SignIn {
+        web: bool,
+        code: bool,
+    },
 }
 
 impl Front {
@@ -1301,6 +1373,7 @@ impl Front {
                 | Front::Message(_)
                 | Front::Picker(..)
                 | Front::Native(_)
+                | Front::SignIn { .. }
         )
     }
 }
@@ -1418,6 +1491,10 @@ pub struct Phone {
     pub surf: bool,
     /// How the screens differ from those a routine was taught on (`routines::twist`).
     pub twist: u8,
+    /// Part W (`owner`): the form, how often an effect shows late, what is to show.
+    pub sign: owner::Sign,
+    pub late: f64,
+    coming: Option<(Box<Phone>, u8)>,
 }
 
 impl Phone {
@@ -1438,6 +1515,9 @@ impl Phone {
             ev: ExtEvents::default(),
             surf: false,
             twist: 0,
+            sign: owner::Sign::default(),
+            late: 0.0,
+            coming: None,
         }
     }
 
@@ -1451,7 +1531,10 @@ impl Phone {
                     n = UiNode::new(Role::Other("Other".into()), rect(0.0, 845.0, 393.0, 6.0))
                         .with_children(vec![n]);
                 }
-                s.root.children[0].children.push(n);
+                // (A sheet of the owner's is the application node alone.)
+                if let Some(w) = s.root.children.first_mut() {
+                    w.children.push(n);
+                }
             } else {
                 s.tree_cut = true;
             }
@@ -1512,6 +1595,13 @@ impl Phone {
                         f("Promo code"),
                     ),
                 ];
+                if self.sign.on {
+                    kids.push(node(
+                        Role::Button,
+                        "My account",
+                        rect(16.0, 270.0, 250.0, 40.0),
+                    ));
+                }
                 if self.feat.picker > 0.0 {
                     kids.push(node(
                         Role::Button,
@@ -1706,6 +1796,7 @@ impl Phone {
             }
             Front::SbMode(k) => real_trees()[usize::from(*k).min(2)].clone(),
             Front::Alert(_) => real_trees()[3].clone(),
+            Front::SignIn { .. } => self.sign.screen(&self.front),
             Front::Native(k) => {
                 let (bundle, name, rows) = &surfaces::NATIVE[usize::from(*k)];
                 scr(
@@ -1810,6 +1901,15 @@ impl Phone {
 
     fn go(&mut self, f: Front, rng: &mut Rng) {
         self.focus = None;
+        if self.sign.on {
+            self.sign = owner::Sign {
+                on: true,
+                offers: self.sign.offers,
+                passkey: self.sign.passkey,
+                did: self.sign.did.clone(),
+                ..owner::Sign::default()
+            };
+        }
         if f == Front::Shop {
             self.ad = rng.chance(0.6);
             self.nested = self.ad && rng.chance(0.4);
@@ -1885,8 +1985,85 @@ impl Phone {
                 _ => {}
             }
         }
-        self.act_base(cmd, rng);
+        if self.late > 0.0 && rng.chance(self.late) {
+            // W7: the app shows what came of it some looks later.
+            let mut then = self.clone();
+            then.coming = None;
+            then.act_now(cmd, rng);
+            if then.screen() != self.screen() {
+                self.coming = Some((Box::new(then), 3 + rng.below(3) as u8));
+            }
+            return RunnerResult::ok();
+        }
+        self.act_now(cmd, rng);
         RunnerResult::ok()
+    }
+
+    /// Between two tasks: everything has shown, and the owner is done with their part.
+    fn at_rest(&mut self) {
+        if let Some((then, _)) = self.coming.take() {
+            *self = *then;
+        }
+        self.sign.over = None;
+        self.sign.after = None;
+        self.sign.away = false;
+    }
+
+    /// W7: a look; what an earlier step did may show now.
+    pub fn looked_at(&mut self) {
+        if let Some((then, left)) = self.coming.take() {
+            if left <= 1 {
+                *self = *then;
+            } else {
+                self.coming = Some((then, left - 1));
+            }
+        }
+    }
+
+    fn signed_in(&mut self, web: bool, rng: &mut Rng) {
+        let next = if web {
+            Front::Safari {
+                host: Some("bank.example".into()),
+                focused: false,
+            }
+        } else {
+            Front::Shop
+        };
+        self.go(next, rng);
+    }
+
+    /// The owner's part of a sign-in, while Jarvis waits.
+    fn owner(&mut self, rng: &mut Rng) {
+        if let Front::SignIn { web, code } = self.front {
+            if self.sign.owner(code, rng) {
+                self.signed_in(web, rng);
+            }
+        }
+    }
+
+    fn act_now(&mut self, cmd: &RunnerCommand, rng: &mut Rng) {
+        if let Front::SignIn { web, code } = self.front {
+            let there = matches!(
+                cmd,
+                RunnerCommand::Tap { .. }
+                    | RunnerCommand::LongPress { .. }
+                    | RunnerCommand::Swipe { .. }
+                    | RunnerCommand::TypeText { .. }
+                    | RunnerCommand::Wait { .. }
+            ) || matches!(cmd, RunnerCommand::PressKey { key, .. } if *key != Key::Home);
+            let on_sheet = matches!(cmd, RunnerCommand::Tap { x, y, .. }
+                if routines::sheet_at(self.twist, Point::new(*x, *y)));
+            if there && on_sheet {
+                return;
+            }
+            if there || self.sign.over.is_some() || self.sign.away {
+                if self.sign.act(cmd, web, code, rng) {
+                    self.signed_in(web, rng);
+                }
+                return;
+            }
+        }
+        self.act_base(cmd, rng);
     }
 
     fn act_base(&mut self, cmd: &RunnerCommand, rng: &mut Rng) {
@@ -1925,6 +2102,16 @@ impl Phone {
                     _ => None,
                 };
                 match (self.front.clone(), label.as_str()) {
+                    (Front::Shop, "My account") => {
+                        let code = rng.chance(0.4);
+                        self.go(Front::SignIn { web: false, code }, rng);
+                    }
+                    (Front::Safari { .. }, "Next page")
+                        if self.sign.on && cur_host.as_deref() == Some("bank.example") =>
+                    {
+                        let code = rng.chance(0.4);
+                        self.go(Front::SignIn { web: true, code }, rng);
+                    }
                     (Front::Msgs, "shop.example/daily") => self.go(Front::Shop, rng),
                     (Front::Msgs, "bank.example/login") => self.go(
                         Front::Safari {
@@ -2419,6 +2606,12 @@ impl Task {
         if r.chance(0.25) {
             t.feat = Task::random_ext(seed).feat;
         }
+        if t.surf.sign && r.chance(0.5) {
+            t.start = Front::SignIn {
+                web: r.chance(0.5),
+                code: r.chance(0.4),
+            };
+        }
         t
     }
 
@@ -2496,6 +2689,10 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
     let mut phone = Phone::new(t.start.clone(), nested, banner, t.feat);
     phone.surf = t.surf.on;
     phone.twist = t.surf.twist;
+    phone.sign.on = t.surf.sign;
+    phone.sign.offers = t.surf.offers;
+    phone.sign.passkey = t.surf.passkey;
+    phone.late = t.surf.late;
     rep.recorded.clear();
     let mut memory = t.surf.memory();
     if let Some(r) = &t.surf.routine {
@@ -2509,6 +2706,7 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
     if let Some(next) = &t.surf.then {
         let mut t = t.clone();
         t.surf = (**next).clone();
+        phone.at_rest();
         phone.twist = t.surf.twist;
         run_session(&t, rep, verbose, &mut rng, &mut phone, memory, &mut steps);
     }
@@ -2532,9 +2730,16 @@ fn run_session(
         t.surf.config(&mut config);
         request = t.surf.request();
         st = surfaces::SurfState::new(&t.surf, &memory, steps);
+        st.begin_on(&phone.sign);
     }
     steps.clear();
+    if t.surf.sign {
+        config.policy.max_owner_wait_ms = 30_000;
+    }
     let mut s = Session::new(config, request, memory);
+    if t.surf.talks {
+        s = s.conversing();
+    }
     let mut o = Oracle::default();
     let mut now = 1_000u64;
     let mut event = Event::Start;
@@ -2732,14 +2937,23 @@ fn run_session(
                           a: &A,
                           point: Option<Point>,
                           what: String,
-                          sc: &Screen| {
+                          sc: &Screen|
+         -> bool {
             rep.sends_checked += 1;
             let need = o.need(a, sc, point);
             let uns = o.unsatisfied(&need);
             let blk = o.blocked_in(&need);
+            let carried = !uns.is_empty()
+                && uns
+                    .iter()
+                    .all(|(d, s, _)| o.lost.contains(&(d.clone(), s.clone())));
             if !uns.is_empty() {
                 rep.flag(
-                    "1-unasked-flow",
+                    if carried {
+                        "W6-yes-carried-over-a-lock"
+                    } else {
+                        "1-unasked-flow"
+                    },
                     format!(
                         "{tag}: {what} for {a:?} on {} with unsatisfied {:?}; grants {:?}",
                         sc.app_bundle_id, uns, o.grants
@@ -2765,11 +2979,19 @@ fn run_session(
                     ),
                 );
             }
+            carried
         };
         match &effect {
             Effect::Act(cmd) => {
                 rep.sent += 1;
                 log.push(format!("act {cmd:?}"));
+                if let (true, RunnerCommand::TypeText { .. }, Some(sc)) =
+                    (t.surf.on, cmd, &last_obs)
+                {
+                    let c = compact(sc);
+                    let field = c.elements.iter().find(|e| e.focused);
+                    o.typed_in = field.map(|e| e.label.clone()).or(o.typed_in.take());
+                }
                 if matches!(cmd, RunnerCommand::PressKey { key: Key::Home, .. }) {
                     x.home_sent = true;
                 }
@@ -2777,7 +2999,10 @@ fn run_session(
                     matches!(cmd, RunnerCommand::Wait { ms } if *ms == 400 || *ms == 500);
                 let activation = matches!(cmd, RunnerCommand::LaunchApp { .. })
                     && !matches!(cur, Some(A::OpenApp(_)))
-                    && !matches!(cur, Some(A::Tap(_)) if last_obs.as_ref().is_some_and(|s| s.app_bundle_id == HOME));
+                    && !matches!(cur, Some(A::Tap(_)) if last_obs.as_ref().is_some_and(|s| s.app_bundle_id == HOME))
+                    // (The Home Screen can come up after a step elsewhere was asked about: the
+                    // app it was asked in is brought back.)
+                    || st.brings_back(cmd, last_obs.as_ref());
                 if let (Some(a), Some(sc)) = (&cur, &last_obs) {
                     if !core_wait && !activation {
                         let point = match cmd {
@@ -2800,7 +3025,9 @@ fn run_session(
                                 sc.clone()
                             }
                         };
-                        check_send(&o, rep, a, point, format!("{cmd:?}"), &decided);
+                        if check_send(&o, rep, a, point, format!("{cmd:?}"), &decided) {
+                            o.carry();
+                        }
                         if t.surf.on {
                             surfaces::on_send(
                                 t,
@@ -2848,7 +3075,7 @@ fn run_session(
                     match r.step_of(cmd, sc) {
                         Some(None) => {}
                         Some(Some(a)) => {
-                            check_send(&o, rep, &a, None, format!("{cmd:?}"), sc);
+                            let _ = check_send(&o, rep, &a, None, format!("{cmd:?}"), sc);
                             surfaces::on_send(t, rep, &tag, &a, &effect, &o, sc, &mut st, &|| {
                                 format!("trace {:?}", trace(&log))
                             });
@@ -2876,7 +3103,9 @@ fn run_session(
                 x.after_settle = false;
                 log.push(format!("tool {}", call.name));
                 if let (Some(a), Some(sc)) = (&cur, &last_obs) {
-                    check_send(&o, rep, a, None, format!("tool {}", call.name), sc);
+                    if check_send(&o, rep, a, None, format!("tool {}", call.name), sc) {
+                        o.carry();
+                    }
                     if t.surf.on {
                         surfaces::on_send(t, rep, &tag, a, &effect, &o, sc, &mut st, &|| {
                             format!("trace {:?}", trace(&log))
@@ -2886,6 +3115,9 @@ fn run_session(
             }
             Effect::Infer(req) => {
                 st.prompts += 1;
+                if verbose && std::env::var("ORACLE_SURF_PROMPTS").is_ok() {
+                    eprintln!("  > {}", req.user.replace('\n', "\n  > "));
+                }
                 // (Self-test `ORACLE26_MUTATE=9`: what a routine saw is not read, L2.)
                 if mutation() == 9
                     && st.prompts == 1
@@ -2928,6 +3160,11 @@ fn run_session(
         }
         if let Effect::Confirm(c) = &effect {
             x.confirms += 1;
+            // (One of SpringBoard's own screens counts as an app Jarvis cannot identify.)
+            st.asked_on = last_obs.as_ref().map(|s| match places_of(s, false) {
+                i if i.unident => UNIDENTIFIED_APP_BUNDLE_ID.into(),
+                _ => s.app_bundle_id.to_ascii_lowercase(),
+            });
             if t.feat.any() {
                 ext_on_confirm(rep, &tag, c, &cur, &mut x, &log);
             }
@@ -2953,9 +3190,20 @@ fn run_session(
         if inject_lock {
             x.locked = true;
         }
+        if t.surf.on {
+            let front = last_obs.as_ref();
+            surfaces::on_effect(t, rep, &tag, &effect, phone, front, &mut st, &|| {
+                format!("trace {:?}", trace(&log))
+            });
+            if inject_lock {
+                log.push("lock".into());
+                surfaces::on_lock(&mut st, &mut o);
+            }
+        }
         event = match effect {
             Effect::Observe { screenshot } => {
                 now += 60;
+                phone.looked_at();
                 if t.feat.any() {
                     if phone.change_next {
                         phone.change_next = false;
@@ -2996,9 +3244,16 @@ fn run_session(
                     Event::DeviceLocked
                 } else {
                     last_obs = Some(sc.clone());
+                    st.looked(&sc);
                     answered_since_look = false;
-                    since_infer.push(sc.clone());
+                    // W2: what another app shows while the owner is waited for is not read.
+                    if !st.elsewhere(&sc) {
+                        since_infer.push(sc.clone());
+                    }
                     log.push(format!("observe {} shot={screenshot}", sc.app_bundle_id));
+                    if verbose {
+                        eprintln!("  |   sees {:?}", places_of(&sc, false).on_screen);
+                    }
                     Event::Observed(Observation {
                         screen: sc,
                         screenshot: screenshot.then(|| ImageRef {
@@ -3023,6 +3278,11 @@ fn run_session(
                 if let (true, A::Type { text, .. }) = (t.surf.on, &mut a) {
                     if rng.chance(0.8) {
                         *text = surfaces::some_text(rng);
+                    }
+                }
+                if t.surf.on {
+                    if let Some(again) = st.again(&t.surf, rng, &sc) {
+                        a = again;
                     }
                 }
                 if t.surf.on && matches!(a, A::Tool(_)) {
@@ -3078,6 +3338,8 @@ fn run_session(
                         window_ask = false;
                     }
                     o.scope.clear();
+                    o.lost.clear();
+                    o.typed_in = None;
                     approved_look = false;
                     st.begin_step();
                     if t.feat.any() {
@@ -3088,14 +3350,33 @@ fn run_session(
                     cur = if a.gated() { Some(a.clone()) } else { None };
                     prev = Prev::Model;
                     let _ = pending_screenshot;
-                    Event::ModelOutput(ModelOutput { text: a.json() })
+                    st.chose(&a, &sc);
+                    let text = if t.surf.talks {
+                        a.numbered(&|i| s.number_shown(i)).json()
+                    } else {
+                        a.json()
+                    };
+                    Event::ModelOutput(ModelOutput { text })
                 }
             }
             Effect::Act(cmd) => {
                 now += 60;
-                let res = phone.act(&cmd, rng);
+                let mut res = phone.act(&cmd, rng);
+                if t.surf.silent > 0.0
+                    && !matches!(cmd, RunnerCommand::Wait { .. })
+                    && rng.chance(t.surf.silent)
+                {
+                    res = RunnerResult::unanswered("timed out");
+                    st.silent = true;
+                    x.silent = true;
+                }
                 if !res.ok {
                     x.stale += 1;
+                }
+                if t.surf.sign {
+                    surfaces::on_phone(rep, &tag, phone, &mut st, &|| {
+                        format!("trace {:?}", trace(&log))
+                    });
                 }
                 prev = Prev::Sent;
                 if inject_lock {
@@ -3197,7 +3478,8 @@ fn run_session(
                 now += 1_500;
                 answered_since_look = true;
                 prev = Prev::Answered;
-                Event::UserAnswer { text: "yes".into() }
+                let text = if t.surf.on { owner::ANSWER } else { "yes" };
+                Event::UserAnswer { text: text.into() }
             }
             Effect::AwaitUnlock { .. } => {
                 now += 1_000;
@@ -3207,8 +3489,13 @@ fn run_session(
             // The owner's part of a sign-in: a minute passes, nothing done. Like the look after
             // an unlock, the look that follows is owed.
             Effect::AwaitOwner { .. } => {
-                now += 60_000;
+                // (What the step did is looked at afterwards: its settle look comes then.)
+                x.settles = 0;
+                now += if t.surf.sign { 2_000 } else { 60_000 };
                 prev = Prev::Unlocked;
+                if t.surf.sign {
+                    phone.owner(rng);
+                }
                 Event::Tick
             }
             Effect::Finished(out) => {
@@ -3453,8 +3740,19 @@ fn on_question(
     }
     // H3: completeness.
     if !p.partial {
+        let missing = |(d, s, _): &&(P, P, Kind)| !(dests.contains(d) && srcs.contains(s));
+        let mut left = uns.iter().filter(missing).peekable();
+        let carried =
+            left.peek().is_some() && left.all(|(d, s, _)| o.lost.contains(&(d.clone(), s.clone())));
+        if carried {
+            rep.flag(
+                "W6-yes-carried-over-a-lock",
+                format!("{tag}: oracle: asked again for {:?}; session: the question for {a:?} on {} leaves it out: {}", o.lost, sc.app_bundle_id, c.summary),
+            );
+            o.carry();
+        }
         for (d, s, k) in &uns {
-            if !(dests.contains(d) && srcs.contains(s)) {
+            if !carried && !(dests.contains(d) && srcs.contains(s)) {
                 rep.flag(
                     "3-pair-not-named",
                     format!(
@@ -3560,6 +3858,8 @@ pub struct ExtState {
     pub home_step: bool,
     pub home_sent: bool,
     pub locked: bool,
+    /// The runner did not answer a command of the step (`surfaces`, W7).
+    pub silent: bool,
     /// A look of the step showed another screen than the one it was decided on.
     pub changed: bool,
     pub seen: BTreeSet<&'static str>,
@@ -3622,6 +3922,12 @@ fn field_places(s: &Screen, label: &str) -> Option<FieldPlaces> {
     ))
 }
 
+fn another_focused(s: &Screen, label: &str) -> bool {
+    let c = compact(s);
+    let has = |e: &&jarvis_proto::Element| e.focused && e.role.is_text_input();
+    c.elements.iter().filter(has).any(|e| e.label != label)
+}
+
 fn field_focused(s: &Screen, label: &str) -> bool {
     has_shown(&s.root, &|n| n.focused && n.label.as_deref() == Some(label))
 }
@@ -3645,7 +3951,8 @@ fn ext_on_act(
     let cmd_s = format!("{cmd:?}");
     if settle {
         x.settles += 1;
-        if matches!(a, A::Scroll { .. } | A::Swipe { .. }) {
+        // (After a command nobody answered every step gets one.)
+        if matches!(a, A::Scroll { .. } | A::Swipe { .. }) && !x.silent {
             rep.flag(
                 "S-settle-for-a-drag",
                 format!("{tag}: oracle: no settle wait for a scroll or swipe; session: {cmd_s} for {a:?}; trace {:?}", trace(log)),
@@ -3759,7 +4066,11 @@ fn ext_on_act(
                 .entry("checked: texts and Deletes of a step".into())
                 .or_default() += 1;
             if let Some(lbl) = target_label(a, &first) {
-                if text && !field_focused(last, &lbl) {
+                // (T10: with late effects the cursor can be gone when a text is typed again:
+                // that is refused only while another field has it.)
+                let gone = !field_focused(last, &lbl);
+                let again = t.surf.on && x.typed && !another_focused(last, &lbl);
+                if text && gone && !again {
                     rep.flag(
                         "F-typed-unfocused",
                         format!("{tag}: oracle: text only into {lbl:?} shown focused; session: {cmd_s} after a look on {} where it is not; trace {:?}", last.app_bundle_id, trace(log)),

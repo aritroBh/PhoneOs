@@ -536,3 +536,21 @@ fn what_is_kept_of_a_page_does_not_grow_with_the_page() {
         }
     );
 }
+
+/// Jarvis types nothing into a password or code field. When what was meant for one stands in
+/// the request, the request holds a secret, whatever its words are: no routine keeps it.
+#[test]
+fn a_request_whose_words_were_meant_for_a_secret_field_is_private() {
+    let go = |meant: &str| {
+        let mut rec = Recorder::new("text mom with swordfish");
+        rec_step(&mut rec, Action::Tap { element: 2 }, Some(2), &inbox());
+        rec.meant_for_a_secret_field(meant);
+        rec.meant_for_a_secret_field("something else");
+        (rec.is_private(), rec.finish(true, 1).is_some())
+    };
+    assert_eq!(go("swordfish"), (true, false));
+    // Made up by the model, or nothing at all.
+    for meant in ["hunter2", ""] {
+        assert_eq!(go(meant), (false, true), "{meant:?}");
+    }
+}
