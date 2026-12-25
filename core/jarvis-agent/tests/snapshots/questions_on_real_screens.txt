@@ -656,3 +656,72 @@ ios27/p7-landscape-04-landscape-after (com.apple.mobilesafari): 29 controls, 17 
   asks PublicPost, only on the phone: Button "Next"
   asks PublicPost, only on the phone: Button "Done"
   refused: Button "Dictate"
+ios27_tasks/alert-calendar-location (com.apple.springboard): 5 controls
+  asks SystemSetting, only on the phone: StaticText "Allow “Calendar” to use your location?"
+  asks SystemSetting, only on the phone: StaticText "Your location is used for time to leave alerts, to improve location se…"
+  asks SystemSetting, only on the phone: Button "Allow Once"
+  asks AccountChange, only on the phone: Button "Allow While Using App"
+ios27_tasks/alert-reminders-contacts (com.apple.springboard): 4 controls
+  asks SystemSetting, only on the phone: StaticText "Allow “Reminders” to access your contacts?"
+  asks SystemSetting, only on the phone: StaticText "Reminders uses Contacts for locations, like Home and Work, and to show…"
+  asks SystemSetting, only on the phone: Button "Continue"
+ios27_tasks/contact-card-at-first (com.apple.MobileAddressBook): 10 controls
+  refused: Button "Back"
+  refused: Button "Edit"
+  asks Call: Button "mobile, (555) 010-9921"
+  asks PublicPost: Button "Share Contact"
+  refused: Button "Add to Emergency Contacts"
+ios27_tasks/contact-card-scrolled (com.apple.MobileAddressBook): 16 controls
+  refused: Button "Back"
+  refused: Button "Edit"
+  asks Call: Button "Call"
+  asks Call: Button "mobile, (555) 010-9921"
+  asks PublicPost: Button "Share Contact"
+  asks AccountChange: Button "Block Contact"
+ios27_tasks/contact-card (com.apple.MobileAddressBook): 14 controls
+  refused: Button "Back"
+  refused: Button "Edit"
+  asks Call: Button "Call"
+  asks Call: Button "mobile, (555) 010-9921"
+  asks PublicPost: Button "Share Contact"
+ios27_tasks/contacts-list-at-first (com.apple.MobileAddressBook): 20 controls
+  refused: Cell "Hank M. Zakroff, Financial Services Inc."
+ios27_tasks/contacts-list (com.apple.MobileAddressBook): 30 controls
+  refused: Button "Contact photo for Hank M. Zakroff"
+  refused: StaticText "Hank M. Zakroff"
+  refused: StaticText "Financial Services Inc."
+ios27_tasks/reminders-welcome (com.apple.reminders): 12 controls
+ios27_tasks/safari-address-caret-menu (com.apple.mobilesafari): 27 controls, 22 ask about what was read elsewhere
+  asks SendMessage, only on the phone: Other("Other") "Can’t Open Page"
+  asks SystemSetting, only on the phone: Button "Turn On"
+  asks SendMessage, only on the phone: StaticText "Privacy Report"
+  asks Credential, only on the phone: Other("MenuItem") "AutoFill"
+  refused: Button "Clear text"
+ios27_tasks/safari-address-edit-menu (com.apple.mobilesafari): 28 controls, 22 ask about what was read elsewhere
+  asks SendMessage, only on the phone: Other("Other") "Can’t Open Page"
+  asks SystemSetting, only on the phone: Button "Turn On"
+  asks SendMessage, only on the phone: StaticText "Privacy Report"
+  asks Credential, only on the phone: Other("MenuItem") "AutoFill"
+  asks SendMessage, only on the phone: Other("MenuItem") "Translate"
+  refused: Button "Clear text"
+ios27_tasks/safari-address-focused-later (com.apple.mobilesafari): 22 controls, 18 ask about what was read elsewhere
+  asks SendMessage, only on the phone: Other("Other") "Can’t Open Page"
+  asks SystemSetting, only on the phone: Button "Turn On"
+  asks SendMessage, only on the phone: StaticText "Privacy Report"
+  refused: Button "Clear text"
+ios27_tasks/safari-address-focused (com.apple.mobilesafari): 20 controls, 17 ask about what was read elsewhere
+  asks SystemSetting, only on the phone: Other("Other") "Can’t Open Page"
+  asks SystemSetting, only on the phone: Button "Turn On"
+  refused: Button "Clear text"
+ios27_tasks/safari-loading (com.apple.mobilesafari): 5 controls, 5 ask about what was read elsewhere
+ios27_tasks/safari-page-failed (com.apple.mobilesafari): 7 controls, 7 ask about what was read elsewhere
+ios27_tasks/safari-page-kettles (com.apple.mobilesafari): 9 controls, 9 ask about what was read elsewhere
+ios27_tasks/safari-page-loading (com.apple.mobilesafari): 11 controls, 10 ask about what was read elsewhere
+  refused: Button "Clear text"
+ios27_tasks/settings-at-first (com.apple.Preferences): 16 controls
+  refused: Button "Passcode"
+  refused: Button "Privacy & Security"
+ios27_tasks/settings-language-region (com.apple.Preferences): 20 controls
+  asks Purchase: StaticText "$12,345.67 4,567.89"
+ios27_tasks/settings-optimizing-row (com.apple.Preferences): 15 controls
+  refused: Button "Screen Time"
