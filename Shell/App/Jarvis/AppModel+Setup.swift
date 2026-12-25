@@ -12,7 +12,7 @@ extension AppModel {
     nonisolated static let installationEnd = Installation.end()
 
     /// What the first task should find in Settings: this phone's version, or the demo phone's.
-    private var phoneVersion: PhoneVersion {
+    var phoneVersion: PhoneVersion {
         launch.playground
             ? PhoneVersion(DemoPhone.version.split(separator: ".").compactMap { Int($0) })
             : PhoneVersion(ProcessInfo.processInfo.operatingSystemVersion)
@@ -202,6 +202,7 @@ extension AppModel {
 
     /// What a task lacks, looked at before every start, whoever asked for it (`TaskCenter`).
     func missingBeforeStart(_ origin: TaskOrigin, unasked: UnaskedRun?) async -> ReadinessBlock? {
+        if let block = await BatteryRule.block(origin, unasked, device: native.ports.device) { return block }
         // The owner may leave Jarvis right after Start: it goes on looking, and then begins.
         background.keepAlive.set(.look, true)
         defer { background.keepAlive.set(.look, false) }

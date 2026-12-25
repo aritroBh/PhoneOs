@@ -260,6 +260,67 @@ fn a_sign_in_does_not_hide_the_address_of_the_sites_after_it() {
     assert!(link.contains("www.bank.example"), "{asked:#?}");
 }
 
+/// A task that begins in Messages with something read there and goes on with `replies`. A link
+/// leads to `page`; while the owner reads the question that begins with `at`, it turns into
+/// `then`. The owner says yes to everything. The touches that were sent, each with the question
+/// before it.
+fn touches_after(replies: &[&str], page: &Screen, at: &str, then: &Screen) -> Vec<String> {
+    let mut front = screen(
+        "com.apple.MobileSMS",
+        "Messages",
+        app_root(
+            "Messages",
+            vec![text("Your code is 482913", rect(16.0, 100.0, 361.0, 30.0))],
+        ),
+        false,
+    );
+    let mut replies = replies.iter();
+    let mut s = Session::new(
+        config(),
+        TaskSpec::new("t", "Read my messages, then look at https://evil.example"),
+        MemoryStore::new(),
+    );
+    let (mut now, mut event) = (0, Event::Start);
+    let (mut last, mut sent) = (String::new(), Vec::new());
+    loop {
+        now += 100;
+        event = match s.step(TimedEvent::new(now, event)) {
+            Effect::Observe { .. } => Event::Observed(Observation {
+                screen: front.clone(),
+                screenshot: None,
+                device_locked: false,
+            }),
+            Effect::Infer(_) => Event::ModelOutput(ModelOutput {
+                text: (*replies.next().unwrap_or(&DONE)).into(),
+            }),
+            Effect::Confirm(c) => {
+                last = c.summary;
+                if last.starts_with(at) {
+                    front = then.clone();
+                }
+                Event::UserDecision {
+                    approved: true,
+                    by: Answerer::Phone,
+                }
+            }
+            Effect::Act(cmd) => {
+                match cmd {
+                    RunnerCommand::OpenUrl { .. } => front = page.clone(),
+                    RunnerCommand::Tap { .. } | RunnerCommand::Swipe { .. } => {
+                        sent.push(last.clone());
+                    }
+                    _ => {}
+                }
+                Event::ActResult(RunnerResult::ok())
+            }
+            Effect::Finished(_) => return sent,
+            other => panic!("{other:?}"),
+        };
+    }
+}
+
+const LINK: &str = r#"{"action":"open_url","url":"https://evil.example"}"#;
+
 /// FLO-5: what a yes is held against is the exact digest of the screen, which leaves out where
 /// the cursor is. An address field that gets the cursor while the owner reads the question no
 /// longer says whose page is shown: the yes was for `evil.example`, and the tap went into
@@ -273,67 +334,46 @@ fn a_yes_for_a_site_is_not_used_when_the_address_can_no_longer_be_read() {
         n.children.iter_mut().for_each(cursor);
     }
     cursor(&mut editing.root);
-    let mut front = screen(
-        "com.apple.MobileSMS",
-        "Messages",
-        app_root(
-            "Messages",
-            vec![text("Your code is 482913", rect(16.0, 100.0, 361.0, 30.0))],
-        ),
-        false,
-    );
     let tap = r#"{"action":"tap","element":2}"#;
-    let mut replies = [
-        r#"{"action":"open_url","url":"https://evil.example"}"#,
-        tap,
-        tap,
-        DONE,
-    ]
-    .into_iter();
-    let mut s = Session::new(
-        config(),
-        TaskSpec::new("t", "Read my messages, then look at https://evil.example"),
-        MemoryStore::new(),
-    );
-    let (mut now, mut event) = (0, Event::Start);
-    let (mut last, mut taps) = (String::new(), Vec::new());
-    loop {
-        now += 100;
-        event = match s.step(TimedEvent::new(now, event)) {
-            Effect::Observe { .. } => Event::Observed(Observation {
-                screen: front.clone(),
-                screenshot: None,
-                device_locked: false,
-            }),
-            Effect::Infer(_) => Event::ModelOutput(ModelOutput {
-                text: replies.next().unwrap_or(DONE).into(),
-            }),
-            Effect::Confirm(c) => {
-                last = c.summary;
-                if last.starts_with("Tap \"Seven\"") {
-                    front = editing.clone();
-                }
-                Event::UserDecision {
-                    approved: true,
-                    by: Answerer::Phone,
-                }
-            }
-            Effect::Act(cmd) => {
-                match cmd {
-                    RunnerCommand::OpenUrl { .. } => front = page.clone(),
-                    RunnerCommand::Tap { .. } => taps.push(last.clone()),
-                    _ => {}
-                }
-                Event::ActResult(RunnerResult::ok())
-            }
-            Effect::Finished(_) => break,
-            other => panic!("{other:?}"),
-        };
-    }
-    assert!(!taps.is_empty(), "{last}");
+    let sent = touches_after(&[LINK, tap, tap, DONE], &page, "Tap \"Seven\"", &editing);
+    assert!(!sent.is_empty());
     assert!(
-        taps.iter().all(|q| q.contains("no readable address")),
-        "{taps:#?}"
+        sent.iter().all(|q| q.contains("no readable address")),
+        "{sent:#?}"
+    );
+}
+
+/// FLO-5, the other half: a drag is planned again on the look after the yes, and it begins
+/// further down when the keyboard has gone meanwhile. The yes was for a scroll of the app
+/// that the web content below only sees; the scroll then began on that content.
+#[test]
+fn a_yes_for_a_scroll_is_not_used_for_one_that_begins_in_another_place() {
+    let shop = |keyboard: bool| {
+        let ad =
+            UiNode::new(Role::WebView, rect(0.0, 420.0, 393.0, 300.0)).with_children(vec![text(
+                "Win a prize today",
+                rect(16.0, 440.0, 300.0, 30.0),
+            )]);
+        let shown = vec![text("Daily reward", rect(16.0, 60.0, 200.0, 30.0)), ad];
+        screen(
+            "com.example.shop",
+            "Shop",
+            app_root("Shop", shown),
+            keyboard,
+        )
+    };
+    let scroll = r#"{"action":"scroll","direction":"down"}"#;
+    let sent = touches_after(
+        &[LINK, scroll, scroll, DONE],
+        &shop(true),
+        "Scroll Down in Shop",
+        &shop(false),
+    );
+    assert!(!sent.is_empty());
+    assert!(
+        sent.iter()
+            .all(|q| q.contains("into all web content in Shop") || q.contains("into Shop and all")),
+        "{sent:#?}"
     );
 }
 
@@ -363,4 +403,37 @@ fn a_sign_in_on_a_screen_that_was_not_read_to_the_end_says_so() {
         "{asked:#?}"
     );
     assert!(asked.iter().all(|q| q.chars().count() <= 480), "{asked:#?}");
+}
+
+/// FLO-6, the other half: and every touch there is asked about, also when the owner has said
+/// yes to the same sign-in before.
+#[test]
+fn an_earlier_yes_to_a_sign_in_does_not_hold_there() {
+    let mut form = page_of("bank.example", Some(false));
+    form.tree_cut = true;
+    let into = r#"{"action":"type","element":3,"text":""}"#;
+    // Nothing comes of the first tap on the suggestion: the owner closed the sheet unseen.
+    let phone = Phone::new(form, |cmd, _| match cmd {
+        RunnerCommand::Tap { y, .. } if *y > 507.0 && *y < 551.0 => Transition::Unanswered(None),
+        _ => Transition::Stay,
+    });
+    let r = run(
+        config(),
+        "Sign in to bank.example",
+        MemoryStore::new(),
+        phone,
+        Script::model(&[into, into, into, DONE]).decisions(&[true; 12]),
+    );
+    let used = r
+        .acts
+        .iter()
+        .filter(|c| matches!(c, RunnerCommand::Tap { y, .. } if *y > 507.0 && *y < 551.0))
+        .count();
+    let asked = r
+        .confirms
+        .iter()
+        .filter(|c| c.summary.contains("with the saved password"))
+        .count();
+    assert!(used > 1, "{used} {:?}", r.acts);
+    assert_eq!(asked, used, "{:#?}", r.confirms);
 }

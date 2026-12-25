@@ -489,10 +489,12 @@ fn scrolled_tab_bar() -> BarNode {
     }
 }
 
-/// The navigation bar of the scrolled tree (node 2).
+/// The navigation bar of the scrolled tree (node 2). Its page is the scroll view right after
+/// it (node 4), as `jarvis-observe` says for such a tree (REAL-2).
 fn scrolled_nav_bar(role: Role, width: f64) -> BarNode {
     BarNode {
         node: 2,
+        page: Some(4),
         ..nav_bar(role, width)
     }
 }
@@ -502,6 +504,7 @@ fn nav_bar(role: Role, width: f64) -> BarNode {
         node: 1,
         role,
         frame: Rect::new(0.0, 59.0, width, 44.0),
+        page: None,
     }
 }
 
@@ -510,6 +513,7 @@ fn tab_bar() -> BarNode {
         node: 3,
         role: Role::TabBar,
         frame: Rect::new(0.0, 770.0, 393.0, 82.0),
+        page: None,
     }
 }
 

@@ -44,6 +44,7 @@ public struct SetupGuide: Sendable, Equatable {
         case .runner: runner
         case .runnerAgain: runnerAgain
         case .runnerBusy: runnerBusy
+        case .runnerUpdated: runnerUpdated
         case .room: room
         case .installation: installation
         case .calls: calls
@@ -51,7 +52,7 @@ public struct SetupGuide: Sendable, Equatable {
         }
     }
 
-    static let all: [SetupGuide] = [runnerFirst, runner, runnerAgain, runnerBusy, room, installation, calls]
+    static let all: [SetupGuide] = [runnerFirst, runner, runnerAgain, runnerBusy, runnerUpdated, room, installation, calls]
 
     private static let whatTheRunnerIs: SetupText =
         "The runner is the second app you installed with Jarvis. iOS lets no app tap in other apps, so the runner does it for Jarvis. It has to be started once after every restart of this iPhone: until then no task runs, also none that has its time."
@@ -107,6 +108,33 @@ public struct SetupGuide: Sendable, Equatable {
                 openSwitcher,
                 Step("Close every app you do not know.", note: "Leave JarvisRunner-Runner open."),
                 Step("Come back to Jarvis.", note: "The line in Setup changes by itself."),
+            ]),
+        ]
+    )
+
+    /// What costs nothing comes first: an update restarts the iPhone, and after a restart the
+    /// runner has to be opened anyway.
+    public static let runnerUpdated = SetupGuide(
+        title: "Get the runner back",
+        intro: "iOS was updated, and the runner has not answered since. An update removes the developer files that the runner needs. Your computer puts them back; if that does not help, both apps have to be installed again.",
+        parts: [
+            Part("First open it again", steps: closeAndOpen + whileItStarts + [leaveItOpen]),
+            Part("If it closes again, and you installed Jarvis from a Mac", steps: [
+                Step("Update Xcode on the Mac.", note: "In the App Store there. An older Xcode does not know the new iOS."),
+                connect,
+                Step("Run this line there in Terminal.", note: "It starts the runner as well.",
+                     command: "~/PhoneOs/Shell/scripts/install-on-iphone.sh --start"),
+            ]),
+            Part("If it closes again, and you installed it with iloader", steps: [
+                connect,
+                Step("Run this line on the computer.",
+                     note: "In Terminal, on Windows in PowerShell. In the first week after an update there may be no files for the new iOS yet: then try again later.",
+                     command: "pymobiledevice3 mounter auto-mount"),
+                Step("Open the runner again."),
+            ]),
+            Part("If that does not help", steps: [
+                Step("Install Jarvis and the runner again.", note: "With the same Apple ID your settings, skills and history stay.",
+                     action: SetupAction("Show how", .page(.installation))),
             ]),
         ]
     )
@@ -178,6 +206,8 @@ public struct SetupGuide: Sendable, Equatable {
     // MARK: - What several guides share
 
     private static let backup = SetupAction("Open Backup", .page(.backup))
+
+    private static let connect = Step("Connect this iPhone to the computer and unlock it.")
 
     private static let connectOnline = Step(
         "Connect this iPhone to the computer and unlock it.", note: "It has to be online: iOS checks the new signature with Apple.")
