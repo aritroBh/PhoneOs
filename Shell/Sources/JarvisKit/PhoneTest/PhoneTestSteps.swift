@@ -106,6 +106,13 @@ extension PhoneTest {
         (2, "rate_2", "prompt_2", "reply_2", "busy_2"),
         (4, "rate_4", "prompt_4", "reply_4", "busy_4"),
     ]
+    /// The names of what the model's replies took, per number of threads, in the order of
+    /// `PhoneTestWork.costNumbers`: the numbers that are kept with the steps of a task.
+    private static let costs: [Int: [PhoneTestWord]] = [
+        1: ["replies_1", "new_tokens_1", "kept_tokens_1", "reply_tokens_1", "prompt_ms_1", "reply_ms_1", "waited_ms_1", "page_reads_1"],
+        2: ["replies_2", "new_tokens_2", "kept_tokens_2", "reply_tokens_2", "prompt_ms_2", "reply_ms_2", "waited_ms_2", "page_reads_2"],
+        4: ["replies_4", "new_tokens_4", "kept_tokens_4", "reply_tokens_4", "prompt_ms_4", "reply_ms_4", "waited_ms_4", "page_reads_4"],
+    ]
 
     private func speed(behind: Bool) async throws {
         if behind { try await goBehind() } else { try await bringJarvis() }
@@ -133,7 +140,7 @@ extension PhoneTest {
             ]
             if let rate = done.promptRate { readings.append(PhoneTestReading(speed.prompt, rate)) }
             if let rate = done.replyRate { readings.append(PhoneTestReading(speed.reply, rate)) }
-            keep(readings)
+            keep(readings + zip(Self.costs[speed.threads] ?? [], done.costNumbers).map { PhoneTestReading($0, $1) })
             try await pause(.milliseconds(500))
         }
     }

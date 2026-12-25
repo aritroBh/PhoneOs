@@ -27,7 +27,7 @@ struct ExampleDataTests {
         let settings = try #require(preview.settings)
         #expect(Set(settings.filter { !$0.loosens }.map(\.id)) == ["never.payment", "never.purchase", "max_minutes"])
         #expect(settings.filter(\.loosens).count == 3, "\(settings.map(\.id))")
-        restore.restore()
+        await restore.restore()
         #expect({ if case .done = restore.step { true } else { false } }(), "\(restore.step) \(restore.problem ?? "")")
     }
 

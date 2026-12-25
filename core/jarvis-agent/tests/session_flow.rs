@@ -10,7 +10,7 @@
 mod common;
 
 use common::*;
-use jarvis_agent::{action_gbnf_for, action_json_schema_for, Numbers, Offer};
+use jarvis_agent::{action_gbnf_for, action_json_schema_for, Drag, Numbers, Offer};
 use jarvis_memory::{FlowAction, FlowText, MemoryStore};
 use jarvis_proto::fixtures::{login_screen, settings_screen};
 use jarvis_proto::{
@@ -126,16 +126,26 @@ fn every_request_fits_and_carries_the_contract() {
     c.model.supports_grammar = true;
     let run = run_once(c);
     let r = &run.requests[0];
-    // Was the grammar for any screen; now it names what is on this one and what this model
-    // can do.
+    // Was the grammar for any screen, then one that named every element of this one for every
+    // action; now it names what can be done with which. Only [2] takes a text, and it is empty.
+    // A drag up or down has no room on a row, and one to the side none on the knob of [3].
+    let all = Numbers::up_to(7);
+    let drag = |elements: &Numbers| Drag {
+        page: true,
+        elements: elements.clone(),
+    };
+    let (none, rows) = (Numbers::of([]), Numbers::of([1, 2, 4, 5, 6, 7]));
+    // Up, down, left, right.
+    let drags = [&none, &none, &rows, &rows].map(drag);
     let offer = Offer {
-        elements: Numbers::up_to(
-            u32::try_from(jarvis_observe::compact(&settings_screen()).elements.len()).unwrap(),
-        ),
+        type_into: Numbers::of([2]),
+        clear: Numbers::of([]),
+        scroll: drags.clone(),
+        swipe: drags,
         tools: false,
         vision: false,
         picture: false,
-        thought: true,
+        ..Offer::on(all)
     };
     assert_eq!(r.grammar, Some(action_gbnf_for(&offer)));
     assert_eq!(r.json_schema, Some(action_json_schema_for(&offer)));
