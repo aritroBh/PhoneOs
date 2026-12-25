@@ -71,7 +71,7 @@ An open-vocabulary spotter is a tiny speech recogniser that looks for the letter
 
 `jarvis-wake` runs that network in plain Rust: 40 mel bands every 10 ms, a step every 80 ms, four Conformer blocks that remember 2.6 s, and a last stage over 1.3 s. The network needs only a few kinds of operation, so the arithmetic is written out in the crate: no dependency, no unsafe code, no allocation while it listens.
 
-**The same numbers as the network's own tools.** `reference.py` runs the same weights with the network's own exporter and onnxruntime. Over ten minutes of each recording of the test set and of music (3.8 hours, 172,500 scores between 0 and 1) the largest difference is 0.0035 and the average one 0.00005. Nearly all of it comes from the weights, which are stored here with 16 bits instead of 32: with the reference's rounded the same way, over 20 minutes, the largest is 0.0001. `tests/recorded.rs` holds every score of its two recordings to within 0.004.
+**The same numbers as the network's own tools.** `reference.py` runs the same weights with the network's own exporter and onnxruntime. Over ten minutes of each recording of the test set and of music (3.8 hours, 172,500 scores between 0 and 1) the largest difference is 0.0035 and the average one 0.00005. Nearly all of it comes from the weights, which are stored here with 16 bits instead of 32: with the reference's rounded the same way, over 20 minutes, the largest is 0.0001. The 40 values the network hears every 10 ms were compared on their own too: 1,920 of them, between -1.5 and 1.8, differ by 0.0002 at most (a test of `src/mel.rs`). `tests/recorded.rs` holds every score of its two recordings to within 0.004.
 
 **The energy gate** in front lets the network rest while a room is quiet or its noise is steady. The half second before a sound is kept, so that no word is cut, and the network goes on from the room it heard last.
 
@@ -149,4 +149,4 @@ python ../train/export.py --base hey_livekit.onnx --weights RUN2/last.pt --scale
     --default 0.5 --strict 0.8 --out ../model/hey-jarvis.wake
 ```
 
-`--scale` spreads the network's own scores, which are nearly all close to 0 or 1: its 0.97 becomes 0.8. `make_fixture.py` makes the two recordings of the crate's tests. A graphics chip is not needed: the two stages took about an hour and a half on four processors.
+`--scale` spreads the network's own scores, which are nearly all close to 0 or 1: its 0.97 becomes 0.8. `make_fixture.py` makes the two recordings of the crate's tests, and `reference.py`, with `--features`, the numbers they are held against. A graphics chip is not needed: the two stages took about an hour and a half on four processors.

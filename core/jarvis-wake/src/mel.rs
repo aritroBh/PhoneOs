@@ -165,6 +165,37 @@ mod tests {
         }
     }
 
+    /// Every 25th column of a recording, as the network's own front end computes it
+    /// (`measure/reference.py --features`).
+    #[test]
+    fn every_column_is_the_reference_s() {
+        // The values lie between -1.5 and 1.8. The filter bank has 16-bit weights here.
+        const TOLERANCE: f32 = 5e-4;
+        let network =
+            crate::model::Network::read(include_bytes!("../model/hey-jarvis.wake")).unwrap();
+        let (sound, _) = include_bytes!("../tests/sound/said.wav")[44..].as_chunks::<2>();
+        let (mut mel, mut largest, mut columns) = (Mel::new(), 0.0f32, 0);
+        for line in include_str!("../tests/sound/said-mel.txt").lines() {
+            let mut numbers = line.split(' ');
+            // Column k ends with sample 160 (k + 1); before the first sample there is silence.
+            let end = (numbers.next().unwrap().parse::<usize>().unwrap() + 1) * HOP;
+            let mut samples = [0.0; FFT];
+            for (slot, at) in samples.iter_mut().rev().zip((0..end).rev()) {
+                *slot = f32::from(i16::from_le_bytes(sound[at])) / 32_768.0;
+            }
+            let mut out = [0.0; MELS];
+            mel.column(&samples, &network.bank, network.mel, &mut out);
+            let want: Vec<f32> = numbers.map(|n| n.parse().unwrap()).collect();
+            assert_eq!(want.len(), MELS);
+            for (got, want) in out.iter().zip(want) {
+                largest = largest.max((got - want).abs());
+            }
+            columns += 1;
+        }
+        assert_eq!(columns, 48);
+        assert!(largest <= TOLERANCE, "{largest}");
+    }
+
     #[test]
     fn silence_is_the_floor() {
         let mut out = [0.0; MELS];
