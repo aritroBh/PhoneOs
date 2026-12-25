@@ -45,6 +45,8 @@ struct AppsView: View {
 
                 addApp
 
+                OnceAllowedSection(all: OnceAllowed.all(in: model.memory))
+
                 VStack(alignment: .leading, spacing: 10) {
                     SectionLabel(text: "Quicker ways")
                     NavigationLink {
@@ -355,6 +357,72 @@ private struct ConnectionTile: View {
         .card()
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// What the owner allowed once, each with the way back. Not there before the first time.
+private struct OnceAllowedSection: View {
+    @EnvironmentObject private var model: AppModel
+    var all: [OnceAllowed]
+    /// All are shown, not only the first ones.
+    @State private var showsAll = false
+    @State private var problem: String?
+    /// Shown at first: a few lines, so what comes below is not far away.
+    private static let first = 6
+
+    var body: some View {
+        if !all.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionLabel(text: "Allowed once")
+                Text(OnceAllowed.note)
+                    .font(Theme.meta)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
+                VStack(spacing: 0) {
+                    ForEach(showsAll ? all : Array(all.prefix(Self.first))) { allowed in
+                        if allowed != all.first { Divider().overlay(Theme.bezel) }
+                        row(allowed)
+                    }
+                }
+                .card()
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("apps.once")
+                if !showsAll, all.count > Self.first {
+                    Button("Show all \(all.count)") { showsAll = true }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .accessibilityIdentifier("apps.once.all")
+                }
+                if let problem {
+                    Text(problem)
+                        .font(Theme.meta)
+                        .foregroundStyle(Theme.errorText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private func row(_ allowed: OnceAllowed) -> some View {
+        let title = allowed.title(appName: model.name(ofApp:))
+        return TextAndTrailing {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(Theme.body).foregroundStyle(Theme.textPrimary)
+                Text(allowed.detail).font(Theme.meta).foregroundStyle(Theme.textSecondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        } trailing: {
+            Button("Ask again") { Task { problem = await model.askAgain(about: allowed) } }
+                .buttonStyle(.plain)
+                .font(Theme.meta.weight(.semibold))
+                .foregroundStyle(Theme.textSoft)
+                .frame(minHeight: Theme.minTarget)
+                .contentShape(Rectangle())
+                .accessibilityLabel("Ask again: \(title)")
+                .accessibilityIdentifier("apps.once.\(allowed.id)")
+        }
+        .padding(.horizontal, Theme.gutter)
+        .padding(.vertical, 6)
     }
 }
 

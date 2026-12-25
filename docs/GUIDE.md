@@ -39,7 +39,7 @@ Before a step that sends, posts, calls, pays, buys, deletes, or changes a settin
 - Only a touch on this iPhone says yes. A voice never does.
 - **Decline** if anything is wrong. Jarvis then looks for another way or ends.
 - No answer within 10 minutes counts as no.
-- It also asks the first time it works in an app.
+- It also asks the first time it works in an app, opens links to a site or uses a connection. Control > **Apps**, "Allowed once", lists what you said yes to; "Ask again" takes a yes back.
 
 Control > **How careful**: "Step by step" asks before every action that changes something. In **Apps** you set it for one app: Trusted, Guarded, Step by step, or Denied. Jarvis never opens a denied app; Wallet starts as denied.
 
