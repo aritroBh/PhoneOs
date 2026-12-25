@@ -103,6 +103,8 @@ def sysctl(args):
 
 def xcrun(args):
     note("xcrun", args)
+    if args[:2] == ["simctl", "listapps"]:
+        print("".join('    "%s" =     {\n        ApplicationType = System;\n    };\n' % a for a in ("com.apple.mobilecal", "com.apple.reminders")))
     if args[:4] == ["simctl", "list", "devices", "available"]:
         print(f"    iPhone 17 Pro Max ({UDID}) (Booted)")
 
@@ -180,17 +182,30 @@ def sim_qa(args):
     if "--build-only" in args:
         put(os.path.join(root, "Shell/build/DerivedData/Build/Products/Debug-iphonesimulator/JarvisUITests-Runner.app/Info.plist"), "")
         return
+    if "JarvisUITests/RealModelFirstOpening" in args:
+        note("opened", os.environ["TEST_RUNNER_JARVIS_FIRST_APPS"].split())
+        sys.exit(65 if os.environ.get("FAKE_APPS_ASK") == "1" else 0)
     names = ("URL", "NAME", "UNTIL")
     note("tests", [f"{n}={os.environ.get('TEST_RUNNER_JARVIS_MODEL_' + n)}" for n in names])
     host, port = re.match(r"http://([^:/]+):(\d+)", os.environ["TEST_RUNNER_JARVIS_MODEL_URL"]).groups()
     socket.create_connection((host, int(port)), timeout=2).close()
     failed = os.environ.get("FAKE_TESTS_FAIL") == "1"
-    row = {"name": "read-a-page", "words": "What does it cost?", "passed": not failed, "evidence": "the page says 34.90",
-           "status": "success", "summary": "34.90 euros", "steps": 3, "model_calls": 4, "ios": "26.5", "questions": [],
+    refusal = "Blocked: the owner did not allow it."
+    row = {"name": "read-a-page", "test": "testReadAPage", "words": "What does it cost?",
+           "end": "stopped by Jarvis" if failed else "finished", "why": refusal if failed else "",
+           "evidence": "the page says 34.90", "status": "blocked" if failed else "success",
+           "summary": refusal if failed else "34.90 euros", "steps": 3, "model_calls": 4, "ios": "26.5", "questions": [],
            "ms": {"model": 60000, "runner": 6000, "core": 9.0, "slowest_core_step": 4.0, "first_action": 9000, "whole": 70000}}
-    whole = {"name": "product-first-run", "words": "Open Settings", "passed": True, "evidence": "iOS says 26.5", "status": "Done",
+    whole = {"name": "product-first-run", "test": "testFromJustInstalled", "words": "Open Settings", "end": "finished", "why": "",
+             "evidence": "iOS says 26.5", "status": "Done",
              "summary": "26.5", "steps": 5, "ios": "26.5", "ms": {"whole": 240000, "first_action": 9000},
              "questions": [{"category": "First time in this app", "app": "Settings", "summary": "Let Jarvis act in Settings?", "approved": True}]}
+    # As Xcode 27 writes it: two tests with a result, one that did not begin, one that broke.
+    at, name = "/x/RealTaskSupport.swift:20: ", "-[JarvisUITests.RealModelAgentTests %s]"
+    put(os.path.join(out, "xcodebuild-test.log"), "\n".join(
+        [f"Test Case '{name % t}' started." for t in ("testReadAPage", "testRenameContact", "testAddContact")]
+        + [f"{at}{name % 'testRenameContact'} : Test skipped - not started: the time given to this run is used up",
+           f"{at}error: {name % 'testAddContact'} : failed - contacts could not be read"]) + "\n")
     folder = os.path.join(out, "attachments")
     put(os.path.join(folder, "1.json"), json.dumps(row))
     put(os.path.join(folder, "2.json"), json.dumps(whole))
@@ -268,6 +283,10 @@ class RealModelScript(unittest.TestCase):
         self.assertEqual(read(os.path.join(self.out, "tested.txt")), "commit 0123abc of a day\n")
         for service in ("contacts", "calendar", "reminders"):
             self.assertIn(f"xcrun simctl privacy {UDID} grant {service} {RUNNER}", self.calls("xcrun"))
+        # Every app of the tasks that is there is opened once, with what simctl can grant.
+        self.run_script("prepare", "--part", "open")
+        self.assertEqual(self.calls("opened"), ["opened com.apple.mobilecal com.apple.reminders"])
+        self.assertIn(f"xcrun simctl privacy {UDID} grant location com.apple.mobilecal", self.calls("xcrun"))
         self.run_script("prepare", "--part", "measure")
         # Both ways to run the model are timed, neither on every processor, and the faster is taken.
         self.assertEqual(["--gpu-layers" in c for c in self.calls("llama-server")], [False, True])
@@ -277,13 +296,17 @@ class RealModelScript(unittest.TestCase):
                                "--only-testing", "RealModelProductTests/testAFormFromAskToHistory")
         self.assertEqual(len(self.calls("curl")), 2, "something was downloaded twice")
         self.assertIn("--only-testing JarvisUITests/RealModelAgentTests/testReadAPage"
-                      " --only-testing JarvisUITests/RealModelProductTests/testAFormFromAskToHistory", self.calls("sim-qa")[1])
+                      " --only-testing JarvisUITests/RealModelProductTests/testAFormFromAskToHistory", self.calls("sim-qa")[2])
         url, name, until = self.calls("tests")[0].split()[1:]
         self.assertEqual((url, name), (f"URL=http://127.0.0.1:{self.port}", "NAME=qwen3.5-4b"))
         self.assertAlmostEqual(int(until[len("UNTIL="):]), time.time() + 25 * 60, delta=60)
-        self.assertIn("| read-a-page | 1 of 1 | 3 | 4 | 20.0 / 2.0 / 0.003 | 70 | 0 |", said)
-        self.assertIn("| product-first-run | 1 of 1 | 5 | not seen | not seen / not seen / not seen | 240 | 1 |", said)
-        self.assertEqual(len(json.loads(read(os.path.join(self.out, "first.json")))), 2)
+        self.assertIn("### Real tasks: 2 of 2 finished, 1 not started, 1 without a result", said)
+        self.assertIn("| read-a-page | finished | 3 | 4 | 20.0 / 2.0 / 0.003 | 70 | 0 |", said)
+        self.assertIn("| product-first-run | finished | 5 | not seen | not seen / not seen / not seen | 240 | 1 |", said)
+        # What did not begin, or broke, is named as well.
+        self.assertIn("**testRenameContact, round 1: not started.** \n- why: the time given to this run is used up\n", said)
+        self.assertIn("**testAddContact, round 1: no result.** \n- why: failed - contacts could not be read\n", said)
+        self.assertEqual(len(json.loads(read(os.path.join(self.out, "first.json")))), 4)
         self.assertTrue(all("--host 127.0.0.1 " in c for c in self.calls("llama-server")), self.calls("llama-server"))
         self.assert_no_server()
 
@@ -318,15 +341,29 @@ class RealModelScript(unittest.TestCase):
     def test_a_failed_test_is_the_exit_code_and_its_result_is_there(self):
         self.run_script("prepare", "--skip-bootstrap")
         said = self.run_script("run", "--name", "first", expect=65, FAKE_TESTS_FAIL="1")
-        self.assertIn("| read-a-page | 0 of 1 |", said)
-        self.assertIn("**read-a-page, round 1: FAILED.**", said)
+        self.assertIn("| read-a-page | stopped by Jarvis |", said)
+        self.assertIn("**read-a-page, round 1: stopped by Jarvis.** What does it cost?\n- why: Blocked: the owner did not allow it.\n", said)
         self.assert_no_server()
+
+    def test_an_app_that_still_asks_costs_no_task(self):
+        said = self.run_script("prepare", "--skip-bootstrap", arch="x86_64", FAKE_APPS_ASK="1")
+        self.assertIn("WARNING: an app still asks", said)
+        self.run_script("run", arch="x86_64")
+
+    def test_without_a_measurement_one_processor_stays_free(self):
+        for part in ("get", "build"):
+            self.run_script("prepare", "--part", part, "--skip-bootstrap")
+        until = int(time.time()) + 600
+        self.run_script("run", "--until", str(until))
+        self.assertEqual([after(c.split(), "--threads") for c in self.calls("llama-server")], ["2"])
+        self.assertTrue(self.calls("tests")[0].endswith(f"UNTIL={until}"), self.calls("tests"))
 
     def test_the_parts_say_what_is_missing(self):
         self.assertIn("start with prepare", self.run_script("run", expect=2))
         self.assertIn("--part takes", self.run_script("prepare", "--part", "all-of-it", expect=2))
         self.run_script("prepare", "--part", "get")
-        self.assertIn("--part build comes first", self.run_script("prepare", "--part", "measure", expect=2))
+        for part in ("open", "measure"):
+            self.assertIn("--part build comes first", self.run_script("prepare", "--part", part, expect=2))
 
 
 if __name__ == "__main__":
