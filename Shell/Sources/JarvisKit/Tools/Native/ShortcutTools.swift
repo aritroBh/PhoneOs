@@ -71,7 +71,7 @@ public final class ShortcutReturns: Sendable {
                         all[token] = nil
                         return early
                     }
-                    if Task.isCancelled {
+                    if Task.isCancelled || limit <= .zero {
                         all[token] = nil
                         return .some(nil)
                     }
@@ -140,7 +140,8 @@ public struct ShortcutRunner: Sendable {
     let returns: ShortcutReturns
     /// Tried in order: the app itself (while it is in front), then the runner.
     let openers: [any LinkOpener]
-    /// The driver gives a tool 30 seconds; this ends first, with a reason.
+    /// For the opening and the answer together. The driver gives a tool 30 seconds in all; this
+    /// ends first, with a reason.
     let limit: Duration
 
     public static let defaultLimit: Duration = .seconds(25)
@@ -178,11 +179,13 @@ public struct ShortcutRunner: Sendable {
         case answered(ShortcutAnswer)
         /// Shortcuts was never opened: nothing ran.
         case notOpened(reason: String)
-        /// It was opened and did not answer in time: it may be running still.
+        /// It was opened, or may have been, and did not answer in time: it may have run, or be
+        /// running still.
         case noAnswer
     }
 
     public func run(_ shortcut: ListedShortcut, text: String?) async -> Ending {
+        let end = ContinuousClock.now.advanced(by: limit)
         let token = returns.begin()
         guard let url = Self.link(name: shortcut.name, text: text, token: token) else {
             returns.forget(token)
@@ -191,8 +194,11 @@ public struct ShortcutRunner: Sendable {
         var reasons: [String] = []
         for opener in openers {
             switch await opener.open(url) {
-            case .opened:
-                guard let answer = await returns.answer(for: token, within: limit) else { return .noAnswer }
+            // Also when nobody can say whether it was opened: then its answer tells, and another
+            // opener could start it a second time.
+            case .opened, .unclear:
+                let left = max(.zero, ContinuousClock.now.duration(to: end))
+                guard let answer = await returns.answer(for: token, within: left) else { return .noAnswer }
                 return .answered(answer)
             case .refused(let why):
                 reasons.append(why)
@@ -207,12 +213,21 @@ public struct ShortcutRunner: Sendable {
 struct RunnerLinkOpener: LinkOpener {
     let runner: any PhoneRunner
 
+    /// Refused only when nothing can have been opened. A runner that does not answer in time may
+    /// open the link all the same, and one that says "locked" may have opened it before.
     func open(_ url: URL) async -> LinkOpening {
         do {
             let result = try await runner.perform(.openUrl(url: url.absoluteString))
-            return result.ok ? .opened : .refused("the runner did not open it: \(result.error ?? "no reason given")")
-        } catch {
+            if result.ok { return .opened }
+            let why = "the runner did not open it: \(result.error ?? "no reason given")"
+            switch result.failure {
+            case .deviceLocked, .unanswered: return .unclear(why)
+            case .stale, .other, nil: return .refused(why)
+            }
+        } catch let error where error is CommandNotSent || error is CommandOutdated {
             return .refused("the runner did not open it: \(error)")
+        } catch {
+            return .unclear("the runner did not say whether it opened it: \(error)")
         }
     }
 }
@@ -252,7 +267,7 @@ struct ShortcutTools {
         case .notOpened(let reason):
             throw ToolError.failed("\(name) did not run: \(PlainText.line(reason, max: 300)).")
         case .noAnswer:
-            throw ToolError.unanswered("\(name) was started but has not answered within \(runner.limit.components.seconds) seconds. It may be running still; do not start it again.")
+            throw ToolError.unanswered("\(name) has not answered within \(runner.limit.components.seconds) seconds. It may have run or be running still; do not start it again before looking whether it did.")
         }
     }
 }

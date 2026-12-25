@@ -1,7 +1,12 @@
 //! Intent keys: a deterministic normal form of a task text, plus slot extraction for text the
 //! user dictated that is later typed (`"text mom running late"` -> `"text mom {1}"`).
+//!
+//! The words are split by [`crate::words`]: nothing that belongs to a value is lost, so
+//! `-20` and `20`, `.5` and `5`, `C++` and `C#` give different keys, and a slot's value is
+//! what the owner wrote.
 
 use crate::flow::Bindings;
+use crate::words::{tokens, words, Word};
 
 /// Maximum number of slots in one flow's intent key.
 pub const MAX_SLOTS: usize = 8;
@@ -62,59 +67,6 @@ fn equivalent_at<S: AsRef<str>>(norms: &[S], i: usize) -> Option<(usize, &'stati
         .max_by_key(|(len, _)| *len)
 }
 
-/// Replaces variant spellings in already-normalised words (see [`EQUIVALENT_PHRASES`]).
-///
-/// Filler words between the words of a phrase are skipped ("turn, please, off the lights"):
-/// the key drops them, so a phrase seen only without them would be seen the next time the
-/// key is read from disk, and the flow stored under it would no longer be found.
-fn merge_equivalents(ws: Vec<Word>) -> Vec<Word> {
-    let fillers = filler_flags(&ws);
-    // The words a key keeps: their places in `ws`, and their normal forms.
-    let kept: Vec<usize> = fillers
-        .iter()
-        .enumerate()
-        .filter(|(_, filler)| !**filler)
-        .map(|(i, _)| i)
-        .collect();
-    let norms: Vec<&str> = kept
-        .iter()
-        .filter_map(|i| ws.get(*i))
-        .map(|w| w.norm.as_str())
-        .collect();
-    let mut out: Vec<Word> = Vec::with_capacity(ws.len());
-    let (mut i, mut k) = (0usize, 0usize);
-    while let Some(w) = ws.get(i) {
-        let is_kept = kept.get(k) == Some(&i);
-        let phrase = if is_kept {
-            equivalent_at(&norms, k)
-        } else {
-            None
-        };
-        match phrase {
-            Some((len, canon)) => {
-                let last = kept.get(k + len - 1).copied().unwrap_or(i);
-                out.push(Word {
-                    norm: canon.to_owned(),
-                    start: w.start,
-                    end: ws.get(last).map_or(w.end, |l| l.end),
-                });
-                i = last + 1;
-                k += len;
-            }
-            None => {
-                out.push(Word {
-                    norm: w.norm.clone(),
-                    start: w.start,
-                    end: w.end,
-                });
-                i += 1;
-                k += usize::from(is_kept);
-            }
-        }
-    }
-    out
-}
-
 /// Re-applies [`EQUIVALENT_PHRASES`] to a stored intent key (space-separated words and
 /// `{n}` slots), so keys stored before an entry existed still match new task texts.
 pub fn renormalize_key(key: &str) -> String {
@@ -136,177 +88,83 @@ pub fn renormalize_key(key: &str) -> String {
     out.join(" ")
 }
 
-/// One word of a text with its byte span.
-struct Word {
-    norm: String,
-    start: usize,
-    end: usize,
+/// The fixed words of a piece of a request, in order, without the fillers.
+fn kept(words: &[Word]) -> impl Iterator<Item = &str> {
+    words.iter().filter(|w| !w.filler).map(|w| w.norm.as_str())
 }
 
-/// A word of a template: normalised text, or a slot placeholder.
-struct Tok {
-    norm: String,
-}
-
-fn is_word_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '\'' || c == '\u{2019}'
-}
-
-/// Splits text into words (alphanumeric runs; apostrophes stay inside but vanish from the
-/// normalised form). Everything else is a separator.
-fn words(text: &str) -> Vec<Word> {
-    let mut out = Vec::new();
-    let mut current: Option<(usize, usize)> = None;
-    for (i, c) in text.char_indices() {
-        if is_word_char(c) {
-            let end = i + c.len_utf8();
-            current = Some(match current {
-                Some((s, _)) => (s, end),
-                None => (i, end),
-            });
-        } else if let Some((s, e)) = current.take() {
-            push_word(&mut out, text, s, e);
-        }
-    }
-    if let Some((s, e)) = current {
-        push_word(&mut out, text, s, e);
-    }
-    merge_equivalents(out)
-}
-
-fn push_word(out: &mut Vec<Word>, text: &str, start: usize, end: usize) {
-    let Some(raw) = text.get(start..end) else {
-        return;
-    };
-    let norm: String = raw
-        .chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect();
-    if !norm.is_empty() {
-        out.push(Word { norm, start, end });
-    }
-}
-
-/// For each token, whether it is part of a filler phrase. Longest phrase wins.
-fn mark_fillers(norms: &[&str]) -> Vec<bool> {
-    let mut flags = vec![false; norms.len()];
-    let mut i = 0;
-    while i < norms.len() {
-        let mut matched = 0;
-        for phrase in FILLER_PHRASES {
-            let len = phrase.len();
-            let hit = norms
-                .get(i..i + len)
-                .is_some_and(|w| w.iter().zip(phrase.iter()).all(|(a, b)| a == b));
-            if hit && len > matched {
-                matched = len;
-            }
-        }
-        if matched == 0 {
-            i += 1;
-        } else {
-            for f in flags.iter_mut().skip(i).take(matched) {
-                *f = true;
-            }
-            i += matched;
-        }
-    }
-    flags
-}
-
-fn filler_flags(words: &[Word]) -> Vec<bool> {
-    let norms: Vec<&str> = words.iter().map(|w| w.norm.as_str()).collect();
-    mark_fillers(&norms)
-}
-
-fn join_non_filler(toks: &[Tok]) -> String {
-    let norms: Vec<&str> = toks.iter().map(|t| t.norm.as_str()).collect();
-    let flags = mark_fillers(&norms);
-    toks.iter()
-        .zip(flags)
-        .filter(|(_, f)| !f)
-        .map(|(t, _)| t.norm.as_str())
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-/// Normalises a task text: lowercase, punctuation stripped, spelling variants unified
-/// ([`EQUIVALENT_PHRASES`]: `Wi-Fi`/`wifi`/`wi fi`, `turn off`/`switch off`/`disable`...),
-/// filler words dropped, whitespace collapsed. Braces are punctuation, so the result never
-/// contains a slot placeholder.
+/// Normalises a task text: small letters, sentence punctuation dropped, spelling variants
+/// unified ([`EQUIVALENT_PHRASES`]: `Wi-Fi`/`wifi`/`wi fi`, `turn off`/`switch off`/
+/// `disable`...), filler words dropped, single spaces. Signs, points inside numbers and
+/// symbols stay (see [`crate::words`]). Braces are punctuation, so the result never contains
+/// a slot placeholder.
 pub fn intent_key(task_text: &str) -> String {
-    let toks: Vec<Tok> = words(task_text)
-        .into_iter()
-        .map(|w| Tok { norm: w.norm })
-        .collect();
-    join_non_filler(&toks)
+    kept(&words(task_text)).collect::<Vec<_>>().join(" ")
 }
 
 /// Intent key of `task_text` with the given `(start, end, slot)` byte spans replaced by `{slot}`.
 ///
-/// Returns `None` when a span is out of range, not on a char boundary, or spans overlap.
+/// Returns `None` when a span is out of range, does not start and end with a word, or spans
+/// overlap.
 pub fn slotted_key(task_text: &str, spans: &[(usize, usize, u32)]) -> Option<String> {
     let mut sorted: Vec<(usize, usize, u32)> = spans.to_vec();
     sorted.sort();
-    let mut toks: Vec<Tok> = Vec::new();
-    let mut cursor = 0usize;
+    let ws = words(task_text);
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0usize;
     for (start, end, slot) in sorted {
-        if start < cursor || end <= start {
+        while let Some(w) = ws.get(i).filter(|w| w.end <= start) {
+            if !w.filler {
+                out.push(w.norm.clone());
+            }
+            i += 1;
+        }
+        // The value is made of whole words: `20` inside `-20` or `20C` is not one.
+        if ws.get(i)?.start != start {
             return None;
         }
-        let piece = task_text.get(cursor..start)?;
-        toks.extend(words(piece).into_iter().map(|w| Tok { norm: w.norm }));
-        toks.push(Tok {
-            norm: format!("{{{slot}}}"),
-        });
-        cursor = end;
-        task_text.get(start..end)?;
-    }
-    let rest = task_text.get(cursor..)?;
-    toks.extend(words(rest).into_iter().map(|w| Tok { norm: w.norm }));
-    Some(join_non_filler(&toks))
-}
-
-fn fold(c: char) -> char {
-    c.to_lowercase().next().unwrap_or(c)
-}
-
-/// Finds the single, word-bounded, case-insensitive occurrence of `needle` in `task_text`.
-///
-/// Returns `None` when `needle` is shorter than two characters, is not already trimmed, occurs
-/// zero or several times, or only occurs inside a longer word.
-pub fn find_span(task_text: &str, needle: &str) -> Option<(usize, usize)> {
-    if needle != needle.trim() || needle.chars().count() < 2 {
-        return None;
-    }
-    let hay: Vec<(usize, char)> = task_text.char_indices().collect();
-    let pat: Vec<char> = needle.chars().map(fold).collect();
-    let mut found: Option<(usize, usize, usize)> = None;
-    let mut count = 0;
-    for (i, w) in hay.windows(pat.len()).enumerate() {
-        if w.iter().zip(pat.iter()).all(|((_, a), b)| fold(*a) == *b) {
-            count += 1;
-            let first = w.first()?;
-            let last = w.last()?;
-            found = Some((first.0, last.0 + last.1.len_utf8(), i));
+        let from = i;
+        while ws.get(i).is_some_and(|w| w.end <= end) {
+            i += 1;
         }
+        if i == from || ws.get(i).is_some_and(|w| w.start < end) {
+            return None;
+        }
+        out.push(format!("{{{slot}}}"));
     }
-    if count != 1 {
+    out.extend(
+        ws.get(i..)?
+            .iter()
+            .filter(|w| !w.filler)
+            .map(|w| w.norm.clone()),
+    );
+    Some(out.join(" "))
+}
+
+/// Finds the one place where the words of `needle` stand in `task_text`, one behind the
+/// other: capitals, sentence punctuation and spelling variants aside ("Running late." is
+/// "running late"), signs, points and symbols not (`5` is not in `-5` or `7:35`).
+///
+/// Returns `None` when `needle` is shorter than two characters (one digit is enough), is not
+/// already trimmed, or its words occur nowhere or several times.
+pub fn find_span(task_text: &str, needle: &str) -> Option<(usize, usize)> {
+    let short = needle.chars().count() < 2 && !needle.chars().all(char::is_numeric);
+    if needle.is_empty() || needle != needle.trim() || short {
         return None;
     }
-    let (start, end, i) = found?;
-    let first_char = needle.chars().next()?;
-    let last_char = needle.chars().next_back()?;
-    let prev = i.checked_sub(1).and_then(|p| hay.get(p)).map(|(_, c)| *c);
-    let next = hay.get(i + pat.len()).map(|(_, c)| *c);
-    if first_char.is_alphanumeric() && prev.is_some_and(char::is_alphanumeric) {
+    let part = tokens(needle);
+    let all = words(task_text);
+    if part.is_empty() {
         return None;
     }
-    if last_char.is_alphanumeric() && next.is_some_and(char::is_alphanumeric) {
+    let mut places = all
+        .windows(part.len())
+        .filter(|w| w.iter().zip(&part).all(|(a, b)| a.norm == *b));
+    let place = places.next()?;
+    if places.next().is_some() {
         return None;
     }
-    Some((start, end))
+    Some((place.first()?.start, place.last()?.end))
 }
 
 enum Part {
@@ -345,22 +203,25 @@ pub fn literal_count(key: &str) -> usize {
 ///
 /// Literals must appear in order (filler words may be interspersed). A slot swallows words up
 /// to the next literal, which must occur exactly once after the slot starts; a trailing slot
-/// swallows the rest. Values are the task's own words, without outer punctuation. Returns
-/// `None` for non-slotted keys, adjacent or repeated slots, any mismatch, and any ambiguity.
+/// swallows the rest. Values are the task's own words as written, without outer sentence
+/// punctuation; a question or exclamation mark right behind the value belongs to it ("are
+/// you home?", "happy birthday!").
+/// Returns `None` for non-slotted keys, adjacent or repeated slots, any mismatch, and any
+/// ambiguity.
 pub fn match_slotted(key: &str, task_text: &str) -> Option<Bindings> {
     let template = parse_template(key);
     if !template.iter().any(|p| matches!(p, Part::Slot(_))) {
         return None;
     }
     let ws = words(task_text);
-    let fl = filler_flags(&ws);
+    let filler = |i: usize| ws.get(i).is_some_and(|w| w.filler);
     let n = ws.len();
     let mut out = Bindings::new();
     let mut i = 0usize;
     for (t, part) in template.iter().enumerate() {
         match part {
             Part::Lit(l) => {
-                while fl.get(i).copied().unwrap_or(false) {
+                while filler(i) {
                     i += 1;
                 }
                 if ws.get(i)?.norm != *l {
@@ -378,9 +239,7 @@ pub fn match_slotted(key: &str, task_text: &str) -> Option<Bindings> {
                             .iter()
                             .enumerate()
                             .skip(i + 1)
-                            .filter(|(j, w)| {
-                                !fl.get(*j).copied().unwrap_or(false) && w.norm == *next
-                            })
+                            .filter(|(_, w)| !w.filler && w.norm == *next)
                             .map(|(j, _)| j)
                             .collect();
                         match hits.as_slice() {
@@ -390,7 +249,12 @@ pub fn match_slotted(key: &str, task_text: &str) -> Option<Bindings> {
                     }
                 };
                 let last = ws.get(last_idx)?;
-                let value = task_text.get(first.start..last.end)?;
+                let marks = task_text
+                    .get(last.end..)?
+                    .bytes()
+                    .take_while(|b| matches!(b, b'?' | b'!'))
+                    .count();
+                let value = task_text.get(first.start..last.end + marks)?;
                 if out.insert(*id, value.to_owned()).is_some() {
                     return None;
                 }
@@ -398,9 +262,5 @@ pub fn match_slotted(key: &str, task_text: &str) -> Option<Bindings> {
             }
         }
     }
-    if fl.iter().skip(i).all(|f| *f) && i <= n {
-        Some(out)
-    } else {
-        None
-    }
+    (i..n).all(filler).then_some(out)
 }

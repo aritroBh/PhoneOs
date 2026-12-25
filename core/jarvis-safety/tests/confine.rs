@@ -245,6 +245,24 @@ fn tools_are_confined_by_the_app_they_act_in() {
     assert!(check_confinement(Some(&s), &call, &here, None).is_denied());
 }
 
+/// Review TOOL-10: the prompt asks for the clock before a date is given, and a skill that stays
+/// in Calendar refused it: the second try ended the task.
+#[test]
+fn the_clock_works_in_every_skill() {
+    let call = Action::CallTool {
+        name: "send".into(),
+        args: serde_json::json!({}),
+    };
+    let mut clock = tool(None);
+    clock.risk = RiskCategory::None;
+    (clock.self_contained, clock.public_fact) = (true, true);
+    let allowed = |t: &ToolSpec| check_confinement(Some(&skill(true)), &call, &on(SHOP), Some(t));
+    assert_eq!(allowed(&clock), Verdict::Allow);
+    // Only a public fact: a tool that reads something of the owner's stays out.
+    clock.public_fact = false;
+    assert!(allowed(&clock).is_denied());
+}
+
 /// Review finding c2/c8: a tool that declares no app (for example one that opens links)
 /// is refused unless the skill names it.
 #[test]

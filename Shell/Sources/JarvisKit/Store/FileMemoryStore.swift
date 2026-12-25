@@ -114,7 +114,8 @@ public final class FileMemoryStore: MemoryPersisting {
     }
 
     /// Most values (texts, numbers, lists, …) a memory file is read with. The most Jarvis can
-    /// have learned, 200 routines of 64 steps and a log of 100 tasks, is about 170,000.
+    /// have learned is about 240,000: 200,000 in the routines (the core's `MAX_STORED_VALUES`)
+    /// and a log of 100 tasks.
     /// Reading one takes some hundred bytes of the app's memory, so a file with millions,
     /// whatever made it, would end the app at every task; it counts as damaged.
     static let maxValues = 500_000

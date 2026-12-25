@@ -4,23 +4,23 @@ Reviewer: one pass over the area at commit `625c66f`, line numbers are of that c
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| FLOW-1 | high | From the second run on, a question or a workflow check gets "Done (saved routine)." instead of its answer | reported |
-| FLOW-2 | high | A saved routine reports success although its last tap ended in an error or on a new page | reported |
-| FLOW-3 | high | After one "no" the learned routine leaves out the declined step and still reports Done | reported |
-| FLOW-4 | high | A saved tap turns off an alarm that is already on | reported |
-| FLOW-5 | high | A learned flow replays without reading the skill: other values and changed instructions are ignored | reported |
-| FLOW-6 | high | A short learned key takes over longer tasks and types the rest of the sentence | reported |
-| FLOW-7 | high | A saved step types into whatever note or chat is open | reported |
-| FLOW-8 | high | Codes, passwords and card numbers are stored in clear text in learned flows | reported |
-| FLOW-9 | medium | Text the model wrote for one run is typed again in the next | reported |
-| FLOW-10 | medium | Buttons with the same name are told apart by position, so a saved tap can press another product's button | reported |
-| FLOW-11 | medium | "Latest" and "tomorrow" replay the row or the day of the first run | reported |
-| FLOW-12 | medium | A step that worked without a visible change is missing from the learned flow | reported |
-| FLOW-13 | medium | Minus signs, decimal points and symbols are lost, so a replay types or opens something else | reported |
-| FLOW-14 | medium | A flow that no longer fits is never replaced, counted or retired | reported |
-| FLOW-15 | medium | The owner cannot remove a wrong routine, and stopping it counts nothing | reported |
-| FLOW-16 | low | When 200 flows are stored, the most used one is forgotten first | reported |
-| FLOW-17 | low | The name of a row from an earlier task enters a later prompt, outside the screen data | reported |
+| FLOW-1 | high | From the second run on, a question or a workflow check gets "Done (saved routine)." instead of its answer | fixed in 4d0dfbd |
+| FLOW-2 | high | A saved routine reports success although its last tap ended in an error or on a new page | fixed in 4d0dfbd |
+| FLOW-3 | high | After one "no" the learned routine leaves out the declined step and still reports Done | fixed in 4d0dfbd |
+| FLOW-4 | high | A saved tap turns off an alarm that is already on | fixed in 4d0dfbd |
+| FLOW-5 | high | A learned flow replays without reading the skill: other values and changed instructions are ignored | fixed in 4d0dfbd |
+| FLOW-6 | high | A short learned key takes over longer tasks and types the rest of the sentence | fixed in 4d0dfbd |
+| FLOW-7 | high | A saved step types into whatever note or chat is open | fixed in 4d0dfbd |
+| FLOW-8 | high | Codes, passwords and card numbers are stored in clear text in learned flows | fixed in 4d0dfbd |
+| FLOW-9 | medium | Text the model wrote for one run is typed again in the next | fixed in 4d0dfbd |
+| FLOW-10 | medium | Buttons with the same name are told apart by position, so a saved tap can press another product's button | fixed in 4d0dfbd |
+| FLOW-11 | medium | "Latest" and "tomorrow" replay the row or the day of the first run | fixed in 4d0dfbd |
+| FLOW-12 | medium | A step that worked without a visible change is missing from the learned flow | fixed in 4d0dfbd |
+| FLOW-13 | medium | Minus signs, decimal points and symbols are lost, so a replay types or opens something else | fixed in 4d0dfbd |
+| FLOW-14 | medium | A flow that no longer fits is never replaced, counted or retired | fixed in 4d0dfbd |
+| FLOW-15 | medium | The owner cannot remove a wrong routine, and stopping it counts nothing | counted and retired since 4d0dfbd; the owner's list in work (learned routines) |
+| FLOW-16 | low | When 200 flows are stored, the most used one is forgotten first | fixed in 4d0dfbd |
+| FLOW-17 | low | The name of a row from an earlier task enters a later prompt, outside the screen data | fixed in 4d0dfbd |
 
 ## FLOW-1. From the second run on, a question or a workflow check gets "Done (saved routine)." instead of its answer
 
