@@ -153,6 +153,154 @@ pub(crate) fn words(text: &str) -> Vec<Word> {
     merge_equivalents(ws)
 }
 
+/// What a phrase says: its words without filler, and the signs that make another phrase of it
+/// (`volume +`, `-20`, `C++`, `5%`). `intent_key` has the words only, so "volume +" and
+/// "volume -" have one key.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct Said {
+    /// Words in normal form and signs, in the order of the text.
+    pub tokens: Vec<String>,
+    /// Emoji and the like, in the order of the text.
+    pictures: String,
+}
+
+impl Said {
+    /// Whether both texts say the same.
+    pub fn same(&self, other: &Said) -> bool {
+        self.tokens == other.tokens && self.same_pictures(other)
+    }
+
+    /// Whether both have the same signs at the same words. The words themselves were compared
+    /// in another way ("switch off" where the trigger has `turn {state}`).
+    pub fn same_signs(&self, other: &Said) -> bool {
+        let word = |t: &String| t.contains(char::is_alphanumeric);
+        self.tokens.len() == other.tokens.len()
+            && self
+                .tokens
+                .iter()
+                .zip(&other.tokens)
+                .all(|(a, b)| a == b || (word(a) && word(b)))
+            && self.same_pictures(other)
+    }
+
+    /// Different pictures say different things; where one side has none they are decoration
+    /// ("good night" with a moon is said without it).
+    fn same_pictures(&self, other: &Said) -> bool {
+        self.pictures == other.pictures || self.pictures.is_empty() || other.pictures.is_empty()
+    }
+}
+
+/// Words that say a sign, in normal form: speech has no other way to say one.
+const SAID_SIGNS: &[(&str, &str)] = &[
+    ("plus", "+"),
+    ("minus", "-"),
+    ("percent", "%"),
+    ("and", "&"),
+];
+
+/// Reads what `text` says; see [`Said`].
+pub(crate) fn said(text: &str) -> Said {
+    said_within(text, false, None)
+}
+
+/// [`said`] for a part of a text: `after_word` when a word stands directly before it, `next`
+/// the first character of the word behind it.
+pub(crate) fn said_within(text: &str, after_word: bool, next: Option<char>) -> Said {
+    let mut out = Said::default();
+    let ws = words(text);
+    let real = |w: &&Word| !w.filler;
+    let mut from = 0usize;
+    for (i, w) in ws.iter().enumerate() {
+        // Filler says nothing: "volume - please" ends with the sign.
+        let first = ws
+            .iter()
+            .skip(i)
+            .find(real)
+            .and_then(|w| text.get(w.start..)?.chars().next())
+            .or(next);
+        let gap = text.get(from..w.start).unwrap_or("");
+        push_signs(&mut out, gap, after_word || i > 0, first);
+        if real(&w) {
+            let sign = SAID_SIGNS.iter().find(|(word, _)| *word == w.norm);
+            out.tokens
+                .push(sign.map_or_else(|| w.norm.clone(), |(_, sign)| (*sign).to_owned()));
+        }
+        from = w.end;
+    }
+    let gap = text.get(from..).unwrap_or("");
+    push_signs(&mut out, gap, after_word || !ws.is_empty(), next);
+    out
+}
+
+/// Adds the signs of `gap`, the text between two words or at an edge. `after_word`: a word
+/// stands directly before it. `next`: the first character of the next word that says something.
+fn push_signs(out: &mut Said, gap: &str, after_word: bool, next: Option<char>) {
+    for (i, c) in gap.char_indices() {
+        // Written onto the word before, and onto the word behind.
+        let (follows, leads) = (after_word && i == 0, i + c.len_utf8() == gap.len());
+        let before_number = next.is_some_and(char::is_numeric);
+        let c = plain(c);
+        if is_dash(c) {
+            // A minus before a number or at the end; between two words a dash only separates.
+            if next.is_none() || before_number && !follows {
+                out.tokens.push("-".to_owned());
+            }
+        } else if is_sign(c) || matches!(c, '.' | ',') && before_number && leads && !follows {
+            // (A point is a sign only in ".5".)
+            out.tokens.push(c.to_string());
+        } else if !is_separator(c) {
+            out.pictures.push(c);
+        }
+    }
+}
+
+/// The full-width signs of Japanese and Chinese keyboards, as the ones they stand for.
+fn plain(c: char) -> char {
+    match c {
+        '\u{ff01}'..='\u{ff5e}' => char::from_u32(u32::from(c) - 0xfee0).unwrap_or(c),
+        '\u{ffe0}' => '\u{a2}',
+        '\u{ffe1}' => '\u{a3}',
+        '\u{ffe5}' => '\u{a5}',
+        '\u{ffe6}' => '\u{20a9}',
+        '\u{266f}' => '#',
+        _ => c,
+    }
+}
+
+/// Hyphens, the en and the em dash and the minus sign: written for one another.
+pub(crate) fn is_dash(c: char) -> bool {
+    matches!(plain(c), '-' | '\u{2010}'..='\u{2014}' | '\u{2212}')
+}
+
+/// Symbols that change what a phrase means, dashes apart.
+pub(crate) fn is_sign(c: char) -> bool {
+    matches!(
+        plain(c),
+        '+' | '%' | '#' | '@' | '&' | '*' | '=' | '<' | '>' | '^' | '~' | '$'
+        // Cents, pounds, yen and the generic sign; section, degree, plus-minus, times, divided.
+        | '\u{a2}'..='\u{a5}' | '\u{a7}' | '\u{b0}' | '\u{b1}' | '\u{d7}' | '\u{f7}'
+        // Per mille, currency signs, arrows and mathematical operators (the minus is a dash).
+        | '\u{2030}' | '\u{2031}' | '\u{20a0}'..='\u{20cf}' | '\u{2190}'..='\u{21ff}'
+        | '\u{2200}'..='\u{2211}' | '\u{2213}'..='\u{22ff}'
+    )
+}
+
+/// What only stands between words: spaces, punctuation, quotes, brackets, and characters that
+/// show nothing (the variation selector behind an emoji).
+fn is_separator(c: char) -> bool {
+    c.is_whitespace()
+        || c.is_control()
+        || c.is_ascii()
+        || is_invisible(c)
+        || matches!(
+            c,
+            // Inverted ! and ?, guillemets, the middle dot, (c), (r).
+            '\u{a1}' | '\u{bf}' | '\u{ab}' | '\u{bb}' | '\u{b7}' | '\u{a9}' | '\u{ae}'
+            // General and CJK punctuation, and the half-width Japanese marks.
+            | '\u{2010}'..='\u{205e}' | '\u{3000}'..='\u{303f}' | '\u{ff5f}'..='\u{ff65}'
+        )
+}
+
 /// The normal forms of the non-filler words of `text` (what `intent_key` joins).
 #[cfg(test)]
 pub(crate) fn key_tokens(text: &str) -> Vec<String> {
@@ -268,10 +416,11 @@ pub(crate) const OPPOSITES: &[(&str, &str)] = &[
     ("signin", "signout"),
 ];
 
-/// Whether `a` and `b` are an [`OPPOSITES`] pair (either order).
+/// Whether `a` and `b` are an [`OPPOSITES`] pair, or plus and minus (either order).
 pub(crate) fn opposite(a: &str, b: &str) -> bool {
     OPPOSITES
         .iter()
+        .chain(&[("+", "-")])
         .any(|(x, y)| (*x == a && *y == b) || (*x == b && *y == a))
 }
 
@@ -342,6 +491,45 @@ mod tests {
             "turn please",
         ] {
             assert_eq!(key_tokens(t).join(" "), intent_key(t), "{t:?}");
+        }
+    }
+
+    /// What a phrase says is its key with the signs put in: without signs the two agree.
+    #[test]
+    fn said_is_the_intent_key_with_its_signs() {
+        let tokens = |t: &str| said(t).tokens.join(" ");
+        for (text, expected) in [
+            ("Turn off Wi-Fi!", "disable wifi"),
+            ("volume +", "volume +"),
+            ("Volume plus, please.", "volume +"),
+            ("volume - please", "volume -"),
+            ("freezer: -20", "freezer - 20"),
+            ("freezer \u{2212}20", "freezer - 20"),
+            ("5-3", "5 3"),
+            ("good \u{2013} night", "good night"),
+            ("search for C++ and C#", "search for c + + & c #"),
+            ("50 % or 50% or 50 percent", "50 % or 50 % or 50 %"),
+            // The first is a plus sign of a Japanese keyboard, the second a full stop.
+            ("\u{ff0b} \u{3002} \u{201e}hi\u{201c}", "+ hi"),
+            ("from .5 to 0.5, then 7", "from . 5 to 0 5 then 7"),
+            ("", ""),
+        ] {
+            assert_eq!(tokens(text), expected, "{text:?}");
+        }
+        let pieces = [
+            "Volume", "wi", "fi", "the", "please", "can", "you", "turn", "off", "7", "20", "it's",
+            " ", " ", " ", ", ", ". ", "/", "(", ")", "\u{201c}", "\u{3002}", "\u{200b}",
+            "\u{fe0f}",
+        ];
+        let mut seed = 7u32;
+        for _ in 0..2_000 {
+            let mut text = String::new();
+            for _ in 0..12 {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                text.push_str(pieces[(seed >> 16) as usize % pieces.len()]);
+            }
+            assert_eq!(tokens(&text), intent_key(&text), "{text:?}");
+            assert!(said(&text).pictures.is_empty(), "{text:?}");
         }
     }
 

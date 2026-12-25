@@ -107,7 +107,7 @@ pub enum Trigger {
     /// Only when the owner starts it.
     #[default]
     Manual,
-    /// When the owner says this phrase (normalised like `intent_key`).
+    /// When the owner says this phrase (normalised like `intent_key`, with its signs).
     Phrase {
         /// The phrase.
         text: String,

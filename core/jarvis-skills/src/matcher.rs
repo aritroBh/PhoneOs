@@ -4,21 +4,27 @@
 //! whitespace, spelling variants such as `Wi-Fi`/`wifi`, filler words such as "please" and
 //! "the"). Then, per trigger:
 //!
-//! - **Literal trigger** (no slots): equal word sequences score [`SCORE_EXACT`] and are
-//!   *exact*. Otherwise a word-set overlap (Dice coefficient) of at least
+//! - **Signs count** (`+ - % $ # @`...): "volume +" is not "volume -", nor "search for C++"
+//!   "search for C". Punctuation does not, nor how a sign is written or said (`plus`,
+//!   `50 %`); an emoji only when the other side has a different one. See `Said`.
+//! - **Literal trigger** (no slots): equal sequences of words and signs score
+//!   [`SCORE_EXACT`] and are *exact*. Otherwise an overlap (Dice coefficient) of at least
 //!   [`MIN_OVERLAP_PERMILLE`] is a *loose* match scoring up to [`SCORE_OVERLAP_MAX`], unless
 //!   the request holds a negating word the trigger lacks ("do not", "never", "stop"...) or
 //!   the words that differ include an opposite pair (on/off, enable/disable, open/close,
-//!   send/delete...): those are no match at all.
+//!   send/delete, +/-...): those are no match at all.
 //! - **Slotted trigger** (`text {contact} {message}`): the literal words must appear in
 //!   order (filler words in the request may sit between them) with nothing else outside
-//!   the slots, so a slotted match is always exact. Every capture holds at least one
+//!   the slots. Such a match is exact, unless signs outside the slots differ ("C++ lesson for
+//!   Sam" for `C lesson for {who}`): then it is a loose one below [`SCORE_OVERLAP_MAX`]. Every
+//!   capture holds at least one
 //!   non-filler word (`call the` does not match `call {who}`). Slots before the last start
 //!   at their first non-filler word (`text the mom hi` -> contact `mom`) and capture as few
 //!   words as possible; the last slot takes the rest as written, leading words included
 //!   (`text mom the train is late` -> message `the train is late`). Values are cut
 //!   from the original text with the signs and symbols that belong to them (`+49 170`, `-5`,
-//!   `$20`, `C++`, see `written`). The score grows with the number of literal words (more
+//!   `$20`, `C++`, see `written`), without a sign that the trigger itself has beside the slot
+//!   (`volume + {amount}`). The score grows with the number of literal words (more
 //!   specific triggers win), between [`SCORE_SLOTTED_BASE`] and [`SCORE_EXACT`] (exclusive).
 //! - A slot may stand for one word of an equivalent phrase: `turn {state} the lights` matches
 //!   "turn off the lights", although "turn off" is compared as one word (see `Split`).
@@ -37,13 +43,16 @@
 //! parts and `W` request words in a scratch table reused across triggers; no backtracking.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 use jarvis_memory::EQUIVALENT_PHRASES;
 use serde::{Deserialize, Serialize};
 
 use crate::skill::{parse_trigger, Part, Skill};
 use crate::store::SkillStore;
-use crate::text::{longer_than, opposite, words, Word, NEGATORS};
+use crate::text::{
+    is_dash, is_sign, longer_than, opposite, said, said_within, words, Said, Word, NEGATORS,
+};
 
 /// Longest request matched, in characters. Longer text matches nothing.
 pub const MAX_TASK_CHARS: usize = 500;
@@ -75,7 +84,8 @@ pub struct SkillMatch {
     #[serde(default)]
     pub missing: Vec<String>,
     /// True for an exact literal match (score 1000) or a fully matched slotted trigger;
-    /// false for a loose word-overlap match. Only exact matches may run without asking.
+    /// false for a loose match (some words or signs differ). Only exact matches may run
+    /// without asking.
     #[serde(default)]
     pub exact: bool,
 }
@@ -128,6 +138,76 @@ pub(crate) struct CompiledTrigger {
     /// Literal words in order.
     lits: Vec<String>,
     split: Option<Split>,
+    around: Around,
+}
+
+/// What a trigger has outside its slots.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Around {
+    /// The text before the first slot, between the slots and behind the last one: one more than
+    /// there are slots.
+    texts: Vec<String>,
+    /// Per slot, the signs directly before and behind it. They are the trigger's, not the
+    /// value's.
+    beside: Vec<(String, String)>,
+    /// What a trigger without slots says.
+    said: Said,
+    /// The trigger was made from a learned routine's key, which has no signs. The routine is
+    /// replayed whatever signs the request has, so the skill made from it ignores them too.
+    from_routine: bool,
+}
+
+impl Around {
+    /// `flow_keys`: the keys of the routines the skill was made from.
+    fn new(trigger: &str, flow_keys: &[String]) -> Self {
+        let mut texts = Vec::new();
+        let mut rest = trigger;
+        while let Some((before, slot)) = rest.split_once('{') {
+            texts.push(before.to_owned());
+            rest = slot.split_once('}').map_or("", |(_, after)| after);
+        }
+        texts.push(rest.to_owned());
+        let signs =
+            |s: &str| -> String { s.chars().filter(|c| is_sign(*c) || is_dash(*c)).collect() };
+        let letter = |c: char| c.is_alphanumeric();
+        let beside = texts
+            .iter()
+            .zip(texts.iter().skip(1))
+            .map(|(before, after)| {
+                (
+                    signs(before.rsplit(letter).next().unwrap_or("")),
+                    signs(after.split(letter).next().unwrap_or("")),
+                )
+            })
+            .collect();
+        Self {
+            texts,
+            beside,
+            said: said(trigger),
+            // `SkillStore::promote_flow` names the slots of a key.
+            from_routine: flow_keys.iter().any(|k| k.replace('{', "{slot") == trigger),
+        }
+    }
+
+    /// Whether the request `text` has the trigger's signs, and no others, outside `values`, the
+    /// places of the slots' values in the trigger's order.
+    fn same_signs(&self, text: &str, values: &[Range<usize>]) -> bool {
+        let mut from = 0usize;
+        self.from_routine
+            || self.texts.iter().enumerate().all(|(i, own)| {
+                let value = values.get(i);
+                let to = value.map_or(text.len(), |v| v.start);
+                let mut said = value
+                    .and_then(|v| text.get(v.clone()))
+                    .unwrap_or("")
+                    .chars();
+                let next = said.find(|c| c.is_alphanumeric());
+                let asked = text.get(from..to).unwrap_or("");
+                from = value.map_or(to, |v| v.end);
+                // Read before the same value: a dash is a minus only before a number.
+                said_within(own, i > 0, next).same_signs(&said_within(asked, i > 0, next))
+            })
+    }
 }
 
 /// A slot next to a literal word that together may be said as an equivalent phrase. In
@@ -147,7 +227,7 @@ struct Split {
 }
 
 impl CompiledTrigger {
-    fn new(index: usize, parts: Vec<Part>, split: Option<Split>) -> Self {
+    fn new(index: usize, parts: Vec<Part>, split: Option<Split>, around: Around) -> Self {
         let slotted = split.is_some() || parts.iter().any(|p| matches!(p, Part::Slot(_)));
         let lits = parts
             .iter()
@@ -162,6 +242,7 @@ impl CompiledTrigger {
             slotted,
             lits,
             split,
+            around,
         }
     }
 
@@ -197,7 +278,12 @@ impl CompiledTrigger {
                     said,
                     last,
                 };
-                out.push(Self::new(self.index, parts, Some(split)));
+                out.push(Self::new(
+                    self.index,
+                    parts,
+                    Some(split),
+                    self.around.clone(),
+                ));
             }
         }
         out
@@ -218,7 +304,9 @@ pub(crate) fn compile(skill: &Skill) -> CompiledSkill {
         .iter()
         .enumerate()
         .filter_map(|(index, t)| {
-            let trigger = CompiledTrigger::new(index, parse_trigger(t).ok()?, None);
+            let parts = parse_trigger(t).ok()?;
+            let trigger =
+                CompiledTrigger::new(index, parts, None, Around::new(t, &skill.flow_keys));
             let mut all = trigger.said_as_phrases();
             all.insert(0, trigger);
             Some(all)
@@ -247,6 +335,7 @@ pub fn match_skills(skills: &[Skill], text: &str) -> Vec<SkillMatch> {
 struct Request<'a> {
     text: &'a str,
     ws: Vec<Word>,
+    said: Said,
     tokens: Vec<&'a str>,
     token_set: BTreeSet<&'a str>,
     /// Index in `ws` of each non-filler word, in order.
@@ -300,6 +389,7 @@ pub(crate) fn match_compiled(
     let req = Request {
         text,
         ws,
+        said: said(text),
         tokens,
         token_set,
         real_pos,
@@ -316,7 +406,7 @@ pub(crate) fn match_compiled(
         let mut best: Option<(u32, bool, BTreeMap<String, String>, usize)> = None;
         for t in &comp.triggers {
             let found = if t.slotted {
-                match_slotted(t, &req, &mut scratch).map(|(s, a)| (s, true, a))
+                match_slotted(t, &req, &mut scratch)
             } else {
                 match_literal(t, &req).map(|(s, exact)| (s, exact, BTreeMap::new()))
             };
@@ -348,16 +438,18 @@ pub(crate) fn match_compiled(
 
 /// `(score, exact)` of a literal trigger.
 fn match_literal(t: &CompiledTrigger, req: &Request<'_>) -> Option<(u32, bool)> {
-    if t.lits
-        .iter()
-        .map(String::as_str)
-        .eq(req.tokens.iter().copied())
-    {
+    let own = &t.around.said;
+    let words = || {
+        let lits = t.lits.iter().map(String::as_str);
+        lits.eq(req.tokens.iter().copied())
+    };
+    if own.same(&req.said) || t.around.from_routine && words() {
         return Some((SCORE_EXACT, true));
     }
-    let lit_set: BTreeSet<&str> = t.lits.iter().map(String::as_str).collect();
-    let common = lit_set.intersection(&req.token_set).count();
-    let total = lit_set.len() + req.token_set.len();
+    let lit_set: BTreeSet<&str> = own.tokens.iter().map(String::as_str).collect();
+    let said_set: BTreeSet<&str> = req.said.tokens.iter().map(String::as_str).collect();
+    let common = lit_set.intersection(&said_set).count();
+    let total = lit_set.len() + said_set.len();
     if total == 0 {
         return None;
     }
@@ -370,8 +462,8 @@ fn match_literal(t: &CompiledTrigger, req: &Request<'_>) -> Option<(u32, bool)> 
         return None;
     }
     // So does swapping a word for its opposite ("turn on" for "turn off").
-    let only_request: Vec<&str> = req.token_set.difference(&lit_set).copied().collect();
-    let only_trigger: Vec<&str> = lit_set.difference(&req.token_set).copied().collect();
+    let only_request: Vec<&str> = said_set.difference(&lit_set).copied().collect();
+    let only_trigger: Vec<&str> = lit_set.difference(&said_set).copied().collect();
     if only_request
         .iter()
         .any(|a| only_trigger.iter().any(|b| opposite(a, b)))
@@ -405,7 +497,7 @@ fn highest_bit(bits: &[u64]) -> Option<usize> {
         .map(|(i, w)| i * 64 + 63 - w.leading_zeros() as usize)
 }
 
-/// Matches a slotted trigger.
+/// `(score, exact, args)` of a slotted trigger.
 ///
 /// Every row of the table depends only on the next non-filler word, so it runs over the
 /// `m` non-filler words: `reach[t][c]` is whether parts `t..` match from non-filler word
@@ -419,7 +511,7 @@ fn match_slotted(
     t: &CompiledTrigger,
     req: &Request<'_>,
     scratch: &mut Vec<u64>,
-) -> Option<(u32, BTreeMap<String, String>)> {
+) -> Option<(u32, bool, BTreeMap<String, String>)> {
     // Cheap rejection: every literal word must occur somewhere.
     if !t.lits.iter().all(|l| req.token_set.contains(l.as_str())) {
         return None;
@@ -464,6 +556,8 @@ fn match_slotted(
     }
     // Walk forwards: `c` is the non-filler position, `i` the original word position.
     let mut args = BTreeMap::new();
+    // Where the values stand in the request, in the trigger's order.
+    let mut values: Vec<Range<usize>> = Vec::new();
     let mut c = 0usize;
     let mut i = 0usize;
     let mut literals = 0u32;
@@ -474,7 +568,8 @@ fn match_slotted(
                 let at = *req.real_pos.get(c)?;
                 if let Some(split) = t.split.as_ref().filter(|s| s.at == ti) {
                     let value = split.value(req.text, req.ws.get(at)?)?;
-                    args.insert(split.slot.clone(), value.to_owned());
+                    args.insert(split.slot.clone(), req.text.get(value.clone())?.to_owned());
+                    values.push(value);
                 }
                 i = at + 1;
                 c += 1;
@@ -498,36 +593,70 @@ fn match_slotted(
                 };
                 let before_slot = matches!(t.parts.get(ti + 1), Some(Part::Slot(_)));
                 let value = written(req, start, last, !before_slot)?;
-                args.insert(name.clone(), value.to_owned());
+                let value = match t.around.beside.get(values.len()) {
+                    Some((before, after)) => without_signs(req.text, value, before, after),
+                    None => value,
+                };
+                args.insert(
+                    name.clone(),
+                    without_outer_quotes(req.text.get(value.clone())?).to_owned(),
+                );
+                values.push(value);
             }
         }
     }
+    // The words agree; so must the signs that are in no value.
+    let same = t.around.same_signs(req.text, &values);
     let score = SCORE_SLOTTED_BASE + SCORE_PER_LITERAL * literals.min(6);
-    Some((score.min(SCORE_EXACT - 1), args))
+    let most = if same { SCORE_EXACT } else { SCORE_OVERLAP_MAX };
+    Some((score.min(most - 1), same, args))
+}
+
+/// `value` without the signs that the trigger itself has directly before and behind the slot.
+fn without_signs(text: &str, value: Range<usize>, before: &str, after: &str) -> Range<usize> {
+    let alike = |a: char, b: char| a == b || (is_dash(a) && is_dash(b));
+    let mut own = text.get(value.clone()).unwrap_or("");
+    let mut start = value.start;
+    for sign in before.chars() {
+        let Some(rest) = own.strip_prefix(|c: char| alike(c, sign)) else {
+            break;
+        };
+        start += own.len() - rest.trim_start().len();
+        own = rest.trim_start();
+    }
+    for sign in after.chars().rev() {
+        let Some(rest) = own.strip_suffix(|c: char| alike(c, sign)) else {
+            break;
+        };
+        own = rest.trim_end();
+    }
+    start..start + own.len()
 }
 
 impl Split {
     /// The slot's value in the merged word `w`: the phrase's other word as the owner wrote it.
     /// `None` when they said the one word itself ("disable the lights"): a value is taken from
     /// the request, never made up.
-    fn value<'t>(&self, text: &'t str, w: &Word) -> Option<&'t str> {
+    fn value(&self, text: &str, w: &Word) -> Option<Range<usize>> {
         let mut said = text
             .get(w.start..w.end)?
             .split(|c: char| !c.is_alphanumeric())
             .filter(|s| !s.is_empty());
         let (first, last) = (said.next()?, said.next_back()?);
-        let value = if self.last { last } else { first };
-        value.eq_ignore_ascii_case(self.said).then_some(value)
+        // A word begins and ends with a letter or digit, so its edges are those of these two.
+        let (value, at) = if self.last {
+            (last, w.end.checked_sub(last.len())?..w.end)
+        } else {
+            (first, w.start..w.start + first.len())
+        };
+        value.eq_ignore_ascii_case(self.said).then_some(at)
     }
 }
 
 /// Marks that close a sentence or separate its parts, and dashes: at the edge of a value they
 /// are not part of it.
 fn is_mark(c: char) -> bool {
-    matches!(
-        c,
-        '.' | ',' | ';' | ':' | '!' | '\u{2026}' | '-' | '\u{2013}' | '\u{2014}' | '\u{2212}'
-    )
+    is_dash(c) || matches!(c, '.' | ',' | ';' | ':' | '!' | '\u{2026}')
 }
 
 /// The value of a slot that captured the words `first..=last`, as the owner wrote it. Words
@@ -538,8 +667,9 @@ fn is_mark(c: char) -> bool {
 ///   behind it when `takes_rest` (a literal or nothing follows, not another slot that would
 ///   take it): `20 € to bob`, "good night ❤";
 /// - what is written onto the word before it does not (`Mom: hello`), nor do separators and
-///   closing marks ("mom - hello", "hello!"), nor quotes around the whole value.
-fn written<'t>(req: &Request<'t>, first: usize, last: usize, takes_rest: bool) -> Option<&'t str> {
+///   closing marks ("mom - hello", "hello!"). Quotes around the whole value go last
+///   (`without_outer_quotes`).
+fn written(req: &Request<'_>, first: usize, last: usize, takes_rest: bool) -> Option<Range<usize>> {
     let (start, end) = (req.ws.get(first)?.start, req.ws.get(last)?.end);
     let previous = first.checked_sub(1).and_then(|p| req.ws.get(p));
     let before = previous.map_or(0, |w| w.end);
@@ -573,8 +703,7 @@ fn written<'t>(req: &Request<'t>, first: usize, last: usize, takes_rest: bool) -
         tail = tail.split(char::is_whitespace).next().unwrap_or("");
     }
     let tail = tail.trim_end_matches(|c: char| c.is_whitespace() || is_mark(c));
-    let value = req.text.get(start - own.len()..end + tail.len())?;
-    Some(without_outer_quotes(value))
+    Some(start - own.len()..end + tail.len())
 }
 
 /// `value` without the double quotes that enclose all of it, or without the one at its edge

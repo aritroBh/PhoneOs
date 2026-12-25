@@ -375,6 +375,284 @@ fn an_equivalent_phrase_is_not_taken_apart_for_a_phrase_of_one_word() {
     assert_eq!(captured(&s, "log 80 kg", "what"), "80 kg");
 }
 
+/// A skill with these phrases and no slots.
+fn phrases(id: &str, triggers: &[&str]) -> Skill {
+    Skill {
+        id: id.into(),
+        name: id.into(),
+        triggers: triggers.iter().map(|t| (*t).to_owned()).collect(),
+        ..Skill::default()
+    }
+}
+
+/// WF-21: "volume +" ran for "volume -", "freezer -20" for "freezer 20", as an exact match,
+/// so nothing was asked.
+#[test]
+fn phrases_that_differ_in_a_sign_are_not_the_same() {
+    for (phrase, others) in [
+        ("volume +", &["volume -", "volume", "volume \u{2212}"][..]),
+        ("volume -", &["volume +", "volume"]),
+        (
+            "set the freezer to -20",
+            &["set the freezer to 20", "set the freezer to +20"],
+        ),
+        (
+            "set the freezer to 20",
+            &["set the freezer to -20", "set the freezer to - 20"],
+        ),
+        ("brightness 5%", &["brightness 5", "brightness $5"]),
+        ("search for C", &["search for C#", "search for C++"]),
+        (
+            "search for C++",
+            &["search for C", "search for C#", "search for C+"],
+        ),
+        ("show me @sam", &["show me sam", "show me #sam"]),
+        ("tip $5", &["tip \u{20ac}5", "tip 5"]),
+        // Signs of a Japanese or Chinese keyboard.
+        (
+            "\u{97f3}\u{91cf}\u{ff0b}",
+            &["\u{97f3}\u{91cf}\u{ff0d}", "\u{97f3}\u{91cf}"],
+        ),
+        ("dim to 50\u{ff05}", &["dim to 50"]),
+        // A hyphen that does not break, and a decimal point without a zero.
+        ("freezer \u{2011}20", &["freezer 20"]),
+        ("set the volume to .5", &["set the volume to 5"]),
+        // Two pictures that say different things.
+        ("send Sam \u{1f44d}", &["send Sam \u{1f44e}"]),
+    ] {
+        let s = store_with(vec![phrases("one", &[phrase])]);
+        let same = s.match_task(phrase);
+        assert!(
+            same.len() == 1 && same[0].exact && same[0].score == 1000,
+            "{phrase:?}: {same:?}"
+        );
+        for other in others {
+            let m = s.match_task(other);
+            assert!(
+                m.iter().all(|m| !m.exact),
+                "{other:?} runs {phrase:?} without a question: {m:?}"
+            );
+            assert!(m.is_empty() || m.needs_owner_choice());
+        }
+    }
+    // Up is not suggested for down, however many words agree.
+    let s = store_with(vec![phrases(
+        "up",
+        &["turn the volume of the kitchen speaker up by +5"],
+    )]);
+    let less = s.match_task("turn the volume of the kitchen speaker up by -5");
+    assert!(less.is_empty(), "{less:?}");
+}
+
+/// What is only punctuation, spacing or another way of writing or saying the same sign.
+#[test]
+fn punctuation_and_other_spellings_of_a_sign_do_not_keep_phrases_apart() {
+    for (phrase, others) in [
+        (
+            "volume +",
+            &[
+                "Volume+",
+                "volume plus",
+                "Volume  +.",
+                "Hey Jarvis, volume + please!",
+            ][..],
+        ),
+        (
+            "volume -",
+            &[
+                "volume \u{2212}",
+                "volume \u{2013}",
+                "volume minus",
+                "volume -, please",
+            ],
+        ),
+        ("volume +", &["volume \u{ff0b}", "\u{ff02}volume+\u{ff02}"]),
+        ("dim to 50%", &["dim to 50\u{ff05}"]),
+        (
+            "freezer -20",
+            &[
+                "freezer \u{2011}20",
+                "freezer \u{2212}20",
+                "freezer - 20",
+                "freezer minus 20",
+                "Freezer: -20.",
+            ],
+        ),
+        (
+            "brightness 50%",
+            &["brightness 50 %", "brightness 50 percent"],
+        ),
+        ("open Disney+", &["open Disney plus", "Open Disney +"]),
+        ("mail Tom & Ann", &["mail Tom and Ann"]),
+        (
+            "good night",
+            &[
+                "Good night!",
+                "good-night",
+                "good \u{2013} night",
+                "(good night)",
+                "\u{201c}good night\u{201d}",
+                "good night...",
+                "good night?",
+            ],
+        ),
+        ("play AC/DC", &["play AC DC", "play AC-DC", "play ac/dc!"]),
+        ("wake me at 7:30", &["wake me at 7.30", "wake me at 7 30"]),
+        // A picture is decoration where the other side has none: nobody says one aloud.
+        (
+            "good night \u{1f319}",
+            &["good night", "Good night!", "good night \u{1f319}\u{fe0f}"],
+        ),
+        ("lights out", &["lights out \u{1f634}"]),
+    ] {
+        let s = store_with(vec![phrases("one", &[phrase])]);
+        for other in others {
+            let m = s.match_task(other);
+            assert!(
+                m.len() == 1 && m[0].exact,
+                "{other:?} is not {phrase:?}: {m:?}"
+            );
+        }
+    }
+}
+
+/// Without signs nothing changes: a slotted match is exact, whatever stands between the words.
+#[test]
+fn a_slotted_match_without_signs_is_exact() {
+    let s = store_with(vec![
+        text_skill(),
+        slotted("remind", "remind me to {task} at {time}", &["task", "time"]),
+        slotted(
+            "lights",
+            "turn {state} the lights in {room}",
+            &["state", "room"],
+        ),
+    ]);
+    let pieces = [
+        "text",
+        "mom",
+        "remind",
+        "me",
+        "to",
+        "at",
+        "turn",
+        "off",
+        "on",
+        "the",
+        "lights",
+        "in",
+        "please",
+        "can you",
+        "kitchen",
+        "5pm",
+        "log",
+        "send",
+        "a message saying",
+        "for me",
+    ];
+    let between = [
+        " ",
+        " ",
+        " ",
+        ", ",
+        ": ",
+        "! ",
+        " (",
+        ") ",
+        " \u{201c}",
+        "... ",
+    ];
+    let mut seed = 11u32;
+    let mut next = |n: usize| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 16) as usize % n
+    };
+    let mut found = 0;
+    for _ in 0..40_000 {
+        let mut request = String::new();
+        for _ in 0..3 + next(7) {
+            request.push_str(pieces[next(pieces.len())]);
+            request.push_str(between[next(between.len())]);
+        }
+        for m in s.match_task(&request) {
+            assert!(m.exact, "{request:?}: {m:?}");
+            found += 1;
+        }
+    }
+    assert!(
+        found > 1_000,
+        "only {found} matches: the test looks at nothing"
+    );
+}
+
+/// The signs of a slotted phrase's own words count as well; those of a value are the value's.
+#[test]
+fn a_slotted_phrase_keeps_its_own_signs() {
+    let exact = |s: &jarvis_skills::SkillStore, request: &str| {
+        s.match_task(request).first().map(|m| m.exact)
+    };
+    let s = store_with(vec![slotted("cpp", "ask {who} about C++", &["who"])]);
+    assert_eq!(exact(&s, "ask Sam about C++"), Some(true));
+    assert_eq!(
+        exact(&s, "ask Sam about C"),
+        Some(false),
+        "a guess that is asked about"
+    );
+    assert_eq!(exact(&s, "ask Sam about C#"), Some(false));
+
+    let s = store_with(vec![slotted("c", "C lesson for {who}", &["who"])]);
+    assert_eq!(exact(&s, "C lesson for Sam"), Some(true));
+    assert_eq!(exact(&s, "C++ lesson for Sam"), Some(false));
+
+    // A sign of the phrase beside a slot is not part of the value.
+    let s = store_with(vec![slotted("up", "volume + {amount}", &["amount"])]);
+    assert_eq!(exact(&s, "volume + 5"), Some(true));
+    assert_eq!(captured(&s, "volume + 5", "amount"), "5");
+    assert_eq!(captured(&s, "volume +5", "amount"), "5");
+    assert_eq!(exact(&s, "volume - 5"), Some(false), "down is not up");
+    assert_eq!(exact(&s, "volume 5"), Some(false));
+    let s = store_with(vec![slotted("percent", "dim to {level} % now", &["level"])]);
+    assert_eq!(exact(&s, "dim to 20 % now"), Some(true));
+    assert_eq!(captured(&s, "dim to 20% now", "level"), "20");
+    assert_eq!(exact(&s, "dim to 20 now"), Some(false));
+
+    // A dash beside a slot is a minus before a number and a separator before a word.
+    let s = store_with(vec![slotted("down", "volume - {amount}", &["amount"])]);
+    assert_eq!(exact(&s, "volume - 5"), Some(true));
+    assert_eq!(captured(&s, "volume -5", "amount"), "5");
+    assert_eq!(exact(&s, "volume + 5"), Some(false), "up is not down");
+    assert_eq!(exact(&s, "volume 5"), Some(false));
+    let s = store_with(vec![slotted("note", "note - {text}", &["text"])]);
+    for request in [
+        "note - buy milk",
+        "note buy milk",
+        "Note: buy milk",
+        "note \u{2013} buy milk",
+    ] {
+        assert_eq!(exact(&s, request), Some(true), "{request}");
+        assert_eq!(captured(&s, request, "text"), "buy milk");
+    }
+    let s = store_with(vec![slotted("sum", "add {a} + {b}", &["a", "b"])]);
+    assert_eq!(captured(&s, "add 5 + 3", "a"), "5");
+    assert_eq!(captured(&s, "add 5 + 3", "b"), "3");
+    assert_eq!(exact(&s, "add 5 - 3"), Some(false));
+
+    // As before: a sign written with a value goes into it and asks nothing.
+    let s = store_with(vec![slotted(
+        "set",
+        "set the freezer to {degrees}",
+        &["degrees"],
+    )]);
+    for (request, value) in [
+        ("set the freezer to -20", "-20"),
+        ("set the freezer to - 20", "- 20"),
+        ("set the freezer to +5%", "+5%"),
+    ] {
+        assert_eq!(exact(&s, request), Some(true), "{request}");
+        assert_eq!(captured(&s, request, "degrees"), value);
+    }
+}
+
 /// A store at the limits: 500 skills, 12 slotted triggers each of ~120 characters.
 fn worst_case_store() -> jarvis_skills::SkillStore {
     let skills: Vec<Skill> = (0..500)

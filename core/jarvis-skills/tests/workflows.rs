@@ -1223,3 +1223,49 @@ fn waits_that_leave_no_time_for_the_tasks_are_warned_about() {
         );
     }
 }
+
+/// WF-21 for workflows: the match is exact by construction, so nothing is ever asked.
+#[test]
+fn a_workflow_phrase_is_not_matched_with_another_sign() {
+    let mut store = WorkflowStore::default();
+    for (id, text) in [
+        ("up", "volume +"),
+        ("freezer", "freezer -20"),
+        ("night", "good night \u{1f319}"),
+    ] {
+        store
+            .add(Workflow {
+                id: id.into(),
+                name: id.into(),
+                trigger: Trigger::Phrase { text: text.into() },
+                steps: vec![Step::Notify { text: "hi".into() }],
+                ..Workflow::default()
+            })
+            .unwrap();
+    }
+    let found = |text: &str| -> Vec<String> {
+        store
+            .match_phrase(text)
+            .iter()
+            .map(|w| w.id.clone())
+            .collect()
+    };
+    for text in [
+        "volume -",
+        "volume",
+        "freezer 20",
+        "freezer +20",
+        "good night \u{1f389}",
+    ] {
+        assert_eq!(found(text), Vec::<String>::new(), "{text}");
+    }
+    for (text, id) in [
+        ("Volume +", "up"),
+        ("volume plus please", "up"),
+        ("freezer \u{2212}20!", "freezer"),
+        ("freezer minus 20", "freezer"),
+        ("Good night", "night"),
+    ] {
+        assert_eq!(found(text), [id], "{text}");
+    }
+}

@@ -517,6 +517,34 @@ fn flow(key: &str, app: &str) -> Flow {
     }
 }
 
+/// A routine's key has no signs, and neither has the trigger made from it. The routine is
+/// replayed for the words it was learned from, signs or not, and so is its skill.
+#[test]
+fn a_skill_made_from_a_routine_matches_the_words_it_was_learned_from() {
+    for (task, key) in [
+        ("Set the brightness to 50%", "set brightness to 50"),
+        ("Open Disney+", "open disney"),
+        (
+            "Search for C++ in the notes of Sam",
+            "search for c in notes of {1}",
+        ),
+    ] {
+        let mut s = SkillStore::new();
+        s.promote_flow(&flow(key, SETTINGS), "Learned", 1).unwrap();
+        let m = s.match_task(task);
+        assert!(m.len() == 1 && m[0].exact, "{task:?}: {m:?}");
+    }
+    // The owner's own phrase for the same skill has its signs.
+    let mut s = SkillStore::new();
+    let id = s
+        .promote_flow(&flow("open disney", SETTINGS), "Learned", 1)
+        .unwrap();
+    let mut skill = s.get(&id).unwrap().clone();
+    skill.triggers = vec!["volume +".into()];
+    s.update(skill, 2).unwrap();
+    assert!(s.match_task("volume -").is_empty());
+}
+
 #[test]
 fn promote_flow_builds_a_learned_skill_that_matches_its_task() {
     let mut s = store_with(vec![wifi_skill()]);

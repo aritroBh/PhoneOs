@@ -975,7 +975,8 @@ pub struct Schedule {
 pub enum Trigger {
     /// Only when the owner starts it.
     Manual,
-    /// When the owner says this phrase (normalised like the memory's intent keys).
+    /// When the owner says this phrase (normalised like the memory's intent keys, with its
+    /// signs: "volume +" is not "volume -").
     Phrase { text: String },
     /// On a weekly schedule (the shell asks `due`/`nextScheduled` with local time).
     Schedule { schedule: Schedule },
