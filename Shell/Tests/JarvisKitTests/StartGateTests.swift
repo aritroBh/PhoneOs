@@ -260,6 +260,7 @@ struct StartGateTests {
         let workflow = await desk.runWorkflow("evening", limit: .seconds(30))
         #expect(task.text(phoneLocked: false) == Self.sentence)
         #expect(workflow.text(phoneLocked: false) == "Evening: \(Self.sentence)")
+        #expect(task.reply(phoneLocked: false, mayReadAnswers: false).dialog == Self.sentence, "Siri may say what is missing: it is no answer")
         for answer in [task, workflow] {
             let words = answer.text(phoneLocked: true)
             #expect(words.contains("Unlock the phone and open Jarvis to see why."), "\(words)")

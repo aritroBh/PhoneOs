@@ -2,10 +2,19 @@
 
 use std::any::Any;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use crate::types::LlmError;
+
+/// Told that a call goes on (`LocalModel::set_beat`).
+pub type Beat = Arc<dyn Fn() + Send + Sync>;
+
+/// The least time between two beats. Whoever listens takes ten seconds without one for a
+/// suspended app (`SuspensionWatch` in the shell), and the question whether a call is cancelled,
+/// which carries the beat, comes thousands of times a second.
+const BEAT: Duration = Duration::from_secs(1);
 
 /// The stack of the thread a call runs on. The caller's may be small (512 KB for most threads
 /// on an iPhone), and llama.cpp puts large structures on it while it builds a model's graph.
@@ -21,6 +30,37 @@ pub(crate) struct Calls<E> {
     next: AtomicU64,
     /// Calls with a lower number are cancelled.
     cancelled: AtomicU64,
+    beat: Mutex<Option<Beat>>,
+}
+
+/// One call's beats: at its first look, and then at most one in `every`.
+struct Pulse {
+    beat: Option<Beat>,
+    every: Duration,
+    begun: Instant,
+    /// When the next one is due, in milliseconds after `begun`.
+    due: AtomicU64,
+}
+
+impl Pulse {
+    fn new(beat: Option<Beat>, every: Duration) -> Self {
+        Self {
+            beat,
+            every,
+            begun: Instant::now(),
+            due: AtomicU64::new(0),
+        }
+    }
+
+    fn look(&self) {
+        let Some(beat) = &self.beat else { return };
+        let now = self.begun.elapsed();
+        let millis = |time: Duration| u64::try_from(time.as_millis()).unwrap_or(u64::MAX);
+        if millis(now) >= self.due.load(Ordering::Relaxed) {
+            self.due.store(millis(now + self.every), Ordering::Relaxed);
+            beat();
+        }
+    }
 }
 
 impl<E: Send> Calls<E> {
@@ -29,7 +69,13 @@ impl<E: Send> Calls<E> {
             engine: Mutex::new(engine),
             next: AtomicU64::new(0),
             cancelled: AtomicU64::new(0),
+            beat: Mutex::new(None),
         }
+    }
+
+    /// Who is told that a call goes on, for the calls that begin from now on.
+    pub fn set_beat(&self, beat: Option<Beat>) {
+        *self.beat.lock().unwrap_or_else(PoisonError::into_inner) = beat;
     }
 
     /// Waits for its turn and runs `work`, which is handed the question whether it has been
@@ -40,12 +86,19 @@ impl<E: Send> Calls<E> {
         work: impl FnOnce(&mut E, &dyn Fn() -> bool) -> Result<T, LlmError> + Send,
     ) -> Result<T, LlmError> {
         let number = self.next.fetch_add(1, Ordering::SeqCst);
-        let cancelled = || number < self.cancelled.load(Ordering::SeqCst);
+        let is_cancelled = || number < self.cancelled.load(Ordering::SeqCst);
         // Poisoned only by a panic outside `work`, which leaves the engine as it was.
         let mut engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
-        if cancelled() {
+        if is_cancelled() {
             return Err(LlmError::Cancelled);
         }
+        let beat = self.beat.lock().unwrap_or_else(PoisonError::into_inner);
+        let pulse = Pulse::new(beat.clone(), BEAT);
+        drop(beat);
+        let cancelled = || {
+            pulse.look();
+            is_cancelled()
+        };
         let engine: &mut E = &mut engine;
         match on_own_thread(|| work(engine, &cancelled)) {
             Ok(result) => result,
@@ -186,6 +239,50 @@ mod tests {
         calls.cancel();
         let r = calls.run(no_reset, |_, cancelled| Ok(cancelled()));
         assert_eq!(r, Ok(false));
+    }
+
+    #[test]
+    fn a_call_says_that_it_goes_on_wherever_it_looks_whether_it_is_cancelled() {
+        let calls = Calls::new(0);
+        let beats = Arc::new(AtomicUsize::new(0));
+        let count = beats.clone();
+        calls.set_beat(Some(Arc::new(move || {
+            count.fetch_add(1, Ordering::SeqCst);
+        })));
+        let one_call = || {
+            calls
+                .run(no_reset, |_, cancelled| Ok(cancelled() || cancelled()))
+                .unwrap()
+        };
+        assert!(!one_call());
+        // The second look comes within the second.
+        assert_eq!(beats.load(Ordering::SeqCst), 1);
+        one_call();
+        assert_eq!(beats.load(Ordering::SeqCst), 2);
+        calls.set_beat(None);
+        one_call();
+        assert_eq!(beats.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn beats_keep_their_distance() {
+        let beats = Arc::new(AtomicUsize::new(0));
+        let looks = |every: Duration| {
+            let count = beats.clone();
+            beats.store(0, Ordering::SeqCst);
+            let pulse = Pulse::new(
+                Some(Arc::new(move || {
+                    count.fetch_add(1, Ordering::SeqCst);
+                })),
+                every,
+            );
+            for _ in 0..1_000 {
+                pulse.look();
+            }
+            beats.load(Ordering::SeqCst)
+        };
+        assert_eq!(looks(Duration::ZERO), 1_000);
+        assert_eq!(looks(Duration::from_secs(3_600)), 1);
     }
 
     #[test]

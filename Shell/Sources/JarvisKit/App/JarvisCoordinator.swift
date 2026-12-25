@@ -191,6 +191,8 @@ public enum TaskRunOutcome: Sendable, Equatable {
     case finished(TaskSpec, RunResult)
     /// The run could not be set up (bad settings, core rejected the config).
     case notStarted(String)
+    /// The owner stopped it before it began, while the model was being checked and loaded.
+    case stoppedBeforeStart
 }
 
 /// Builds a `SessionDriver` from the settings and runs one task: loads the memory (and
@@ -459,7 +461,7 @@ public final class JarvisCoordinator: Sendable {
                     runner = own
                 }
             } catch is CancellationError {
-                return .notStarted("Stopped before it began.")
+                return .stoppedBeforeStart
             } catch {
                 return .notStarted(String(describing: error))
             }

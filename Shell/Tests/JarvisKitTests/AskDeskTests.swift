@@ -17,7 +17,7 @@ struct AskDeskTests {
         let h = AppHarness("ask-refused", settingsProblem: { why })
         defer { h.cleanUp() }
         let answer = desk(h).ask("  Turn off Wi-Fi ")
-        #expect(answer == .refused(why))
+        #expect(answer == .refused(StandingProblem(why, .rules)))
         #expect(answer.keepsWords)
         #expect(h.center.session == nil)
     }
@@ -32,7 +32,7 @@ struct AskDeskTests {
         #expect(h.center.session?.text == "Turn off Wi-Fi")
         // Was dropped without a word: a request while something runs was ignored.
         let second = desk(h).ask("Turn off Bluetooth")
-        #expect(second == .refused(TaskCenter.Refusal.busy.description))
+        #expect(second == .refused(StandingProblem(TaskCenter.Refusal.busy)))
         #expect(second.keepsWords)
     }
 
@@ -55,7 +55,7 @@ struct AskDeskTests {
 
         #expect(desk(h).ask("goodnight") == .startedWorkflow)
         #expect(h.center.workflow?.name == "Night")
-        #expect(desk(h).ask("network off") == .refused("The workflow “Night” is running."))
+        #expect(desk(h).ask("network off") == .refused(StandingProblem("The workflow “Night” is running.", .busy)))
     }
 
     @Test("a skill's trigger runs the task under the skill")
@@ -97,7 +97,7 @@ struct AskDeskTests {
                                          steps: [StepDraft(kind: .askOwner, text: "Ready?")]))
         try h.skills.save(SkillDraft(name: "Lights", triggers: ["goodnight"], instructions: "Turn the lights off."))
         for words in ["Turn off Wi-Fi", "say hello", "network off"] {
-            #expect(desk(h).ask(words) == .refused(why), "\(words)")
+            #expect(desk(h).ask(words) == .refused(StandingProblem(why, .model)), "\(words)")
         }
         guard case .choose(let workflows, let skills) = desk(h).ask("goodnight") else {
             Issue.record("the workflow could run")
