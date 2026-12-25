@@ -83,7 +83,11 @@ fn ask(
 }
 
 /// Appends the tokens of `text`, none of which is a protocol token.
-fn plain(vocabulary: &impl Vocabulary, text: &str, out: &mut Vec<Token>) -> Result<(), LlmError> {
+pub(crate) fn plain(
+    vocabulary: &impl Vocabulary,
+    text: &str,
+    out: &mut Vec<Token>,
+) -> Result<(), LlmError> {
     if text.is_empty() {
         return Ok(());
     }

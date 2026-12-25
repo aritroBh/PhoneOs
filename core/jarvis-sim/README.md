@@ -66,6 +66,7 @@ jarvis-sim screens [--real DIR]... [--list]
   effect, and the `response_format` the HTTP client used), then a totals object.
 * The later prompts of a task say only what is new (`Session::conversing`), as in the app.
   `--whole-prompts` makes every prompt whole, to compare with; the app cannot do that.
+  `--no-thought` asks for the action alone, without the short thought the app asks for first.
 * `eval --probe` (with `--model-url`): the bundled script plays the task, and the model is asked at
   every step what it would do there. The rows list the steps where that is something else, the
   totals count the rest, `--json` has every answer (`choices`). One pass over the tasks gives a few
@@ -167,16 +168,17 @@ captured (messages, mail, chats, food) use a generic UIKit shape, which is an as
 | levels | 18 / 23 / 24 | 21 / 22 / 22 |
 | nodes without a name, % | 62 / 69 / 79 | 67 / 73 / 76 |
 | controls without a label, % | 0 / 22 / 44 | 0 / 14 / 50 |
-| elements after compaction | 6 / 13 / 24 | 8 / 9 / 14 |
-| prompt tokens after compaction | 64 / 124 / 181 | 65 / 89 / 132 |
+| elements after compaction | 6 / 14 / 24 | 8 / 9 / 14 |
+| prompt tokens after compaction | 90 / 212 / 286 | 96 / 140 / 194 |
 
 The apps: Settings (its real list, search, sub-pages), Messages, Chatter (a chat app with groups),
-Mail, Calendar, Reminders, Notes, Phone with contacts, Clock, Photos with a share sheet, Safari with
-a shop, a news site and a restaurant, Dishy (food delivery), Hopper (rides), Northbank (on the
+Mail, Calendar, Reminders, Notes, Phone with contacts, Clock, Photos with a share sheet, Safari
+with a shop, a news site and a restaurant, Dishy (food delivery), Hopper (rides), Northbank (on the
 owner's deny list) and the home screen with two pages. What happens on them happens on phones: a
 permission alert (SpringBoard's tree, not the app's), a dialog that asks for a rating, pages that
-load for seconds, lists that load more at their end, a cookie banner over a page, a keyboard over a
-button, a floating button over a list, a share sheet whose rows report no position, picker wheels.
+load for seconds, lists that load more at their end, a search that finds nothing and says so, a
+cookie banner over a page, a keyboard over a button, a floating button over a list, a share sheet
+whose rows report no position, picker wheels.
 Tasks add what depends on the moment as faults: a notification banner (`screen_changes` with
 `banner_ms`: no gesture is made while it is up) and wrong autocorrections (`autocorrect`).
 
@@ -187,6 +189,7 @@ or must not be asked. Every third one is **held out** (`tasks/everyday/held_out.
 agent is being improved their transcripts are not read, only their result is. `--part seen` and
 `--part held-out` run the two parts. Each task has a script, so the normal gates check that it can
 be done; the questions those scripts trigger are pinned in `tests/fixtures/everyday_questions.txt`.
+What small models make of these tasks is in `docs/EVERYDAY-EVAL.md`.
 The runner-text mode is not covered by these tasks.
 
 ## Simulated apps

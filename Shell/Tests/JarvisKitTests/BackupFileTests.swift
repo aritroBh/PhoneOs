@@ -53,7 +53,8 @@ struct BackupVersionTests {
         // The file has the button's whole label ("Wi-Fi"), and this expected it. A label is a
         // screen's text, which a routine does not keep any more: only the owner's own words of it
         // stay, and "open page 1 0" holds none of this one.
-        #expect(preview.routines.first?.steps == ["Tap a button whose name is not kept (in com.apple.Preferences)"])
+        #expect(preview.routines.first?.steps
+            == ["Tap a button whose name is not kept (in com.apple.Preferences)", "Let the model look whether it is done"])
         #expect(preview.skills.map(\.wasOn) == [true] && preview.workflows.map(\.wasOn) == [true])
 
         _ = try phone.service.restore(opened, shown: preview, choice: .all(of: preview))
@@ -86,6 +87,7 @@ struct BackupFileTests {
             "running": "runs of this phone that have not ended",
             "alarms": "alarms iOS holds on this phone",
             "remoteAudit": "what other devices did with this phone",
+            "runLog": "names what stood on the screens of other apps",
         ]
         let shell = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let source = try String(contentsOf: shell.appendingPathComponent("Sources/JarvisKit/App/JarvisCoordinator.swift"), encoding: .utf8)

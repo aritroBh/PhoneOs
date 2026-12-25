@@ -38,7 +38,7 @@ public enum OwnerNotice: String, Sendable, CaseIterable {
         }
     }
 
-    /// The notification's identifier: a second one replaces the first.
+    /// What the notification's identifier begins with.
     public var identifier: String { rawValue }
 
     public var text: String {
@@ -60,10 +60,13 @@ public enum OwnerNotice: String, Sendable, CaseIterable {
 /// The system's notifications. The app's adapter is `UNUserNotificationCenter`; it posts
 /// nothing without the owner's permission and never asks for it.
 public protocol NoticePort: Sendable {
-    /// Shows `notice` after `delay` (at once for zero). It replaces an earlier one of the same
-    /// kind, shown or still waiting.
+    /// Shows `notice` after `delay` (at once for zero). It replaces one of the same kind that this
+    /// Jarvis posted, shown or still waiting. One that a Jarvis before it left (iOS had ended it)
+    /// stays beside it.
     func post(_ notice: OwnerNotice, after delay: Duration) async
-    /// Takes `notice` back, shown or still waiting.
+    /// Takes `notice` back, shown or still waiting, when this Jarvis posted it.
+    func takeBack(_ notice: OwnerNotice) async
+    /// Takes `notice` back, shown or still waiting, whoever posted it.
     func remove(_ notice: OwnerNotice) async
 }
 
@@ -75,6 +78,7 @@ public protocol NoticePort: Sendable {
 public final class OwnerNotices {
     private enum Wish: Equatable {
         case gone
+        case takenBack
         /// `number` tells two posts apart: a new question alerts again.
         case shown(number: Int, after: Duration)
     }
@@ -102,6 +106,14 @@ public final class OwnerNotices {
         carryOut()
     }
 
+    /// Only what this Jarvis posted: what one before it had to say stays. Free when there is
+    /// nothing.
+    public func takeBack(_ notice: OwnerNotice) {
+        guard case .shown = wishes[notice] else { return }
+        wishes[notice] = .takenBack
+        carryOut()
+    }
+
     /// Whether everything asked for has reached the system (tests wait for it).
     public var isSettled: Bool { !working && next == nil }
 
@@ -120,6 +132,7 @@ public final class OwnerNotices {
                 carriedOut[notice] = wish
                 switch wish {
                 case .gone: await port.remove(notice)
+                case .takenBack: await port.takeBack(notice)
                 case .shown(_, let delay): await port.post(notice, after: delay)
                 }
             }

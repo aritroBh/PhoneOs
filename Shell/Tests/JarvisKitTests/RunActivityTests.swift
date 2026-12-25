@@ -174,6 +174,34 @@ struct RunActivityContentTests {
     }
 }
 
+/// iOS, whose `slow`th start of an activity hangs until the latch is released and may be refused
+/// then: it was asked for before Jarvis was in front.
+private final class SlowStart: RunActivityPort {
+    private struct Refused: Error {}
+    private let slow: Int
+    private let refuses: Bool
+    private let latch: Latch
+    private let starts = Mutex(0)
+
+    init(_ slow: Int, refuses: Bool, _ latch: Latch) {
+        (self.slow, self.refuses, self.latch) = (slow, refuses, latch)
+    }
+
+    func start(run: String, since: Date, _ state: RunActivityState, staleAfter: Duration) async throws {
+        let n = starts.withLock { n -> Int in
+            n += 1
+            return n
+        }
+        guard n == slow else { return }
+        await latch.hang()
+        if refuses { throw Refused() }
+    }
+
+    func removeAll() async {}
+    func update(_ state: RunActivityState, staleAfter: Duration) async {}
+    func end(_ state: RunActivityState, dismissAfter: Duration) async {}
+}
+
 @Suite("Live Activity: when iOS is told", .timeLimit(.minutes(1)))
 @MainActor
 struct RunActivityPacingTests {
@@ -296,6 +324,34 @@ struct RunActivityPacingTests {
         r.controller.cameToFront()
         try await r.settle()
         #expect(r.port.now.up == nil, "a run that is over needs none")
+    }
+
+    /// Siri starts a run while Jarvis is on its way to the front.
+    @Test("Jarvis comes to the front while iOS is starting the activity: it is up afterwards, also when that start is refused",
+          arguments: [(false, false), (true, false), (false, true), (true, true)])
+    func frontDuringTheStart(refused: Bool, afterAnother: Bool) async throws {
+        let latch = Latch()
+        defer { latch.release() }
+        let clock = ManualClock()
+        let port = SimulatedRunActivity(passingOnTo: SlowStart(afterAnother ? 2 : 1, refuses: refused, latch))
+        let controller = RunActivityController(port: port, clock: clock)
+        controller.start()
+        if afterAnother {
+            controller.show(working(3), for: "before")
+            try await eventually("the activity of the run before") { port.now.up?.run == "before" && controller.isSettled }
+        }
+        controller.show(working(0), for: "a")
+        try await waitUntil { latch.entered == 1 }
+        controller.cameToFront()
+        latch.release()
+        try await eventually("iOS to be told") { controller.isSettled }
+        #expect(port.now.up?.run == "a")
+        // And it goes on from there.
+        controller.show(working(1), for: "a")
+        clock.advance(by: .seconds(2))
+        controller.tick()
+        try await eventually("iOS to be told") { controller.isSettled }
+        #expect(port.now.up?.state == working(1))
     }
 
     /// Developers report that iOS drops what an app says that runs in the background only

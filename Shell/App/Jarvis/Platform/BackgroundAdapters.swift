@@ -185,6 +185,13 @@ final class SystemBackgroundTime: BackgroundTimePort {
 /// asked for here (`NotificationPermission`). They carry no action: a tap opens Jarvis, and
 /// an approval is a touch on its sheet.
 struct SystemNotices: NoticePort {
+    /// What this Jarvis posts carries its mark, so it can take that back and leave what a Jarvis
+    /// before it had to say. (Under one identifier for both, iOS would replace the one with the
+    /// other.)
+    private static let launch = UUID().uuidString
+
+    private static func identifier(_ notice: OwnerNotice) -> String { "\(notice.identifier).\(launch)" }
+
     func post(_ notice: OwnerNotice, after delay: Duration) async {
         guard await NotificationPermission.current() == .allowed else { return }
         let content = UNMutableNotificationContent()
@@ -195,13 +202,36 @@ struct SystemNotices: NoticePort {
             : nil
         // The same identifier replaces the one before, shown or waiting.
         try? await UNUserNotificationCenter.current()
-            .add(UNNotificationRequest(identifier: notice.identifier, content: content, trigger: trigger))
+            .add(UNNotificationRequest(identifier: Self.identifier(notice), content: content, trigger: trigger))
+    }
+
+    func takeBack(_ notice: OwnerNotice) async {
+        Self.remove([Self.identifier(notice)])
     }
 
     func remove(_ notice: OwnerNotice) async {
+        // Its own by name: one that iOS is about to show stands in neither list.
+        Self.remove([Self.identifier(notice)])
+        Self.remove(await Self.present().filter { $0.hasPrefix(notice.identifier) })
+    }
+
+    private static func remove(_ identifiers: [String]) {
+        guard !identifiers.isEmpty else { return }
         let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [notice.identifier])
-        center.removeDeliveredNotifications(withIdentifiers: [notice.identifier])
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
+    }
+
+    /// The identifiers of all of Jarvis's notifications, waiting and shown.
+    private static func present() async -> [String] {
+        let center = UNUserNotificationCenter.current()
+        let waiting: [String] = await withCheckedContinuation { answer in
+            center.getPendingNotificationRequests { answer.resume(returning: $0.map(\.identifier)) }
+        }
+        let shown: [String] = await withCheckedContinuation { answer in
+            center.getDeliveredNotifications { answer.resume(returning: $0.map(\.request.identifier)) }
+        }
+        return waiting + shown
     }
 }
 

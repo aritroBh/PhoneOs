@@ -429,7 +429,9 @@ impl<'a> Probe<'a> {
 
 impl Model for Probe<'_> {
     fn generate(&mut self, req: &ModelRequest) -> Result<ModelOutput, ModelError> {
-        let script = self.script.generate(req)?;
+        let mut script = self.script.generate(req)?;
+        // The next prompts repeat this as the model's own words.
+        script.text = in_form(&script.text, req);
         let reply = self.asked.generate(req)?.text;
         self.choices.push(Choice {
             same: same_choice(&script.text, &reply),
@@ -458,6 +460,27 @@ impl Model for Probe<'_> {
     fn response_format(&self) -> Option<String> {
         self.asked.response_format()
     }
+}
+
+/// A script's reply in the form the prompt asks for: the keys in that order, and a thought only
+/// where it wants one. A script's author may write them as they like, and a model follows what
+/// it takes for its own earlier replies.
+pub(crate) fn in_form(script: &str, req: &ModelRequest) -> String {
+    let Ok(read) = jarvis_agent::parse_model_output(script) else {
+        return script.to_owned();
+    };
+    // The core's own JSON has the keys in the right order, calls the action's name `type`, and
+    // writes out that no element is named.
+    let own = serde_json::to_string(&read.action).unwrap_or_default();
+    let Some(fields) = own.strip_prefix("{\"type\":") else {
+        return script.to_owned();
+    };
+    let fields = fields.replacen(",\"element\":null", "", 1);
+    if !req.system.contains("\"thought\":") {
+        return format!("{{\"action\":{fields}");
+    }
+    let thought = serde_json::Value::from(read.thought.unwrap_or_default());
+    format!("{{\"thought\":{thought},\"action\":{fields}")
 }
 
 /// Whether two replies do the same: the same action on the same row, with the same words where
@@ -505,6 +528,40 @@ mod tests {
 
     fn lines() -> Vec<ScreenLine> {
         parse_screen_lines(SCREEN)
+    }
+
+    #[test]
+    fn a_scripts_reply_takes_the_form_the_prompt_asks_for() {
+        let asked = |thought: bool| ModelRequest {
+            system: if thought {
+                r#"{"thought":"","action":""#.into()
+            } else {
+                String::new()
+            },
+            ..ModelRequest::default()
+        };
+        for (script, with, without) in [
+            (
+                r#"{"action":"tap","element":3,"thought":"open \"Wi-Fi\""}"#,
+                r#"{"thought":"open \"Wi-Fi\"","action":"tap","element":3}"#,
+                r#"{"action":"tap","element":3}"#,
+            ),
+            (
+                r#"{"text":"hi","action":"type","element":4}"#,
+                r#"{"thought":"","action":"type","element":4,"text":"hi","submit":false}"#,
+                r#"{"action":"type","element":4,"text":"hi","submit":false}"#,
+            ),
+            (
+                r#"{"action":"scroll","direction":"down"}"#,
+                r#"{"thought":"","action":"scroll","direction":"down"}"#,
+                r#"{"action":"scroll","direction":"down"}"#,
+            ),
+            // No action: the script means it that way.
+            ("not json", "not json", "not json"),
+        ] {
+            assert_eq!(in_form(script, &asked(true)), with);
+            assert_eq!(in_form(script, &asked(false)), without);
+        }
     }
 
     #[test]

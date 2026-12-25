@@ -201,7 +201,7 @@ final class SetupUITests: QATestCase {
         require(app.buttons["control.setup"], "the Setup row in Control", in: app)
         app.buttons["control.setup"].tap()
         for (check, title) in [("runner", SetupGuide.runner.title.text), ("room", SetupGuide.room.title.text),
-                               ("installation", SetupGuide.installation.title.text)] {
+                               ("installation", SetupGuide.installation.title.text), ("calls", SetupGuide.calls.title.text)] {
             reach("setup.fix.\(check)", in: app)
             expect("setup.guide.title", says: title, in: app)
             app.buttons["setup.page.done"].tap()
@@ -211,6 +211,12 @@ final class SetupUITests: QATestCase {
         require(app.staticTexts["connections.title"], "the page with the connections", in: app)
         app.buttons["setup.page.done"].tap()
         XCTAssertTrue(app.staticTexts["connections.title"].waitForNonExistence(timeout: 10), "the page with the connections stayed")
+        // No app can read how calls show, so the owner's word on the page counts.
+        reach("setup.fix.calls", in: app)
+        reach("setup.calls.done", in: app)
+        expect("setup.state.calls", says: CallsCheck.state(areBanners: true).sentence.text, in: app)
+        app.buttons["setup.page.done"].tap()
+        XCTAssertTrue(app.staticTexts["setup.guide.title"].waitForNonExistence(timeout: 10), "the page about calls stayed")
         reach("setup.fix.away", in: app)
         require(app.staticTexts["setup.away.title"], "the page about Away mode", in: app)
         reach("setup.away.read", in: app)

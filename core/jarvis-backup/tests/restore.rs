@@ -773,7 +773,8 @@ fn a_routine_of_another_shape_is_refused() {
         let backup = open_forged(&[("routines", 1, json)]).unwrap();
         assert_eq!(backup.refused, []);
         let plan = backup.plan(&empty_phone(), NOW);
-        assert_eq!(plan.routines[0].steps.len(), full.steps.len());
+        // Every step is on the list, and what the model does at the end.
+        assert!(plan.routines[0].steps.len() >= full.steps.len());
     }
 }
 
@@ -865,6 +866,9 @@ fn a_routine_says_what_it_does() {
             format!("Open the link {link}"),
             format!("Type “ab {}…”", "c".repeat(76)),
             "Tap a button whose name is not kept".to_owned(),
+            // The list ended here before. What the end looks like is not in this routine, so
+            // the model has the last word.
+            "Let the model look whether it is done".to_owned(),
         ]
     );
 }
