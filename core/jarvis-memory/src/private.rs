@@ -151,25 +151,36 @@ pub fn kept_task(words: &str, answers: &[String]) -> KeptTask {
     let masked = mask_shaped(words);
     let (kept, hidden) = if owner_names_more(&masked) {
         (SECRET_MASK.to_owned(), told_apart_by_nobody(words))
-    } else {
+    } else if has_mask(&masked) {
         let left = tokens(&masked);
         let mut hidden = tokens(words);
         hidden.retain(|w| !left.contains(w));
         (masked, hidden)
+    } else {
+        (words.to_owned(), Vec::new())
     };
     let answer = |a: &String| {
         let answer = without(&mask_shaped(a), &hidden);
         if answer_names_more(&answer) {
             SECRET_MASK.to_owned()
-        } else {
+        } else if has_mask(&answer) {
             answer
+        } else {
+            a.clone()
         }
     };
     KeptTask {
-        hides: MASKS.iter().any(|m| kept.contains(m)),
+        hides: has_mask(&kept),
         words: kept,
         answers: answers.iter().map(answer).collect(),
     }
+}
+
+/// Whether anything in `text` is masked. Where nothing is, the text stays to the letter:
+/// [`redact`] leaves out what cannot be seen, which also takes an emoji apart that is made of
+/// several (a family).
+fn has_mask(text: &str) -> bool {
+    MASKS.iter().any(|m| text.contains(m))
 }
 
 const MASKS: [&str; 5] = [ACCOUNT_MASK, CARD_MASK, CODE_MASK, KEY_MASK, SECRET_MASK];
@@ -472,6 +483,8 @@ mod tests {
             "Text +491701234567 saying hello",
             "Order #12345: where is it?",
             "Read me chapter 12 of the code book",
+            "Send \u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} to Mom",
+            "\u{6253}\u{5f00} Wi-Fi",
             "",
         ] {
             let task = words(text);
