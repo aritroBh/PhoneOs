@@ -720,8 +720,8 @@ pub struct Session {
     /// The owner's turn: from the start of a wait for them until the next look the session takes
     /// for itself, so also when the wait runs out or the task is stopped in it. What the phone
     /// shows then is for no paired device. The owner may be in any app, which is not read
-    /// (`jarvis_safety::signin::elsewhere`): `current` is then still the screen from before, while the shell
-    /// holds the one they opened.
+    /// (`jarvis_safety::signin::elsewhere`): `current` is then still the screen from before,
+    /// while the shell holds the one they opened.
     owners_turn: bool,
     /// Something in this task was between the owner and the phone: a wait for them, a sign-in
     /// they declined, a step into an app they deny. A sentence in which the session itself says

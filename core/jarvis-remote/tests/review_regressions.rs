@@ -1185,7 +1185,7 @@ fn what_a_device_repeats_is_one_entry_with_a_count() {
 
     rig.hub.set_watch_screen(creds.device_id, true, rig.now);
     let by_turns = |i: usize| {
-        if i % 2 == 0 {
+        if i.is_multiple_of(2) {
             start.clone()
         } else {
             stop.clone()
