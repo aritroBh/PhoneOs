@@ -326,7 +326,7 @@ impl Conversation {
         }
         let user = user.unwrap_or_else(|| {
             self.start_afresh();
-            self.whole(parts, available)
+            self.whole(parts, available.saturating_sub(TURN_MARKS))
         });
         self.told = steps.len();
         self.answered = parts.answers.len();
@@ -545,6 +545,23 @@ mod tests {
             assert_eq!(turns.len(), usize::from(kept), "{reply}");
             assert_eq!(user.starts_with("Task: "), !kept, "{reply}");
         }
+    }
+
+    /// The marks of the template take room in a whole prompt as well.
+    #[test]
+    fn a_whole_prompt_that_fills_its_room_leaves_some_for_the_marks() {
+        let mut filled = 0;
+        for seed in 0..200 {
+            let screen = random_compact_screen(seed);
+            for available in [300, 400, 500] {
+                let mut talk = Conversation::default();
+                let (_, user) = talk.next(&parts(&screen), &[], |i| i, available);
+                let used = estimate_tokens(&user);
+                assert!(used + TURN_MARKS <= available, "{used} of {available}");
+                filled += usize::from(used + 2 * TURN_MARKS > available);
+            }
+        }
+        assert!(filled > 20, "{filled}");
     }
 
     /// A list of entries that read alike looks the same after it scrolled by one of them: a
