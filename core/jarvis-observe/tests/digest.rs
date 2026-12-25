@@ -18,7 +18,10 @@ use std::time::Duration;
 
 use common::ios::fixture;
 use common::*;
-use jarvis_observe::{compact, parse_runner_text, screen_digest, screen_digest_input};
+use jarvis_observe::{
+    compact, compact_view, parse_runner_text, screen_digest, screen_digest_any_case,
+    screen_digest_input,
+};
 use jarvis_proto::fixtures::{node, rect, screen, text};
 use jarvis_proto::{Rect, Role, Screen, UiNode};
 
@@ -927,4 +930,114 @@ fn a_keyboard_beside_app_content_is_hashed_with_its_keys() {
         .elements
         .iter()
         .all(|e| e.label != "q"));
+}
+
+/// REAL-5: iOS writes a list's headings in small letters once the list is complete. In the
+/// digest for one control letter case counts in that control, in what a text field holds and in
+/// identifiers, and nowhere else; everything but letter case counts as in the exact one.
+#[test]
+fn letter_case_counts_in_the_control_itself_in_fields_and_in_identifiers_only() {
+    // The own number of a control and how a tree is changed: every text but those of the
+    // control and what is inside it.
+    fn capitals(n: &mut UiNode, spare: &UiNode) {
+        if n == spare {
+            return;
+        }
+        let up = |t: &mut Option<String>| *t = t.take().map(|t| t.to_uppercase());
+        up(&mut n.label);
+        up(&mut n.placeholder);
+        if !n.role.is_text_input() {
+            up(&mut n.value);
+        }
+        n.children.iter_mut().for_each(|c| capitals(c, spare));
+    }
+    fn first<'a>(n: &'a mut UiNode, is: &dyn Fn(&UiNode) -> bool) -> Option<&'a mut UiNode> {
+        if is(n) {
+            return Some(n);
+        }
+        n.children.iter_mut().find_map(|c| first(c, is))
+    }
+    for (name, control) in [
+        ("settings-at-first", "General"),
+        ("contacts-list", "Add"),
+        ("contact-card", "Edit"),
+        ("safari-page-kettles", "Address"),
+    ] {
+        let asked = common::ios::capture(&format!("ios27_tasks/{name}"));
+        let view = compact_view(&asked);
+        let mut listed = view.screen.elements.iter().zip(&view.sources);
+        let own = listed
+            .find(|(e, _)| e.label == control)
+            .map(|(_, own)| *own);
+        assert!(own.is_some(), "{name}: {control}");
+        let digest = |s: &Screen| screen_digest_any_case(s, own);
+        assert_ne!(digest(&asked), screen_digest(&asked), "{name}");
+
+        let spare = first(&mut asked.clone().root, &|n| {
+            n.label.as_deref() == Some(control)
+        })
+        .expect("the control")
+        .clone();
+        let mut louder = asked.clone();
+        capitals(&mut louder.root, &spare);
+        assert!(!same(&asked, &louder), "{name}");
+        assert_eq!(digest(&asked), digest(&louder), "{name}");
+
+        let changed = |is: &dyn Fn(&UiNode) -> bool, change: &dyn Fn(&mut UiNode)| {
+            let mut s = asked.clone();
+            change(first(&mut s.root, is).expect("a node to change"));
+            digest(&s)
+        };
+        let is_control = |n: &UiNode| n.label.as_deref() == Some(control);
+        let other = |n: &UiNode| {
+            n.role == Role::StaticText && n.label.as_deref().is_some_and(|l| !l.contains(control))
+        };
+        let named = |n: &UiNode| {
+            n.identifier
+                .as_deref()
+                .is_some_and(|i| i != i.to_uppercase())
+        };
+        let cases: [(&str, _); 5] = [
+            (
+                "its own words",
+                changed(&is_control, &|n| n.label = Some(control.to_uppercase())),
+            ),
+            (
+                "another word",
+                changed(&other, &|n| n.label = Some("Tomorrow".into())),
+            ),
+            ("a word that is gone", changed(&other, &|n| n.label = None)),
+            ("a text that moved", changed(&other, &|n| n.frame.y += 5.0)),
+            (
+                "an identifier",
+                changed(&named, &|n| {
+                    n.identifier = n.identifier.take().map(|i| i.to_uppercase());
+                }),
+            ),
+        ];
+        for (what, now) in cases {
+            assert_ne!(digest(&asked), now, "{name}: {what}");
+        }
+        // Without a control of its own no text is spared.
+        let mut all = louder.clone();
+        *first(&mut all.root, &is_control).expect("the control") = {
+            let mut n = spare.clone();
+            capitals(&mut n, &UiNode::new(Role::Window, rect(0.0, 0.0, 0.0, 0.0)));
+            n
+        };
+        assert_eq!(
+            screen_digest_any_case(&asked, None),
+            screen_digest_any_case(&all, None),
+            "{name}"
+        );
+        assert_ne!(digest(&asked), digest(&all), "{name}");
+    }
+    // What a field holds is what a step sends: in a link or a code a capital is another letter.
+    let form = |label: &str, holds: &str| {
+        let mut field = node(Role::TextField, label, rect(16.0, 200.0, 361.0, 40.0));
+        field.value = Some(holds.into());
+        screen_digest_any_case(&app_screen(vec![field]), None)
+    };
+    assert_eq!(form("Link", "x.example/Ab"), form("LINK", "x.example/Ab"));
+    assert_ne!(form("Link", "x.example/Ab"), form("Link", "x.example/aB"));
 }

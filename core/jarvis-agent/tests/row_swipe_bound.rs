@@ -27,7 +27,7 @@ use jarvis_safety::gestures::{
     drag_gesture, Gesture, GestureError, GestureKind, MAX_SIDEWAYS_SHARE, MIN_TRAVEL,
     ROW_SWIPE_SHARE,
 };
-use jarvis_safety::{planned_drag, ScreenTree, ROW_SWIPE_NOTE};
+use jarvis_safety::{planned_drag, planned_path, rows_let_drags_pass, ScreenTree, ROW_SWIPE_NOTE};
 
 macro_rules! fixture {
     ($name:literal) => {
@@ -264,6 +264,74 @@ fn property_planned_travel_is_bounded_by_the_row() {
             }
         }
     }
+}
+
+/// Property: where the rows of a page are found to let every sideways drag pass, none is refused
+/// for a row, whatever its path. Pages with full-width and inset rows, cells side by side, cells
+/// alone, squarish ones and ones that are pulled out of their list.
+#[test]
+fn property_rows_that_let_drags_pass_refuse_none() {
+    let (mut passing, mut refused, mut grids) = (0, 0, 0);
+    for seed in 0..3_000u64 {
+        let r = &mut Rng::new(seed);
+        let list_x = *r.pick(&[0.0, 0.0, 20.0]);
+        let list_width = 440.0 - 2.0 * list_x;
+        // Mostly pages with rows of one kind, as real ones are.
+        let kind = r.below(5);
+        let mut cells = Vec::new();
+        let mut y = 110.0;
+        while y < 800.0 {
+            let height = r.f(30.0, 150.0);
+            let widths: Vec<f64> = match if r.chance(90) { kind } else { r.below(5) } {
+                0 => vec![list_width],
+                1 => vec![list_width - r.f(0.0, 80.0)],
+                2 => vec![list_width / 2.0 - 5.0; 2],
+                3 => vec![r.f(60.0, 200.0)],
+                _ => vec![r.f(60.0, 145.0); 3],
+            };
+            let mut x = list_x + if r.chance(3) { -110.0 } else { 0.0 };
+            for width in widths {
+                let frame = Rect::new(x, y, width, height);
+                let label = format!("{seed} {x:.0} {y:.0}");
+                let text = UiNode::new(Role::StaticText, frame).with_label(&label);
+                cells.push(UiNode::new(Role::Cell, frame).with_children(vec![text]));
+                x += width + 10.0;
+            }
+            y += height + r.f(0.0, 60.0);
+        }
+        let list = UiNode::new(
+            Role::CollectionView,
+            Rect::new(list_x, 100.0, list_width, 800.0),
+        );
+        let whole = Rect::new(0.0, 0.0, 440.0, 956.0);
+        let window =
+            UiNode::new(Role::Window, whole).with_children(vec![list.with_children(cells)]);
+        let root = UiNode::new(Role::Application, whole).with_children(vec![window]);
+        let mut s = jarvis_proto::fixtures::screen("com.example.app", "App", root, false);
+        s.size = jarvis_proto::Size::new(440.0, 956.0);
+        let v = compact_view(&s);
+        let pass = rows_let_drags_pass(&v.screen, Some(&tree(&v)));
+        passing += u32::from(pass);
+        for _ in 0..12 {
+            let (a, b, y) = (r.f(18.0, 422.0), r.f(18.0, 422.0), r.f(80.0, 860.0));
+            let g = Gesture {
+                from: jarvis_proto::Point::new(a, y),
+                to: jarvis_proto::Point::new(b, y),
+                duration_ms: 200,
+            };
+            let finger = if b < a {
+                Direction::Left
+            } else {
+                Direction::Right
+            };
+            let planned = planned_path(g, finger, &v.screen, Some(&tree(&v)));
+            refused += u32::from(planned.is_err());
+            grids += u32::from(planned.is_ok() && !pass);
+            assert!(!pass || planned.is_ok(), "seed {seed}: {g:?} {planned:?}");
+        }
+    }
+    println!("{passing} pages pass, {refused} drags refused, {grids} fine on other pages");
+    assert!(passing > 500 && refused > 1_000 && grids > 1_000);
 }
 
 /// Through a session: the narrow row's swipe is not sent, the model reads why, and the

@@ -11,13 +11,16 @@ public struct WorkflowRunTag: Sendable, Equatable {
     /// The workflow came from a file and the owner has not looked at its words (the core's
     /// `startSession` says so): the text of the step is not theirs.
     public var fromFile: Bool
+    /// The microphone heard the workflow's phrase, which anybody in the room can say.
+    public var startedByVoice: Bool
 
-    public init(runId: String, workflowId: String, name: String, step: Int, fromFile: Bool = false) {
+    public init(runId: String, workflowId: String, name: String, step: Int, fromFile: Bool = false, startedByVoice: Bool = false) {
         self.runId = runId
         self.workflowId = workflowId
         self.name = name
         self.step = step
         self.fromFile = fromFile
+        self.startedByVoice = startedByVoice
     }
 }
 
@@ -53,6 +56,11 @@ public enum TaskOrigin: Sendable, Equatable {
 
     /// A step of a workflow whose words are still a file's (the core's `TaskOrigin::File`).
     public var isFromFile: Bool { workflow?.fromFile ?? false }
+
+    /// Whether what the owner allowed in advance (a question switched off, a tool or a Shortcut
+    /// that asks no more) speaks for such a task (SEC-15). A workflow's step is theirs in every
+    /// word, and still not their request when only the microphone heard the workflow's phrase.
+    public var isOwnersRequest: Bool { isOwnersWords && workflow?.startedByVoice != true }
 
     public var workflow: WorkflowRunTag? {
         if case .workflow(let tag) = self { return tag }
@@ -120,20 +128,25 @@ public final class TaskCenter {
         public let runId: String
         public let workflowId: String
         public let name: String
-        /// Who started it (`.owner` or `.remote`).
+        /// Who started it (`.owner`, `.remote` or `.voice`).
         public let origin: TaskOrigin
         /// What began it when no touch did.
         public let unasked: UnaskedRun?
         /// Its schedule started it, and has another check left to try it again.
         public let hasAnotherTry: Bool
+        /// Voice's id for the request it was started for, as `Session.voiceRequest`: its phrase was
+        /// heard, and voice speaks for the whole run.
+        public let voiceRequest: UInt64?
 
-        public init(runId: String, workflowId: String, name: String, origin: TaskOrigin, unasked: UnaskedRun?, hasAnotherTry: Bool = false) {
+        public init(runId: String, workflowId: String, name: String, origin: TaskOrigin, unasked: UnaskedRun?, hasAnotherTry: Bool = false,
+                    voiceRequest: UInt64? = nil) {
             self.runId = runId
             self.workflowId = workflowId
             self.name = name
             self.origin = origin
             self.unasked = unasked
             self.hasAnotherTry = hasAnotherTry
+            self.voiceRequest = voiceRequest
         }
 
         /// Whether a start that `block` held back is tried again by itself. Then the owner is not
@@ -167,6 +180,8 @@ public final class TaskCenter {
         /// No model can run a task (none is installed, Apple's is switched off); the text
         /// says what to do.
         case modelUnavailable(String)
+        /// The words are a workflow's phrase, and the workflow cannot run; the text says why.
+        case workflowUnavailable(String)
 
         public var description: String {
             switch self {
@@ -175,7 +190,7 @@ public final class TaskCenter {
                 "That is too long for one task: \(characters) characters, and Jarvis reads at most \(limit). Ask for less at once."
             case .busy: "Jarvis is already running a task."
             case .workflowRunning(let name): "The workflow \u{201C}\(name)\u{201D} is running."
-            case .settingsUnavailable(let why), .modelUnavailable(let why): why
+            case .settingsUnavailable(let why), .modelUnavailable(let why), .workflowUnavailable(let why): why
             }
         }
 
@@ -183,7 +198,7 @@ public final class TaskCenter {
         var isBusy: Bool {
             switch self {
             case .busy, .workflowRunning: true
-            case .emptyTask, .taskTooLong, .settingsUnavailable, .modelUnavailable: false
+            case .emptyTask, .taskTooLong, .settingsUnavailable, .modelUnavailable, .workflowUnavailable: false
             }
         }
     }

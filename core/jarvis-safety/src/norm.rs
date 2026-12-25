@@ -77,7 +77,7 @@ pub(crate) enum Piece {
 /// The soft spaces: the narrow spaces (U+2000..U+200A, U+202F narrow no-break, U+205F
 /// medium mathematical) and, review pass 38, the line breaks other than the line and
 /// paragraph separators (newline, carriage return, form feed, NEL).
-pub(crate) fn is_narrow_space(c: char) -> bool {
+pub fn is_narrow_space(c: char) -> bool {
     matches!(
         u32::from(c),
         0x0A | 0x0C | 0x0D | 0x85 | 0x2000..=0x200A | 0x202F | 0x205F

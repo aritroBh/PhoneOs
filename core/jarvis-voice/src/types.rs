@@ -69,6 +69,8 @@ pub enum TaskEvent {
         /// The model's final answer, if any.
         answer: Option<String>,
     },
+    /// A workflow is over, and at least one of its steps failed.
+    FinishedInPart,
     /// The task ended without doing what was asked.
     Failed,
     /// The task was stopped (by voice, the Stop button or a paired device).

@@ -159,6 +159,10 @@ pub(super) const TABLE: Language = Language {
              felhasználási feltételek|adatvédelmi szabályzat",
         ),
         (
+            Refuses,
+            "mégse|mégsem|nem engedélyezem|most nem|később|bezárás",
+        ),
+        (
             SecretField,
             "jelszó|jelkód|ellenőrzőkód|ellenőrző kód|biztonsági kód|egyszer használatos kód|\
              megerősítő kód|kártyaszám|bankkártya száma|lejárati dátum|helyreállítási kulcs|\

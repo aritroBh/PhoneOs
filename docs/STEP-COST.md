@@ -21,12 +21,13 @@ New tokens per call, on the prompts of today:
 | | whole prompts | one conversation |
 |---|---|---|
 | 54 built-in tasks, played by their scripts | 201 | 181 |
-| 49 everyday tasks, played by their scripts | 348 | 325 |
+| 49 everyday tasks, played by their scripts | 355 | 333 |
 | a captured screen, first look | 281 | 281 |
 | a captured screen, every look after it | 339 | 213 |
 | a long list (a tree of 1,000 nodes), looked at twice | 464 | 260 |
 | a long web page (1,000 nodes), looked at twice | 934 | 495 |
 
+- 8 of the everyday ones are the line of the clock tool. The app always offers it; the simulated phone has done so since `2aab5f35` (348 and 325 before).
 - With whole prompts the screen was 60 to 85 % of what was new, and it was read again at every step, even when nothing on it had changed.
 - Real screens are small: 178 tokens in the middle, 553 at most.
 - The scripts save little, because they take the shortest way: six of ten of their steps open another page, which has to be read whole. A real model stays longer on a page, and saves more (next table).

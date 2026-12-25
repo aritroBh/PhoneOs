@@ -136,9 +136,10 @@ public final class WorkflowRunner {
 
     /// Starts workflow `id`. Refused while a workflow or a task runs. `unasked`: what began it
     /// when no touch on this phone did (no default, as for `TaskCenter.start`). `hasAnotherTry`:
-    /// the schedule asks, and will again should this start come to nothing.
-    public func start(id: String, origin: TaskOrigin = .owner, unasked: UnaskedRun?,
-                      hasAnotherTry: Bool = false) -> Result<Task<WorkflowOutcome, Never>, StartRefusal> {
+    /// the schedule asks, and will again should this start come to nothing. `voiceRequest`: voice's
+    /// id for its request when it asks (kept on the slot).
+    public func start(id: String, origin: TaskOrigin = .owner, unasked: UnaskedRun?, hasAnotherTry: Bool = false,
+                      voiceRequest: UInt64? = nil) -> Result<Task<WorkflowOutcome, Never>, StartRefusal> {
         if task != nil, let running = progress {
             return .failure(.alreadyRunning(running.workflow.name))
         }
@@ -152,7 +153,7 @@ public final class WorkflowRunner {
             return .failure(.core(String(describing: error)))
         }
         let slot = TaskCenter.WorkflowSlot(runId: UUID().uuidString, workflowId: workflow.id, name: workflow.name, origin: origin,
-                                           unasked: unasked, hasAnotherTry: hasAnotherTry)
+                                           unasked: unasked, hasAnotherTry: hasAnotherTry, voiceRequest: voiceRequest)
         // A workflow that runs tasks needs what a task needs, and is told so before its first
         // step: a note sent or a question asked for a workflow that then cannot go on is worse.
         let looksFirst = center.looksForMissing && workflow.runsTasks
@@ -161,7 +162,7 @@ public final class WorkflowRunner {
             case .workflowRunning(let name): return .failure(.alreadyRunning(name))
             case .settingsUnavailable(let why): return .failure(.settingsUnavailable(why))
             case .modelUnavailable(let why): return .failure(.modelUnavailable(why))
-            case .emptyTask, .taskTooLong, .busy: return .failure(.busy(refusal.description))
+            case .emptyTask, .taskTooLong, .busy, .workflowUnavailable: return .failure(.busy(refusal.description))
             }
         }
         let before = progress
@@ -248,7 +249,7 @@ public final class WorkflowRunner {
             case .startSession(let text, let skill, let onScreen, let fromFile):
                 setActivity(.session(text))
                 let tag = WorkflowRunTag(runId: slot.runId, workflowId: slot.workflowId, name: slot.name,
-                                         step: progress?.current ?? 0, fromFile: fromFile)
+                                         step: progress?.current ?? 0, fromFile: fromFile, startedByVoice: slot.origin.isVoice)
                 let began = clock.nowMs()
                 // Not known: then the end is read, which costs one model call at most.
                 let wantsAnswer = (try? run.answerNeeded()) ?? true
@@ -373,7 +374,7 @@ public final class WorkflowRunner {
         let record = TaskRecord(
             workflowRun: slot.runId, name: slot.name, outcome: outcome, sessionIds: progress?.sessionIds ?? [],
             durationMs: Int(clamping: clock.nowMs() &- startedMs), requestedBy: slot.origin.remoteDeviceName,
-            finishedAt: wallClock()
+            heardByVoice: slot.origin.isVoice, finishedAt: wallClock()
         )
         // Both write whole files: not on the main thread. Waited for before anyone hears of the
         // end, so whoever looks then finds the run saved.

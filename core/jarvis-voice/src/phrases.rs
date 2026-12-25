@@ -16,6 +16,8 @@ pub const DONE: &str = "Done.";
 /// The task finished well and its answer stays on the phone (locked, or the answer cannot
 /// be read aloud).
 pub const DONE_ANSWER_ON_PHONE: &str = "Done. The answer is on your phone.";
+/// A workflow went on after a step that failed, and is over.
+pub const DONE_IN_PART: &str = "Done, but not every step worked.";
 /// The task failed or could not start.
 pub const COULD_NOT: &str = "I could not do that.";
 /// Something the task needs is missing, so nothing of it ran; the phone shows what it is.
@@ -39,6 +41,7 @@ pub const FIXED_PHRASES: &[&str] = &[
     APPROVAL_ON_PHONE,
     DONE,
     DONE_ANSWER_ON_PHONE,
+    DONE_IN_PART,
     COULD_NOT,
     NOT_READY,
     STOPPED,
