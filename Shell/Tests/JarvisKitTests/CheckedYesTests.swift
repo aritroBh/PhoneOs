@@ -28,7 +28,7 @@ private final class Checkout: PhoneRunner {
 /// "Face ID before payments, purchases and account changes": the yes on Jarvis's own sheet.
 @Suite("The owner's yes, with iOS's check where they want it", .timeLimit(.minutes(1)))
 @MainActor
-struct OwnersYesTests {
+struct CheckedYesTests {
     /// The button of the sheet with everything behind it.
     @MainActor
     private final class Sheet {
@@ -36,7 +36,7 @@ struct OwnersYesTests {
         let owner = FakeOwner()
         var settings = JarvisSettings(ownerCheckBeforePaying: true)
         private(set) var refused: HumanPrompt.ID?
-        private(set) lazy var yes = OwnersYes(broker: broker, owner: OwnerCheck(port: owner), settings: { [unowned self] in settings },
+        private(set) lazy var yes = CheckedYes(broker: broker, owner: OwnerCheck(port: owner), settings: { [unowned self] in settings },
                                               refused: { [unowned self] in refused = $0 })
 
         init(_ broker: HumanPromptBroker = HumanPromptBroker()) {
@@ -184,7 +184,7 @@ struct OwnersYesTests {
     @Test("the demo phone's account is deleted after iOS's yes only; its Wi-Fi goes off without one")
     func deletedAccount() async throws {
         for (task, asks) in [("Delete my account", true), ("Turn off Wi-Fi", false)] {
-            let h = AppHarness("owners-yes-demo", rules: ScriptedOwner.Rules(approve: [.firstUse]))
+            let h = AppHarness("checked-yes-demo", rules: ScriptedOwner.Rules(approve: [.firstUse]))
             defer { h.cleanUp() }
             let sheet = Sheet(h.owner.broker)
             let run = try h.center.start(task).get()
@@ -205,7 +205,7 @@ struct OwnersYesTests {
         let phone = Checkout()
         let model = ScriptedModel(steps: [.tap("Pay $20.00", role: "Button"), .done("Paid")])
         let settings = JarvisSettings(relaxedCategories: [.payment, .purchase], ownerCheckBeforePaying: true)
-        let h = AppHarness("owners-yes", rules: ScriptedOwner.Rules(approve: [.firstUse]), settings: settings,
+        let h = AppHarness("checked-yes", rules: ScriptedOwner.Rules(approve: [.firstUse]), settings: settings,
                            demoRunner: { _, _ in phone }, demoModel: { _ in model })
         defer { h.cleanUp() }
         let sheet = Sheet(h.owner.broker)

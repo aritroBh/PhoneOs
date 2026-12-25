@@ -1158,6 +1158,10 @@ struct RunnerReadinessTests {
             // full, held against docs/INSTALL.md, and names the passcode as well: HOUR-2, HOUR-7.)
             #expect(status.explanation.contains("passcode") && status.explanation.contains("Control > Setup"))
         }
+        // After an update of iOS opening it is the first thing to try as well.
+        let updated = RunnerReadiness.iOSUpdated.explanation
+        #expect(updated.hasPrefix("Open the app \(RunnerReadiness.appName)") && updated.contains("iOS was updated") && updated.contains("installed again"))
+        #expect(updated.contains("Control > Setup > \(RunnerCheck.state(.iOSUpdated).action?.label.text ?? "")"))
         for status in missing + [.unknown, .ready, .silent, .stuck, .busy, .wrongKey, .otherBuild, .notAllowed, .iOSUpdated, .failing("x")] {
             #expect(!status.title.isEmpty)
             // One sentence: a full stop at the end and none before a space.

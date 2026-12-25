@@ -19,7 +19,7 @@ One reader compared the plan, the checklist and the owner's requests with the co
 | GAP-13 | medium | "Show real screen in Live view" does nothing with Jarvis's own runner | built, its simulator test has not run yet: the runner takes the picture (`viewerScreenshot()`) |
 | GAP-14 | low | Nothing to start from: no built-in skill, no example workflow | Ask offers three examples since `25a81c8`; open: built-in skills and workflow templates, workflows |
 | GAP-15 | medium | Nothing says whether "Hey Jarvis" is being heard | open, wake word |
-| GAP-16 | low | Small promises: a queue for tasks, Face ID, battery and heat, export of the log, what to do before an iOS update | fixed in `f87836e9` (up to three requests wait), `869c9d17` (battery), `581f05c7` (a run's steps as a file), `2abc297e` (iOS update), and Face ID before payments (`OwnersYes`); not tried on an iPhone |
+| GAP-16 | low | Small promises: a queue for tasks, Face ID, battery and heat, export of the log, what to do before an iOS update | fixed in `f87836e9` (up to three requests wait), `869c9d17` (battery), `581f05c7` (a run's steps as a file), `2abc297e` (iOS update, Vocal Shortcuts), `d55c8d94` (Face ID before payments, purchases and account changes); not tried on an iPhone |
 | GAP-17 | low | Nobody says whether the owner may touch the phone while Jarvis works | fixed in `25a81c8` |
 | GAP-18 | medium | Swiping a question down to look something up ends the whole task | fixed in `44194d12` (it waits, and a row on every page opens it again) |
 | GAP-19 | medium | After an answer Jarvis stays in front and the model spends a step on going back (after an approval it returns by itself) | fixed in `a3ec6b8f`: after an answer and after an approved tool the app comes back by itself |

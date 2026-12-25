@@ -233,7 +233,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
     /// submit, a send whose form may hold an amount, a link the owner did not give).
     public var relaxedCategories: [RiskCategoryOption]
     /// "Face ID before payments, purchases and account changes": the owner's yes to such a question
-    /// counts once iOS has made sure that it is them (`OwnersYes`), and such a question is always
+    /// counts once iOS has made sure that it is them (`CheckedYes`), and such a question is always
     /// asked, whatever `relaxedCategories` says. Off by default.
     public var ownerCheckBeforePaying: Bool
     /// Categories never executed.

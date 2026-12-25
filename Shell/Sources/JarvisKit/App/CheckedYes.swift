@@ -9,7 +9,7 @@ import JarvisCore
 /// A check that fails or is cancelled answers nothing, so the question stays open for the time it
 /// has left. One check is good for one question and only while that one is open. A no needs none.
 @MainActor
-public final class OwnersYes {
+public final class CheckedYes {
     /// What the sheet says when a yes did not count.
     public nonisolated static let refusedText = "Not approved: iOS did not confirm that it is you."
 
