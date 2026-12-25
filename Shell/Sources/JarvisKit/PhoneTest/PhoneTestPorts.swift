@@ -142,18 +142,29 @@ public struct PhoneTestWork: Sendable, Equatable {
     public var replyRate: Double?
     /// How often a reply had to wait for storage, because a page of the model was not in memory.
     public var pageReads: Double?
+    /// What each reply took, as it is kept with the steps of a task; none when no model did it.
+    public var costs: [ModelCost]
 
     public init(units: Double, seconds: Double, rested: Double = 0, promptRate: Double? = nil, replyRate: Double? = nil,
-                pageReads: Double? = nil) {
+                pageReads: Double? = nil, costs: [ModelCost] = []) {
         self.units = units
         self.seconds = seconds
         self.rested = rested
         self.promptRate = promptRate
         self.replyRate = replyRate
         self.pageReads = pageReads
+        self.costs = costs
     }
 
     var rate: Double { seconds > 0 ? units / seconds : 0 }
+
+    /// What all replies took together: how many there were, tokens read, kept and written,
+    /// milliseconds for the prompts, for the replies and at rest, and waits for storage.
+    var costNumbers: [Double] {
+        guard let first = costs.first else { return [] }
+        let all = costs.dropFirst().reduce(first, +)
+        return [costs.count, all.newTokens, all.keptTokens, all.replyTokens, all.promptMs, all.replyMs, all.waitedMs, all.pageReads].map(Double.init)
+    }
 }
 
 /// Everything the test works with.

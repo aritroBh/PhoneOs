@@ -380,6 +380,7 @@ private struct RunLogSection: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(line.text).font(Theme.body).foregroundStyle(Theme.textSoft)
                 if let note = line.note { Text(note).font(Theme.meta).foregroundStyle(Theme.textSecondary) }
+                if let cost = line.cost { Text(cost.words).font(Theme.monoSmall).foregroundStyle(Theme.textTertiary) }
             }
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -388,6 +389,6 @@ private struct RunLogSection: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(line.text)
         // The mark in words: a step without a note is done.
-        .accessibilityValue(line.note ?? "Done")
+        .accessibilityValue([line.note ?? "Done", line.cost?.words].compactMap { $0 }.joined(separator: ". "))
     }
 }
