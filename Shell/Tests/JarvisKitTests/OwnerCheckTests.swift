@@ -107,6 +107,7 @@ private struct Touch: Sendable, CustomTestStringConvertible {
     static let looser: [Touch] = [
         Touch(testDescription: "guarded instead of step by step", from: { $0.policyMode = .stepByStep }) { $0.policyMode = .guarded },
         Touch(testDescription: "does not ask before sending") { $0.setAsksBefore(.sendMessage, false) },
+        Touch(testDescription: "no Face ID before payments", from: { $0.ownerCheckBeforePaying = true }) { $0.ownerCheckBeforePaying = false },
         Touch(testDescription: "no longer never pays", from: { $0.denyCategories = [.payment] }) { $0.denyCategories = [] },
         Touch(testDescription: "does not ask at the first use") { $0.firstUseApproval = false },
         Touch(testDescription: "more steps") { $0.maxSteps += 5 },

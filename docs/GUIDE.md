@@ -52,6 +52,7 @@ Before a step that sends, posts, calls, pays, buys, deletes, or changes a settin
 - **Decline** if anything is wrong. Jarvis then looks for another way or ends.
 - To look something up first, swipe the question down. It waits: touch "Jarvis waits for your answer" at the top of the page.
 - Without an answer within 10 minutes the task ends.
+- With "Face ID before payments, purchases and account changes" on (Control > Always ask before; off at first), Approve counts only after Face ID, Touch ID or your passcode. If that fails, the question stays.
 - It also asks the first time it works in an app.
 
 Control > **How careful**: "Step by step" asks before every action that changes something. In **Apps** you set it for one app: Trusted, Guarded, Step by step, or Denied. Jarvis never opens a denied app; Wallet starts as denied.

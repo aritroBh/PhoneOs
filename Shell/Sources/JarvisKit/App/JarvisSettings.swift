@@ -38,6 +38,14 @@ public enum RiskCategoryOption: String, Codable, CaseIterable, Sendable, Identif
         self = match
     }
 
+    /// What `JarvisSettings.ownerCheckBeforePaying` is about.
+    public var needsOwnerCheck: Bool {
+        switch self {
+        case .payment, .purchase, .accountChange: true
+        case .sendMessage, .delete, .publicPost, .systemSetting, .credential, .unverified, .call: false
+        }
+    }
+
     /// Owner-facing name.
     public var title: String {
         switch self {
@@ -222,6 +230,10 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
     /// still asks, on the phone only, about a request whose category it guessed (a presumed
     /// submit, a send whose form may hold an amount, a link the owner did not give).
     public var relaxedCategories: [RiskCategoryOption]
+    /// "Face ID before payments, purchases and account changes": the owner's yes to such a question
+    /// counts once iOS has made sure that it is them (`OwnersYes`), and such a question is always
+    /// asked, whatever `relaxedCategories` says. Off by default.
+    public var ownerCheckBeforePaying: Bool
     /// Categories never executed.
     public var denyCategories: [RiskCategoryOption]
     /// Step budget per task.
@@ -309,6 +321,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         policyMode: PolicyModeOption = .guarded,
         firstUseApproval: Bool = true,
         relaxedCategories: [RiskCategoryOption] = [],
+        ownerCheckBeforePaying: Bool = false,
         denyCategories: [RiskCategoryOption] = [],
         maxSteps: Int = 40,
         maxMinutes: Int = 10,
@@ -350,6 +363,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         self.policyMode = policyMode
         self.firstUseApproval = firstUseApproval
         self.relaxedCategories = relaxedCategories
+        self.ownerCheckBeforePaying = ownerCheckBeforePaying
         self.denyCategories = denyCategories
         self.maxSteps = maxSteps
         self.maxMinutes = maxMinutes
@@ -373,6 +387,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         case policyMode = "policy_mode"
         case firstUseApproval = "first_use_approval"
         case relaxedCategories = "relaxed_categories"
+        case ownerCheckBeforePaying = "owner_check_before_paying"
         case denyCategories = "deny_categories"
         case maxSteps = "max_steps"
         case maxMinutes = "max_minutes"
@@ -406,9 +421,10 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
     /// loading. A key that is **present** but cannot be decoded (wrong type, `null`, an enum
     /// value this build does not know, also inside a list) fails the whole decode when the
     /// field is one of the owner's safety rules: the policy mode, first-use approval, the
-    /// relaxed and denied categories, the app trust list, remote control, and the step, time
-    /// and lock-wait limits. `SettingsStore.read()` then reports the file as damaged and sets
-    /// it aside, so no task runs under weaker rules than the owner chose. The other fields
+    /// relaxed and denied categories, the owner's check before paying, the app trust list, remote
+    /// control, and the step, time and lock-wait limits. `SettingsStore.read()` then reports the
+    /// file as damaged and sets it aside, so no task runs under weaker rules than the owner chose.
+    /// The other fields
     /// (model and runner addresses, the model's context size, Away mode, the Live view's
     /// real-screen option, the approval sheet's real-screen option) take the default when
     /// their value cannot be decoded; for the Live view option the default is off, which
@@ -419,6 +435,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         policyMode = try Self.strict(c, .policyMode, d.policyMode)
         firstUseApproval = try Self.strict(c, .firstUseApproval, d.firstUseApproval)
         relaxedCategories = try Self.strict(c, .relaxedCategories, d.relaxedCategories)
+        ownerCheckBeforePaying = try Self.strict(c, .ownerCheckBeforePaying, d.ownerCheckBeforePaying)
         denyCategories = try Self.strict(c, .denyCategories, d.denyCategories)
         maxSteps = try Self.strict(c, .maxSteps, d.maxSteps)
         maxMinutes = try Self.strict(c, .maxMinutes, d.maxMinutes)
@@ -462,7 +479,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
 
     /// The keys whose value must decode when present (see `init(from:)`).
     static let safetyKeys: [CodingKeys] = [
-        .policyMode, .firstUseApproval, .relaxedCategories, .denyCategories, .maxSteps, .maxMinutes,
+        .policyMode, .firstUseApproval, .relaxedCategories, .ownerCheckBeforePaying, .denyCategories, .maxSteps, .maxMinutes,
         .maxLockedWaitMinutes, .appTrust, .remoteControlEnabled,
     ]
 
@@ -497,7 +514,7 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
     public func apply(to policy: inout Policy) {
         policy.mode = policyMode.core
         policy.firstUseApproval = firstUseApproval
-        let relaxed = Set(relaxedCategories.map(\.core))
+        let relaxed = Set(relaxedCategories.filter { !isAlwaysAsked($0) }.map(\.core))
         policy.confirm.removeAll { relaxed.contains($0) }
         var deny = policy.denyCategories
         for category in denyCategories.map(\.core) where !deny.contains(category) {
@@ -543,9 +560,15 @@ public struct JarvisSettings: Codable, Sendable, Equatable {
         }
     }
 
-    /// Whether the core still asks for `category` under these settings.
+    /// Whether the owner wants to be asked before `category`.
     public func asksBefore(_ category: RiskCategoryOption) -> Bool {
         !relaxedCategories.contains(category)
+    }
+
+    /// Whether the core asks for `category` whatever the owner said about it: a check of the
+    /// owner needs a question to come with.
+    public func isAlwaysAsked(_ category: RiskCategoryOption) -> Bool {
+        ownerCheckBeforePaying && category.needsOwnerCheck
     }
 
     /// Sets whether the core asks for `category`.

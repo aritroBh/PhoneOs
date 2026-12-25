@@ -249,13 +249,26 @@ struct ControlView: View {
                         VStack(spacing: 0) {
                             ForEach(Array(askRows.enumerated()), id: \.offset) { index, row in
                                 if index > 0 { Divider().overlay(Theme.bezel) }
+                                let isFixed = row.categories.contains { model.settings.isAlwaysAsked($0) }
                                 SwitchRow(title: row.title, icon: row.icon, isOn: Binding(
-                                    get: { row.categories.allSatisfy { model.settings.asksBefore($0) } },
+                                    get: { isFixed || row.categories.allSatisfy { model.settings.asksBefore($0) } },
                                     set: { on in row.categories.forEach { model.settings.setAsksBefore($0, on) } }
                                 ), identifier: "rules.ask.\(row.id)")
+                                .disabled(isFixed)
                             }
+                            Divider().overlay(Theme.bezel)
+                            SwitchRow(title: "Face ID before payments, purchases and account changes", icon: .lock,
+                                      isOn: $model.settings.ownerCheckBeforePaying, identifier: "rules.ownerCheck")
                         }
                         .card()
+                        Text(model.settings.ownerCheckBeforePaying && !model.ownerCheck.canAsk
+                            ? "This iPhone has no passcode, so iOS has nothing to check: Approve counts at once."
+                            : "When you approve one of these, iOS first asks for Face ID, Touch ID or your passcode. Jarvis hears only yes or no.")
+                            .font(Theme.meta)
+                            .foregroundStyle(Theme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 4)
+                            .accessibilityIdentifier("rules.ownerCheck.footnote")
                     }
 
                     VStack(alignment: .leading, spacing: 10) {

@@ -263,6 +263,8 @@ struct AsideQuestionTests {
             files.flatMap { file in Array(repeating: file.name, count: file.text.components(separatedBy: call).count - 1) }
         }
         #expect(places("broker.decline(") == ["AppModel.swift"])
+        // A yes goes through the owner's check where they want one.
+        #expect(places("broker.approve(").isEmpty && places("ownersYes.approve(") == ["AppModel.swift"])
         #expect(places("broker.answerYesNo(") == ["AppModel.swift"])
         #expect(places("broker.withdraw(").isEmpty && places("broker.cancelAll(").isEmpty)
         #expect(places("model.decline(") == ["Views/OwnerSheets.swift"] && places("model.approve(") == ["Views/OwnerSheets.swift"])

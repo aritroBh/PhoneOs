@@ -180,6 +180,7 @@ private let unusableSafetyFields: [String] = [
     #"{"deny_categories":["payment","teleport"]}"#,
     #"{"relaxed_categories":{"a":1}}"#,
     #"{"relaxed_categories":["send_message","beam"]}"#,
+    #"{"owner_check_before_paying":"yes"}"#,
     #"{"app_trust":[{"bundleIdPrefix":"com.bank.app","name":"Bank","level":"denied"},{"bundleIdPrefix":"com.x","name":"X","level":"ask_twice"}]}"#,
     #"{"app_trust":{"com.bank.app":"denied"}}"#,
     #"{"app_trust":[{"bundleIdPrefix":"com.bank.app","level":"denied"}]}"#,

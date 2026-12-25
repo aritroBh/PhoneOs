@@ -1180,14 +1180,16 @@ Whoever holds the unlocked phone for a minute could leave it open for good: pair
 | Letting a paired device in, a permission more for it, "Watch the screen layout" | `RemoteControlService`: the call throws `.notOwner` until the check has passed for this device |
 | Making a backup | `BackupService.make` |
 | Settings from a backup that loosen something | `BackupService.restore` |
+| The yes to a payment, a purchase or an account change, with the switch for it on | `OwnersYes`: the one way the sheet's Approve reaches the broker |
 
+- **The yes to a payment** (`owner_check_before_paying`, "Face ID before payments, purchases and account changes", off by default). With it on, such a question is asked whatever "Always ask before" says, because a check needs a question to come with. The check is good for one question and only while it is open; when it fails or is cancelled the question stays, with the time it has left. A No needs none, and a paired device cannot approve these at all. Switching it off loosens.
 - **What loosens** is said by `SettingsChange.loosened`: the comparison a restore shows (*Backup*, 7), and what only the owner can do: take a level for an app back, change a listed Shortcut, send the screens to a model server or the taps to a text runner, or change the address of one in use. A test fails when a new setting is neither compared nor named as one that lets nobody do more; a random test holds the comparison to what the safety gate reads.
 - **Free of any check:** everything that makes Jarvis more careful, removing a device, taking a permission away, Stop, and what changes neither way. The check is not even prepared then (tested). Switching a connection on has iOS's own question.
 - **A phone without a passcode** goes on without it: whoever picks it up is in anyway. Only that error of iOS counts as "no passcode". A simulator has none.
 - **A yes counts for a minute, for the very same setting or device**, so "+" touched five times asks once. It counts for nothing else.
 - **The owner hears of a device** all the same. Ten minutes after one was let in or got a permission, a notice says so in fixed words (whoever did it would swipe an earlier one away), also while Jarvis is in front. And Ask says it (`DeviceNews`) until the owner opens Remote control twelve hours later or more, or the device is removed; a look at once does not count, because whoever did it can look there too. The entry is saved before the device is let in, so a kill cannot separate the two.
 
-Not covered: a guest who knows the passcode; Face ID for a single approval (GAP-16); what a skill or a workflow is made to do, since its runs keep to the rules and ask. **Not known before a phone has shown it:** how iOS's page looks and behaves while the runner's session is open.
+Not covered: a guest who knows the passcode; what a skill or a workflow is made to do, since its runs keep to the rules and ask. **Not known before a phone has shown it:** how iOS's page looks and behaves while the runner's session is open.
 
 ## Backup
 

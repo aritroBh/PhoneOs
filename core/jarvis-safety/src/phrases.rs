@@ -254,7 +254,18 @@ pub const ACTION_PHRASES: &[Phrase] = &[
     p("delete", Delete),
     p("delete all", Delete),
     p("delete forever", Delete),
+    // Deleting an account changes it as well: both categories count, and a question shows the
+    // riskier one, `Delete`. (The longest phrase counts alone, so each stands here twice.)
     p("delete account", Delete),
+    p("delete account", AccountChange),
+    p("delete my account", Delete),
+    p("delete my account", AccountChange),
+    p("delete your account", Delete),
+    p("delete your account", AccountChange),
+    p("delete this account", Delete),
+    p("delete this account", AccountChange),
+    p("remove account", Delete),
+    p("remove account", AccountChange),
     p("delete app", Delete),
     p("remove", Delete),
     p("remove all", Delete),

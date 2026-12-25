@@ -84,6 +84,18 @@ struct ConfirmationSheet: View {
                 .fadesAtEnd(into: Theme.sheet)
                 .onAppear { detent = .large }
             }
+            if model.yesRefused == prompt.id {
+                Label {
+                    Text(OwnersYes.refusedText).font(Theme.meta).fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image.decorative(.error, size: Theme.iconStandard)
+                }
+                .foregroundStyle(Theme.errorText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("confirm.refused")
+                .accessibilitySortPriority(Reading.refused)
+                .onAppear { announce(OwnersYes.refusedText) }
+            }
             AdaptiveStack {
                 Button("Decline") { model.decline(prompt) }
                     .buttonStyle(SecondaryButtonStyle())
@@ -134,7 +146,7 @@ struct ConfirmationSheet: View {
     /// everything else has, also a scrolling question as a whole, so no button comes before it.
     private enum Reading {
         static let title = 9.0, subtitle = 8.0, question = 7.0, place = 6.0, picture = 5.0, caption = 4.0
-        static let warning = 3.0, warningLines = 2.0, decline = 0.0, approve = -1.0, last = -2.0
+        static let warning = 3.0, warningLines = 2.0, refused = 1.0, decline = 0.0, approve = -1.0, last = -2.0
     }
 
     private var category: some View {
