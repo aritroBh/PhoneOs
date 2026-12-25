@@ -32,6 +32,7 @@ fn options(template: Template) -> ModelOptions {
         threads: 1,
         template,
         repack_weights: false,
+        accelerate_spreads: false,
     }
 }
 

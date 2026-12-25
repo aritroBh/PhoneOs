@@ -920,7 +920,8 @@ fn a_return_that_changes_nothing_did_not_send() {
 }
 
 /// Return in a search field need not change anything: the results are there while typing.
-/// Nothing hangs on it, so the step is the typing, and the model is told about the Return.
+/// Nothing hangs on it, so the step is the typing (with the result it listed), and the model is
+/// told about the Return.
 #[test]
 fn a_search_whose_return_changes_nothing_is_typed_and_says_so() {
     let phone = Phone::new(search_screen(false, None), |cmd, _| match cmd {
@@ -940,7 +941,7 @@ fn a_search_whose_return_changes_nothing_is_typed_and_says_so() {
     );
     assert!(
         r.last_user()
-            .contains(r#"field now "milk"; pressing Return changed nothing on the screen"#),
+            .contains(r#"field now "milk"; new Cell "Results for milk"; pressing Return changed nothing on the screen"#),
         "{}",
         r.last_user()
     );

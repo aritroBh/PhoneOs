@@ -149,7 +149,9 @@ fn whatever_is_sent_fits_and_shows_the_screen() {
         }
     }
     // The rule is no excuse to send nothing: from 2,048 tokens on most of these are ordinary.
-    assert!(sent > 80, "{sent} of 160 were sent");
+    // (75; more than 80 before the fixed part of the prompt grew by 177 tokens, which leaves a
+    // window of 1,024 no room for a screen.)
+    assert!(sent > 70, "{sent} of 160 were sent");
 }
 
 #[test]

@@ -41,12 +41,13 @@
 //! say (`Wool socks, trash`): the tap lands there, so that is what classification and the
 //! owner's question read.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ptr;
 use std::rc::Rc;
 
 use jarvis_proto::{
-    BarNode, CompactScreen, Element, RawInput, RawNode, Rect, Role, Screen, ScreenCues, UiNode,
+    BarNode, CompactScreen, Element, NamedBy, RawInput, RawNode, Rect, Role, Screen, ScreenCues,
+    UiNode,
 };
 
 use jarvis_safety::{floating_bar, system_bar, takes_taps, tallest_bottom_bar};
@@ -656,6 +657,12 @@ impl<'a> Walker<'a> {
                     .or_else(|| non_empty(&node.identifier))
                     .unwrap_or_default();
                 let label = with_inner_words(label, &target.extra);
+                // The stand-in the runner puts where a notification banner lies: nameless,
+                // disabled, taking no touch. What it covers is marked from the drawn nodes;
+                // listed, it would only renumber the screen for the seconds it is there.
+                if label.is_empty() && !node.enabled && !node.hittable && node.children.is_empty() {
+                    return;
+                }
                 self.push(node, label, &st, Some(target));
             }
             Kind::Text if st.skip_text => {}
@@ -704,9 +711,15 @@ impl<'a> Walker<'a> {
         } else {
             texts
         };
+        // A control whose picture has a name (the heart in a list of restaurants) is labelled
+        // by that name: lent the row's text, it would only make the text disappear.
         let unlabeled = first.is_some_and(|f| {
             non_empty(&f.label).is_none()
-                && (!f.role.is_text_input() || non_empty(&f.placeholder).is_none())
+                && if f.role.is_text_input() {
+                    non_empty(&f.placeholder).is_none()
+                } else {
+                    self.sums.merged_text(self.sums.span(f)).is_empty()
+                }
         });
         let lend = count == 1 && unlabeled && !merged.is_empty();
         if only_own && !lend && !self.sums.control_says(sp, &merged) {
@@ -1145,8 +1158,9 @@ pub fn compact_view(screen: &Screen) -> CompactView {
     let mut input_marks = Vec::new();
     let mut webviews = Vec::new();
     // Probe run 134: the raw subtree ranges of the remote containers (`remote_container`),
-    // disjoint once nested ones are folded into their outer one.
+    // disjoint once nested ones are folded into their outer one. The same for the bars.
     let mut remote: Vec<(u32, u32)> = Vec::new();
+    let mut in_bars: Vec<(u32, u32)> = Vec::new();
     let mut yields = Yields::new(&index, screen);
     let mut position = Fnv64::new();
     layout.walk(&screen.root, |node, v| {
@@ -1155,12 +1169,7 @@ pub fn compact_view(screen: &Screen) -> CompactView {
         };
         yields.enter(i, node, v.in_content);
         if jarvis_safety::remote_container(node) && !remote.last().is_some_and(|&(_, e)| i < e) {
-            let end = usize::try_from(i)
-                .ok()
-                .and_then(|k| index.ends.get(k))
-                .copied()
-                .unwrap_or(i);
-            remote.push((i, end));
+            remote.push((i, index.end(i)));
         }
         // Probe run 134: what a remote container holds is drawn by another process at
         // positions the tree does not give in screen coordinates: it is never a drawn
@@ -1271,6 +1280,9 @@ pub fn compact_view(screen: &Screen) -> CompactView {
             return;
         }
         if let Some(frame) = layout.shown_frame(node.frame) {
+            if !in_bars.last().is_some_and(|&(_, e)| i < e) {
+                in_bars.push((i, index.end(i)));
+            }
             let bar = BarNode {
                 node: i,
                 role: node.role.clone(),
@@ -1353,9 +1365,11 @@ pub fn compact_view(screen: &Screen) -> CompactView {
     let mut slots: Vec<Option<(Cand, Rect)>> = kept.into_iter().map(Some).collect();
     let mut elements = Vec::with_capacity(slots.len());
     let mut sources = Vec::with_capacity(slots.len());
+    let mut groups = Vec::with_capacity(slots.len());
     for i in reading_order(&frames) {
         if let Some((c, frame)) = slots.get_mut(i).and_then(Option::take) {
             sources.push(c.source);
+            groups.push((!within(&in_bars, c.source)).then_some(c.group));
             elements.push(Element {
                 index: u32::try_from(elements.len() + 1).unwrap_or(u32::MAX),
                 role: c.role,
@@ -1397,13 +1411,10 @@ pub fn compact_view(screen: &Screen) -> CompactView {
         .elements
         .iter()
         .zip(&sources)
-        .filter(|(_, s)| {
-            let s = **s;
-            let k = remote.partition_point(|&(a, _)| a < s);
-            k > 0 && remote.get(k - 1).is_some_and(|&(a, e)| s > a && s < e)
-        })
+        .filter(|(_, s)| within(&remote, **s))
         .map(|(e, _)| e.index)
         .collect();
+    screen_out.cues.named_by = row_names(&screen_out.elements, &groups);
     // Which listed controls a tap would be refused for (the tap path's own decision).
     screen_out.cues.covered = crate::cover::covered_controls(
         &screen_out,
@@ -1448,6 +1459,61 @@ pub fn compact_view(screen: &Screen) -> CompactView {
         webviews,
     }
 }
+
+/// How many places in the list the element that names a control's row may stand from it.
+const ROW_NAME_REACH: usize = 4;
+/// How far apart (points) their centres may be: less than a row's usual height (44), because the
+/// rows of a flat list share one container, and so do a back button and the large title under it.
+const ROW_NAME_DISTANCE: f64 = 40.0;
+
+/// Whether raw node `s` lies inside one of `ranges` (disjoint, ascending: a node and the end of
+/// its subtree).
+fn within(ranges: &[(u32, u32)], s: u32) -> bool {
+    let k = ranges.partition_point(|&(a, _)| a < s);
+    k > 0 && ranges.get(k - 1).is_some_and(|&(a, e)| s > a && s < e)
+}
+
+/// Controls that read the same as another listed one, each with the element that names its row:
+/// of its cell-mates or siblings (`groups`, by position; `None` in a bar, which has no rows),
+/// the nearest text, link or picture whose words are on the screen once. In a list of reminders
+/// every row starts with "Mark as completed", and a model that read the button above and the one
+/// below a title took the wrong one.
+fn row_names(elements: &[Element], groups: &[Option<usize>]) -> Vec<NamedBy> {
+    let mut times: HashMap<(&Role, &str), u32> = HashMap::new();
+    for e in elements {
+        *times.entry((&e.role, e.label.as_str())).or_insert(0) += 1;
+    }
+    let once = |e: &Element| times.get(&(&e.role, e.label.as_str())) == Some(&1);
+    let name = |e: &Element| {
+        let words = matches!(
+            e.role,
+            Role::StaticText | Role::Link | Role::Image | Role::Cell
+        );
+        (words || e.role.is_text_input()) && !e.label.is_empty() && once(e)
+    };
+    let named = elements.iter().zip(groups).enumerate();
+    named
+        .filter(|(_, (e, _))| {
+            let pressed = e.role.is_interactive() && !e.role.is_text_input() && e.enabled;
+            pressed && e.role != Role::Cell && !e.label.is_empty() && !once(e)
+        })
+        .filter(|(_, (_, group))| group.is_some())
+        .filter_map(|(at, (e, group))| {
+            let y = e.frame.center().y;
+            let near = elements
+                .iter()
+                .zip(groups)
+                .skip(at.saturating_sub(ROW_NAME_REACH));
+            near.take(at.min(ROW_NAME_REACH) + 1 + ROW_NAME_REACH)
+                .filter(|(o, g)| *g == group && name(o))
+                .map(|(o, _)| ((o.frame.center().y - y).abs(), o.index))
+                .filter(|(away, _)| *away <= ROW_NAME_DISTANCE)
+                .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+                .map(|(_, by)| NamedBy { index: e.index, by })
+        })
+        .collect()
+}
+
 /// Whether a raw node (not a web view) is content of its own for the structural-wrapper
 /// test: a label, a shown value or a control role. A scroll view's indicator ("Vertical
 /// scroll bar, 1 page": WebKit puts two beside the innermost of Safari's wrappers) is the

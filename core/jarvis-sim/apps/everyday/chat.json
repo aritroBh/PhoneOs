@@ -49,7 +49,7 @@
         ] },
         { "kind": "cell", "label": "Archived", "h": 44, "icon": "archivebox", "detail": "2" },
         {
-          "kind": "cell", "for_each": "chats", "item": "c", "h": 78, "icon": "person.crop.circle", "when": "query == '' || finds(c.name, query)",
+          "kind": "cell", "for_each": "chats", "item": "c", "h": 78, "icon": "person.crop.circle", "empty": "{query == '' ? '' : 'No Results'}", "when": "query == '' || finds(c.name, query)",
           "label": "{c.name}", "subtitle": "{c.messages.last.who == 'me' ? 'You: ' : (c.group ? c.messages.last.who : '')}{c.group && c.messages.last.who != 'me' ? ': ' : ''}{c.messages.last.text}", "detail": "{c.time}{c.unread > 0 ? ', ' : ''}{c.unread > 0 ? c.unread : ''}{c.unread > 0 ? ' unread' : ''}",
           "on_tap": [{ "do": "set", "var": "open", "value": "{index}" }, { "do": "set", "var": "draft", "value": "" }, { "do": "set", "var": "chats.{index}.unread", "value": 0 }, { "do": "goto", "screen": "chat" }]
         },
