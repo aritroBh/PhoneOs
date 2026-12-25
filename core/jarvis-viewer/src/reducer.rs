@@ -15,9 +15,8 @@
 //!
 //! The target element is a **display aid only**: the control of the core's own list that
 //! the core's own hit test finds at the point (`shown`), so the viewer outlines and names
-//! what was tapped. Only where the list has nothing there, or only a group around a control it
-//! does not know, it is the deepest shown element whose frame contains the point. It is never
-//! used to decide anything; the core alone
+//! what was tapped. Only where the list has nothing there it is the deepest shown element
+//! whose frame contains the point. It is never used to decide anything; the core alone
 //! decides what to do and what needs the owner's OK.
 //!
 //! # Privacy (each rule is tested)
@@ -743,9 +742,7 @@ impl Reducer {
         let evidence = deepest
             .as_ref()
             .map(|(_, node)| field(node, &mut self.labels));
-        let deepest = deepest.map(|(e, _)| e);
-        let listed = touched.filter(|t| !deepest.as_ref().is_some_and(|d| only_around(t, d)));
-        (listed.or(deepest), evidence)
+        (touched.or(deepest.map(|(e, _)| e)), evidence)
     }
 
     /// What is known about the field text goes into. Hidden evidence (secure, or the core
@@ -1110,15 +1107,6 @@ fn touched_element(t: Touched, size: ViewerSize, labels: &mut LabelCache) -> Opt
         // The nesting depth is the wireframe's, for its own elements; a target is drawn alone.
         depth: 0,
     })
-}
-
-/// Whether `listed`, what the core's list has at a point, is only a group around the control
-/// `deepest` there. The list ends where the core stops reading (`jarvis_proto::MAX_TREE_DEPTH`),
-/// and a touch on a listed group lands on no control inside it (`jarvis_safety::tap_spot`).
-fn only_around(listed: &ViewerElement, deepest: &ViewerElement) -> bool {
-    listed.kind == ElementKind::Container
-        && matches!(deepest.kind, ElementKind::Control | ElementKind::Input)
-        && listed.frame.intersection(&deepest.frame) == Some(deepest.frame)
 }
 
 /// The deepest shown element (topmost among equals) whose frame contains `point`, with its

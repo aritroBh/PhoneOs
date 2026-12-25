@@ -24,8 +24,8 @@ use jarvis_agent::Session;
 use jarvis_memory::MemoryStore;
 use jarvis_proto::fixtures::{node, rect, screen, text, IPHONE_SIZE};
 use jarvis_proto::{
-    AppInfo, Effect, Event, Key, Observation, OutcomeStatus, Role, RunnerCommand, Screen,
-    SessionConfig, SkillContext, TaskSpec, TimedEvent, UiNode,
+    AppInfo, Effect, Event, Key, Observation, OutcomeStatus, RiskCategory, Role, RunnerCommand,
+    Screen, SessionConfig, SkillContext, TaskSpec, TimedEvent, UiNode,
 };
 
 // ---- the phone ------------------------------------------------------------------------------
@@ -650,6 +650,7 @@ fn act_chat(c: &mut Chat, cmd: &RunnerCommand, s: &Screen) {
             c.field.pop();
         }
         RunnerCommand::PressKey { key: Key::Home, .. } => c.home = true,
+        RunnerCommand::LaunchApp { .. } => c.home = false,
         RunnerCommand::Tap { .. } if taps(cmd, s, "Message") => c.focused = true,
         RunnerCommand::Tap { .. } if taps(cmd, s, "Send") => {
             let t = std::mem::take(&mut c.field);
@@ -1292,6 +1293,64 @@ fn flow_4_text_left_in_a_field_is_not_added_to() {
         ],
     );
     assert_eq!(state.borrow().0, "chairs", "{:?}", r.acts);
+}
+
+/// The right message stood in the field already, typed by a run the owner had stopped, and the
+/// model only sent it.
+#[test]
+fn flow_4_a_text_left_in_the_field_is_not_sent() {
+    let left = |field: &str| Chat {
+        field: field.into(),
+        ..chat("Anna")
+    };
+    let task = "Text Anna I'm on my way";
+    let steps = [tap("Send"), done("Sent")];
+    let memory = teach(task, chat_phone(left("I'm on my way")).0, &steps);
+    // The message sent then stands in the chat now.
+    let later = |field: &str| Chat {
+        sent: vec!["I'm on my way".into()],
+        ..left(field)
+    };
+    let (phone, state) = chat_phone(later("half a thought"));
+    let r = go(task, memory.clone(), phone, &[fail("this is another text")]);
+    assert!(r.infers() > 0);
+    assert_eq!(state.borrow().sent, ["I'm on my way"]);
+
+    // The same text again is the same step.
+    let (phone, state) = chat_phone(left("I'm on my way"));
+    assert_replayed(&go(task, memory, phone, &[]));
+    assert_eq!(state.borrow().sent, ["I'm on my way"]);
+}
+
+/// A form that stands filled: how much is paid is not in the request, and a routine keeps no
+/// number of a screen it could compare.
+#[test]
+fn flow_4_a_number_left_in_a_field_is_not_sent() {
+    let phone = |amount: &'static str| {
+        world(
+            Vec::<String>::new(),
+            move |paid| {
+                let field = UiNode::new(Role::TextField, rect(16.0, 230.0, 361.0, 36.0))
+                    .with_label("Amount")
+                    .with_value(amount)
+                    .hittable(true);
+                let mut page = vec![bar("Rent"), field, button(0, "Pay rent")];
+                page.extend(paid.last().map(|_| row(5, "Rent is paid")));
+                app("com.example.bank", "Bank", page, false)
+            },
+            move |paid, cmd, s| {
+                if taps(cmd, s, "Pay rent") {
+                    paid.push(amount.to_owned());
+                }
+            },
+        )
+    };
+    let task = "Pay the rent";
+    let memory = teach(task, phone("1200").0, &[tap("Pay rent"), done("Paid")]);
+    let (p, state) = phone("9900");
+    let r = go(task, memory, p, &[fail("the amount is another one")]);
+    assert!(r.infers() > 0);
+    assert!(state.borrow().is_empty(), "paid {:?}", state.borrow());
 }
 
 // ---- FLOW-5: the skill's values and instructions decide ---------------------------------------
@@ -2378,4 +2437,893 @@ fn a_refused_step_hands_over_with_what_was_done() {
     assert!(u.contains("(saved) -> ok"), "{u}");
     assert!(u.contains("(saved) -> failed"), "{u}");
     assert_eq!(r.outcome.status, OutcomeStatus::Failed);
+}
+
+// ---- the second reader's findings (memory-replay-second-reader.md) -----------------------------
+
+/// Shop with the usual coffee: `(open, ordered)`.
+fn usual_coffee_phone() -> Shared<(bool, bool)> {
+    world(
+        (false, false),
+        |(open, ordered)| {
+            if !*open {
+                return home_screen();
+            }
+            let mut children = vec![bar("Your usual"), row(0, "Flat white, $4.50")];
+            if *ordered {
+                children.push(text("Order placed", rect(16.0, 400.0, 361.0, 24.0)));
+            } else {
+                children.push(button(0, "Place order"));
+            }
+            app("com.example.shop", "Shop", children, false)
+        },
+        |(open, ordered), cmd, s| match cmd {
+            RunnerCommand::LaunchApp { bundle_id } => *open = bundle_id == "com.example.shop",
+            RunnerCommand::PressKey { key: Key::Home, .. } => *open = false,
+            _ if *open && taps(cmd, s, "Place order") => *ordered = true,
+            _ => {}
+        },
+    )
+}
+
+/// The owner's own rule refused the order in the first run. Later the rule is lifted: the
+/// steps around the missing one are not "Done".
+#[test]
+fn flow_18_a_step_the_owners_rules_refused_is_not_left_out() {
+    let task = "Order my usual coffee";
+    let mut forbidden = cfg();
+    forbidden.policy.deny_categories = [RiskCategory::Purchase, RiskCategory::Payment].into();
+    let (phone, state) = usual_coffee_phone();
+    let replies = [
+        open_app("Shop"),
+        tap("Place order"),
+        HOME.to_owned(),
+        done("Went to Shop"),
+    ];
+    let replies: Vec<&str> = replies.iter().map(String::as_str).collect();
+    let script = Script::model(&replies).decisions(&[true; 6]);
+    let first = run(forbidden, task, MemoryStore::new(), phone, script);
+    assert!(!state.borrow().1, "the rule did not hold");
+
+    let (phone, state) = usual_coffee_phone();
+    let r = go(
+        task,
+        saved(first.memory),
+        phone,
+        &[open_app("Shop"), tap("Place order"), done("Ordered")],
+    );
+    assert!(r.infers() > 0, "{}", r.outcome.summary);
+    assert!(state.borrow().1, "nothing was ordered: {:?}", r.acts);
+}
+
+/// A field that writes what is typed in another form, and "Save", which keeps what it holds.
+fn water_phone(shown: fn(&str) -> String) -> Shared<(String, bool, Vec<String>)> {
+    world(
+        (String::new(), false, Vec::new()),
+        |(v, focused, kept)| {
+            let mut f = UiNode::new(Role::TextField, rect(16.0, 130.0, 361.0, 36.0))
+                .with_label("Amount")
+                .hittable(true)
+                .focused(*focused);
+            if !v.is_empty() {
+                f = f.with_value(v.clone());
+            }
+            let n = kept.len();
+            let count = text(&format!("Entries: {n}"), rect(16.0, 300.0, 361.0, 24.0));
+            let children = vec![bar("Water"), f, button(0, "Save"), count];
+            app("com.example.log", "Log", children, *focused)
+        },
+        move |(v, focused, kept), cmd, s| match cmd {
+            RunnerCommand::TypeText { text, .. } => *v = shown(&format!("{v}{text}")),
+            _ if taps(cmd, s, "Amount") => *focused = true,
+            _ if taps(cmd, s, "Save") => {
+                kept.push(std::mem::take(v));
+                *focused = false;
+            }
+            _ => {}
+        },
+    )
+}
+
+fn with_thousands(text: &str) -> String {
+    let digits: String = text.chars().filter(char::is_ascii_digit).collect();
+    match digits.len() {
+        4.. => format!(
+            "{},{}",
+            &digits[..digits.len() - 3],
+            &digits[digits.len() - 3..]
+        ),
+        _ => digits,
+    }
+}
+
+#[test]
+fn flow_19_a_text_the_field_writes_in_its_own_way_is_typed_again() {
+    let steps = [type_into("Amount", "1500"), tap("Save"), done("Logged")];
+    let (phone, state) = water_phone(with_thousands);
+    let memory = teach("Log 1500 ml of water", phone, &steps);
+    assert_eq!(state.borrow().2, ["1,500"]);
+    for (task, amount, kept) in [
+        ("Log 1500 ml of water", "1500", "1,500"),
+        ("Log 2250 ml of water", "2250", "2,250"),
+        ("Log 800 ml of water", "800", "800"),
+    ] {
+        let (phone, state) = water_phone(with_thousands);
+        let model = [type_into("Amount", amount), tap("Save"), done("Logged")];
+        let r = go(task, memory.clone(), phone, &model);
+        assert_eq!(r.outcome.status, OutcomeStatus::Success, "{task}");
+        assert_eq!(state.borrow().2, [kept], "{task}: {:?}", r.acts);
+    }
+
+    // iOS puts a shortcut's text in its place.
+    let expand = |text: &str| {
+        text.replace("omw", "On my way!")
+            .replace("brb", "Be right back")
+    };
+    let (phone, state) = water_phone(expand);
+    let steps = [type_into("Amount", "omw"), tap("Save"), done("Saved")];
+    let memory = teach("Note down omw", phone, &steps);
+    assert_eq!(state.borrow().2, ["On my way!"]);
+    let (phone, state) = water_phone(expand);
+    let model = [type_into("Amount", "brb"), tap("Save"), done("Saved")];
+    go("Note down brb", memory, phone, &model);
+    assert_eq!(state.borrow().2, ["Be right back"]);
+}
+
+/// The hour wheel of an alarm: a swipe up turns it one on.
+fn wheel_phone(hour: u32) -> Shared<(u32, Option<u32>)> {
+    world(
+        (hour, None),
+        |(hour, set)| {
+            let wheel = UiNode::new(Role::Picker, rect(60.0, 200.0, 270.0, 180.0))
+                .with_label("Hour")
+                .with_value(format!("{hour} o\u{2019}clock"))
+                .hittable(true);
+            let mut children = vec![bar("Add alarm"), wheel, button(0, "Save")];
+            if let Some(set) = set {
+                children.push(text(
+                    &format!("Alarm at {set}:00"),
+                    rect(16.0, 700.0, 361.0, 24.0),
+                ));
+            }
+            app("com.apple.mobiletimer", "Clock", children, false)
+        },
+        |(hour, set), cmd, s| match cmd {
+            RunnerCommand::Swipe { .. } => *hour += 1,
+            _ if taps(cmd, s, "Save") => *set = Some(*hour),
+            _ => {}
+        },
+    )
+}
+
+#[test]
+fn flow_20_a_wheel_is_not_turned_from_where_it_stands_today() {
+    let turn = r#"{"action":"swipe","element":"@Hour","direction":"up"}"#.to_owned();
+    let task = "Set an alarm for 7 o'clock";
+    let steps = [turn.clone(), turn, tap("Save"), done("The alarm is set")];
+    let (phone, state) = wheel_phone(5);
+    let memory = teach(task, phone, &steps);
+    assert_eq!(state.borrow().1, Some(7));
+    let (phone, state) = wheel_phone(9);
+    let r = go(task, memory, phone, &[fail("the wheel stands at 9")]);
+    assert!(r.infers() > 0);
+    assert_eq!(*state.borrow(), (9, None), "{:?}", r.acts);
+}
+
+/// Safari's address bar, showing `value`.
+fn address(value: &str) -> UiNode {
+    let field = UiNode::new(Role::TextField, rect(60.0, 60.0, 270.0, 40.0))
+        .with_label("Address")
+        .with_identifier("TabBarItemTitle")
+        .hittable(true);
+    if value.is_empty() {
+        field
+    } else {
+        field.with_value(value)
+    }
+}
+
+/// Safari showing `page` of a website under controls of its own.
+fn safari(own: Vec<UiNode>, page: Vec<UiNode>, keyboard: bool) -> Screen {
+    let web = UiNode::new(Role::WebView, rect(0.0, 110.0, 393.0, 640.0)).with_children(page);
+    let children = own.into_iter().chain([web]).collect();
+    app("com.apple.mobilesafari", "Safari", children, keyboard)
+}
+
+/// A booking on the site `host` (`None`: the address bar is not on the screen): the guests typed
+/// there and what was sent.
+fn booking_phone(host: Option<&'static str>) -> Shared<(String, bool, Option<String>)> {
+    world(
+        (String::new(), false, None),
+        move |(v, focused, sent)| {
+            let mut guests = UiNode::new(Role::TextField, rect(16.0, 230.0, 361.0, 36.0))
+                .with_label("Guests")
+                .hittable(true)
+                .focused(*focused);
+            if !v.is_empty() {
+                guests = guests.with_value(v.clone());
+            }
+            let mut page = vec![
+                text("Change your booking", rect(16.0, 150.0, 361.0, 30.0)),
+                guests,
+                button(0, "Update"),
+            ];
+            if sent.is_some() {
+                page.push(text("Updated", rect(16.0, 320.0, 361.0, 24.0)));
+            }
+            safari(host.map(address).into_iter().collect(), page, false)
+        },
+        |(v, focused, sent), cmd, s| match cmd {
+            RunnerCommand::TypeText { text, .. } => v.push_str(text),
+            _ if taps(cmd, s, "Guests") => *focused = true,
+            _ if taps(cmd, s, "Update") => *sent = Some(v.clone()),
+            _ => {}
+        },
+    )
+}
+
+#[test]
+fn flow_21_a_routine_of_one_website_types_nothing_into_another() {
+    let steps = [
+        type_into("Guests", "12"),
+        tap("Update"),
+        done("The booking is for 12 now"),
+    ];
+    let memory = teach(
+        "Change my booking to 12 guests",
+        booking_phone(Some("hotel.example")).0,
+        &steps,
+    );
+    let memory_text = memory.to_json().unwrap();
+    let task = "Change my booking to 10 guests";
+    let (phone, state) = booking_phone(Some("restaurant.example"));
+    let r = go(task, memory.clone(), phone, &[fail("this is another site")]);
+    assert!(r.infers() > 0);
+    assert_eq!(state.borrow().0, "", "typed: {:?}", r.acts);
+
+    // On its own site it goes on.
+    let (phone, state) = booking_phone(Some("hotel.example"));
+    let model = [type_into("Guests", "10"), tap("Update"), done("Changed")];
+    let r = go(task, memory, phone, &model);
+    assert_eq!(r.outcome.status, OutcomeStatus::Success);
+    assert_eq!(state.borrow().2.as_deref(), Some("10"));
+
+    // Which site that was is nobody's business who reads the file.
+    assert!(!memory_text.contains("hotel"), "{memory_text}");
+
+    // An address that cannot be read is no site at all: nothing is learned there.
+    let task = "Change my booking to 12 guests";
+    let memory = teach(task, booking_phone(None).0, &steps);
+    assert!(memory.flows.flows().is_empty(), "{:?}", memory.flows);
+}
+
+/// The site that is open, what was looked for there and whether the address bar is being
+/// written in.
+#[derive(Debug, Clone)]
+struct Browsing {
+    site: &'static str,
+    results: Option<String>,
+    writing: Option<String>,
+}
+
+/// Safari as it was left on `left_open`; what is written in its address bar is looked for on
+/// `engine`.
+fn browser_phone(left_open: &'static str, engine: &'static str) -> Shared<Browsing> {
+    let start = Browsing {
+        site: left_open,
+        results: None,
+        writing: None,
+    };
+    world(
+        start,
+        |b| {
+            let mut page = match &b.results {
+                None => vec![text("Today", rect(16.0, 150.0, 361.0, 30.0))],
+                Some(q) => (0..9).map(|i| row(i, &format!("{q}, page {i}"))).collect(),
+            };
+            if b.site == "news.example" {
+                page.push(row(6, "The weather turns"));
+            }
+            let bar = address(b.writing.as_deref().unwrap_or(b.site));
+            safari(
+                vec![bar.focused(b.writing.is_some())],
+                page,
+                b.writing.is_some(),
+            )
+        },
+        move |b, cmd, s| match cmd {
+            RunnerCommand::TypeText { text, .. } => {
+                b.writing.get_or_insert_default().push_str(text);
+            }
+            RunnerCommand::PressKey {
+                key: Key::Return, ..
+            } => {
+                b.results = b.writing.take();
+                b.site = engine;
+            }
+            _ if taps(cmd, s, "Address") => b.writing = Some(String::new()),
+            _ => {}
+        },
+    )
+}
+
+/// Where the browser was left does not matter to a search; where it led does.
+#[test]
+fn a_search_starts_from_any_website_and_ends_on_the_same_one() {
+    let search = |words: &str| -> Vec<String> {
+        let submit =
+            format!(r#"{{"action":"type","element":"@Address","text":"{words}","submit":true}}"#);
+        vec![tap("Address"), submit, done("These are the results")]
+    };
+    let teach_on = |site| {
+        let (phone, _) = browser_phone(site, "search.example");
+        teach("Search the web for red shoes", phone, &search("red shoes"))
+    };
+    let memory = teach_on("news.example");
+    let (phone, state) = browser_phone("shop.example", "search.example");
+    let r = go("Search the web for blue hats", memory.clone(), phone, &[]);
+    assert_replayed(&r);
+    assert_eq!(state.borrow().results.as_deref(), Some("blue hats"));
+
+    // Another site answers now: it is for the model to say whether that is what was wanted.
+    let (phone, state) = browser_phone("shop.example", "other.example");
+    let model = [done("These are the results of another site")];
+    let r = go("Search the web for blue hats", memory, phone, &model);
+    assert_eq!(r.infers(), 1, "{:?}", r.acts);
+    assert_eq!(state.borrow().results.as_deref(), Some("blue hats"));
+}
+
+/// Who draws a button.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Drawn {
+    Browser,
+    Page,
+    /// An advertisement in the page, which comes from somewhere else.
+    Frame,
+}
+
+/// A page, and what is shown inside it, can draw a button that is called like one of the
+/// browser's own.
+#[test]
+fn a_web_pages_button_is_not_the_browsers() {
+    let phone = |by: Drawn| {
+        world(
+            false,
+            move |reloaded| {
+                let button = |y: f64| {
+                    UiNode::new(Role::Button, rect(16.0, y, 100.0, 40.0))
+                        .with_label("Reload")
+                        .hittable(true)
+                };
+                let head = if *reloaded { "Fresh news" } else { "News" };
+                let head = text(head, rect(16.0, 150.0, 361.0, 30.0));
+                let frame = UiNode::new(Role::WebView, rect(16.0, 380.0, 361.0, 200.0))
+                    .with_children(vec![
+                        text("Our offer", rect(16.0, 500.0, 200.0, 30.0)),
+                        button(400.0),
+                    ]);
+                let address = address("news.example");
+                match by {
+                    Drawn::Browser => safari(vec![address, button(770.0)], vec![head], false),
+                    Drawn::Page => safari(vec![address], vec![head, button(400.0)], false),
+                    Drawn::Frame => safari(vec![address], vec![head, frame], false),
+                }
+            },
+            |reloaded, cmd, s| {
+                if taps(cmd, s, "Reload") {
+                    *reloaded = true;
+                }
+            },
+        )
+    };
+    let all = [Drawn::Browser, Drawn::Page, Drawn::Frame];
+    for learned in all {
+        let steps = [tap("Reload"), done("Reloaded")];
+        let memory = teach("Press Reload", phone(learned).0, &steps);
+        for now in all {
+            let (phone, state) = phone(now);
+            let model = [fail("not this one")];
+            let r = go("Press Reload", memory.clone(), phone, &model);
+            assert_eq!(r.infers() == 0, now == learned, "{learned:?}, {now:?}");
+            assert_eq!(*state.borrow(), now == learned, "{:?}", r.acts);
+        }
+    }
+}
+
+/// Only another product is left: its button of the same name is not the one.
+#[test]
+fn flow_22_a_button_is_not_taken_by_its_name_alone() {
+    let task = "Put oat milk in my basket";
+    let steps = [tap("Add to basket#2"), done("Added")];
+    let memory = teach(task, products_phone(&["Tea", "Oat milk", "Rice"]).0, &steps);
+    let (phone, basket) = products_phone(&["Cat food"]);
+    let r = go(task, memory, phone, &[fail("there is no oat milk")]);
+    assert!(r.infers() > 0);
+    assert!(basket.borrow().is_empty(), "{:?}", r.acts);
+}
+
+#[test]
+fn flow_23_a_link_of_the_model_is_not_stored_and_not_opened_again() {
+    let mail = |link: &'static str| {
+        world(
+            Vec::new(),
+            move |opened: &Vec<String>| match opened.last() {
+                None => {
+                    let children = vec![
+                        bar("Your parcel"),
+                        text(&format!("Track it: {link}"), rect(16.0, 200.0, 361.0, 24.0)),
+                    ];
+                    app("com.apple.mobilemail", "Mail", children, false)
+                }
+                Some(_) => app(
+                    "com.apple.mobilesafari",
+                    "Safari",
+                    vec![bar("Parcel"), row(0, "On its way")],
+                    false,
+                ),
+            },
+            |opened, cmd, _| {
+                if let RunnerCommand::OpenUrl { url } = cmd {
+                    opened.push(url.clone());
+                }
+            },
+        )
+    };
+    let open = |link: &str| format!(r#"{{"action":"open_url","url":"{link}"}}"#);
+    let (old, new) = (
+        "https://track.example/t/111?token=eyJhbGciOiJIUzI1NiJ9",
+        "https://track.example/t/222?token=eyJzdWIiOiIxMjM0NTY3",
+    );
+    let task = "Open the tracking link in this mail";
+    let (phone, opened) = mail(old);
+    let memory = teach(task, phone, &[open(old), done("Opened")]);
+    assert_eq!(*opened.borrow(), [old]);
+    let json = memory.to_json().unwrap();
+    assert!(!json.contains("111") && !json.contains("eyJ"), "{json}");
+    let (phone, opened) = mail(new);
+    let r = go(task, memory, phone, &[open(new), done("Opened")]);
+    assert_eq!(*opened.borrow(), [new], "{:?}", r.acts);
+}
+
+/// What the owner writes at the end of a message belongs to it.
+#[test]
+fn flow_24_a_message_keeps_what_follows_its_last_word() {
+    let memory = text_anna(chat("Anna"));
+    for message in [
+        "are you still coming?",
+        "I owe you 20\u{20AC}",
+        "see you soon \u{1F389}",
+        "really?!",
+    ] {
+        let (phone, state) = chat_phone(chat("Anna"));
+        let model = [type_into("Message", message), tap("Send"), done("Sent")];
+        let r = go(
+            &format!("Text Anna {message}"),
+            memory.clone(),
+            phone,
+            &model,
+        );
+        let sent = state.borrow().sent.clone();
+        assert_eq!(sent, [message], "{:?}", r.acts);
+    }
+}
+
+/// The page of the Shop app that is open (`None`: the Home Screen) and whether it sends news.
+type ShopPages = (Option<&'static str>, bool);
+
+fn shop_pages_phone(open: Option<&'static str>) -> Shared<ShopPages> {
+    world(
+        (open, true),
+        |(open, news)| {
+            let page = match open {
+                None => return home_screen(),
+                Some("Shop") => vec![bar("Shop"), row(0, "Account"), row(1, "Orders")],
+                Some("Account") => vec![bar("Account"), row(0, "Notifications"), row(1, "Address")],
+                Some(_) => {
+                    let switch = UiNode::new(Role::Switch, rect(300.0, 160.0, 60.0, 31.0))
+                        .with_label("Shop news")
+                        .with_value(if *news { "1" } else { "0" })
+                        .hittable(true);
+                    vec![bar("Notifications"), switch]
+                }
+            };
+            app("com.example.shop", "Shop", page, false)
+        },
+        |(open, news), cmd, s| match cmd {
+            RunnerCommand::LaunchApp { .. } => *open = open.or(Some("Shop")),
+            _ if taps(cmd, s, "Account") => *open = Some("Account"),
+            _ if taps(cmd, s, "Notifications") => *open = Some("Notifications"),
+            _ if taps(cmd, s, "Shop news") => *news = !*news,
+            _ => {}
+        },
+    )
+}
+
+/// One run that began on the page that happened to be open does not replace the way from the
+/// Home Screen.
+#[test]
+fn flow_25_a_run_from_the_open_page_does_not_ruin_a_good_routine() {
+    let task = "Turn off the shop news";
+    let steps = [
+        open_app("Shop"),
+        tap("Account"),
+        tap("Notifications"),
+        tap("Shop news"),
+        done("Off"),
+    ];
+    let mut memory = teach(task, shop_pages_phone(None).0, &steps);
+    for _ in 0..3 {
+        let r = go(task, memory, shop_pages_phone(None).0, &[]);
+        assert_replayed(&r);
+        memory = saved(r.memory);
+    }
+    let (phone, state) = shop_pages_phone(Some("Notifications"));
+    let r = go(task, memory, phone, &[tap("Shop news"), done("Off")]);
+    assert_eq!(r.outcome.status, OutcomeStatus::Success);
+    assert!(!state.borrow().1, "{:?}", r.acts);
+
+    let (phone, state) = shop_pages_phone(None);
+    assert_replayed(&go(task, saved(r.memory), phone, &[]));
+    assert!(!state.borrow().1);
+}
+
+/// The first run had to answer an alert. That is no page the app was left on: when the task is
+/// done in another way later, that way is learned.
+#[test]
+fn an_alert_at_the_first_run_does_not_keep_an_old_way() {
+    let phone = |alert_first: bool, on: bool| {
+        world(
+            (None::<&'static str>, alert_first, on),
+            |(page, alerted, on)| {
+                let mut nodes = match page {
+                    None => return home_screen(),
+                    Some("Den") => vec![bar("Den"), row(0, "Lamp")],
+                    Some(_) => {
+                        let switch = UiNode::new(Role::Switch, rect(300.0, 160.0, 60.0, 31.0))
+                            .with_label("Lamp")
+                            .with_value(if *on { "1" } else { "0" })
+                            .hittable(true);
+                        vec![bar("Lamp"), switch]
+                    }
+                };
+                if *alerted {
+                    nodes.push(alert("What is new", "Read it later", &["Not Now"]));
+                }
+                app("com.example.den", "Den", nodes, false)
+            },
+            |(page, alerted, on), cmd, s| match cmd {
+                RunnerCommand::LaunchApp { .. } => *page = page.or(Some("Den")),
+                _ if taps(cmd, s, "Not Now") => *alerted = false,
+                _ if *alerted => {}
+                _ if *page == Some("Den") && taps(cmd, s, "Lamp") => *page = Some("Lamp"),
+                _ if taps(cmd, s, "Lamp") => *on = !*on,
+                _ => {}
+            },
+        )
+    };
+    let task = "Turn on the lamp";
+    let mut c = cfg();
+    c.known_apps.push(AppInfo::new("com.example.den", "Den"));
+    let ran = |memory: MemoryStore, phone: Phone, model: &[String]| {
+        let replies: Vec<&str> = model.iter().map(String::as_str).collect();
+        let script = Script::model(&replies).decisions(&[true; 4]);
+        run(c.clone(), task, memory, phone, script)
+    };
+    let steps = [
+        open_app("Den"),
+        tap("Not Now"),
+        tap("Cell:Lamp"),
+        tap("Switch:Lamp"),
+        done("On"),
+    ];
+    let first = ran(MemoryStore::new(), phone(true, false).0, &steps);
+    assert_eq!(
+        first.outcome.status,
+        OutcomeStatus::Success,
+        "{}",
+        first.outcome.summary
+    );
+    // It is on already: the model sees it and says so, and the next time nobody has to ask it.
+    let mut memory = saved(first.memory);
+    for calls in [1, 0] {
+        let (p, state) = phone(false, true);
+        let r = ran(memory, p, &[done("On already")]);
+        assert_eq!(
+            (r.infers(), r.outcome.status),
+            (calls, OutcomeStatus::Success)
+        );
+        assert!(state.borrow().2, "{:?}", r.acts);
+        memory = saved(r.memory);
+    }
+}
+
+/// The same in a browser, whose Back stands in a bar of its own.
+#[test]
+fn the_way_back_of_a_website_is_no_part_of_a_routine() {
+    // The page that is open, and whether the bookings are paused.
+    let phone = |open: &'static str| {
+        world(
+            (open, false),
+            |(page, paused)| {
+                let link = |n: usize, label: &str| {
+                    let r = rect(16.0, 200.0 + 60.0 * n as f64, 361.0, 48.0);
+                    UiNode::new(Role::Link, r).with_label(label).hittable(true)
+                };
+                let head = |t: &str| text(t, rect(16.0, 150.0, 361.0, 30.0));
+                let shown = match *page {
+                    "" => return home_screen(),
+                    "Table" => vec![head("Your table"), link(0, "Bookings"), link(1, "Reviews")],
+                    "Reviews" => vec![head("Reviews"), link(3, "Write to us")],
+                    _ => {
+                        let state = if *paused { "Paused" } else { "Open" };
+                        let below = text(state, rect(16.0, 400.0, 361.0, 24.0));
+                        vec![head("Bookings"), button(0, "Pause"), below]
+                    }
+                };
+                let back = UiNode::new(Role::Button, rect(16.0, 770.0, 44.0, 44.0))
+                    .with_label("Back")
+                    .with_identifier("BackButton")
+                    .hittable(true);
+                safari(vec![address("table.example"), back], shown, false)
+            },
+            |(page, paused), cmd, s| match cmd {
+                RunnerCommand::LaunchApp { .. } if page.is_empty() => *page = "Table",
+                _ if taps(cmd, s, "Back") => *page = "Table",
+                _ if taps(cmd, s, "Bookings") => *page = "Bookings",
+                _ if taps(cmd, s, "Pause") => *paused = true,
+                _ => {}
+            },
+        )
+    };
+    let task = "Pause the bookings";
+    let open = open_app("Safari");
+    let rest = [tap("Link:Bookings"), tap("Pause"), done("Paused")];
+    let from = |first: String| -> Vec<String> {
+        std::iter::once(first).chain(rest.iter().cloned()).collect()
+    };
+    let memory = teach(task, phone("").0, &from(open));
+    let r = go(task, memory, phone("Reviews").0, &from(tap("Back")));
+    assert_eq!(r.outcome.status, OutcomeStatus::Success);
+
+    let (home, state) = phone("");
+    assert_replayed(&go(task, saved(r.memory), home, &[]));
+    assert!(state.borrow().1);
+}
+
+/// Learned while the browser was open on the right page, a routine knows no way there. The run
+/// that shows it the way is learned in its place, also when the routine was not tried (here a
+/// time is in the value for the first time).
+#[test]
+fn a_website_is_found_again_from_its_front_page() {
+    // The page the browser opens on, the one that is open, the field, what was sent.
+    let phone = |front: &'static str| {
+        world(
+            (front, "", String::new(), Vec::<String>::new()),
+            |(_, page, field, _)| {
+                let head = |t: &str| text(t, rect(16.0, 150.0, 361.0, 30.0));
+                let shown = match *page {
+                    "" => return home_screen(),
+                    "Welcome" => {
+                        let link = UiNode::new(Role::Link, rect(16.0, 230.0, 361.0, 40.0));
+                        let link = link.with_label("Restaurant").hittable(true);
+                        vec![head("Welcome"), link]
+                    }
+                    _ => {
+                        let mut wish = UiNode::new(Role::TextField, rect(16.0, 230.0, 361.0, 40.0))
+                            .with_label("Your wish")
+                            .hittable(true);
+                        if !field.is_empty() {
+                            wish = wish.with_value(field.clone());
+                        }
+                        vec![head("Restaurant"), wish, button(0, "Send")]
+                    }
+                };
+                safari(vec![address("table.example")], shown, false)
+            },
+            |(front, page, field, sent), cmd, s| match cmd {
+                RunnerCommand::LaunchApp { .. } => *page = front,
+                RunnerCommand::TypeText { text, .. } => field.push_str(text),
+                _ if taps(cmd, s, "Restaurant") => *page = "Restaurant",
+                _ if taps(cmd, s, "Send") => sent.push(std::mem::take(field)),
+                _ => {}
+            },
+        )
+    };
+    let task = |wish: &str| format!("Tell the restaurant {wish}");
+    let steps = |way: &[String], wish: &str| -> Vec<String> {
+        let rest = [type_into("Your wish", wish), tap("Send"), done("Sent")];
+        way.iter().cloned().chain(rest).collect()
+    };
+    let open = open_app("Safari");
+    let first = "a table by the window";
+    let way = [open.clone()];
+    let memory = teach(&task(first), phone("Restaurant").0, &steps(&way, first));
+
+    let way = [open, tap("Link:Restaurant")];
+    let second = "a table outside at 7:30";
+    let model = steps(&way, second);
+    let r = go(&task(second), memory, phone("Welcome").0, &model);
+    assert_eq!((r.infers(), r.outcome.status), (5, OutcomeStatus::Success));
+
+    let (p, state) = phone("Welcome");
+    let third = "a table inside at 8:15";
+    assert_replayed(&go(&task(third), saved(r.memory), p, &[]));
+    assert_eq!(state.borrow().3, [third]);
+}
+
+/// The first time the text stood in the field already, so what was learned is for this one text.
+/// The next run types it, and is learned for any.
+#[test]
+fn a_routine_for_one_text_makes_way_for_one_for_any() {
+    let home = || Chat {
+        home: true,
+        ..chat("Anna")
+    };
+    let written = Chat {
+        field: "on my way".into(),
+        ..chat("Anna")
+    };
+    let task = "Text Anna on my way";
+    let memory = teach(task, chat_phone(written).0, &[tap("Send"), done("Sent")]);
+    let steps = [
+        open_app("Messages"),
+        type_into("Message", "on my way"),
+        tap("Send"),
+        done("Sent"),
+    ];
+    let r = go(task, memory, chat_phone(home()).0, &steps);
+    assert_eq!(r.outcome.status, OutcomeStatus::Success);
+    let memory = saved(r.memory);
+    for text in ["on my way", "call me back"] {
+        let (phone, state) = chat_phone(home());
+        let r = go(&format!("Text Anna {text}"), memory.clone(), phone, &[]);
+        assert_replayed(&r);
+        assert_eq!(state.borrow().sent, [text]);
+    }
+}
+
+/// The other way round: once the text stood there already. What the model did then is no way for
+/// the next time, and does not come before the routine that types.
+#[test]
+fn a_run_that_did_not_have_to_type_leaves_the_routine_as_it_is() {
+    let memory = text_anna(chat("Anna"));
+    let written = |text: &str| Chat {
+        field: text.into(),
+        ..chat("Anna")
+    };
+    for text in ["call me back", "I'll be there in 10 minutes"] {
+        let task = format!("Text Anna {text}");
+        let steps = [type_into("Message", text), tap("Send"), done("Sent")];
+        let learned = go(&task, memory.clone(), chat_phone(chat("Anna")).0, &steps).memory;
+        let phone = chat_phone(written(text)).0;
+        let r = go(&task, saved(learned), phone, &[tap("Send"), done("Sent")]);
+        assert_eq!(r.outcome.status, OutcomeStatus::Success);
+
+        let (phone, state) = chat_phone(chat("Anna"));
+        assert_replayed(&go(&task, saved(r.memory), phone, &[]));
+        assert_eq!(state.borrow().sent, [text]);
+    }
+}
+
+/// "Text Anna Weber ..." fits the routine for "Text Anna ..." as well: the one that says more of
+/// the words is meant.
+#[test]
+fn of_two_routines_the_one_that_says_more_of_the_words_is_meant() {
+    let mut memory = MemoryStore::new();
+    let names = ["Anna", "Anna Weber"];
+    for name in names {
+        let task = format!("Text {name} running late");
+        let steps = [
+            type_into("Message", "running late"),
+            tap("Send"),
+            done("Sent"),
+        ];
+        let r = go(&task, memory, chat_phone(chat(name)).0, &steps);
+        assert_eq!(r.outcome.status, OutcomeStatus::Success);
+        memory = saved(r.memory);
+    }
+    assert_eq!(memory.flows.flows().len(), 2);
+    for name in names {
+        let (phone, state) = chat_phone(chat(name));
+        let task = format!("Text {name} on my way");
+        assert_replayed(&go(&task, memory.clone(), phone, &[]));
+        assert_eq!(state.borrow().sent, ["on my way"], "{name}");
+    }
+}
+
+/// The same words done in two apps: the model decides which is meant, until they were meant for
+/// the same one twice in a row.
+#[test]
+fn flow_29_the_same_words_in_two_apps_are_not_the_models_for_good() {
+    let phone = |bundle: &'static str, name: &'static str| {
+        world(
+            false,
+            move |dark| {
+                let switch = UiNode::new(Role::Switch, rect(300.0, 160.0, 60.0, 31.0))
+                    .with_label("Dark mode")
+                    .with_value(if *dark { "1" } else { "0" })
+                    .hittable(true);
+                app(bundle, name, vec![bar("Look"), switch], false)
+            },
+            |dark, cmd, s| {
+                if taps(cmd, s, "Dark mode") {
+                    *dark = !*dark;
+                }
+            },
+        )
+    };
+    let task = "Turn on dark mode";
+    let shop = || phone("com.example.shop", "Shop").0;
+    let acme = || phone("com.example.acme", "Acme").0;
+    let steps = [tap("Dark mode"), done("On")];
+    let memory = teach(task, shop(), &steps);
+    // Done in the other app, it is learned anew.
+    let r = go(task, memory.clone(), acme(), &steps);
+    assert_eq!((r.infers(), r.outcome.status), (2, OutcomeStatus::Success));
+    assert_replayed(&go(task, saved(r.memory), acme(), &[]));
+
+    // Both of them, as an older version kept them.
+    let mut memory = memory;
+    let mut other = teach(task, acme(), &steps).flows.flows()[0].clone();
+    other.last_used_ms = memory.flows.next_stamp();
+    memory.flows.upsert(other);
+    assert_eq!(memory.flows.flows().len(), 2);
+    for _ in 0..2 {
+        let r = go(task, memory, shop(), &steps);
+        assert_eq!((r.infers(), r.outcome.status), (2, OutcomeStatus::Success));
+        memory = saved(r.memory);
+    }
+    assert_replayed(&go(task, memory, shop(), &[]));
+}
+
+/// Whether a routine that did its task 40 times is given up after three misses in a row, and
+/// not after 41.
+#[test]
+fn flow_26_a_routine_an_update_broke_is_given_up_soon() {
+    let mut memory = text_anna(chat("Anna"));
+    let id = memory.flows.flows()[0].id.clone();
+    for i in 0..40 {
+        memory.flows.record_result(&id, true, 10 + i);
+    }
+    let mut asked = Vec::new();
+    for _ in 0..4 {
+        // The app was redesigned: the chat has another field and the task fails there.
+        let phone = Phone::still(app(
+            "com.apple.MobileSMS",
+            "Messages",
+            vec![bar("New Messages"), row(0, "Sign in again")],
+            false,
+        ));
+        let r = go("Text Anna on my way", memory, phone, &[fail("signed out")]);
+        memory = saved(r.memory);
+        asked.push(memory.flows.flows()[0].retired);
+    }
+    assert_eq!(asked, [false, false, true, true]);
+}
+
+/// Signs in front of a value or behind it belong to it.
+#[test]
+fn wf_19_signs_at_the_edge_of_a_value_are_kept() {
+    let taught = "5%";
+    let steps = [type_into("Value", taught), done("Set")];
+    let memory = teach("Put 5% on my list", value_phone("Value").0, &steps);
+    for value in ["7%", "\u{20AC}15", "$15", "@sam", "15", "C++"] {
+        let (phone, state) = value_phone("Value");
+        let task = format!("Put {value} on my list");
+        let model = [type_into("Value", value), done("Set")];
+        let r = go(&task, memory.clone(), phone, &model);
+        assert_eq!(r.outcome.status, OutcomeStatus::Success, "{value}");
+        assert_eq!(state.borrow().0, value, "{:?}", r.acts);
+    }
+}
+
+/// A task that an emoji tells from another one.
+#[test]
+fn wf_20_an_emoji_tells_two_requests_apart() {
+    let steps = [type_into("Value", "\u{1F34E}"), done("Added")];
+    let memory = teach("Put \u{1F34E} on my list", value_phone("Value").0, &steps);
+    let (phone, state) = value_phone("Value");
+    let model = [type_into("Value", "\u{1F34C}"), done("Added")];
+    let r = go("Put \u{1F34C} on my list", memory, phone, &model);
+    assert_eq!(state.borrow().0, "\u{1F34C}", "{:?}", r.acts);
 }

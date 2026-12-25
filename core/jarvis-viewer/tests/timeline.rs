@@ -467,10 +467,8 @@ fn wireframe() {
     assert!(!encoded.contains("value-"), "element values are never kept");
 }
 
-#[test]
-fn pathological_tree() {
-    // As deep as the shell ever builds a tree (`UiTreeBuilder.maxDepth`, 200) and far wider
-    // than the viewer keeps.
+/// `levels` levels deep, with far more in the innermost group than the viewer keeps.
+fn deep_and_wide(levels: usize) -> p::UiNode {
     let leaf = node(p::Role::Button, Some("Leaf"), rect(10.0, 10.0, 10.0, 10.0));
     let mut inner = vec![leaf];
     for i in 0..5_000u32 {
@@ -487,19 +485,28 @@ fn pathological_tree() {
     }
     let full = rect(0.0, 0.0, 393.0, 852.0);
     let mut deep = node(p::Role::Other("Group".into()), Some("Inner"), full).children(inner);
-    for i in 1..200 {
+    for i in 1..levels - 1 {
         deep =
             node(p::Role::Other("Group".into()), Some(&format!("G{i}")), full).children(vec![deep]);
     }
-    let mut run = Run::new("task-1");
-    run.observe(observed(deep.build()));
-    run.act(tap(15.0, 15.0));
-    let t = run.timeline();
-    assert_eq!(t.current_screen().unwrap().elements.len(), MAX_ELEMENTS);
-    assert_eq!(
-        t.steps[0].target.as_ref().unwrap().label.as_deref(),
-        Some("Leaf")
-    );
+    deep.build()
+}
+
+/// The deepest tree there is: every intake cuts it at `MAX_TREE_DEPTH` levels. (Until review
+/// pass 31 the shell let 200 through, and this tree had 201; the core has always read 160,
+/// so "Leaf" was then named from outside the core's list, which held nothing else there. The
+/// groups are in that list now, OBS-22.) Of a deeper one the view names what the core read.
+#[test]
+fn pathological_tree() {
+    for (levels, name) in [(p::MAX_TREE_DEPTH, "Leaf"), (201, "G39")] {
+        let mut run = Run::new("task-1");
+        run.observe(observed(deep_and_wide(levels)));
+        run.act(tap(15.0, 15.0));
+        let t = run.timeline();
+        assert_eq!(t.current_screen().unwrap().elements.len(), MAX_ELEMENTS);
+        let target = t.steps[0].target.as_ref().unwrap();
+        assert_eq!(target.label.as_deref(), Some(name), "{levels} levels");
+    }
 }
 
 #[test]

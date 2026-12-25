@@ -41,7 +41,7 @@ USAGE
   jarvis-sim bench [--sizes N,..] [--json PATH] [--check] ...   (see `jarvis-sim bench --help`)
   jarvis-sim tokens [DIR | FILE | builtin | everyday] [--tokenizer URL] [--long] [--json]
                  [--mode structured|runner-text] [--context-tokens N] [--filter TEXT]
-                 [--whole-prompts]
+                 [--whole-prompts] [--no-thought]
   jarvis-sim apps [--phone small|everyday]
   jarvis-sim dump --app ID --screen NAME [--mode structured|runner-text] [--tokens N]
                  [--set app.path=JSON]... [--phone small|everyday] [--tree]
@@ -66,6 +66,7 @@ MODELS
                         script's (minutes instead of hours to compare two prompts)
   --whole-prompts       every prompt whole, as before the conversation: the app never does
                         this, it is here to compare with
+  --no-thought          the action alone, without the short thought before it
 
 TOKENS
   tokens                where the prompt tokens of a step go: what a runtime that keeps the
@@ -98,9 +99,10 @@ struct Args {
     flags: BTreeSet<String>,
 }
 
-const BOOL_FLAGS: [&str; 14] = [
+const BOOL_FLAGS: [&str; 15] = [
     "probe",
     "whole-prompts",
+    "no-thought",
     "approve",
     "decline",
     "json",
@@ -116,8 +118,9 @@ const BOOL_FLAGS: [&str; 14] = [
 ];
 
 /// Options every command that runs a session accepts, besides its own.
-const SESSION_OPTS: [&str; 9] = [
+const SESSION_OPTS: [&str; 10] = [
     "whole-prompts",
+    "no-thought",
     "step-by-step",
     "no-first-use",
     "approve-app",
@@ -218,6 +221,7 @@ fn setup_from(args: &Args) -> Result<RunSetup, String> {
     // The engine in this process always enforces the grammar, so it always gets one.
     setup.grammar = args.flag("grammar") || args.flag("gbnf") || args.get("model-file").is_some();
     setup.whole_prompts = args.flag("whole-prompts");
+    setup.thought = !args.flag("no-thought");
     setup.step_by_step = args.flag("step-by-step");
     setup.first_use_approval = !args.flag("no-first-use");
     if !args.all("approve-app").is_empty() {
@@ -678,6 +682,7 @@ fn cmd_tokens(args: &Args, out: &mut dyn Write) -> Result<i32, String> {
         "mode",
         "context-tokens",
         "whole-prompts",
+        "no-thought",
         "filter",
     ])?;
     let spec = args.positional.get(1).map_or("builtin", String::as_str);

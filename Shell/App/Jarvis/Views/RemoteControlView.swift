@@ -49,6 +49,11 @@ struct RemoteControlView: View {
                 }
 
                 if model.settings.remoteControlEnabled && model.remoteStatus != .off {
+                    if model.remoteStatus == .networkRefused {
+                        Button("Open Settings") { model.openPhoneSettings() }
+                            .buttonStyle(SecondaryButtonStyle())
+                            .accessibilityIdentifier("remote.openSettings")
+                    }
                     if !model.remoteAddresses.isEmpty { connectionDetails }
                     pairSection
                     if !model.remotePending.isEmpty { pendingSection }
@@ -145,6 +150,7 @@ struct RemoteControlView: View {
         // Not "listening": that is what the microphone does.
         case .listening(let detail): ("Ready for your devices" + (detail.map { " · \($0)" } ?? ""), Theme.connected)
         case .failed(let why): ("Devices cannot connect: \(why)", Theme.error)
+        case .networkRefused: (LocalNetwork.refusedText, Theme.error)
         case .storeProblem(let why): (why, Theme.error)
         }
         return HStack(spacing: Theme.gapSmall) {

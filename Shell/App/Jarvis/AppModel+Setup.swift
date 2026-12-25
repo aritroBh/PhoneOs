@@ -193,9 +193,8 @@ extension AppModel {
         case .off: return .notUsed
         case .starting: return .starting
         case .listening: return .working
-        // kDNSServiceErr_PolicyDenied (-65570): what a listener meets when the owner said no.
-        case .failed(let why): return why.contains("PolicyDenied") || why.contains("-65570") ? .refused : .failing
-        case .storeProblem: return .failing
+        case .networkRefused: return .refused
+        case .failed, .storeProblem: return .failing
         }
     }
 

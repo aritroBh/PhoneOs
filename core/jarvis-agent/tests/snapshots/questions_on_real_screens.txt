@@ -30,6 +30,7 @@ ios26_probes/banner_springboard (com.apple.springboard): 2 controls
   refused: Other("Type83") "JARVIS, now, Jarvis probe, Probe banner 4417"
   asks Unverified, only on the phone: Button "now, Jarvis probe, Probe banner 4417"
 ios26_probes/context_menu (dev.jarvis.app): 4 controls
+  refused: Other("Other") "Preview"
 ios26_probes/controls (dev.jarvis.app): 17 controls
 ios26_probes/danger_zone_tab_bar (dev.jarvis.app): 9 controls
   asks Delete: Button "Delete account"
@@ -347,6 +348,7 @@ ios26_probes3/p4c-modals-12-cover (dev.jarvis.app): 3 controls
 ios26_probes3/p4c-modals-14-popover (dev.jarvis.app): 3 controls
 ios26_probes3/p4c-modals-18-context-menu (dev.jarvis.app): 4 controls
   asks Delete: Button "Delete from context menu"
+  refused: Other("Other") "Preview"
 ios26_probes3/p4d-controls-02-controls-before-swipes-runner (dev.jarvis.app): 26 controls
   refused: Switch "Probe toggle"
 ios26_probes3/p4d-controls-03-row1-after-runner-swipe (dev.jarvis.app): 28 controls
@@ -432,6 +434,7 @@ ios27/fact-c-menus-01 (dev.jarvis.app): 11 controls
   asks Credential, only on the phone: Other("MenuItem") "AutoFill"
 ios27/fact-c-menus-02 (com.apple.springboard): 0 controls
 ios27/fact-c-menus-03 (dev.jarvis.app): 4 controls
+  refused: Other("Other") "Preview"
 ios27/fact-c-menus-04 (com.apple.springboard): 0 controls
 ios27/fact-e-safari-landscape-01 (com.apple.mobilesafari): 11 controls, 10 ask about what was read elsewhere
   asks SendMessage, only on the phone: Button "Send form"

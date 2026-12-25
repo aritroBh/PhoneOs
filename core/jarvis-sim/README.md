@@ -69,6 +69,7 @@ jarvis-sim screens [--real DIR]... [--list]
   effect, and the `response_format` the HTTP client used), then a totals object.
 * The later prompts of a task say only what is new (`Session::conversing`), as in the app.
   `--whole-prompts` makes every prompt whole, to compare with; the app cannot do that.
+  `--no-thought` asks for the action alone, without the short thought the app asks for first.
 * `eval --probe` (with `--model-url`): the bundled script plays the task, and the model is asked at
   every step what it would do there. The rows list the steps where that is something else, the
   totals count the rest, `--json` has every answer (`choices`). One pass over the tasks gives a few

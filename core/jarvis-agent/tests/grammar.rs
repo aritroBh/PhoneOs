@@ -570,13 +570,15 @@ fn same_action(a: &Action, b: &Action) -> bool {
 // ------------------------------------------------------------------------------------------
 
 /// Requests of every kind: screens with no element, with one, with 9, 10 and 150 (where the
-/// numbers get another digit), with the numbers a conversation leaves, and any.
+/// numbers get another digit), with the numbers a conversation leaves, and any; with a thought
+/// before the action and without.
 fn offers() -> Vec<Offer> {
     let text_only = |elements, tools| Offer {
         elements: Numbers::up_to(elements),
         tools,
         vision: false,
         picture: false,
+        thought: elements % 2 == 1,
     };
     vec![
         text_only(0, false),
@@ -589,18 +591,21 @@ fn offers() -> Vec<Offer> {
             tools: false,
             vision: true,
             picture: false,
+            thought: true,
         },
         Offer {
             elements: Numbers::up_to(27),
             tools: true,
             vision: true,
             picture: true,
+            thought: false,
         },
         Offer {
             elements: Numbers::of([3, 4, 5, 9, 12, 13, 98, 99, 100, 101, 230]),
             tools: false,
             vision: false,
             picture: false,
+            thought: false,
         },
         Offer::any(),
     ]
@@ -639,7 +644,8 @@ fn every_reply_the_grammar_can_write_is_read_as_the_action_it_spells() {
                 "{reply}\nread {:?}\nwant {want:?}",
                 read.action
             );
-            let thought = v["thought"].as_str().unwrap().trim();
+            assert_eq!(v.get("thought").is_some(), offer.thought, "{reply}");
+            let thought = v["thought"].as_str().unwrap_or_default().trim();
             assert_eq!(read.thought.unwrap_or_default(), thought, "{reply}");
             *seen.entry(want.name().to_owned()).or_default() += 1;
         }
@@ -827,6 +833,7 @@ fn an_action_that_cannot_be_used_is_not_offered() {
         tools: false,
         vision: false,
         picture: false,
+        thought: true,
     };
     assert_eq!(
         names(nothing.clone()),
@@ -889,6 +896,7 @@ fn every_example_in_the_prompt_is_a_reply() {
             tools: true,
             vision,
             picture: vision,
+            thought: true,
         };
         let g = Grammar::read(&action_gbnf_for(&offer));
         let schema: Value = serde_json::from_str(&action_json_schema_for(&offer)).unwrap();
@@ -928,7 +936,10 @@ fn what_the_format_leaves_out_is_refused() {
     let g = Grammar::read(&action_gbnf_for(&offer));
     for (reply, allowed) in [
         (r#"{"thought":"x","action":"tap","element":3}"#, true),
-        (r#"{ "thought": "x", "action": "tap", "element": 3 }"#, true),
+        // One way to write it, so that the engine writes what is fixed itself. (Single spaces
+        // were allowed until 2026-12-25; the parser still reads them.)
+        (r#"{"thought":"x", "action":"tap","element":3}"#, false),
+        (r#"{"thought":"x","action": "tap","element":3}"#, false),
         (r#"{"action":"tap","element":3}"#, false),
         (r#"{"action":"tap","thought":"x","element":3}"#, false),
         (r#"{"thought":"x","element":3,"action":"tap"}"#, false),
@@ -976,4 +987,19 @@ fn what_the_format_leaves_out_is_refused() {
     }
     let long = |n: usize| format!(r#"{{"thought":"{}","action":"look"}}"#, "a".repeat(n));
     assert!(g.allows(&long(200)) && !g.allows(&long(201)));
+    // A model that is not asked for a thought gives none.
+    let offer = Offer {
+        thought: false,
+        ..offer
+    };
+    let g = Grammar::read(&action_gbnf_for(&offer));
+    let schema: Value = serde_json::from_str(&action_json_schema_for(&offer)).unwrap();
+    for (reply, allowed) in [
+        (r#"{"action":"tap","element":3}"#, true),
+        (r#"{"thought":"x","action":"tap","element":3}"#, false),
+    ] {
+        assert_eq!(g.allows(reply), allowed, "{reply}");
+        let v = serde_json::from_str(reply).unwrap();
+        assert_eq!(schema_allows(&schema, &v), allowed, "{reply}");
+    }
 }
