@@ -58,6 +58,11 @@ public enum BackendSelection: Sendable, Equatable {
 /// phone have to be made ready first (a file checked and loaded): that is `PhoneModels.prepare`,
 /// which the coordinator calls for them.
 public enum ModelBackendFactory {
+    /// Whether a model that Jarvis can use reads pictures. None does yet. "Show the real screen
+    /// when Jarvis asks" hangs on it: the question shows the picture the model was given with the
+    /// look it is about, and takes none of its own.
+    public static let modelReadsPictures = false
+
     public enum FactoryError: Error, Equatable, CustomStringConvertible {
         case invalidBaseURL(String)
         case invalidRunnerURL(String)
@@ -84,7 +89,7 @@ public enum ModelBackendFactory {
                 model: settings.modelName,
                 capabilities: ModelCapabilities(
                     contextTokens: UInt32(min(max(settings.modelContextTokens, 1_024), 1_000_000)),
-                    supportsVision: false,
+                    supportsVision: modelReadsPictures,
                     constrainedDecoding: .jsonSchema
                 ),
                 promptCaching: settings.modelPromptCaching

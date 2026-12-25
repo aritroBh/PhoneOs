@@ -38,8 +38,9 @@ public struct AudioSessionConfiguration: Sendable, Equatable {
         public static let duckOthers = Options(rawValue: 1 << 1)
         /// With `playAndRecord`: the loudspeaker, not the receiver at the ear.
         public static let defaultToSpeaker = Options(rawValue: 1 << 2)
-        /// With `playAndRecord`: sound may go to Bluetooth headphones. Without it other apps'
-        /// music leaves them for the loudspeaker as long as Jarvis listens.
+        /// With `playAndRecord`: sound may go to Bluetooth headphones (the microphone stays the
+        /// phone's). Without it Jarvis reads an answer out of the loudspeaker although the owner
+        /// wears them, and other apps' music leaves them as long as Jarvis listens.
         public static let allowBluetoothA2DP = Options(rawValue: 1 << 3)
     }
 
@@ -78,7 +79,7 @@ public struct AudioSessionConfiguration: Sendable, Equatable {
     ///
     /// | Claims | Category | Other apps' sound |
     /// |---|---|---|
-    /// | listening (with anything) | play and record, loudspeaker | stops |
+    /// | listening (with anything) | play and record, loudspeaker or headphones | stops |
     /// | listening beside other apps | play and record, loudspeaker or headphones | goes on unchanged |
     /// | speaking (without listening) | playback | goes on, lowered |
     /// | staying awake alone | playback | goes on unchanged |
@@ -90,8 +91,8 @@ public struct AudioSessionConfiguration: Sendable, Equatable {
         guard !claims.isEmpty else { return .inactive }
         let awake = claims.contains(.stayingAwake)
         if claims.contains(.voiceListening) {
-            return AudioSessionConfiguration(category: .playAndRecord, options: [.defaultToSpeaker], isActive: true,
-                                             playsSilence: awake)
+            return AudioSessionConfiguration(category: .playAndRecord, options: [.defaultToSpeaker, .allowBluetoothA2DP],
+                                             isActive: true, playsSilence: awake)
         }
         if claims.contains(.voiceListeningBesideOthers) {
             return AudioSessionConfiguration(category: .playAndRecord,
@@ -237,6 +238,9 @@ public actor AudioSessionCoordinator {
 
     public func holds(_ claim: AudioClaim) -> Bool { claims.contains(claim) }
 
+    /// Whether another app plays sound now.
+    public var isOtherAudioPlaying: Bool { port.isOtherAudioPlaying }
+
     /// Holds `claim` and puts the session in the state all held claims need. Throws, and does
     /// not hold it, when iOS refuses.
     public func claim(_ claim: AudioClaim) throws {
@@ -324,10 +328,11 @@ public actor AudioSessionCoordinator {
             // Late news when nobody stays awake any more, or it was started again already.
             check()
         case .servicesReset:
-            // As an interruption that is over at once: everyone claims again.
+            // As an interruption that is over at once: everyone claims again. Without "go on":
+            // Apple asks that nothing records again before the owner does something.
             interrupted = false
             publish(.interruptionBegan(ended: sessionGone()))
-            publish(.interruptionEnded(shouldResume: true))
+            publish(.interruptionEnded(shouldResume: false))
         }
     }
 
@@ -454,6 +459,8 @@ public final class CoordinatedVoiceAudio: AudioSessionControlling {
     public func events() -> AsyncStream<AudioSessionEvent> { stream }
 
     public func activate() async throws { try await activate(for: .listening) }
+
+    public func isOtherAudioPlaying() async -> Bool { await coordinator.isOtherAudioPlaying }
 
     public func activate(for use: VoiceAudioUse) async throws {
         switch use {

@@ -20,9 +20,9 @@ use common::*;
 use jarvis_proto as p;
 use jarvis_viewer::delta::{wire_screen, wire_timeline, DeltaBody};
 use jarvis_viewer::{
-    scene, Applied, DeltaDecoder, DeltaEncoder, LiveView, ReplayState, ResyncReason, Update,
-    ViewerDelta, ViewerTimeline, MAX_DELTA_BYTES, MAX_ELEMENTS, MAX_SCREENS, MAX_SNAPSHOT_BYTES,
-    MAX_STEPS, SNAPSHOT_STEPS,
+    scene, Activity, Applied, DeltaDecoder, DeltaEncoder, Gesture, LiveView, ReplayState,
+    ResyncReason, Update, ViewerDelta, ViewerElement, ViewerTimeline, MAX_DELTA_BYTES,
+    MAX_ELEMENTS, MAX_SCREENS, MAX_SNAPSHOT_BYTES, MAX_STEPS, SNAPSHOT_STEPS,
 };
 
 /// Feeds the encoder and returns the encoded deltas, each checked against the bound.
@@ -694,4 +694,122 @@ fn the_approval_picture_never_enters_a_delta_or_a_snapshot() {
     assert!(!text.contains("outline") && !text.contains("Outline"));
     // The stream is the timeline's, which holds no approval state at all.
     assert!(text.contains("waiting_for_approval"));
+}
+
+/// What stays of a timeline without its words, said here once more.
+fn layout_of(t: &ViewerTimeline) -> ViewerTimeline {
+    let bare = |e: &mut ViewerElement| {
+        e.label = None;
+        if let p::Role::Other(_) = jarvis_viewer::reducer::role_named(&e.role) {
+            e.role = "Other".to_owned();
+        }
+    };
+    let mut t = normalized(t);
+    for screen in &mut t.screens {
+        screen.app_name = None;
+        screen.bundle_id.clear();
+        screen.elements.iter_mut().for_each(bare);
+    }
+    for step in &mut t.steps {
+        step.target.iter_mut().for_each(bare);
+        let general = match &mut step.gesture {
+            Gesture::Tap(_) => Some("Tap"),
+            Gesture::LongPress { .. } => Some("Press and hold"),
+            Gesture::Type(text) => {
+                *text = None;
+                Some("Type text")
+            }
+            Gesture::Launch(app) => {
+                app.clear();
+                Some("Open an app")
+            }
+            Gesture::OpenUrl(host) => {
+                host.clear();
+                Some("Open a link")
+            }
+            // "Swipe up", "Press Return", "Wait 2 s": nothing of the screen.
+            _ => None,
+        };
+        if let Some(general) = general {
+            step.caption = general.to_owned();
+        }
+    }
+    if let Activity::UsingTool(name) = &mut t.activity {
+        *name = "a tool".to_owned();
+    }
+    t
+}
+
+/// The same stream without its words, for a device that may watch the layout only: what it
+/// rebuilds is the phone's timeline without the words, whatever ran.
+#[test]
+fn the_stream_without_its_words_rebuilds_the_layout() {
+    let mut rng = Rng(0x0DE1_7A00_5EED_0008);
+    let mut steps = 0;
+    for round in 0..250 {
+        let mut phone = LiveView::new(config(200, rng.coin()));
+        let mut remote = LiveView::default();
+        let mut encoder = DeltaEncoder::new();
+        for u in random_updates(&mut rng, &[]) {
+            phone.apply(u);
+            for d in encoder.feed(phone.runs(), phone.timeline()) {
+                let bytes = d.without_words().encode();
+                assert!(bytes.len() <= MAX_DELTA_BYTES);
+                let applied = remote.apply_delta(&bytes);
+                assert!(
+                    !matches!(applied, Applied::NeedsResync(_) | Applied::Incompatible(_)),
+                    "round {round}: {applied:?}"
+                );
+            }
+        }
+        steps += remote.timeline().steps.len();
+        assert_eq!(
+            String::from_utf8(remote.timeline().encode()).unwrap(),
+            String::from_utf8(layout_of(phone.timeline()).encode()).unwrap(),
+            "round {round}"
+        );
+    }
+    assert!(steps > 1_000, "the scenario: {steps} steps");
+}
+
+/// No text of a screen, a prompt, a link or a typed one is in it, in deltas as in snapshots.
+#[test]
+fn no_word_is_in_the_stream_without_its_words() {
+    const WORDS: [&str; 2] = ["zebra", "quagga"];
+    let mut rng = Rng(0x0DE1_7A00_5EED_0010);
+    let (mut with, mut without) = (0, 0);
+    for round in 0..300 {
+        let mut phone = LiveView::new(config(200, rng.coin()));
+        let mut encoder = DeltaEncoder::new();
+        for u in random_run(&mut rng, &WORDS).updates {
+            phone.apply(u);
+            let mut deltas = encoder.feed(phone.runs(), phone.timeline());
+            let mut bare: Vec<ViewerDelta> =
+                deltas.iter().map(ViewerDelta::without_words).collect();
+            if rng.below(5) == 0 {
+                deltas.extend(encoder.snapshot());
+                bare.extend(encoder.snapshot_without_words());
+            }
+            let count = |deltas: &[ViewerDelta]| -> usize {
+                deltas
+                    .iter()
+                    .map(|d| {
+                        let bytes = d.encode();
+                        assert!(bytes.len() <= MAX_DELTA_BYTES);
+                        let text = String::from_utf8(bytes).unwrap();
+                        WORDS.iter().map(|w| text.matches(w).count()).sum::<usize>()
+                    })
+                    .sum()
+            };
+            with += count(&deltas);
+            let left = count(&bare);
+            assert_eq!(left, 0, "round {round}: {bare:?}");
+            without += bare.len();
+        }
+    }
+    assert!(
+        with > 5_000,
+        "the scenario: {with} words in the full stream"
+    );
+    assert!(without > 5_000, "the scenario: {without} deltas");
 }

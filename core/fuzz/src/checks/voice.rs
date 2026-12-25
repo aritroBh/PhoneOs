@@ -94,7 +94,9 @@ fn session(s: &mut Src<'_>) {
         confirm_push_to_talk: s.chance(60),
         listen_in_background: s.chance(40),
     };
-    // Where Jarvis stands, and whether a call has the microphone.
+    // Where Jarvis stands, and whether a call has the microphone: until its end is reported,
+    // the owner comes back, touches the button or changes the settings, or voice asks for the
+    // audio session again.
     let (mut scene, mut interrupted) = (AppScene::Active, false);
     let mut v = VoiceSession::new(settings);
     let (mut now, mut locked, mut request) = (0u64, false, 0u64);
@@ -138,6 +140,7 @@ fn session(s: &mut Src<'_>) {
                 ]);
                 VoiceEvent::SceneChanged { scene }
             }
+            20 if s.chance(25) => VoiceEvent::AudioRefused,
             20 => {
                 interrupted = s.chance(50);
                 VoiceEvent::AudioInterrupted {
@@ -158,6 +161,15 @@ fn session(s: &mut Src<'_>) {
         let touched = matches!(event, VoiceEvent::TranscriptConfirmed { .. });
         let running = matches!(v.status().phase, VoicePhase::TaskRunning { .. });
         let effects = v.step(now, event.clone());
+        let owner_acts = match &event {
+            VoiceEvent::PushToTalk { pressed } => {
+                *pressed && !locked && scene == AppScene::Active
+            }
+            VoiceEvent::SceneChanged { scene } => *scene == AppScene::Active,
+            VoiceEvent::SettingsChanged(_) => true,
+            _ => false,
+        };
+        interrupted &= !owner_acts && !effects.contains(&VoiceEffect::RetryAudioSession);
         assert!(
             effects.len() < 20,
             "{} effects for {event:?}",

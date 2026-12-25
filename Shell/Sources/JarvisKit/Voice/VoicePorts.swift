@@ -9,11 +9,13 @@ import JarvisCore
 // Every recognition and every arming carries an id chosen by `VoiceService`; events report
 // it, so a late result of a recognition that was stopped is never taken for the next one.
 
-/// What one recognition reports.
+/// What one recognition reports. Recognisers differ after a pause: the text may hold everything
+/// since the start, or begin anew. The core puts it together (`docs/ARCHITECTURE.md`, *What one
+/// recognition hears*).
 public enum SpeechRecognitionEvent: Sendable, Equatable {
     /// The words so far.
     case partial(id: UInt64, text: String)
-    /// The whole utterance; the recognition has ended.
+    /// The last result, empty at times; the recognition has ended.
     case final(id: UInt64, text: String)
     /// The recognition failed (or speech recognition is unavailable); it has ended.
     case failed(id: UInt64, reason: String)
@@ -26,15 +28,29 @@ public protocol SpeechRecognizing: Sendable {
     /// Whether on-device recognition can run here at all (language supported, the device
     /// can, not refused by the owner). Asking for permission happens on the first `start`.
     func isAvailable() async -> Bool
+    /// The same, with what stands in the way (nothing is asked). The default knows of nothing
+    /// but `isAvailable`.
+    func readiness() async -> VoiceReadiness
+    /// Brings up iOS's questions about the microphone and speech recognition if it has not
+    /// asked them yet, and returns when they are answered (whatever the answer).
+    func prepare() async
     /// Every recognition's events, in order (one stream for the port's lifetime).
     func events() -> AsyncStream<SpeechRecognitionEvent>
-    /// Starts recognition `id` (one utterance: it ends with `.final` or `.failed`).
+    /// Starts recognition `id` (it ends with `.final` or `.failed`). It hears what is said from
+    /// now on. Only right after `WakeWordEvent.detected` it is given sound from before: from the
+    /// end of the phrase on, or with the phrase when the engine was not sure of it. Words of
+    /// another moment would be taken for new ones.
     func start(id: UInt64) async
     /// Ends the audio of recognition `id` and delivers its final result (push to talk
     /// released).
     func finish(id: UInt64) async
     /// Cancels recognition `id`: no more events from it.
     func stop(id: UInt64) async
+}
+
+extension SpeechRecognizing {
+    public func readiness() async -> VoiceReadiness { await isAvailable() ? .ready : .notOnThisPhone }
+    public func prepare() async {}
 }
 
 /// What the wake word reports.
@@ -114,10 +130,13 @@ public protocol AudioSessionControlling: Sendable {
     /// default makes no difference between the two.
     func activate(for use: VoiceAudioUse) async throws
     func deactivate() async
+    /// Whether another app plays sound now, which activating the session for listening stops.
+    func isOtherAudioPlaying() async -> Bool
 }
 
 extension AudioSessionControlling {
     public func activate(for use: VoiceAudioUse) async throws { try await activate() }
+    public func isOtherAudioPlaying() async -> Bool { false }
 }
 
 /// The four ports together.
