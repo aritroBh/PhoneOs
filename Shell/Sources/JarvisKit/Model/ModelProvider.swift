@@ -6,6 +6,10 @@ import JarvisCore
 ///
 /// Contract for implementations:
 /// - `generate` returns the model's raw reply text; the core parses it (tolerantly).
+/// - The prompt is `request.system`, then every exchange of `request.turns` in order (the user
+///   part and the model's reply, both exactly as they were), then `request.user`. A backend
+///   that remembers what it evaluated has only `request.user` to evaluate; one that ignored
+///   the turns would show the model the changes of a screen it never saw.
 /// - When `request.image` is set, resolve the pixels through the `ScreenshotStore` the
 ///   backend was created with (`store.screenshot(for: image.id)`); draw `request.marks`
 ///   if the runtime does not do it. A missing image is an error, not a text-only call.
@@ -21,6 +25,12 @@ public protocol ModelProvider: Sendable {
 
     /// Runs one model call and returns the reply text.
     func generate(_ request: ModelRequest) async throws -> String
+}
+
+extension ModelRequest {
+    /// The user parts of the whole conversation, oldest first: the turns, then `user`. What a
+    /// reader needs to know the screen the model has in front of it (`PromptScreen`).
+    public var userParts: [String] { turns.map(\.user) + [user] }
 }
 
 /// Which constrained-decoding input a runtime can enforce.

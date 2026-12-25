@@ -90,6 +90,8 @@ struct PhoneTraits: Sendable {
     var answersAlerts = false
     /// A screen with more levels than this cannot be read; `nil`: every one can.
     var readsLevels: Int?
+    /// What the runner says once about ways this version of XCTest does not have.
+    var lacks: [PhoneTestRunner.Lack] = []
     /// Megabytes iOS goes on counting for a model that was given back, each time.
     var keepsMegabytes: UInt64 = 0
     /// The runner is ended after this many reads without a pause; `nil`: never.
@@ -131,6 +133,7 @@ final class TestPhone {
     /// number are the same threads.
     private var stretches: [(atMs: UInt64, perThread: Double, threads: Double, made: Int)] = []
     private var readsInARow = 0
+    private var hasSaidLacks = false
     /// What the runner says about its start.
     private var facts: RunnerFacts?
     private var runnerWorkedMs: UInt64 = 0
@@ -389,6 +392,10 @@ final class TestPhone {
             facts.processorMs = runnerWorkedMs
             notes.append(facts.note)
         }
+        if !hasSaidLacks {
+            hasSaidLacks = true
+            notes += traits.lacks.map { $0.rawValue + ($0 == .directTree ? " (lacks frame); snapshot() has no time limit" : "") }
+        }
         if isLocked {
             return RunnerObservation(root: node(.application, nil, whole), appBundleId: "com.apple.springboard", screenSize: size,
                                      deviceLocked: true, notes: notes)
@@ -399,6 +406,7 @@ final class TestPhone {
             children.append(node(.button, "Start"))
             if life?.test.pad.mode == .deep {
                 if let limit = traits.readsLevels, limit < PhoneTestPad.levels { throw JarvisRunnerError.runnerFailed("kAXErrorIllegalArgument") }
+                notes.append("the tree came in 3 requests of 56 levels")
                 children.append((1...PhoneTestPad.levels).reversed().reduce(node(.other(name: "Other"), nil)) { inner, level in
                     let named = PhoneTestPad.namedLevels.contains(level) ? [node(.staticText, PhoneTestPad.levelText(level))] : []
                     return node(.other(name: "Other"), nil, whole, [inner] + named)

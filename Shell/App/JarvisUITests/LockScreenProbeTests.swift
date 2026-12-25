@@ -203,8 +203,8 @@ final class LockScreenProbeTests: QATestCase {
                                            maxSteps: 3, maxDurationMs: 60_000,
                                            // Evidence only: a locked observation ends the run quickly.
                                            maxLockedWaitMs: 3_000)
-            if let user = result.requests.first?.user {
-                let screen = PromptScreen(prompt: user)
+            if let request = result.requests.first {
+                let screen = PromptScreen(request: request)
                 details["foreground"] = screen.app ?? "?"
                 details["elements"] = "\(screen.elements.count)"
                 details["first_elements"] = screen.elements.prefix(8).map(\.line).joined(separator: "; ")

@@ -79,12 +79,13 @@ pub enum TaskEvent {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VoiceEvent {
     /// The wake-word engine (`jarvis-wake`) heard the phrase; it has no text. The recogniser is
-    /// started, and the shell gives it the sound from shortly before the phrase on. Where the
-    /// recogniser itself is the wake word, its transcripts arrive as
+    /// started. Where the recogniser itself is the wake word, its transcripts arrive as
     /// [`Self::PartialTranscript`]/[`Self::FinalTranscript`] while the wake word is armed
     /// instead.
     WakeDetected {
-        /// The engine can be believed alone. Otherwise nothing opens before the name is in the
+        /// The engine can be believed alone, and the shell gives the recogniser the sound from
+        /// the end of the phrase on: all it writes is the request. Otherwise it gives the sound
+        /// from shortly before the phrase on, and nothing opens before the name is in the
         /// recogniser's text too.
         sure: bool,
     },

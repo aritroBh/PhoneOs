@@ -70,4 +70,28 @@ final class VoiceUITests: QATestCase {
         XCTAssertTrue(app.staticTexts["voice.transcript.count"].exists, "the character count is not shown")
         XCTAssertTrue(app.buttons["voice.transcript.start"].exists, "Start is not offered")
     }
+
+    /// ENT-2: the phrase of a workflow, said with the microphone and confirmed with Start, runs
+    /// the workflow (`-jarvis-voice-scripted-phrase`), as it does when it is typed. It went to the
+    /// model as a task of one word.
+    @MainActor
+    func testAWorkflowsPhraseSaidOnAskRunsTheWorkflow() {
+        let app = launchPlayground(extraArguments: ["-jarvis-voice-scripted-phrase"])
+        let inBar = app.tabBars.buttons["Ask"]
+        let ask = inBar.waitForExistence(timeout: 10) ? inBar : app.buttons["Ask"].firstMatch
+        require(ask, "the Ask tab", timeout: 10, in: app)
+        ask.tap()
+
+        let mic = app.buttons["ask.mic"]
+        require(mic, "the push-to-talk button", timeout: 30, in: app)
+        mic.tap()
+        let start = app.buttons["voice.transcript.start"]
+        requireEnabled(start, "Start on the transcript row", timeout: 30, in: app)
+        start.tap()
+
+        let title = app.staticTexts["workflow.run.title"]
+        require(title, "the workflow's run view", timeout: 30, in: app)
+        XCTAssertEqual(title.label, "Lights out")
+        XCTAssertFalse(app.staticTexts["run.title"].exists, "the phrase ran as a task")
+    }
 }

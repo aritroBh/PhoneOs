@@ -20,7 +20,7 @@ use std::fmt;
 use common::schema_allows;
 use jarvis_agent::{
     action_examples, action_gbnf_for, action_json_schema_for, action_names, parse_model_output,
-    system_prompt, Offer, ParseError,
+    system_prompt, Numbers, Offer, ParseError,
 };
 use jarvis_proto::fixtures::random::Rng;
 use jarvis_proto::{Action, Direction};
@@ -570,10 +570,10 @@ fn same_action(a: &Action, b: &Action) -> bool {
 // ------------------------------------------------------------------------------------------
 
 /// Requests of every kind: screens with no element, with one, with 9, 10 and 150 (where the
-/// numbers get another digit), and any.
+/// numbers get another digit), with the numbers a conversation leaves, and any.
 fn offers() -> Vec<Offer> {
     let text_only = |elements, tools| Offer {
-        elements,
+        elements: Numbers::up_to(elements),
         tools,
         vision: false,
         picture: false,
@@ -585,18 +585,24 @@ fn offers() -> Vec<Offer> {
         text_only(10, false),
         text_only(150, true),
         Offer {
-            elements: 14,
+            elements: Numbers::up_to(14),
             tools: false,
             vision: true,
             picture: false,
         },
         Offer {
-            elements: 27,
+            elements: Numbers::up_to(27),
             tools: true,
             vision: true,
             picture: true,
         },
-        Offer::ANY,
+        Offer {
+            elements: Numbers::of([3, 4, 5, 9, 12, 13, 98, 99, 100, 101, 230]),
+            tools: false,
+            vision: false,
+            picture: false,
+        },
+        Offer::any(),
     ]
 }
 
@@ -605,8 +611,8 @@ fn every_reply_the_grammar_can_write_is_read_as_the_action_it_spells() {
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     let mut repeated = 0;
     for (i, offer) in offers().into_iter().enumerate() {
-        let g = Grammar::read(&action_gbnf_for(offer));
-        let schema: Value = serde_json::from_str(&action_json_schema_for(offer)).unwrap();
+        let g = Grammar::read(&action_gbnf_for(&offer));
+        let schema: Value = serde_json::from_str(&action_json_schema_for(&offer)).unwrap();
         for seed in 0..700u64 {
             let reply = g.write(&mut Rng::new(seed * 100 + i as u64));
             assert!(g.allows(&reply), "{reply}");
@@ -683,8 +689,8 @@ fn every_reply_the_schema_can_write_is_allowed_by_the_grammar() {
         }
     }
     for (i, offer) in offers().into_iter().enumerate() {
-        let g = Grammar::read(&action_gbnf_for(offer));
-        let schema = Ordered::read(&action_json_schema_for(offer));
+        let g = Grammar::read(&action_gbnf_for(&offer));
+        let schema = Ordered::read(&action_json_schema_for(&offer));
         let Some(Ordered::List(variants)) = schema.get("oneOf") else {
             panic!("no list of actions")
         };
@@ -710,8 +716,11 @@ fn every_reply_the_schema_can_write_is_allowed_by_the_grammar() {
                 ));
             }
             let reply = format!("{{{}}}", pairs.join(","));
-            assert!(g.allows(&reply), "the grammar refuses {reply}");
-            assert!(parse_model_output(&reply).is_ok(), "{reply}");
+            // The schema goes from the first number to the last. The grammar leaves out those
+            // between them that name nothing any more, which the session refuses.
+            let read = parse_model_output(&reply).unwrap_or_else(|e| panic!("{e}: {reply}"));
+            let names_a_row = read.action.element().is_none_or(|n| offer.elements.has(n));
+            assert_eq!(g.allows(&reply), names_a_row, "{reply}");
         }
     }
 }
@@ -724,11 +733,11 @@ fn only_elements_of_the_screen_can_be_named() {
         1, 2, 9, 10, 11, 14, 19, 20, 99, 100, 101, 109, 110, 150, 199, 200, 234,
     ] {
         let offer = Offer {
-            elements: n,
-            ..Offer::ANY
+            elements: Numbers::up_to(n),
+            ..Offer::any()
         };
-        let g = Grammar::read(&action_gbnf_for(offer));
-        let schema: Value = serde_json::from_str(&action_json_schema_for(offer)).unwrap();
+        let g = Grammar::read(&action_gbnf_for(&offer));
+        let schema: Value = serde_json::from_str(&action_json_schema_for(&offer)).unwrap();
         for i in 0..=n + 120 {
             let reply = format!(r#"{{"thought":"","action":"tap","element":{i}}}"#);
             let on_screen = (1..=n).contains(&i);
@@ -740,11 +749,58 @@ fn only_elements_of_the_screen_can_be_named() {
     }
 }
 
+/// In a conversation the numbers count on: some are gone, and later ones came. The grammar
+/// allows exactly those in front of the model; the schema everything from the first to the last
+/// (`Numbers`), and the session refuses the rest.
+#[test]
+fn only_the_numbers_a_conversation_left_can_be_named() {
+    let given = |numbers: &[u32]| {
+        let offer = Offer {
+            elements: Numbers::of(numbers.iter().copied()),
+            ..Offer::any()
+        };
+        let schema: Value = serde_json::from_str(&action_json_schema_for(&offer)).unwrap();
+        (Grammar::read(&action_gbnf_for(&offer)), schema)
+    };
+    let tap = |i: u32| format!(r#"{{"thought":"","action":"tap","element":{i}}}"#);
+    for numbers in [
+        vec![7],
+        vec![3, 4, 5, 9],
+        vec![41, 9, 10, 40, 11, 41],
+        (95..=112).chain(200..=201).chain([999, 1_000]).collect(),
+    ] {
+        let (g, schema) = given(&numbers);
+        let last = numbers.iter().max().unwrap();
+        let hull = numbers.iter().min().unwrap()..=last;
+        for i in 0..=last + 30 {
+            assert_eq!(
+                g.allows(&tap(i)),
+                numbers.contains(&i),
+                "{i} of {numbers:?}"
+            );
+            let v = serde_json::from_str(&tap(i)).unwrap();
+            assert_eq!(
+                schema_allows(&schema, &v),
+                hull.contains(&&i),
+                "{i} of {numbers:?}"
+            );
+        }
+    }
+    // Every number stays allowed when there are more ranges than a grammar tells apart, and
+    // the widest gaps stay closed.
+    let scattered: Vec<u32> = (1..=20).map(|i| 3 * i).chain([500, 900]).collect();
+    let (g, _) = given(&scattered);
+    assert!(scattered.iter().all(|i| g.allows(&tap(*i))));
+    assert!(!g.allows(&tap(499)) && !g.allows(&tap(700)));
+    assert_eq!(Numbers::of([]), Numbers::up_to(0));
+    assert_eq!(Numbers::of([2, 1, 3]), Numbers::up_to(3));
+}
+
 /// What would be refused whatever the model writes with it is not offered.
 #[test]
 fn an_action_that_cannot_be_used_is_not_offered() {
     let names = |offer: Offer| -> Vec<String> {
-        let v: Value = serde_json::from_str(&action_json_schema_for(offer)).unwrap();
+        let v: Value = serde_json::from_str(&action_json_schema_for(&offer)).unwrap();
         let from_schema: Vec<String> = v["oneOf"]
             .as_array()
             .unwrap()
@@ -756,7 +812,7 @@ fn an_action_that_cannot_be_used_is_not_offered() {
                     .to_owned()
             })
             .collect();
-        let gbnf = action_gbnf_for(offer);
+        let gbnf = action_gbnf_for(&offer);
         let line = gbnf.lines().find(|l| l.starts_with("action ::= ")).unwrap();
         let from_grammar: Vec<String> = line["action ::= ".len()..]
             .split(" | ")
@@ -765,15 +821,15 @@ fn an_action_that_cannot_be_used_is_not_offered() {
         assert_eq!(from_schema, from_grammar);
         from_schema
     };
-    assert_eq!(names(Offer::ANY), action_names());
+    assert_eq!(names(Offer::any()), action_names());
     let nothing = Offer {
-        elements: 0,
+        elements: Numbers::up_to(0),
         tools: false,
         vision: false,
         picture: false,
     };
     assert_eq!(
-        names(nothing),
+        names(nothing.clone()),
         [
             "scroll",
             "swipe",
@@ -786,15 +842,18 @@ fn an_action_that_cannot_be_used_is_not_offered() {
             "fail"
         ]
     );
-    let g = Grammar::read(&action_gbnf_for(nothing));
+    let g = Grammar::read(&action_gbnf_for(&nothing));
     assert!(g.allows(r#"{"thought":"","action":"scroll","direction":"up"}"#));
     assert!(!g.allows(r#"{"thought":"","action":"scroll","direction":"up","element":1}"#));
     let text_only = Offer {
-        elements: 3,
+        elements: Numbers::up_to(3),
         ..nothing
     };
     for missing in ["call_tool", "look", "tap_point"] {
-        assert!(!names(text_only).iter().any(|n| n == missing), "{missing}");
+        assert!(
+            !names(text_only.clone()).iter().any(|n| n == missing),
+            "{missing}"
+        );
     }
 }
 
@@ -815,13 +874,13 @@ fn every_example_in_the_prompt_is_a_reply() {
             .filter(|l| l.starts_with("{\"action\":"))
             .collect();
         let offer = Offer {
-            elements: 17,
+            elements: Numbers::up_to(17),
             tools: true,
             vision,
             picture: vision,
         };
-        let g = Grammar::read(&action_gbnf_for(offer));
-        let schema: Value = serde_json::from_str(&action_json_schema_for(offer)).unwrap();
+        let g = Grammar::read(&action_gbnf_for(&offer));
+        let schema: Value = serde_json::from_str(&action_json_schema_for(&offer)).unwrap();
         for ex in &examples {
             let reply = format!("{{{thought},{}", &ex[1..]);
             assert!(g.allows(&reply), "{reply}");
@@ -849,10 +908,10 @@ fn every_example_in_the_prompt_is_a_reply() {
 #[test]
 fn what_the_format_leaves_out_is_refused() {
     let offer = Offer {
-        elements: 17,
-        ..Offer::ANY
+        elements: Numbers::up_to(17),
+        ..Offer::any()
     };
-    let g = Grammar::read(&action_gbnf_for(offer));
+    let g = Grammar::read(&action_gbnf_for(&offer));
     for (reply, allowed) in [
         (r#"{"thought":"x","action":"tap","element":3}"#, true),
         (r#"{ "thought": "x", "action": "tap", "element": 3 }"#, true),

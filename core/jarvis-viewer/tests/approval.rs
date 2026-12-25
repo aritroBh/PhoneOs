@@ -55,6 +55,7 @@ fn request_for(action: &p::Action, stage: p::ConfirmStage, summary: &str) -> p::
         }),
         _ => index.map(|i| p::ConfirmTarget {
             element: Some(i),
+            row: Some(i),
             frame: compact.get(i).map(|e| e.frame),
             digest,
             ..p::ConfirmTarget::default()
@@ -441,6 +442,23 @@ fn runner_text_takes_labels_from_the_prompt_only() {
     let a = r.approval().unwrap();
     assert!(matches!(a.mark, ApprovalMark::Outline { .. }));
     assert_eq!(a.accessibility_label, "Outlined: Button 'Pay now'");
+    // A conversation gives the row another number than the screen does: the label is that of
+    // the row the core names, and without one there is none.
+    for (row, label) in [
+        (Some(41), "Outlined: Button 'Pay now'"),
+        (Some(40), "Outlined: Button"),
+        (None, "Outlined: Button"),
+    ] {
+        run.prompt(
+            "<<<SCREEN_DATA>>>\nApp: Shop (com.example.shop)\n[40] Cell \"Total\"\n\
+             [41] Button \"Pay now\"\n<<<END_SCREEN_DATA>>>",
+        );
+        let tap = p::Action::Tap { element: index };
+        let mut asked = request_for(&tap, p::ConfirmStage::Whole, "s");
+        asked.target.as_mut().unwrap().row = row;
+        ask_request(&mut run, tap, asked);
+        assert_eq!(reduce(&run).approval().unwrap().accessibility_label, label);
+    }
     // Preview review: runner text now makes a wireframe like a typed tree (was: none), and
     // its source says where the layout came from.
     let current = r.timeline().current_screen().unwrap();
