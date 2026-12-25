@@ -49,6 +49,16 @@
 //!   popover, a scroll indicator takes no tap from what its scroll view shows, the text field
 //!   that fills a button is the button's title. For every other target it contests by the
 //!   rules above and below: what the popover hides stays covered.
+//! * **What floats over a page** (review of 2026-12-24, OBS-6). A node that scrolls in a page
+//!   never contests a control the tree lists after that page ([`RawNode::page_end`]): it
+//!   lies under it. A *page* is a scroll, table, collection or web view that is wide
+//!   ([`PAGE_MIN_WIDTH`]) and tall ([`PAGE_MIN_HEIGHT`]) enough to be the screen's content;
+//!   what lies inside a web view (a web page orders its layers as it likes) or a modal
+//!   container is none. Rows scroll under Spotlight's field, a web page under Safari's own
+//!   buttons, a list under an app's "Compose" button, and before this rule none of them
+//!   could be tapped wherever the list stood. The row under such a control is contested by
+//!   it as before, and so is a control listed before the page: what comes later may be a
+//!   sheet over it.
 //! * **Bar precedence** (ninth review). iOS draws navigation, tab and bottom tool bars
 //!   above the page content that scrolls under them, and that is the one thing a bar's
 //!   precedence is for. A *system bar* is a raw `NavigationBar`, `TabBar` or `Toolbar` node
@@ -168,6 +178,10 @@ pub const FLOATING_BAR_REACH: f64 = 32.0;
 pub const PAGE_MIN_WIDTH: f64 = 0.9;
 /// ...and at least this many times the bar's height tall.
 pub const PAGE_MIN_BAR_HEIGHTS: f64 = 2.0;
+/// What controls float over ([`RawNode::page_end`]) is at least this share of the screen's
+/// height tall: the page itself (956 of 956 points under Spotlight's field and under Safari's
+/// buttons), not a list of suggestions that opened over a form.
+pub const PAGE_MIN_HEIGHT: f64 = 0.5;
 
 /// Which screen edge a system bar is anchored to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -520,9 +534,11 @@ pub(crate) fn is_scroller(role: &Role) -> bool {
 
 /// Modal containers: alerts, sheets, action sheets, popovers, menus, dialogs (whatever the
 /// tree types have for them; `MenuItem`/`MenuButton` are controls, not containers).
-fn is_modal(role: &Role) -> bool {
+pub fn is_modal(role: &Role) -> bool {
     match role {
         Role::Alert | Role::Sheet => true,
+        // XCUITest's name of most nodes of a real tree.
+        Role::Other(name) if name == "Other" => false,
         _ => other_name(role).is_some_and(|n| {
             ["alert", "sheet", "popover", "menu", "dialog", "modal"]
                 .iter()
@@ -656,6 +672,10 @@ fn contests(
         if n.yields_to
             .is_some_and(|y| t == y || tree.node_inside(t, y))
         {
+            return false;
+        }
+        if n.page_end.is_some_and(|end| t >= end) {
+            // It scrolls in a page, and the target is listed after that page: it floats.
             return false;
         }
         if tree.node_inside(n.node, t) {
