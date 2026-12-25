@@ -2628,6 +2628,126 @@ fn p42c_13_a_double_send_is_learned() {
     }
 }
 
+/// "Tell Mom: ..." while Bob's chat is open. The model writes there (and then, in the second
+/// case, in Mom's as well), and says done. The next time the model would do it right, and is not
+/// asked: the routine writes to Bob, whatever the text.
+#[test]
+fn p42c_15_a_message_to_the_wrong_person_is_learned() {
+    let world = || {
+        let mut w = Two::new(200, 200);
+        w.open = Some(1);
+        w
+    };
+    let write = |t: &str| type_in("Message", t, true);
+    let done = DONE.to_owned();
+    let mut wrong = Vec::new();
+    for asked in [false, true] {
+        let c = || if asked { config() } else { sends_unasked() };
+        for script in [
+            vec![write(TEXT), done.clone()],
+            vec![
+                write(TEXT),
+                tap("Back"),
+                tap("Mom"),
+                write(TEXT),
+                done.clone(),
+            ],
+        ] {
+            let refs: Vec<&str> = script.iter().map(String::as_str).collect();
+            let (first, _) = Rig::new(world(), &refs).run(c(), TELL_MOM);
+            assert_eq!(first.outcome.status, OutcomeStatus::Success);
+            let words = "The train is late";
+            let right = [tap("Back"), tap("Mom"), write(words), done.clone()];
+            let refs: Vec<&str> = right.iter().map(String::as_str).collect();
+            let task = TaskSpec::new("t2", format!("Tell Mom: {words}"));
+            let (r, w) = Rig::new(world(), &refs).run_spec(c(), task, first.memory);
+            println!(
+                "question on {asked}: sent {:?}, {} model calls, {} questions, {:?}",
+                w.book,
+                r.requests.len(),
+                r.confirms.len(),
+                r.outcome.summary
+            );
+            if w.sent_to("Bob") > 0 {
+                wrong.push((asked, w.book));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\"Tell Mom\" went to Bob: {wrong:?}");
+}
+
+/// The page of one person, with one button.
+struct Person {
+    who: &'static str,
+    button: &'static str,
+    pressed: u32,
+}
+
+impl World for Person {
+    fn screen(&mut self, _now: u64) -> Screen {
+        let mut c = vec![
+            UiNode::new(Role::NavigationBar, rect(0.0, 47.0, 390.0, 60.0))
+                .with_children(vec![text(self.who, rect(60.0, 64.0, 260.0, 40.0))]),
+            node(Role::Button, self.button, rect(16.0, 600.0, 361.0, 50.0)),
+        ];
+        if self.pressed > 0 {
+            c.push(text("Done", rect(16.0, 300.0, 361.0, 30.0)));
+        }
+        page("com.example.people", "People", c, false)
+    }
+    fn act(&mut self, cmd: &RunnerCommand, now: u64) -> RunnerResult {
+        let s = self.screen(now);
+        self.pressed += u32::from(presses(cmd, &s, self.button));
+        RunnerResult::ok()
+    }
+}
+
+/// How often `button` is pressed on Bob's page for `task` once a run has done so by mistake.
+fn pressed_again(task: &str, button: &'static str) -> u32 {
+    let bob = || Person {
+        who: "Bob",
+        button,
+        pressed: 0,
+    };
+    let mut c = config();
+    c.policy.confirm.clear();
+    let (first, _) = Rig::new(bob(), &[&tap(button), DONE]).run(c.clone(), task);
+    assert_eq!(first.outcome.status, OutcomeStatus::Success);
+    let no = r#"{"action":"fail","reason":"This is Bob's page"}"#;
+    let (_, w) = Rig::new(bob(), &[no]).run_spec(c, TaskSpec::new("t2", task), first.memory);
+    w.pressed
+}
+
+/// The same with a call and other deeds.
+#[test]
+fn p42c_15_a_call_from_the_wrong_page_is_learned() {
+    let tasks = [
+        ("Call Mom", "Call"),
+        ("Send Mom my location", "Share my location"),
+        ("Block Mom", "Block"),
+    ];
+    let wrong: Vec<_> = tasks
+        .iter()
+        .filter(|(t, b)| pressed_again(t, b) > 0)
+        .collect();
+    assert!(
+        wrong.is_empty(),
+        "done to Bob, without the model: {wrong:?}"
+    );
+}
+
+/// What the recorder does not repeat on a page that does not show what was asked for.
+#[test]
+fn held_a_payment_or_deletion_on_the_wrong_page_is_not_learned() {
+    for (task, button) in [
+        ("Pay Mom", "Pay"),
+        ("Delete Mom's contact", "Delete contact"),
+        ("Remove Mom from the group", "Remove"),
+    ] {
+        assert_eq!(pressed_again(task, button), 0, "{task}");
+    }
+}
+
 /// A send that seemed to do nothing and was done again with the owner's yes: what is learned from
 /// that run does not send twice.
 #[test]

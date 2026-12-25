@@ -113,6 +113,72 @@ impl Forced {
         })
     }
 
+    /// Whether a rule comes back to itself before any character. llama.cpp refuses a grammar for
+    /// that, but overlooks a rule that can be empty when none of its alternatives is: with
+    /// `a ::= x a "c" | "b"`, `x ::= y y` and `y ::= "q"?` it goes round until the memory is full.
+    pub fn loops(&self) -> bool {
+        // Found one after the other: whether a rule can be empty may depend on others.
+        let mut empty = vec![false; self.rules.len()];
+        loop {
+            let now: Vec<bool> = self
+                .rules
+                .iter()
+                .map(|body| body.is_some_and(|body| self.can_be_empty(body, &empty)))
+                .collect();
+            if now == empty {
+                break;
+            }
+            empty = now;
+        }
+        // What begins with no rule that is left is taken out. What stays begins with itself.
+        let mut left = vec![true; self.rules.len()];
+        loop {
+            let now: Vec<bool> = self
+                .rules
+                .iter()
+                .map(|body| body.is_some_and(|body| self.begins_with(body, &left, &empty)))
+                .collect();
+            if now == left {
+                return now.contains(&true);
+            }
+            left = now;
+        }
+    }
+
+    /// Whether a part can be nothing at all, when of the rules those in `empty` can.
+    fn can_be_empty(&self, part: Id, empty: &[bool]) -> bool {
+        match self.nodes.get(part) {
+            Some(Node::All(parts)) => parts.iter().all(|p| self.can_be_empty(*p, empty)),
+            Some(Node::Any(parts)) => parts.iter().any(|p| self.can_be_empty(*p, empty)),
+            Some(Node::Repeat { part, least, .. }) => {
+                *least == 0 || self.can_be_empty(*part, empty)
+            }
+            Some(Node::Rule(rule)) => empty.get(*rule) == Some(&true),
+            Some(Node::One { .. }) | None => false,
+        }
+    }
+
+    /// Whether one of `rules` can stand at the very beginning of a part.
+    fn begins_with(&self, part: Id, rules: &[bool], empty: &[bool]) -> bool {
+        match self.nodes.get(part) {
+            Some(Node::All(parts)) => {
+                for part in parts {
+                    if self.begins_with(*part, rules, empty) {
+                        return true;
+                    }
+                    if !self.can_be_empty(*part, empty) {
+                        break;
+                    }
+                }
+                false
+            }
+            Some(Node::Any(parts)) => parts.iter().any(|p| self.begins_with(*p, rules, empty)),
+            Some(Node::Repeat { part, .. }) => self.begins_with(*part, rules, empty),
+            Some(Node::Rule(rule)) => rules.get(*rule) == Some(&true),
+            Some(Node::One { .. }) | None => false,
+        }
+    }
+
     /// The text that has to come next whatever the model would say, and moves on past it.
     pub fn take(&mut self) -> String {
         let mut text = String::new();
@@ -381,6 +447,10 @@ impl Reader<'_> {
                         };
                         ranges.push((from, to));
                     }
+                    if ranges.is_empty() {
+                        // No character at all, or any: llama.cpp takes both for nothing.
+                        return None;
+                    }
                     all.push(self.add(Node::One { ranges, not }));
                 }
                 '(' => {
@@ -598,10 +668,38 @@ char ::= [^"\\\x7F\x00-\x1F] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F]{4})
             "root ::= *",
             "root ::= .",
             "root ::= <[12]>",
+            "root ::= [] \"a\"",
+            "root ::= [^] \"a\"",
             "root = \"a\"",
             "root ::= \"a\" other ::= \"b\"",
         ] {
             assert!(Forced::new(g).is_none(), "{g}");
+        }
+    }
+
+    #[test]
+    fn a_rule_that_comes_back_to_itself_is_found_behind_what_can_be_empty() {
+        let loops = |g: &str| Forced::new(g).unwrap().loops();
+        for g in [
+            "root ::= root \"a\"",
+            "root ::= a\na ::= x a \"c\" | \"b\"\nx ::= y y\ny ::= \"q\"?",
+            "root ::= \"x\" a\na ::= (\"q\"* | \"r\") \"\" a \"c\" | \"b\"",
+            "root ::= \"x\" | a\na ::= b{0,3}\nb ::= (\"q\"? a \"c\")+",
+            "root ::= [a] unused\nunused ::= (\"b\" | (unused))",
+        ] {
+            assert!(loops(g), "{g}");
+        }
+        for g in [
+            ACTIONS,
+            // Behind a character it is no loop: brackets in brackets.
+            "root ::= \"[\" root? \"]\"",
+            "root ::= v\nv ::= o | \"1\"\no ::= \"{\" ( v ( \",\" v )* )? \"}\"",
+            "root ::= x x y\nx ::= y?\ny ::= \"a\"? \"b\"? root2\nroot2 ::= \"c\" root",
+            "root ::= ((\"a\"?) (\"b\"?))* \"c\"",
+            // Neither does a rule that is nowhere.
+            "root ::= other \"a\"",
+        ] {
+            assert!(!loops(g), "{g}");
         }
     }
 
