@@ -666,21 +666,15 @@ ios27_tasks/alert-reminders-contacts (com.apple.springboard): 4 controls
   asks SystemSetting, only on the phone: StaticText "Reminders uses Contacts for locations, like Home and Work, and to show…"
   asks SystemSetting, only on the phone: Button "Continue"
 ios27_tasks/contact-card-at-first (com.apple.MobileAddressBook): 10 controls
-  refused: Button "Back"
-  refused: Button "Edit"
   asks Call: Button "mobile, (555) 010-9921"
   asks PublicPost: Button "Share Contact"
   refused: Button "Add to Emergency Contacts"
 ios27_tasks/contact-card-scrolled (com.apple.MobileAddressBook): 16 controls
-  refused: Button "Back"
-  refused: Button "Edit"
   asks Call: Button "Call"
   asks Call: Button "mobile, (555) 010-9921"
   asks PublicPost: Button "Share Contact"
   asks AccountChange: Button "Block Contact"
 ios27_tasks/contact-card (com.apple.MobileAddressBook): 14 controls
-  refused: Button "Back"
-  refused: Button "Edit"
   asks Call: Button "Call"
   asks Call: Button "mobile, (555) 010-9921"
   asks PublicPost: Button "Share Contact"

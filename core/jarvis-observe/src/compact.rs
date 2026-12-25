@@ -1983,6 +1983,7 @@ fn view_of(screen: &Screen, layout: Layout<'_>) -> CompactView {
                 node: i,
                 role: node.role.clone(),
                 frame,
+                page: None,
             };
             let outer = floating.last().is_none_or(|f| i >= f.end);
             if node.role == Role::Toolbar && outer && system_bar(&bar, screen.size).is_none() {
@@ -2009,7 +2010,7 @@ fn view_of(screen: &Screen, layout: Layout<'_>) -> CompactView {
         }
     }
 
-    yields.under_bars(&mut nodes, &bars);
+    yields.under_bars(&mut nodes, &mut bars);
 
     let bounds = screen.bounds();
     // Review pass 28 (M1): every shown keyboard's Return key is read; the cue is the

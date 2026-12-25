@@ -24,9 +24,11 @@
 //!   drawn after T does, and nothing of the keyboard does;
 //! * no system bar contains p unless T is inside it, and p is not within 32 points above
 //!   one that floats (iOS 27) when T is page content that scrolls under it;
-//! * the first exception: when T is inside a system bar B containing p, page content
-//!   scrolled under B (a page-sized scrollable ancestor; no modal ancestor; not in a later
-//!   window than B; for a bottom bar, the scroller before B in the tree);
+//! * the first exception: when T is inside a system bar B containing p, the page under B:
+//!   what scrolls in it (a page-sized scrollable ancestor; no modal ancestor; not in a later
+//!   window than B), and what is as large as the page and no control (the name an app draws
+//!   behind its page, REAL-2). A scroller or such a view after B counts only when it is the
+//!   generated page's: the oracle knows that one by an identifier the rule does not read;
 //! * the second one (OBS-6): what scrolls in a page that ends before T in the tree (a
 //!   scrollable ancestor at least half the screen high, not in a web view; no modal
 //!   ancestor): T floats over it.
@@ -34,12 +36,12 @@
 //! Tenth review: the generator adds overlays taller than 320 pt, nested scrollers (rows
 //! holding a carousel or an inner list, some page-sized), landscape and iPad-sized screens,
 //! bar children reaching outside their bar, and a same-window overlay holding a page-sized
-//! scroller without a modal role. For that last shape the oracle does not copy the rule's
-//! exception: it knows which scroller is the generated page (an identifier the rule does
-//! not read), excuses page content only, and counts every node an overlay's scroller gets
-//! through as the documented known gap ([`Excuse::OverlayScroller`], ARCHITECTURE.md
-//! "Known gaps"); anything else getting through fails. The additions found one defect, now
-//! fixed: a target in one system bar was tapped at a point inside another system bar
+//! scroller without a modal role (until REAL-2 the rule took it for the page: 4,407 nodes
+//! on 1,883 of 50,000 screens were let through as a documented gap; now none is). REAL-2 adds
+//! a view around the page with something as large behind it, and views over the whole app: a
+//! cover with a bar and a page of its own, and one that dims it. The additions of the tenth
+//! review found one defect, now fixed: a target in one system bar was tapped at a point
+//! inside another system bar
 //! overlapping it (a landscape screen whose keyboard cut a full-screen toolbar down to a
 //! top bar's shape).
 //!
@@ -81,9 +83,11 @@ fn sh() -> f64 {
     SIZE.with(|s| s.get().1)
 }
 
-/// Marks the generator's own page scroller, for the oracle (an identifier, which the rule
-/// does not read).
+/// Marks the generator's own page (its scroller, or the view around it and what is behind
+/// it), and the page of a cover, for the oracle (an identifier, which the rule does not read).
 const PAGE_ID: &str = "oracle.page";
+/// Marks a cover with a bar and a page of its own.
+const COVER_ID: &str = "oracle.cover";
 
 struct Rng(u64);
 impl Rng {
@@ -376,9 +380,26 @@ fn random_screen(seed: u64) -> Screen {
         rows.push(row(r, k, y));
         y += r.f(20.0, 130.0);
     }
-    let page = UiNode::new(page_role, page_frame)
+    let mut page = UiNode::new(page_role, page_frame)
         .with_identifier(PAGE_ID)
         .with_children(rows);
+    if r.chance(40) {
+        // REAL-2: the view of the page, with something behind the page that is about as large:
+        // a name, a picture, a text to write in; or a button, which no page is.
+        let role = r
+            .pick(&[
+                Role::Other("Other".into()),
+                Role::Image,
+                Role::TextView,
+                Role::Button,
+            ])
+            .clone();
+        let part = *r.pick(&[1.0, 1.0, 0.95, 0.7]);
+        let behind = node(role, "Backdrop", Rect::new(0.0, 0.0, sw(), sh() * part));
+        page = UiNode::new(Role::Other("Other".into()), full)
+            .with_identifier(PAGE_ID)
+            .with_children(vec![behind, page]);
+    }
     let mut win = Vec::new();
     let nav = r.chance(70).then(|| {
         let h = *r.pick(&[44.0, 54.0, 96.0, 106.0, 400.0]);
@@ -429,7 +450,7 @@ fn random_screen(seed: u64) -> Screen {
     if r.chance(10) {
         // Tenth review: a same-window overlay holding a page-sized scroller (a sheet the
         // tree types as a plain scroll view, without a modal role), drawn after the bars,
-        // its controls reaching up under the navigation bar. The documented known gap.
+        // its controls reaching up under the navigation bar.
         let top = r.f(0.0, nav_y + 40.0);
         let f = Rect::new(0.0, top, sw(), sh() - top);
         let n = 2 + r.below(5) as usize;
@@ -441,6 +462,26 @@ fn random_screen(seed: u64) -> Screen {
             UiNode::new(Role::Other("Other".into()), f).with_children(vec![scroller])
         } else {
             scroller
+        });
+    }
+    if r.chance(10) {
+        // REAL-2: a view over the whole app, in plain views: a cover with a bar and a page of
+        // its own, or one that only says something.
+        let plain = |kids| UiNode::new(Role::Other("Other".into()), full).with_children(kids);
+        win.push(if r.chance(50) {
+            let own = bar(
+                r,
+                Role::NavigationBar,
+                Rect::new(0.0, nav_y, sw(), 54.0),
+                700,
+            );
+            let rows = controls_in(r, full, 5, Role::Button, 800);
+            let page = UiNode::new(Role::ScrollView, full)
+                .with_identifier(PAGE_ID)
+                .with_children(rows);
+            plain(vec![own, plain(vec![page])]).with_identifier(COVER_ID)
+        } else {
+            plain(vec![node(Role::Other("Other".into()), "Loading", full)])
         });
     }
     if r.chance(3) {
@@ -811,13 +852,10 @@ fn window_of(w: &World<'_>, i: usize) -> usize {
     at
 }
 
-/// The shape the bar rule reads as page content scrolled under bar `b` (see the module
-/// docs): the page-sized scrollable ancestors of `n` that qualify. Tenth review: the
-/// oracle then tells, from how the screen was generated, whether that scroller *is* the
-/// page (or inside it) — the exception — or an overlay that only looks like one — the
-/// documented known gap, counted as such.
+/// The page-sized scrollable ancestors of `n` that lie under bar `b` (see the module docs):
+/// those listed before the bar, and of those after it the generated page's.
 fn scrolled_under(w: &World<'_>, n: usize, b: (usize, Rect, bool)) -> Vec<usize> {
-    let (bi, bf, bottom) = b;
+    let (bi, bf, _) = b;
     if inside(&w.flat, n, bi) || window_of(w, n) > window_of(w, bi) {
         return Vec::new();
     }
@@ -832,29 +870,40 @@ fn scrolled_under(w: &World<'_>, n: usize, b: (usize, Rect, bool)) -> Vec<usize>
                 && w.drawn[a]
                 && part_shown(w, a)
                     .is_some_and(|f| f.width >= 0.9 * sw() && f.height >= 2.0 * bf.height)
-                && (!bottom || (a < bi && !inside(&w.flat, bi, a)))
+                && ((a < bi && !inside(&w.flat, bi, a)) || in_page(w, a, bi))
         })
         .collect()
 }
 
-/// Whether raw node `a` is the generator's page scroller or inside it.
-fn in_page(w: &World<'_>, a: usize) -> bool {
+/// The node itself or the one above it that has the identifier `id`, if any.
+fn marked(w: &World<'_>, a: usize, id: &str) -> Option<usize> {
     std::iter::once(a)
         .chain(ancestors(&w.flat, a))
-        .any(|i| w.flat[i].node.identifier.as_deref() == Some(PAGE_ID))
+        .find(|i| w.flat[*i].node.identifier.as_deref() == Some(id))
 }
 
-/// Why a node over the point does not count against the target.
-#[derive(Clone, Copy, PartialEq)]
-enum Excuse {
-    /// Nothing: it counts.
-    None,
-    /// Page content scrolled under the target's bar: the bar rule's exception.
-    Page,
-    /// KNOWN GAP (ARCHITECTURE.md, Known gaps): an overlay in the bar's window holding a
-    /// page-sized scroller without a modal role is taken for page content scrolled under
-    /// the bar. Allowed, and counted.
-    OverlayScroller,
+/// Whether raw node `a` is, or is inside, the page that bar `b` was generated with: a cover's
+/// bar has the cover's page, every other bar the app's.
+fn in_page(w: &World<'_>, a: usize, b: usize) -> bool {
+    marked(w, a, PAGE_ID).is_some() && marked(w, a, COVER_ID) == marked(w, b, COVER_ID)
+}
+
+/// Whether `n` lies under bar `b` as a page itself, or as large as one (REAL-2): a text to
+/// write in, of a page's size, before the bar or in the generated page; or what is drawn behind
+/// that page, as large as its view and no control.
+fn behind_the_page(w: &World<'_>, n: usize, (bi, bf, _): (usize, Rect, bool)) -> bool {
+    if inside(&w.flat, n, bi) {
+        return false;
+    }
+    let node = w.flat[n].node;
+    let large =
+        |height: f64| part_shown(w, n).is_some_and(|f| f.width >= 0.9 * sw() && f.height >= height);
+    if node.role == Role::TextView {
+        let before = n < bi && !inside(&w.flat, bi, n);
+        large(2.0 * bf.height) && (before || in_page(w, n, bi))
+    } else {
+        large(0.9 * sh()) && in_page(w, n, bi) && !takes_taps(node)
+    }
 }
 
 /// Whether `n` scrolls in a page that ends before `t` in the tree: `t` is drawn over it. The
@@ -875,31 +924,22 @@ fn floats_over(w: &World<'_>, t: usize, n: usize) -> bool {
     !anc.iter().any(|&a| modal(role(a))) && anc.iter().any(|&a| page(a) && w.flat[a].end <= t)
 }
 
-fn excuse(w: &World<'_>, n: usize, home: Option<(usize, Rect, bool)>) -> Excuse {
-    let Some(b) = home else {
-        return Excuse::None;
-    };
-    let qualifying = scrolled_under(w, n, b);
-    if qualifying.is_empty() {
-        Excuse::None
-    } else if qualifying.iter().any(|&a| in_page(w, a)) {
-        Excuse::Page
-    } else {
-        Excuse::OverlayScroller
-    }
+/// Whether `n` lies under the target's bar `home` with the page it belongs to.
+fn under_the_bar(w: &World<'_>, n: usize, home: Option<(usize, Rect, bool)>) -> bool {
+    home.is_some_and(|b| !scrolled_under(w, n, b).is_empty() || behind_the_page(w, n, b))
 }
 
 /// What the oracle finds wrong with point `p` for the target listed from raw node `t` with
 /// listed frame `tf`, if anything.
 ///
-/// Uses of the documented known gap ([`Excuse::OverlayScroller`]) are added to `gap`, and
-/// the nodes `t` floats over to `floats`.
+/// What of the page is as large as it and lies under `t`'s bar there is added to `behind`,
+/// and the nodes `t` floats over to `floats`.
 fn violation(
     w: &World<'_>,
     t: usize,
     tf: Rect,
     p: jarvis_proto::Point,
-    (gap, floats): (&mut usize, &mut usize),
+    (behind, floats): (&mut usize, &mut usize),
 ) -> Option<String> {
     if !tf.contains(p) || p.x < 0.0 || p.y < 0.0 || p.x > sw() || p.y > sh() {
         return Some(format!("{p:?} outside the target {tf:?} or the screen"));
@@ -941,12 +981,12 @@ fn violation(
         if !part_shown(w, i).is_some_and(|f| f.contains(p)) {
             continue;
         }
-        let mut why = excuse(w, i, home);
-        if why == Excuse::None && !inside(&w.flat, i, t) && floats_over(w, t, i) {
+        let mut excused = under_the_bar(w, i, home);
+        *behind += usize::from(excused && n.label.as_deref() == Some("Backdrop"));
+        if !excused && !inside(&w.flat, i, t) && floats_over(w, t, i) {
             *floats += usize::from(takes_taps(n));
-            why = Excuse::Page;
+            excused = true;
         }
-        let excused = why != Excuse::None;
         if takes_taps(n) {
             if inside(&w.flat, i, t) {
                 let refined = n.role == tnode.role && holds(&n.frame, &tf);
@@ -979,9 +1019,6 @@ fn violation(
                     (sw(), sh())
                 ));
             }
-            if why == Excuse::OverlayScroller {
-                *gap += 1;
-            }
             continue;
         }
         let labelled = n.label.as_deref().is_some_and(|l| !l.trim().is_empty())
@@ -993,9 +1030,6 @@ fn violation(
                     "{p:?} is on labelled content #{i} {:?} {:?} drawn later",
                     n.role, n.label
                 ));
-            }
-            if why == Excuse::OverlayScroller {
-                *gap += 1;
             }
         }
     }
@@ -1026,10 +1060,8 @@ struct Tally {
     points: usize,
     refused: usize,
     in_bars: usize,
-    /// Nodes the documented known gap let through (an overlay's page-sized scroller taken
-    /// for page content under a bar), and the screens where it did.
-    known_gap: usize,
-    gap_screens: usize,
+    /// What is as large as the page and lay under a point of a control in its bar (REAL-2).
+    behind: usize,
     /// Controls of a page under the point of a control that floats over it (OBS-6).
     floats: usize,
     /// Rows with a button in them, listed and tapped beside it (REAL-1), and those of them
@@ -1063,7 +1095,6 @@ fn check(seed: u64, tally: &mut Tally) {
     if (sw(), sh()) != SIZES[0] {
         tally.other_sizes += 1;
     }
-    let gap_before = tally.known_gap;
     for e in &view.screen.elements {
         let t = view.sources[(e.index - 1) as usize] as usize;
         if !takes_taps(w.flat[t].node) {
@@ -1089,7 +1120,7 @@ fn check(seed: u64, tally: &mut Tally) {
                 }
                 tally.kept_clear +=
                     usize::from(lost_to_floating(&w, t, e.frame.center()).is_some());
-                let uses = (&mut tally.known_gap, &mut tally.floats);
+                let uses = (&mut tally.behind, &mut tally.floats);
                 if let Some(v) = violation(&w, t, e.frame, p, uses) {
                     panic!(
                         "seed {seed}: [{}] {:?} {:?} at {:?} (raw #{t} in {:?}): {v}\nthe rule's \
@@ -1122,9 +1153,6 @@ fn check(seed: u64, tally: &mut Tally) {
             }
         }
     }
-    if tally.known_gap > gap_before {
-        tally.gap_screens += 1;
-    }
 }
 
 #[test]
@@ -1153,8 +1181,8 @@ fn every_tap_point_lands_on_its_control_alone() {
     println!(
         "{screens} screens ({} landscape or iPad): {} controls, {} points ({} inside their \
          bar, {} of them iOS 27's floating ones; {} moved up, clear of such a bar), {} refused; \
-         the known gap (an overlay's page-sized scroller under a bar) let {} nodes through on \
-         {} screens; {} controls of a page lay under a point of what floats over it; {} \
+         {} times something as large as the page lay behind it under a bar's control; {} \
+         controls of a page lay under a point of what floats over it; {} \
          controls were out of view, {} cut at the edge of their list; {} rows with a button \
          were tapped beside it, {} of them not in the middle",
         tally.other_sizes,
@@ -1164,8 +1192,7 @@ fn every_tap_point_lands_on_its_control_alone() {
         tally.in_floating,
         tally.kept_clear,
         tally.refused,
-        tally.known_gap,
-        tally.gap_screens,
+        tally.behind,
         tally.floats,
         tally.out_of_view,
         tally.cut,
@@ -1173,7 +1200,7 @@ fn every_tap_point_lands_on_its_control_alone() {
         tally.rows_beside
     );
     assert!(tally.points > tally.refused && tally.in_bars > 0 && tally.refused > 0);
-    assert!(tally.other_sizes > 0 && tally.known_gap > 0 && tally.in_floating > 0);
+    assert!(tally.other_sizes > 0 && tally.behind > 0 && tally.in_floating > 0);
     assert!(tally.kept_clear > 0 && tally.floats > 0);
     assert!(tally.out_of_view > 0 && tally.cut > 0);
     assert!(tally.rows > tally.rows_beside && tally.rows_beside > 0);

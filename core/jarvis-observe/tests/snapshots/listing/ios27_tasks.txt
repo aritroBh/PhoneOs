@@ -15,9 +15,9 @@ App: com.apple.springboard
 
 == contact-card-at-first
 App: Contacts (com.apple.MobileAddressBook)
-[1] Other "RB" @ 0,0 440x956
-[2] Button "Back" (covered) @ 20,62 44x44 refused: [1]
-[3] Button "Edit" (covered) @ 362,66 54x36 refused: [1]
+[1] Other "RB" @ 0,0 440x956 tap 220,319
+[2] Button "Back" @ 20,62 44x44
+[3] Button "Edit" @ 362,66 54x36
 [4] Cell "Rolf Brandt" @ 20,368 400x153
 [5] Button "mobile, (555) 010-9921" @ 20,524 400x68
 [6] TextView "Notes" @ 35,631 370x60
@@ -29,8 +29,8 @@ App: Contacts (com.apple.MobileAddressBook)
 == contact-card-scrolled
 App: Contacts (com.apple.MobileAddressBook)
 [1] Other "RB" @ 0,0 440x956
-[2] Button "Back" (covered) @ 20,62 44x44 refused: [1]
-[3] Button "Edit" (covered) @ 362,66 54x36 refused: [1]
+[2] Button "Back" @ 20,62 44x44
+[3] Button "Edit" @ 362,66 54x36
 [4] StaticText "Rolf Brandt" @ 142,237 157x61
 [5] Button "Message" @ 84,296 62x62
 [6] Button "Call" @ 154,296 62x62
@@ -48,8 +48,8 @@ App: Contacts (com.apple.MobileAddressBook)
 == contact-card
 App: Contacts (com.apple.MobileAddressBook)
 [1] Other "RB" @ 0,0 440x956
-[2] Button "Back" (covered) @ 20,62 44x44 refused: [1]
-[3] Button "Edit" (covered) @ 362,66 54x36 refused: [1]
+[2] Button "Back" @ 20,62 44x44
+[3] Button "Edit" @ 362,66 54x36
 [4] StaticText "Rolf Brandt" @ 142,383 157x61
 [5] Button "Message" @ 84,442 62x62
 [6] Button "Call" @ 154,442 62x62

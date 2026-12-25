@@ -366,6 +366,7 @@ fn browser(with_back: bool) -> (jarvis_proto::CompactScreen, Vec<BarNode>, Vec<R
         node: 1,
         role: Role::Toolbar,
         frame: Rect::new(0.0, 770.0, 393.0, 82.0),
+        page: None,
     };
     (s, vec![bar], Vec::new())
 }

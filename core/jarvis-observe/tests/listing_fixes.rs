@@ -1818,3 +1818,238 @@ fn real1_a_row_names_its_button() {
     assert!(line.contains("for \"Call Anna\""), "{line}");
     assert_eq!(c.elements.len(), 4, "{line}");
 }
+
+// ---- REAL-2: what lies under a bar, and what lies over it -----------------------------------
+
+/// A contact's card on iOS 27.2, as it opens, a moment later, and scrolled.
+const CARDS: [&str; 3] = [
+    "ios27_tasks/contact-card-at-first",
+    "ios27_tasks/contact-card",
+    "ios27_tasks/contact-card-scrolled",
+];
+
+/// The navigation bar stands first in the tree, then the page, with the words "RB" (the
+/// contact's monogram) as large as the screen: they lie under the bar, as everything on the
+/// page does. A tap on "RB" is one beside the card's rows, which lie over it.
+#[test]
+fn real2_a_contact_can_be_left_and_edited() {
+    for name in CARDS {
+        let s = capture(name);
+        let v = compact_view(&s);
+        let shown = compact_text(&v.screen);
+        for label in ["Back", "Edit"] {
+            let e = by_label(&v.screen, label);
+            assert_eq!(tap(&s, label), Ok(e.frame.center()), "{name}: {label}");
+            assert_eq!(v.screen.cues.cover_of(e.index), None, "{name}\n{shown}");
+        }
+        let behind = by_label(&v.screen, "RB");
+        assert_eq!(behind.frame, r(0.0, 0.0, 440.0, 956.0), "{name}");
+        let at = tap_spot(behind, &v.screen, Some(&tree_of(&v)), None).unwrap();
+        let over = |e: &&Element| e.index != behind.index && e.frame.contains(at);
+        assert_eq!(v.screen.elements.iter().find(over), None, "{name}: {at:?}");
+    }
+}
+
+/// The container that UIKit puts a navigation bar and the view of its page into.
+fn navigation(n: &UiNode) -> bool {
+    n.children.iter().any(|c| c.role == Role::NavigationBar)
+}
+
+/// `s` with `view` drawn over everything that the container of the bar holds: as the last view
+/// in it, or beside it.
+fn covered_by(s: &Screen, view: &UiNode, beside: bool) -> Screen {
+    fn put(n: &mut UiNode, view: &UiNode, beside: bool) -> bool {
+        let here = if beside {
+            n.children.iter().any(navigation)
+        } else {
+            navigation(n)
+        };
+        if here {
+            n.children.push(view.clone());
+        }
+        here || n.children.iter_mut().any(|c| put(c, view, beside))
+    }
+    let mut s = s.clone();
+    assert!(put(&mut s.root, view, beside));
+    s
+}
+
+/// What an app or iOS shows over a page with a bar, each over the bar's "Back" and "Edit": the
+/// tap is refused, whether the view is the last one in the bar's own container (a HUD added to
+/// the navigation controller's view) or lies beside that container (a sheet, a cover).
+#[test]
+fn real2_what_lies_over_a_page_covers_its_bar() {
+    let full = r(0.0, 0.0, 440.0, 956.0);
+    let plain = |f: Rect, inside: Vec<UiNode>| group("", f, inside);
+    let scrolling = |f: Rect, inside: Vec<UiNode>| {
+        plain(
+            f,
+            vec![UiNode::new(Role::ScrollView, f).with_children(inside)],
+        )
+    };
+    // Where the sheet of a new message lies on iOS 27.2. Its views have no roles of their own.
+    let sheet = r(0.0, 62.0, 440.0, 894.0);
+    let title = || text("Choose a photo", r(0.0, 62.0, 440.0, 54.0));
+    let row = || node(Role::Button, "All photos", r(0.0, 62.0, 440.0, 60.0));
+    // A cover with a bar and a page of its own.
+    let bar = UiNode::new(Role::NavigationBar, r(0.0, 62.0, 440.0, 54.0)).with_children(vec![
+        node(Role::Button, "Close", r(20.0, 62.0, 44.0, 44.0)),
+        node(Role::Button, "Done", r(361.0, 66.0, 54.0, 36.0)),
+    ]);
+    let own_page = scrolling(full, vec![text("Step 1", r(20.0, 140.0, 400.0, 40.0))]);
+    let views: Vec<(&str, UiNode)> = vec![
+        ("a sheet with a title", plain(sheet, vec![title()])),
+        ("a sheet that scrolls", scrolling(sheet, vec![title()])),
+        ("a sheet with a list", scrolling(sheet, vec![row()])),
+        ("a cover with a bar", plain(full, vec![bar, own_page])),
+        ("a cover that scrolls", scrolling(full, vec![row()])),
+        ("a view that dims the app", group("Loading", full, vec![])),
+        (
+            "one inside another view",
+            plain(full, vec![group("Loading", full, vec![])]),
+        ),
+        (
+            "a button that closes a menu",
+            node(Role::Button, "Close menu", full),
+        ),
+        (
+            "a banner",
+            group("New message from Anna", r(8.0, 59.0, 424.0, 66.0), vec![]),
+        ),
+        (
+            "a menu",
+            UiNode::new(Role::Other("Menu".into()), full).with_children(vec![row()]),
+        ),
+    ];
+    for name in CARDS {
+        let s = capture(name);
+        for (what, view) in &views {
+            for beside in [false, true] {
+                let over = covered_by(&s, view, beside);
+                for label in ["Back", "Edit"] {
+                    let got = tap(&over, label);
+                    assert!(got.is_err(), "{name}, {what} ({beside}): {label} {got:?}");
+                }
+            }
+        }
+        // An alert: only what is in it is listed.
+        let alert = node(Role::Alert, "Delete?", r(60.0, 380.0, 320.0, 180.0))
+            .with_children(vec![node(Role::Button, "OK", r(76.0, 500.0, 288.0, 48.0))]);
+        let asked = compact(&covered_by(&s, &alert, true));
+        assert_eq!(labels(&asked), ["Delete?", "OK"], "{name}");
+        // The place where a notification banner lies (the runner's stand-in, an app's child).
+        let mut banner = s.clone();
+        let mut place = UiNode::new(Role::Button, r(8.0, 59.0, 424.0, 66.0)).hittable(false);
+        place.enabled = false;
+        banner.root.children.push(place);
+        assert!(tap(&banner, "Back").is_err(), "{name}");
+        // A window over the app's.
+        let mut window = s.clone();
+        let over = UiNode::new(Role::Window, full).with_children(vec![views[1].1.clone()]);
+        window.root.children.push(over);
+        assert!(tap(&window, "Back").is_err(), "{name}");
+    }
+}
+
+/// Which views of the page itself give way to its bar: what is as large as the page and says
+/// something, or scrolls. A button over all of the page, something smaller that reaches under
+/// the bar, and anything in a popover keep the point: nothing shows that they are the page.
+#[test]
+fn real2_only_the_page_lies_under_its_bar() {
+    let s = capture(CARDS[1]);
+    let monogram = |n: &UiNode| n.label.as_deref() == Some("RB");
+    let back = |f: &dyn Fn(&mut UiNode)| tap(&changed(&s, monogram, f), "Back");
+    let free = tap(&s, "Back");
+    assert!(free.is_ok());
+    assert_eq!(back(&|n| n.role = Role::Image), free);
+    assert_eq!(back(&|n| n.frame = r(0.0, 40.0, 440.0, 900.0)), free);
+    let rb = || Err("RB".to_owned());
+    assert_eq!(back(&|n| n.role = Role::Button), rb());
+    assert_eq!(back(&|n| n.role = Role::Other("Popover".into())), rb());
+    assert_eq!(back(&|n| n.frame = r(0.0, 0.0, 440.0, 800.0)), rb());
+    assert_eq!(back(&|n| n.frame = r(0.0, 0.0, 380.0, 956.0)), rb());
+    // As large, but most of it elsewhere.
+    assert_eq!(back(&|n| n.frame = r(0.0, -300.0, 440.0, 956.0)), rb());
+    let in_popover = changed(
+        &s,
+        |n| n.children.iter().any(monogram),
+        |n| n.role = Role::Other("Popover".into()),
+    );
+    assert_eq!(tap(&in_popover, "Back"), rb());
+
+    // Without a page that scrolls nothing says that the view after the bar is its page.
+    let still = changed(
+        &s,
+        |n| n.role == Role::CollectionView,
+        |n| n.role = Role::Other("Other".into()),
+    );
+    assert_eq!(tap(&still, "Back"), rb());
+    // What is drawn before the bar is what the bar lies over, and with something drawn between
+    // the bar and the page, the page is any other view: also when a view of no size holds that,
+    // and when it shows nothing (a background looks like a page that is still empty). A view
+    // that is drawn nowhere is none.
+    let small = || text("3 of 9", r(200.0, 130.0, 60.0, 20.0));
+    let plain = |f: Rect| UiNode::new(Role::Other("Other".into()), f);
+    let nowhere = || plain(r(0.0, 0.0, 0.0, 0.0)).visible(false);
+    let background = || plain(r(0.0, 0.0, 440.0, 956.0));
+    let scroller = || UiNode::new(Role::ScrollView, r(0.0, 0.0, 440.0, 956.0));
+    for at in [0, 1] {
+        let with = |view: UiNode| {
+            let s = changed(&s, navigation, |n| n.children.insert(at, view.clone()));
+            tap(&s, "Back")
+        };
+        assert_eq!(with(small()), rb(), "{at}");
+        assert_eq!(with(nowhere().with_children(vec![small()])), rb(), "{at}");
+        assert_eq!(with(background()), rb(), "{at}");
+        assert_eq!(with(scroller()), rb(), "{at}");
+        assert_eq!(with(nowhere()), free, "{at}");
+    }
+}
+
+/// A page can be one text to write in (a note): it takes taps, and lies under the bars at both
+/// edges all the same. The tool bar comes after the page, as iOS 27 lists it.
+#[test]
+fn real2_a_page_that_is_a_text_lies_under_its_bars() {
+    let note = |frame: Rect| {
+        let mut n = UiNode::new(Role::TextView, frame);
+        n.value = Some("Dentist on Tuesday at 10:30.".into());
+        n
+    };
+    let with = |frame: Rect| {
+        let mut s = changed(
+            &capture(CARDS[1]),
+            |n| n.role == Role::CollectionView,
+            |n| *n = note(frame),
+        );
+        let mut done = 0;
+        edit(&mut s.root, &mut |n| {
+            // The last of the tool bars, over the whole screen.
+            if navigation(n) {
+                let tools = n.children.last_mut().unwrap();
+                assert_eq!(tools.role, Role::Toolbar);
+                let glass = r(364.0, 880.0, 48.0, 48.0);
+                tools.children = vec![group(
+                    "",
+                    glass,
+                    vec![node(Role::Button, "New note", r(369.0, 885.0, 38.0, 38.0))],
+                )];
+                done += 1;
+            }
+        });
+        assert_eq!(done, 1);
+        s
+    };
+    let page = with(r(0.0, 0.0, 440.0, 956.0));
+    for label in ["Back", "Edit", "New note"] {
+        let v = compact_view(&page);
+        let middle = by_label(&v.screen, label).frame.center();
+        assert_eq!(tap(&page, label), Ok(middle), "{label}");
+    }
+    // The text itself is tapped where no bar takes the touch.
+    let v = compact_view(&page);
+    let text = v.screen.elements.iter().find(|e| e.role == Role::TextView);
+    assert!(tap_spot(text.unwrap(), &v.screen, Some(&tree_of(&v)), None).is_ok());
+    // One that reaches under the bar and is no page covers it.
+    let small = with(r(0.0, 60.0, 440.0, 90.0));
+    assert!(tap(&small, "Edit").is_err());
+}
