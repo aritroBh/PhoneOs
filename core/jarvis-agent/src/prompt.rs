@@ -666,6 +666,10 @@ const TOOL_DATA: &str = "data from";
 /// run does not drive it (its screen is not shown).
 pub(crate) const OWN_APP_STUB: &str =
     "Jarvis's own app is in front; its screen is not shown. Open the app the task needs (open_app or open_url) or press_home.";
+/// The note when the app that was open is on the owner's deny list: it was left for the Home
+/// Screen. Without it a model guesses what "it" in the task is.
+pub(crate) const LEFT_UNREAD_NOTE: &str =
+    "An app the owner keeps from you was open before the task came; it was left without reading it. If the task is about that app, use fail.";
 /// The note on an app the runner cannot identify: its screen is empty, and a model asked the
 /// owner five times what the app is called.
 pub(crate) const UNREADABLE_APP_NOTE: &str =
@@ -1170,8 +1174,14 @@ pub(crate) fn step_line(
 ) -> String {
     let tag = if step.replayed { " (saved)" } else { "" };
     let mut outcome = step.outcome(changes);
-    if newest && step.unsent {
-        outcome.push_str(TYPED_NOT_SENT);
+    if newest {
+        if step.unsent {
+            outcome.push_str(TYPED_NOT_SENT);
+        }
+        if let Some(waits) = &step.form_waits {
+            outcome.push_str("; ");
+            outcome.push_str(waits);
+        }
     }
     if numbered {
         return format!("{number}. {}{tag} -> {outcome}\n", step.action);
@@ -1565,6 +1575,7 @@ mod differential {
                     result: random_text(&mut r),
                     change: r.chance(30).then(|| random_text(&mut r)),
                     own_change: r.chance(10).then(|| random_text(&mut r)),
+                    form_waits: r.chance(10).then(|| random_text(&mut r)),
                     remark: if r.chance(10) {
                         random_text(&mut r)
                     } else {

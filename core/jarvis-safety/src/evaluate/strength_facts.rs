@@ -11,7 +11,8 @@
 
 use super::strength::build::{node, other, page, window, Page};
 use super::*;
-use jarvis_proto::{Rect, UiNode};
+use crate::foreign::time_shaped;
+use jarvis_proto::{ParamKind, Rect, UiNode};
 
 fn text(label: &str, f: [f64; 4]) -> UiNode {
     node(Role::StaticText, label, f, vec![])
@@ -317,6 +318,45 @@ fn a_million_is_an_amount_and_a_price_per_box_is_none() {
     // One currency between two numbers belongs to one amount.
     let chars: Vec<char> = "Fee 500 EUR 600 now".chars().collect();
     assert_eq!(amount_ranges(&chars), [(4, 15)]);
+}
+
+/// A number takes the thousands a space of any width or an apostrophe groups, and nothing that
+/// is no such group (P42A-1).
+#[test]
+fn thousands_grouped_by_spaces_are_one_number() {
+    for gap in [' ', '\u{A0}', '\u{202F}', '\u{2009}', '\'', '’'] {
+        for (written, value) in [
+            ("12_345,67 EUR", 12_345.67),
+            ("EUR 1_234_567,00", 1_234_567.0),
+            ("€1_990", 1_990.0),
+            ("5_000 €", 5_000.0),
+            ("٥_٠٠٠ €", 5_000.0),
+        ] {
+            let text = format!("Total {} now", written.replace('_', &gap.to_string()));
+            let chars: Vec<char> = text.chars().collect();
+            assert_eq!(
+                amount_ranges(&chars),
+                [(6, chars.len() - 4)],
+                "{gap:?}: {text}"
+            );
+            assert_eq!(amount_value(&text), Some(value), "{gap:?}: {text}");
+        }
+    }
+    for (text, amount) in [
+        // Two spaces, four digits, a group of two or of four, a number with cents before it.
+        ("Room 12  345,67 EUR", "345,67 EUR"),
+        ("Order 2026 500 EUR", "500 EUR"),
+        ("Room 12 34 EUR", "34 EUR"),
+        ("Room 12 3456 EUR", "3456 EUR"),
+        ("From 5.00 500 EUR", "500 EUR"),
+    ] {
+        let chars: Vec<char> = text.chars().collect();
+        let found: Vec<String> = amount_ranges(&chars)
+            .into_iter()
+            .map(|(a, b)| chars[a..b].iter().collect())
+            .collect();
+        assert_eq!(found, [amount], "{text}");
+    }
 }
 
 /// Wherever a long name is cut, an amount in it stays whole.
@@ -1608,6 +1648,7 @@ fn the_action_line_keeps_within_its_room() {
             type_return: false,
             unread: None,
             title: title.clone(),
+            foreign: &Foreign::default(),
         });
         let least = line.least_len();
         assert!(least < 120, "{least}");

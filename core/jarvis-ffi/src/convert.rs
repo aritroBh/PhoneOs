@@ -1761,6 +1761,7 @@ impl From<p::TaskSpec> for TaskSpec {
             text,
             remote: origin == p::TaskOrigin::Remote,
             voice: origin == p::TaskOrigin::Voice,
+            from_file: origin == p::TaskOrigin::File,
             wants_answer,
             asked_ms,
             started_by_voice,
@@ -1776,6 +1777,7 @@ impl From<TaskSpec> for p::TaskSpec {
             remote,
             voice,
             wants_answer,
+            from_file,
             asked_ms,
             started_by_voice,
         } = v;
@@ -1789,6 +1791,8 @@ impl From<TaskSpec> for p::TaskSpec {
                 p::TaskOrigin::Remote
             } else if voice {
                 p::TaskOrigin::Voice
+            } else if from_file {
+                p::TaskOrigin::File
             } else {
                 p::TaskOrigin::Phone
             },
@@ -1849,6 +1853,7 @@ impl From<p::SessionConfig> for SessionConfig {
             known_apps,
             agent_bundle_ids,
             drive_own_app,
+            front_app_by_chance,
             skill,
             catalog,
         } = v;
@@ -1860,6 +1865,7 @@ impl From<p::SessionConfig> for SessionConfig {
             known_apps: known_apps.into_iter().map(Into::into).collect(),
             agent_bundle_ids,
             drive_own_app,
+            front_app_by_chance,
             skill: skill.map(Into::into),
         }
     }
@@ -1874,6 +1880,7 @@ impl From<SessionConfig> for p::SessionConfig {
             known_apps,
             agent_bundle_ids,
             drive_own_app,
+            front_app_by_chance,
             skill,
             catalog,
         } = v;
@@ -1885,6 +1892,7 @@ impl From<SessionConfig> for p::SessionConfig {
             known_apps: known_apps.into_iter().map(Into::into).collect(),
             agent_bundle_ids,
             drive_own_app,
+            front_app_by_chance,
             skill: skill.map(Into::into),
         }
     }
@@ -1904,6 +1912,7 @@ impl From<p::SkillContext> for SkillContext {
             confine_to_apps,
             tools,
             args,
+            from_file,
             not_owners_words,
         } = v;
         SkillContext {
@@ -1914,6 +1923,7 @@ impl From<p::SkillContext> for SkillContext {
             confine_to_apps,
             args: args.into_iter().collect(),
             tools,
+            from_file,
             not_owners_words,
         }
     }
@@ -1929,6 +1939,7 @@ impl From<SkillContext> for p::SkillContext {
             confine_to_apps,
             args,
             tools,
+            from_file,
             not_owners_words,
         } = v;
         p::SkillContext {
@@ -1939,6 +1950,7 @@ impl From<SkillContext> for p::SkillContext {
             confine_to_apps,
             tools,
             args: args.into_iter().collect(),
+            from_file,
             not_owners_words,
         }
     }
@@ -2013,6 +2025,7 @@ impl From<sk::Skill> for Skill {
             updated_ms,
             runs,
             last_run_ms,
+            from_file,
         } = v;
         Skill {
             id,
@@ -2031,6 +2044,7 @@ impl From<sk::Skill> for Skill {
             updated_ms,
             runs,
             last_run_ms,
+            from_file,
         }
     }
 }
@@ -2054,6 +2068,7 @@ impl From<Skill> for sk::Skill {
             updated_ms,
             runs,
             last_run_ms,
+            from_file,
         } = v;
         sk::Skill {
             id,
@@ -2072,6 +2087,7 @@ impl From<Skill> for sk::Skill {
             updated_ms,
             runs,
             last_run_ms,
+            from_file,
         }
     }
 }
@@ -2354,6 +2370,7 @@ impl From<sk::Workflow> for Workflow {
             runs,
             last_run_ms,
             last_outcome,
+            from_file,
         } = v;
         Workflow {
             id,
@@ -2367,6 +2384,7 @@ impl From<sk::Workflow> for Workflow {
             runs,
             last_run_ms,
             last_outcome: last_outcome.map(Into::into),
+            from_file,
         }
     }
 }
@@ -2385,6 +2403,7 @@ impl From<Workflow> for sk::Workflow {
             runs,
             last_run_ms,
             last_outcome,
+            from_file,
         } = v;
         sk::Workflow {
             id,
@@ -2398,6 +2417,7 @@ impl From<Workflow> for sk::Workflow {
             runs,
             last_run_ms,
             last_outcome: last_outcome.map(Into::into),
+            from_file,
         }
     }
 }
@@ -2481,10 +2501,12 @@ impl From<sk::WorkflowEffect> for WorkflowEffect {
                 task,
                 skill,
                 on_screen,
+                from_file,
             } => WorkflowEffect::StartSession {
                 task,
                 skill: skill.map(Into::into),
                 on_screen,
+                from_file,
             },
             sk::WorkflowEffect::AskOwner { question } => WorkflowEffect::AskOwner { question },
             sk::WorkflowEffect::Notify { text, locked_text } => {
@@ -2505,10 +2527,12 @@ impl From<WorkflowEffect> for sk::WorkflowEffect {
                 task,
                 skill,
                 on_screen,
+                from_file,
             } => sk::WorkflowEffect::StartSession {
                 task,
                 skill: skill.map(Into::into),
                 on_screen,
+                from_file,
             },
             WorkflowEffect::AskOwner { question } => sk::WorkflowEffect::AskOwner { question },
             WorkflowEffect::Notify { text, locked_text } => {

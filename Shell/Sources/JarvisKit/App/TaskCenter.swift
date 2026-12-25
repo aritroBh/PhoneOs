@@ -8,14 +8,18 @@ public struct WorkflowRunTag: Sendable, Equatable {
     public var name: String
     /// 0-based index of the step that started the session.
     public var step: Int
+    /// The workflow came from a file and the owner has not looked at its words (the core's
+    /// `startSession` says so): the text of the step is not theirs.
+    public var fromFile: Bool
     /// The microphone heard the workflow's phrase, which anybody in the room can say.
     public var startedByVoice: Bool
 
-    public init(runId: String, workflowId: String, name: String, step: Int, startedByVoice: Bool = false) {
+    public init(runId: String, workflowId: String, name: String, step: Int, fromFile: Bool = false, startedByVoice: Bool = false) {
         self.runId = runId
         self.workflowId = workflowId
         self.name = name
         self.step = step
+        self.fromFile = fromFile
         self.startedByVoice = startedByVoice
     }
 }
@@ -39,15 +43,19 @@ public enum TaskOrigin: Sendable, Equatable {
     public var isVoice: Bool { self == .voice }
 
     /// Whether such a task runs on the owner's own words (the core's
-    /// `TaskOrigin::is_owner_words`): typed or confirmed by touch here, or written by them as a
-    /// workflow's step. Nobody can tell from a voice, or from a paired device, that it is the
+    /// `TaskOrigin::is_owner_words`): typed or confirmed by touch here, or written (or looked at,
+    /// when a file brought it) as a workflow's step. Nobody can tell from a voice, or from a paired device, that it is the
     /// owner. A full match, so that a new origin has to choose.
     public var isOwnersWords: Bool {
         switch self {
-        case .owner, .workflow: true
+        case .owner: true
+        case .workflow(let tag): !tag.fromFile
         case .remote, .voice: false
         }
     }
+
+    /// A step of a workflow whose words are still a file's (the core's `TaskOrigin::File`).
+    public var isFromFile: Bool { workflow?.fromFile ?? false }
 
     /// Whether what the owner allowed in advance (a question switched off, a tool or a Shortcut
     /// that asks no more) speaks for such a task (SEC-15). A workflow's step is theirs in every
@@ -381,8 +389,8 @@ public final class TaskCenter {
         let attention = attention
         let settings = settings()
         let beforeLeaving = beforeLeaving
-        let entrance = Entrance(unasked: current.unasked, startsOnOwnPage: current.startsOnOwnPage, tellFirst: tellFirst,
-                                opensItself: opensItself)
+        let entrance = Entrance(unasked: current.unasked, startsOnOwnPage: current.startsOnOwnPage, meansFrontApp: current.onScreen,
+                                tellFirst: tellFirst, opensItself: opensItself)
         return Task { @MainActor [weak self] () -> TaskRunOutcome in
             let outcome = await coordinator.run(task: current.text, settings: settings, skill: current.skill, origin: current.origin,
                                                 wantsAnswer: current.wantsAnswer, human: broker, attention: attention,

@@ -26,6 +26,7 @@ fn sound_task_spec_flags_map_to_the_strict_origin() {
         remote,
         voice,
         wants_answer: false,
+        from_file: false,
         asked_ms: 0,
         started_by_voice: false,
     };

@@ -814,7 +814,10 @@ fn a_tool_of_an_app_is_that_app() {
     );
     assert!(flows(&r).is_empty(), "{:?}", questions(&r));
     assert_eq!(r.confirms.len(), 1);
-    assert!(r.confirms[0].summary.contains("not from your request"));
+    // P42A-27: the argument is named (was "This text is not from your request").
+    assert!(r.confirms[0]
+        .summary
+        .ends_with(". Not from your request: title"));
     // With Calendar itself in front it is still one place.
     let r = run(
         no_first_use(cfg(tools())),
@@ -845,8 +848,9 @@ fn an_app_read_before_a_tool_asks() {
         let fq = flows(&r);
         assert_eq!(fq.len(), 1, "{:?}", questions(&r));
         assert!(fq[0].summary.contains("Messages"));
-        // The time may carry the code: something was read in another place.
-        assert!(fq[0].summary.contains("not from your request"));
+        // The time may carry the code: something was read in another place. P42A-27: it is
+        // named (was "This text is not from your request").
+        assert!(fq[0].summary.contains(". Not from your request: start. "));
         assert!(fq[0].phone_only);
         assert_eq!(fq[0].app, CALENDAR);
         assert_eq!(r.tool_calls.len(), usize::from(approve));

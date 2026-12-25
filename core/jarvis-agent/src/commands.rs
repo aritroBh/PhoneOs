@@ -100,7 +100,7 @@ impl std::fmt::Display for PlanError {
 }
 
 /// Whether the input `e` shows a text of its own (not its placeholder).
-fn holds_text(e: &Element) -> bool {
+pub(crate) fn holds_text(e: &Element) -> bool {
     e.value
         .as_deref()
         .is_some_and(|v| !v.trim().is_empty() && e.placeholder.as_deref() != Some(v))

@@ -23,7 +23,7 @@ The core is held to a grammar already, so a model cannot name an element that is
 | SMA-3 | high | What the pressed control did is lost when much else changed: "ok; screen changed: 0 new, 7 gone" after Wi-Fi went off, so it is switched on again | fixed in `d36ade22` |
 | SMA-4 | medium | The owner is asked again and again in other words, right after an answer | fixed in `3030a56a` |
 | SMA-5 | medium | A switch this run has set is set back by the same run, with a question to the owner each time | fixed in `738f07df` |
-| SMA-6 | medium | A greyed-out Send says only "is disabled", not what is missing: a name typed into "To:" that is no recipient yet | open |
+| SMA-6 | medium | A greyed-out Send says only "is disabled", not what is missing: a name typed into "To:" that is no recipient yet | fixed in `8bcc5bc8` |
 | SMA-7 | medium | A value typed into a picker wheel is refused; both models do it, and nothing tells them how else | open |
 | SMA-8 | medium | "Done" is taken although the text the run typed still stands unsent in front of it | open |
 | SMA-9 | low | A statement as a question to the owner: `ask_user "The iOS version on this phone is 26.5."` | open |

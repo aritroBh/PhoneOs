@@ -65,7 +65,9 @@
 //! 15. What an approval keeps, per named (D, S): an observer pair keeps observe; an own
 //!     pair keeps the action's kind for observe and scroll; for full only with exactly one
 //!     decidable own destination and not a swipe; otherwise this action only. A grant never
-//!     upgrades; a full grant covers scroll and observe, scroll covers observe.
+//!     upgrades; a full grant covers scroll and observe, scroll covers observe. What was
+//!     allowed for this action only is taken back by a lock (SEC-17; before, it lived until
+//!     the next model step, so a step that never ran kept its yes over the unlock).
 //! 16. A question names its sources and its destinations: one own destination and no other
 //!     named → "here"; several own → after "into"; observers after "to". Its approval allows
 //!     exactly named sources × named destinations; a partial question ("Jarvis asks about

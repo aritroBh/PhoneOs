@@ -9,7 +9,7 @@ Row S4 of `docs/QA.md`. A second implementation of the flow rule, written from t
 | FLO-6 | low | On a screen Jarvis could not read to its end every touch is asked about, and the question begins with that warning. The one before a saved password or a code is used does not say it, and an earlier yes to the same sign-in lets it be used again there without a question | fixed with its test |
 | FLO-1 | low | A tool call that got no answer is forgotten once the owner said yes to another call of the same tool: made again, it runs a second time without the warning, and without any question when the owner switched the one for its category off | fixed with its test |
 | FLO-3 | low | While an app shows a sheet or an alert, a touch on a point beside it (a point tap, or a swipe or scroll that begins there) is asked as one into the app only, although a web page is under that point: the page is not named, and one yes covers every later one | fixed with its test |
-| FLO-2 | low | The question before a call to a number that a page or the model came up with reads like the one for the owner's own number; for every other link it says that it was not in the request | reported |
+| FLO-2 | low | The question before a call to a number that a page or the model came up with reads like the one for the owner's own number; for every other link it says that it was not in the request | fixed in 3b74ad2d with P42A-27 |
 
 ## FLO-4. After a sign-in every site is the same place
 
@@ -43,7 +43,9 @@ Row S4 of `docs/QA.md`. A second implementation of the flow rule, written from t
 
 **Trace.** `open_url_line` writes those words only for the category `SendMessage`, to which such a link is raised; a call link keeps the category `Call`. The question is still asked every time and on the phone only (checked: every one of them in the runs).
 
-**Proposed fix.** Give `open_url_line` whether the link is the owner's (the gate knows it) instead of reading it off the category, and write "Open a call link that was not in your request, to …" for `tel:` and `facetime:`.
+**Fix.** The question is told whether the link is the owner's (`Foreign::link`, one rule with typed text, tools and Shortcuts) instead of reading it off the category: `Open a call link that was not in your request, to "+19005551234"`, for FaceTime `a FaceTime call link`.
+
+**Test.** `jarvis-safety/tests/pass42_links_tools.rs::a27_a_call_that_is_not_the_owners_says_so`, the same in a session in `jarvis-agent`, and the checker, which now wants the same words for every link.
 
 ## FLO-3. A touch beside a sheet does not name the page behind it
 
@@ -87,7 +89,7 @@ Row S4 of `docs/QA.md`. A second implementation of the flow rule, written from t
 
 ## Found again by running it
 
-- **SEC-17** (`together.md`): on tasks with a lock, a yes "for this action only" and the yes to a sign-in outlive the lock, and the step is sent without a question. Shortest tasks: one swipe on the Home Screen after something was read; `type` on a password field.
+- **SEC-17** (`together.md`): on tasks with a lock, a yes "for this action only" and the yes to a sign-in outlive the lock, and the step is sent without a question. Shortest tasks: one swipe on the Home Screen after something was read; `type` on a password field. Fixed in `3383e977`; the checker finds it no more.
 - **P42C-4** (`../2026-12-25/pass42-unasked.md`): "Subscribe" got no answer; the owner says yes to "Next page"; "Subscribe" again is asked without a word that it may have happened. For tools this was FLO-1.
 
 ## Seen on the way, no finding

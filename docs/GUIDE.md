@@ -59,7 +59,7 @@ Before a step that sends, posts, calls, pays, buys, deletes, or changes a settin
 - With "Face ID before payments, purchases and account changes" on (Control > Always ask before; off at first), Approve counts only after Face ID, Touch ID or your passcode. If that fails, the question stays.
 - It also asks the first time it works in an app, opens links to a site or uses a connection. Control > **Apps**, "Allowed once", lists what you said yes to; "Ask again" takes a yes back.
 
-Control > **How careful**: "Step by step" asks before every action that changes something. In **Apps** you set it for one app: Trusted, Guarded, Step by step, or Denied. Jarvis never opens a denied app; Wallet starts as denied. For all apps of one maker, add the beginning of their IDs with a star, like `com.example.*`.
+Control > **How careful**: "Step by step" asks before every action that changes something. In **Apps** you set it for one app: Trusted, Guarded, Step by step, or Denied. Jarvis never opens a denied app; Wallet starts as denied. If one is open and you ask for something else, Jarvis goes to the Home Screen first, without reading it. For all apps of one maker, add the beginning of their IDs with a star, like `com.example.*`.
 
 When you let Jarvis do more or ask less, let a device in or make a backup, iOS asks for Face ID or your passcode first, so nobody else can do it with your unlocked iPhone. More careful is always one touch.
 
@@ -87,7 +87,7 @@ Control > **Remote control**, same Wi-Fi, while Jarvis is open on this iPhone. T
 
 ## What is kept
 
-On this iPhone only: your rules, skills, workflows, learned tasks, what you typed to be done next, and the last 200 tasks with how they ended (Activity). Touch one there to read its answer again and, for the last 50, what Jarvis did step by step. Those steps name the buttons and fields it used; what was typed or answered is there only as a length. "Share these steps" makes a text file of them, without the task's words and its answer. Pictures of the screen are never stored. A password, code or card number in your words or in an answer is not kept either: "(hidden)" stands there, or the whole entry is called "A private task". Hold a past task, or open it, to delete it; "Delete all past tasks" is at the end of Activity. Control > **Backup** makes one file of it (the past tasks only when you switch them on, and without their steps); make one before the 7 days of the signature are over.
+On this iPhone only: your rules, skills, workflows, learned tasks, what you typed to be done next, and the last 200 tasks with how they ended (Activity). Touch one there to read its answer again and, for the last 50, what Jarvis did step by step. Those steps name the buttons and fields it used; what was typed or answered is there only as a length. "Share these steps" makes a text file of them, without the task's words and its answer. Pictures of the screen are never stored. A password, code or card number in your words or in an answer is not kept either: "(hidden)" stands there, or the whole entry is called "A private task". Hold a past task, or open it, to delete it; "Delete all past tasks" is at the end of Activity. Control > **Backup** makes one file of it (the past tasks only when you switch them on, and without their steps); make one before the 7 days of the signature are over. Skills and workflows come out of a file switched off. When you switch one on for the first time, Jarvis shows its words: read them, from then on they count as yours.
 
 ## Before an iOS update
 
