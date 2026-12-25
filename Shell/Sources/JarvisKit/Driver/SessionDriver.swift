@@ -171,6 +171,8 @@ public actor SessionDriver {
     // Taking the phone (`Entrance`).
     /// Why the owner has to be told before the next look.
     private var owed: UnaskedRun?
+    /// The phone was locked when the run last came to its entrance (`enter`).
+    private var foundLocked = false
     /// The core was given a look at an unlocked phone: from here on the app in front is where the
     /// run has got to, and Jarvis's own page has no business there.
     private var hasLooked = false
@@ -295,10 +297,10 @@ public actor SessionDriver {
             }
             ownerAwaited = if case .awaitOwner = effect { true } else { false }
             currentEffectNumber = effectCount
-            keepOrDropViewerFrame(answeredWith: effect)
+            let progress = try? session.progress()
+            keepOrDropViewerFrame(answeredWith: effect, hidden: progress?.screenHidden ?? true)
             if parsedRunnerText { reportObservationIssue() }
             emit(.effect(effect, number: effectCount))
-            let progress = try? session.progress()
             if let progress { emit(.progress(progress)) }
             if case .awaitUnlock = effect {} else { await endUnlockWait() }
             if progress?.ownerNeed == nil { await endOwnerWait() }
@@ -366,7 +368,13 @@ public actor SessionDriver {
         switch effect {
         case .observe(let screenshot):
             if let instead = await enter() { return instead }
-            let event = await observe(screenshot: screenshot)
+            var event = await observe(screenshot: screenshot)
+            if foundLocked, sawUnlockedPhone {
+                // Unlocked between the two: nobody was told, and the look read whatever the owner
+                // is at. It does not count. (Once: the two may go on contradicting each other.)
+                if let instead = await enter() { return instead }
+                event = await observe(screenshot: screenshot)
+            }
             if sawUnlockedPhone { hasLooked = true }
             return event
         case .infer(let request):
@@ -400,13 +408,17 @@ public actor SessionDriver {
     ///
     /// Returns an event only in place of the look: the run was stopped, or the phone locked.
     private func enter() async -> Event? {
+        foundLocked = false
         guard entersFirst else { return nil }
         let runner = deps.runner
         // On a locked phone nobody can be told and no app opens. The look says so to the core,
         // and after the unlock this comes again.
         let lock = try? await io(.lockState, configuration.observeTimeout) { try await runner.lockState() }
         if cancelRequested || Task.isCancelled { return stop(.cancelled) }
-        if lock == .locked { return nil }
+        if lock == .locked {
+            foundLocked = true
+            return nil
+        }
         if let why = owed, let instead = await tell(why) { return instead }
         return beginsOnOwnPage ? await comeForward() : nil
     }
@@ -932,11 +944,13 @@ public actor SessionDriver {
     }
 
     /// The core answered the last observation with `effect`: a held Live view frame is kept
-    /// unless that answer is a wait for the owner (or the option was turned off meanwhile).
-    private func keepOrDropViewerFrame(answeredWith effect: Effect) {
+    /// unless that answer is a wait for the owner, or the core shows that screen to nobody
+    /// (`hidden`: an app on "Never" that was open, Jarvis's own page, a password), or the option
+    /// was turned off meanwhile.
+    private func keepOrDropViewerFrame(answeredWith effect: Effect, hidden: Bool) {
         guard let pending = pendingViewerFrame else { return }
         pendingViewerFrame = nil
-        guard Self.viewerFrameSurvives(answer: effect) else { return }
+        guard !hidden, Self.viewerFrameSurvives(answer: effect) else { return }
         activeViewerFrames?.put(pending.frame, for: pending.key)
     }
 

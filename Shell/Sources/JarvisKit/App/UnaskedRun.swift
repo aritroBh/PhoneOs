@@ -19,6 +19,9 @@ public enum UnaskedRun: Sendable, Equatable, CaseIterable {
     /// A run goes on after the owner had the phone for a while: after an unlock, a suspension or
     /// a Wait step.
     case goingOn
+    /// The owner typed it while another task ran, and that task has ended behind another app
+    /// (`WaitingRequests`).
+    case next
 }
 
 extension TaskOrigin {
@@ -54,6 +57,10 @@ public struct Entrance: Sendable {
     /// neither read nor shown to the model, so nothing of that app gets into the task, leaving it
     /// asks no question, and an app the owner keeps from Jarvis does not end the run.
     public var startsOnOwnPage: Bool
+    /// The run means the app in front as it is (a workflow step that says so), whatever that is.
+    /// Every other run can meet an app it does not mean, a spoken one behind whatever is open: the
+    /// core then goes by its words (`SessionConfig.frontAppByChance`).
+    public var meansFrontApp: Bool
     /// Jarvis's own bundle id; `nil` while it is not known, or when opening an app that runs
     /// could restart it (`PhoneRunner.opensAppsAsTheyAre`): then the run begins with the app in
     /// front.
@@ -65,10 +72,11 @@ public struct Entrance: Sendable {
     /// the owner.
     public var opensItself: (@Sendable () async -> Void)?
 
-    public init(unasked: UnaskedRun? = nil, startsOnOwnPage: Bool = false, ownBundleId: String? = nil,
+    public init(unasked: UnaskedRun? = nil, startsOnOwnPage: Bool = false, meansFrontApp: Bool = false, ownBundleId: String? = nil,
                 tellFirst: (@Sendable (UnaskedRun) async -> Told)? = nil, opensItself: (@Sendable () async -> Void)? = nil) {
         self.unasked = unasked
         self.startsOnOwnPage = startsOnOwnPage
+        self.meansFrontApp = meansFrontApp
         self.ownBundleId = ownBundleId
         self.tellFirst = tellFirst
         self.opensItself = opensItself

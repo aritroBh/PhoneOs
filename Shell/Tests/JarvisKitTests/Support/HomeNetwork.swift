@@ -152,6 +152,8 @@ final class CuttableDialer: RemoteDialer {
     private let isCut = Mutex(false)
     private let isRefused = Mutex(false)
     private let made = Mutex(0)
+    /// While a last byte is held: it, and what the device sent behind it.
+    private let held = Mutex<[(InMemoryRemoteEndpoint, Data)]?>(nil)
 
     init(_ transport: InMemoryRemoteTransport) { self.transport = transport }
 
@@ -160,6 +162,12 @@ final class CuttableDialer: RemoteDialer {
     func cut(_ cut: Bool = true) { isCut.withLock { $0 = cut } }
     /// iOS keeps this device out of the local network, or no longer does.
     func refuse(_ refuse: Bool = true) { isRefused.withLock { $0 = refuse } }
+    /// The last byte of what a device sends next, and all behind it, arrives only when this is
+    /// over: a network may part a request from the ping written in one piece with it.
+    func holdLastByte(_ hold: Bool = true) {
+        let late = held.withLock { s in defer { s = hold ? [] : nil }; return s ?? [] }
+        for (phone, bytes) in late { phone.write(bytes) }
+    }
 
     func dial(_ address: RemotePhoneAddress) async throws -> any RemoteConnection {
         if isRefused.withLock({ $0 }) { throw RemoteDialError.networkRefused }
@@ -167,18 +175,29 @@ final class CuttableDialer: RemoteDialer {
             throw RemoteDialError.unreachable("no answer")
         }
         made.withLock { $0 += 1 }
-        return Wire(endpoint, isUp: { [self] in !isCut.withLock { $0 } })
+        return Wire(endpoint, isUp: { [self] in !isCut.withLock { $0 } }, send: { [self] in send($0, to: endpoint) })
+    }
+
+    private func send(_ bytes: Data, to phone: InMemoryRemoteEndpoint) {
+        let now = held.withLock { late in
+            guard let before = late else { return bytes }
+            late = before + [(phone, before.isEmpty ? Data(bytes.suffix(1)) : bytes)]
+            return before.isEmpty ? Data(bytes.dropLast()) : Data()
+        }
+        if !now.isEmpty { phone.write(now) }
     }
 
     private final class Wire: RemoteConnection {
         private let inner: InMemoryRemoteEndpoint
         private let isUp: @Sendable () -> Bool
+        private let send: @Sendable (Data) -> Void
         private let out: AsyncStream<Data>.Continuation
         let incoming: AsyncStream<Data>
 
-        init(_ inner: InMemoryRemoteEndpoint, isUp: @escaping @Sendable () -> Bool) {
+        init(_ inner: InMemoryRemoteEndpoint, isUp: @escaping @Sendable () -> Bool, send: @escaping @Sendable (Data) -> Void) {
             self.inner = inner
             self.isUp = isUp
+            self.send = send
             (incoming, out) = AsyncStream.makeStream(of: Data.self)
             Task { [inner, out] in
                 for await bytes in inner.incoming where isUp() { out.yield(bytes) }
@@ -187,7 +206,7 @@ final class CuttableDialer: RemoteDialer {
             }
         }
 
-        func write(_ bytes: Data) { if isUp() { inner.write(bytes) } }
+        func write(_ bytes: Data) { if isUp() { send(bytes) } }
         func close() {
             inner.close()
             out.finish()

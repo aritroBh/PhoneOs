@@ -40,8 +40,12 @@ struct DirectTree {
     private let request: (code: Request, name: Selector)
     private let attributes: (code: Attributes, name: Selector)?
     private let hit: (code: Hit, name: Selector)?
-    private let setLimit: (code: SetLimit, name: Selector)
-    private let limit: (code: Limit, name: Selector)
+    /// The time limit where iOS keeps it, …
+    private let setLimit: (code: SetLimit, name: Selector)?
+    private let limit: (code: Limit, name: Selector)?
+    /// … and where the runner's own side of XCTest does: with Xcode 27 it has 60 s, whatever the
+    /// other one was told (the source above).
+    private static let ownLimit = PrivateCalls.limit("_XCTAXIPCTimeout", "_XCTSetAXIPCTimeout")
     private let permission: AutomationPermission
 
     init?(permission: AutomationPermission) {
@@ -49,14 +53,16 @@ struct DirectTree {
         let (set, get) = ("_setAXTimeout:error:", "AXTimeout")
         let point = "accessibilityElementForElementAtPoint:error:"
         guard let client = PrivateCalls.client()?.client,
-              let request = PrivateCalls.code(client, ask, types: "@@:@@@^@"),
-              let setLimit = PrivateCalls.code(client, set, types: "B@:d^@"),
-              let limit = PrivateCalls.code(client, get, types: "d@:") else { return nil }
+              let request = PrivateCalls.code(client, ask, types: "@@:@@@^@") else { return nil }
         self.client = client
         self.permission = permission
         self.request = (unsafeBitCast(request, to: Request.self), NSSelectorFromString(ask))
-        self.setLimit = (unsafeBitCast(setLimit, to: SetLimit.self), NSSelectorFromString(set))
-        self.limit = (unsafeBitCast(limit, to: Limit.self), NSSelectorFromString(get))
+        setLimit = PrivateCalls.code(client, set, types: "B@:d^@").map {
+            (unsafeBitCast($0, to: SetLimit.self), NSSelectorFromString(set))
+        }
+        limit = PrivateCalls.code(client, get, types: "d@:").map {
+            (unsafeBitCast($0, to: Limit.self), NSSelectorFromString(get))
+        }
         attributes = PrivateCalls.code(client, tell, types: "@@:@@^@").map {
             (unsafeBitCast($0, to: Attributes.self), NSSelectorFromString(tell))
         }
@@ -65,11 +71,27 @@ struct DirectTree {
         }
     }
 
-    /// Every request ends after `seconds` from now on. `false`: it does not.
-    func endRequests(after seconds: Double) -> Bool {
-        var error: NSError?
-        let isSet = try? PrivateCalls.catching { setLimit.code(client, setLimit.name, seconds, &error) }
-        return isSet == true && limit.code(client, limit.name) == seconds
+    /// Asks that every request ends after `seconds`, and says what came of it. `undo` gives the
+    /// runner's own side its usual limit back, which counts for XCTest's other questions too.
+    func endRequests(after seconds: Double) -> (limit: RequestLimit, undo: () -> Void) {
+        var refusal: String?
+        if let setLimit {
+            var error: NSError?
+            do {
+                let taken = try PrivateCalls.catching { setLimit.code(client, setLimit.name, seconds, &error) }
+                if !taken { refusal = error.map(RequestLimit.words) ?? "no reason given" }
+            } catch {
+                refusal = (error as? PrivateCalls.Raised)?.name ?? "raised"
+            }
+        } else {
+            refusal = "XCTest has no call for it"
+        }
+        guard let own = Self.ownLimit else {
+            return (RequestLimit(wanted: seconds, refusal: refusal, own: limit.map { $0.code(client, $0.name) }), {})
+        }
+        let usual = own.read()
+        own.set(seconds)
+        return (RequestLimit(wanted: seconds, refusal: refusal, own: own.read()), { own.set(usual) })
     }
 
     /// Names `app` in a request; `nil` when it does not run.
@@ -79,13 +101,28 @@ struct DirectTree {
         return PrivateCalls.object(app, "accessibilityElement") as? NSObject
     }
 
+    /// XCTest's own way to the element at a point raised once: it is not taken again.
+    private static var hitRaises = false
+    /// Why the last question for a point had no answer, for the tests.
+    private(set) static var noHit: String?
+
     /// The process of the element at a point of the upright screen; `nil` when iOS does not tell.
     /// One question of about 25 ms on an iPhone, whatever the size of the app's tree.
     func process(atX x: Double, y: Double) -> Int32? {
-        guard let hit else { return nil }
-        var error: NSError?
-        let element = try? PrivateCalls.catching { hit.code(client, hit.name, CGPoint(x: x, y: y), &error) }
-        return (element as? NSObject).flatMap { PrivateCalls.process(of: $0) }
+        let point = CGPoint(x: x, y: y)
+        if let hit, !Self.hitRaises {
+            var error: NSError?
+            do {
+                let element = try PrivateCalls.catching { hit.code(client, hit.name, point, &error) }
+                if let process = (element as? NSObject).flatMap({ PrivateCalls.process(of: $0) }) { return process }
+            } catch {
+                Self.hitRaises = true
+            }
+        }
+        var why: NSString?
+        let element = JarvisElementAtPoint(point, 0.3, &why) as? NSObject
+        Self.noHit = why as String?
+        return element.flatMap { PrivateCalls.process(of: $0) }
     }
 
     /// The processes of the apps iOS counts as active.

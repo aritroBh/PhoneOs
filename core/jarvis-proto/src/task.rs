@@ -24,6 +24,9 @@ pub enum TaskOrigin {
     /// may mishear: for every gate this is treated at least as strictly as [`Self::Remote`]
     /// (its text is not the owner's words).
     Voice,
+    /// A step of a workflow that came from a file and that the owner has not looked at since
+    /// (`Workflow::from_file`): its text is whoever's made the file.
+    File,
 }
 
 impl TaskOrigin {
@@ -34,7 +37,7 @@ impl TaskOrigin {
     pub fn is_owner_words(self) -> bool {
         match self {
             TaskOrigin::Phone => true,
-            TaskOrigin::Remote | TaskOrigin::Voice => false,
+            TaskOrigin::Remote | TaskOrigin::Voice | TaskOrigin::File => false,
         }
     }
 }
@@ -166,6 +169,11 @@ pub struct SessionConfig {
     /// read (confinement, Rule T). The simulator UI tests turn it on to drive the
     /// Playground screens; then the own app is a context like any other.
     pub drive_own_app: bool,
+    /// The app in front when the task begins need not be what the task means: it was spoken
+    /// behind whatever the owner had open. Unless its words are about what is on the screen, an
+    /// app on the deny list is then left for the Home Screen unread. Off (the default, also when
+    /// absent from JSON): it ends the task.
+    pub front_app_by_chance: bool,
     /// The skill this session runs under, if any: adds the owner's guidance to the prompt
     /// and, with `confine_to_apps`, keeps the session inside the skill's apps. Absent from
     /// JSON written before skills existed (and omitted when `None`).

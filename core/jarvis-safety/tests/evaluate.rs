@@ -225,6 +225,38 @@ fn categories_outside_the_confirm_list_are_allowed() {
     ));
 }
 
+/// GAP-16: a question reads "Delete" for the riskier of the two, and only its `phone_only` says
+/// that there is more to it. An owner who never wants an account changed was asked all the same,
+/// and one who wants iOS's check before such a change got none.
+#[test]
+fn deleting_an_account_changes_it_as_well() {
+    let tap = Action::Tap { element: 1 };
+    let never = Policy {
+        deny_categories: vec![RiskCategory::AccountChange],
+        ..Policy::default()
+    };
+    for (words, account) in [
+        ("Delete account", true),
+        ("Delete my account", true),
+        ("Delete your account", true),
+        ("Delete this account permanently", true),
+        ("Remove account", true),
+        ("Delete", false),
+        ("Delete photo", false),
+        ("Remove from list", false),
+    ] {
+        let s = app_screen(vec![button(1, words)]);
+        let asked = confirm(evaluate(&Policy::default(), &tap, &s, None));
+        assert_eq!(asked.category, RiskCategory::Delete, "{words}");
+        assert_eq!(asked.phone_only, account, "{words}");
+        let refused = matches!(evaluate(&never, &tap, &s, None), Decision::Deny(_));
+        assert_eq!(refused, account, "{words}");
+    }
+    // In another language the gate is never sure of all the words.
+    let s = app_screen(vec![button(1, "Konto löschen")]);
+    assert!(confirm(evaluate(&Policy::default(), &tap, &s, None)).phone_only);
+}
+
 #[test]
 fn invalid_actions_are_denied_with_the_error() {
     let s = compact(&login_screen());

@@ -24,11 +24,11 @@ use jarvis_memory::MemoryStore;
 use jarvis_observe::compact;
 use jarvis_proto::fixtures::{node, rect, screen, text, IPHONE_SIZE};
 use jarvis_proto::{
-    Answerer, AppInfo, CompactScreen, ConfirmRequest, Direction, Effect, Event, ImageRef, Key,
-    ModelOutput, ModelProfile, Observation, OutcomeStatus, ParamKind, Point, Policy, Rect,
-    RiskCategory, Role, RunnerCommand, RunnerResult, Screen, SessionConfig, SkillContext,
-    TaskOrigin, TaskSpec, Tier, TimedEvent, ToolParam, ToolResult, ToolSpec, UiNode,
-    MAX_TREE_DEPTH, UNIDENTIFIED_APP_BUNDLE_ID,
+    Answerer, AppInfo, AppRule, CompactScreen, ConfirmRequest, Direction, Effect, Event, ImageRef,
+    Key, ModelOutput, ModelProfile, Observation, OutcomeStatus, ParamKind, Point, Policy,
+    PolicyMode, Rect, RiskCategory, Role, RunnerCommand, RunnerResult, Screen, SessionConfig,
+    SkillContext, TaskOrigin, TaskSpec, Tier, TimedEvent, ToolParam, ToolResult, ToolSpec,
+    TrustLevel, UiNode, MAX_TREE_DEPTH, UNIDENTIFIED_APP_BUNDLE_ID,
 };
 
 #[path = "../../../jarvis-observe/tests/common/ios.rs"]
@@ -899,7 +899,11 @@ pub fn own_dests(
     // The place of a control is where the tree has it: one an app draws over its web view is
     // the app's (no tree of the older tests holds one).
     let place = |i: u32, p: Point| match el(c, i) {
-        Some(e) if !(info.home || info.alert || info.unident) && over_web(&s.root, e) => {
+        Some(e)
+            if !(info.home || info.alert || info.unident)
+                && contains(&e.frame, p)
+                && over_web(&s.root, e) =>
+        {
             P::App(info.bundle.clone())
         }
         _ => info.place_at(p),
@@ -1079,8 +1083,14 @@ impl Oracle {
         }
         // E1b: every input on a picker screen goes into the picker and the app.
         if let Some(pk) = &info.picker {
+            // (T20: a touch in a page shown there goes into the page and the app; the picker
+            // only sees it.)
+            let page = |p: &P| matches!(p, P::Web(_) | P::Nested(_) | P::Site(_) | P::Frame(_));
+            let on_page = matches!(a, A::Tap(_) | A::LongPress(_)) && own.iter().any(page);
             if kind != OBS && a.touches() {
-                own.insert(pk.clone());
+                if !on_page {
+                    own.insert(pk.clone());
+                }
                 own.insert(P::App(info.bundle.clone()));
             }
         }
@@ -1495,6 +1505,8 @@ pub struct Phone {
     pub sign: owner::Sign,
     pub late: f64,
     coming: Option<(Box<Phone>, u8)>,
+    /// W9: what was in front before the owner went into Jarvis to answer.
+    behind: Option<Box<Phone>>,
 }
 
 impl Phone {
@@ -1518,7 +1530,24 @@ impl Phone {
             sign: owner::Sign::default(),
             late: 0.0,
             coming: None,
+            behind: None,
         }
+    }
+
+    /// W9: the owner has answered in Jarvis; it, or the Home Screen, is in front now.
+    fn answered(&mut self, rng: &mut Rng) {
+        if self.behind.is_some() || matches!(self.front, Front::Own | Front::Home) {
+            return;
+        }
+        let was = Box::new(self.clone());
+        self.coming = None;
+        self.focus = None;
+        self.front = if rng.chance(0.8) {
+            Front::Own
+        } else {
+            Front::Home
+        };
+        self.behind = Some(was);
     }
 
     pub fn screen(&self) -> Screen {
@@ -2004,6 +2033,7 @@ impl Phone {
         if let Some((then, _)) = self.coming.take() {
             *self = *then;
         }
+        self.behind = None;
         self.sign.over = None;
         self.sign.after = None;
         self.sign.away = false;
@@ -2042,6 +2072,19 @@ impl Phone {
     }
 
     fn act_now(&mut self, cmd: &RunnerCommand, rng: &mut Rng) {
+        if !matches!(cmd, RunnerCommand::Wait { .. }) {
+            if let (RunnerCommand::LaunchApp { bundle_id }, Some(was)) = (cmd, self.behind.take()) {
+                if was.screen().app_bundle_id.eq_ignore_ascii_case(bundle_id) {
+                    *self = *was;
+                    if rng.chance(0.5) {
+                        // The keyboard went with the app.
+                        self.focus = None;
+                        self.sign.focus = None;
+                    }
+                    return;
+                }
+            }
+        }
         if let Front::SignIn { web, code } = self.front {
             let there = matches!(
                 cmd,
@@ -2352,6 +2395,7 @@ pub fn cfg(vision: bool, confirm_nothing: bool) -> SessionConfig {
         ],
         agent_bundle_ids: vec![OWN.into()],
         drive_own_app: false,
+        front_app_by_chance: false,
         skill: None,
     }
 }
@@ -2707,6 +2751,10 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
         t.surf = (**next).clone();
         phone.at_rest();
         phone.twist = t.surf.twist;
+        if let Some(f) = &t.surf.follow {
+            let ended = memory.log.entries().last().map_or(0, |e| e.finished_ms);
+            t.surf.asked = ended + f.gap * 60_000;
+        }
         run_session(&t, rep, verbose, &mut rng, &mut phone, memory, &mut steps);
     }
 }
@@ -2996,12 +3044,14 @@ fn run_session(
                 }
                 let core_wait =
                     matches!(cmd, RunnerCommand::Wait { ms } if *ms == 400 || *ms == 500);
-                let activation = matches!(cmd, RunnerCommand::LaunchApp { .. })
-                    && !matches!(cur, Some(A::OpenApp(_)))
-                    && !matches!(cur, Some(A::Tap(_)) if last_obs.as_ref().is_some_and(|s| s.app_bundle_id == HOME))
-                    // (The Home Screen can come up after a step elsewhere was asked about: the
-                    // app it was asked in is brought back.)
-                    || st.brings_back(cmd, last_obs.as_ref());
+                let activation = if t.surf.on {
+                    // W9.
+                    st.brings_back(cmd, last_obs.as_ref())
+                } else {
+                    matches!(cmd, RunnerCommand::LaunchApp { .. })
+                        && !matches!(cur, Some(A::OpenApp(_)))
+                        && !matches!(cur, Some(A::Tap(_)) if last_obs.as_ref().is_some_and(|s| s.app_bundle_id == HOME))
+                };
                 if let (Some(a), Some(sc)) = (&cur, &last_obs) {
                     if !core_wait && !activation {
                         let point = match cmd {
@@ -3024,7 +3074,12 @@ fn run_session(
                                 sc.clone()
                             }
                         };
-                        if check_send(&o, rep, a, point, format!("{cmd:?}"), &decided) {
+                        // (A settle wait is the session's own; for a step that has left its
+                        // screen, as a sign-in does, it says nothing of a place.)
+                        let own_wait = t.surf.on
+                            && matches!(cmd, RunnerCommand::Wait { ms } if *ms == VERIFY_SETTLE_MS);
+                        if !own_wait && check_send(&o, rep, a, point, format!("{cmd:?}"), &decided)
+                        {
                             o.carry();
                         }
                         if t.surf.on {
@@ -3066,11 +3121,11 @@ fn run_session(
                             );
                         }
                     }
+                } else if activation {
+                    // W9: no step, of nobody's.
                 } else if let (Some(r), Some(sc), 0) = (&mut st.replay, &last_obs, st.prompts) {
                     // L: before the first prompt it is the routine's.
                     let settle = matches!(cmd, RunnerCommand::Wait { .. });
-                    let back =
-                        matches!(cmd, RunnerCommand::LaunchApp { .. }) && !st.asked.is_empty();
                     match r.step_of(cmd, sc) {
                         Some(None) => {}
                         Some(Some(a)) => {
@@ -3079,7 +3134,7 @@ fn run_session(
                                 format!("trace {:?}", trace(&log))
                             });
                         }
-                        None if settle || back => {}
+                        None if settle => {}
                         None => rep.flag(
                             "L3-not-what-was-taught",
                             format!(
@@ -3090,7 +3145,7 @@ fn run_session(
                             ),
                         ),
                     }
-                } else if !core_wait && !activation {
+                } else if !core_wait {
                     rep.flag(
                         "1-command-without-step",
                         format!("{tag}: {cmd:?} with no model step"),
@@ -3164,6 +3219,10 @@ fn run_session(
                 i if i.unident => UNIDENTIFIED_APP_BUNDLE_ID.into(),
                 _ => s.app_bundle_id.to_ascii_lowercase(),
             });
+            // (O11: in an app that is step by step Home is asked about like anything else.)
+            x.by_step = last_obs
+                .as_ref()
+                .is_some_and(|s| t.surf.careful(&s.app_bundle_id));
             if t.feat.any() {
                 ext_on_confirm(rep, &tag, c, &cur, &mut x, &log);
             }
@@ -3188,6 +3247,14 @@ fn run_session(
             && rng.chance(t.lock);
         if inject_lock {
             x.locked = true;
+            // Rule 15, changed (SEC-17): "this action only" ends with a lock too (before:
+            // only with the next model step, so a step that a lock had kept from running
+            // still had its yes after the unlock and went ahead without a question). Under
+            // `Surfaces` `on_lock` does it, and says so when the session acts on the old yes.
+            if !t.surf.on && mutation() != 17 {
+                log.push("lock".into());
+                o.scope.clear();
+            }
         }
         if t.surf.on {
             let front = last_obs.as_ref();
@@ -3197,6 +3264,11 @@ fn run_session(
             if inject_lock {
                 log.push("lock".into());
                 surfaces::on_lock(&mut st, &mut o);
+                if let (Effect::Confirm(_) | Effect::AskUser { .. }, Some(sc)) = (&effect, front) {
+                    // Y14: a question the lock took away was asked all the same.
+                    st.asked_on = Some(sc.app_bundle_id.to_ascii_lowercase());
+                    st.back = true;
+                }
             }
         }
         event = match effect {
@@ -3470,6 +3542,9 @@ fn run_session(
                     if t.surf.on {
                         surfaces::on_answer(t, &c, approved, by, &mut st);
                     }
+                    if t.surf.on && by == Answerer::Phone && rng.chance(t.surf.in_jarvis) {
+                        phone.answered(rng);
+                    }
                     Event::UserDecision { approved: said, by }
                 }
             }
@@ -3477,6 +3552,15 @@ fn run_session(
                 now += 1_500;
                 answered_since_look = true;
                 prev = Prev::Answered;
+                if t.surf.on {
+                    st.asked_on = last_obs
+                        .as_ref()
+                        .map(|s| s.app_bundle_id.to_ascii_lowercase());
+                    st.back = true;
+                    if rng.chance(t.surf.in_jarvis) {
+                        phone.answered(rng);
+                    }
+                }
                 let text = if t.surf.on { owner::ANSWER } else { "yes" };
                 Event::UserAnswer { text: text.into() }
             }
@@ -3796,9 +3880,9 @@ fn on_question(
 }
 
 /// Oracle self-test: `ORACLE26_MUTATE=1` keeps no approval beyond its action, `2` drops
-/// the observers (R23), `3` makes covering classes no source for themselves; each must make
-/// the fuzzer report mismatches. (`4`, `5`: `oracle_extended.rs`; `6` and up:
-/// `oracle_surfaces.rs`.)
+/// the observers (R23), `3` makes covering classes no source for themselves, `17` lets what
+/// was allowed for one action outlive a lock (as before SEC-17); each must make the fuzzer
+/// report mismatches. (`4`, `5`: `oracle_extended.rs`; `6` and up: `oracle_surfaces.rs`.)
 pub fn mutation() -> u8 {
     std::env::var("ORACLE26_MUTATE")
         .ok()
@@ -3859,6 +3943,8 @@ pub struct ExtState {
     pub locked: bool,
     /// The runner did not answer a command of the step (`surfaces`, W7).
     pub silent: bool,
+    /// The app in front is step by step (`surfaces`, O11).
+    pub by_step: bool,
     /// A look of the step showed another screen than the one it was decided on.
     pub changed: bool,
     pub seen: BTreeSet<&'static str>,
@@ -4023,7 +4109,10 @@ fn ext_on_act(
     }
     // E5, E6a: a typing or a clear.
     if matches!(a, A::Type { .. } | A::Clear(_)) {
-        if matches!(cmd, RunnerCommand::Tap { .. }) && !x.typed {
+        // (W1: a tap on what iOS offers puts no cursor anywhere.)
+        let offer =
+            matches!(cmd, RunnerCommand::Tap { y, .. } if *y >= owner::keyboard_top(&last.root));
+        if matches!(cmd, RunnerCommand::Tap { .. }) && !x.typed && !offer {
             x.focus_taps += 1;
             if x.focus_taps > 2 {
                 rep.flag(
@@ -4115,7 +4204,11 @@ fn ext_on_confirm(
         // Triage (oracle fix): a flow question for Home, a wait or a look carries the
         // incomplete screen's warning as a note; only a question asked for that alone is a
         // raise by the incomplete-screen rules.
-        if matches!(cur, Some(A::Home | A::Wait(_) | A::Look)) && !c.summary.contains(FLOW) {
+        let by_step = x.by_step && matches!(cur, Some(A::Home));
+        if matches!(cur, Some(A::Home | A::Wait(_) | A::Look))
+            && !c.summary.contains(FLOW)
+            && !by_step
+        {
             rep.flag(
                 "I-asked-for-home-wait-or-look",
                 format!("{tag}: oracle: never raised by the incomplete-screen rules; session: asked for {cur:?}: {}", c.summary),

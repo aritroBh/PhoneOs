@@ -97,6 +97,108 @@ struct NativeToolSpecTests {
     }
 }
 
+/// The simulator's everyday phone (`core/jarvis-sim`) has tools of its own on the calendar, the
+/// lists, the contacts and the alarms of its apps. What a model does with them there holds for
+/// the owner's iPhone only while they answer as ours do.
+@Suite("The tools of the simulator's everyday phone", .timeLimit(.minutes(1)))
+struct EverydayAnswerTests {
+    /// One call and its answer, or why it was refused.
+    private struct Told: Decodable {
+        var name: String
+        var args: JSONValue
+        var answer: String?
+        var refused: String?
+    }
+
+    private struct App<State: Decodable>: Decodable {
+        var state: State
+    }
+
+    private struct Events: Decodable {
+        struct Event: Decodable {
+            var title: String
+            var start: String
+            var end: String?
+            var place: String
+            var repeats: Bool
+        }
+
+        var events: [Event]
+    }
+
+    private struct Lists: Decodable {
+        struct Item: Decodable {
+            var title: String
+            var due: String?
+        }
+
+        struct List: Decodable {
+            var name: String
+            var items: [Item]
+        }
+
+        var lists: [List]
+    }
+
+    private struct People: Decodable {
+        struct Person: Decodable {
+            var first: String
+            var last: String
+            var phone: String
+        }
+
+        var people: [Person]
+    }
+
+    private func read<T: Decodable>(_ path: String) throws -> T {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../core/jarvis-sim/\(path)").standardized
+        return try JSONDecoder().decode(T.self, from: try Data(contentsOf: file))
+    }
+
+    /// Our tools over the same calendar, lists and contacts, on the same Tuesday morning.
+    private func kit() throws -> NativeKit {
+        let calendar: App<Events> = try read("apps/everyday/calendar.json")
+        let reminders: App<Lists> = try read("apps/everyday/reminders.json")
+        let contacts: App<People> = try read("apps/everyday/contacts.json")
+        return NativeKit("2026-03-10T09:41") { state, clock in
+            state.events = calendar.state.events.enumerated().map { at, event in
+                let day = try? clock.day(event.start)
+                let start = day.map(clock.start) ?? (try! clock.moment(event.start).date)
+                let end = event.end.map { try! clock.moment($0).date } ?? day.map(clock.end) ?? start.addingTimeInterval(3_600)
+                return CalendarEvent(id: "\(at)", title: event.title, start: start, end: end, allDay: day != nil, place: event.place,
+                                     calendar: "Home", repeats: event.repeats)
+            }
+            state.lists = reminders.state.lists.map(\.name)
+            state.defaultList = "Home"
+            state.reminders = reminders.state.lists.flatMap { list in
+                list.items.map { item in
+                    let due = item.due.map { due in (try? clock.day(due)).map(ReminderItem.Due.day) ?? .time(try! clock.moment(due).date) }
+                    return ReminderItem(id: "\(list.name)/\(item.title)", title: item.title, due: due, list: list.name)
+                }
+            }
+            state.contacts = contacts.state.people.map { person in
+                ContactCard(name: "\(person.first) \(person.last)".trimmingCharacters(in: .whitespaces), phones: [.init("mobile", person.phone)])
+            }
+        }
+    }
+
+    @Test("they answer word for word as ours do")
+    func sameAnswers() async throws {
+        let kit = try kit()
+        let (ours, clock) = (kit.host(), ToolRegistry())
+        SampleTools.registerClockNow(in: clock, now: kit.clock.now, timeZone: kit.clock.timeZone())
+        let calls: [Told] = try read("tools/everyday-answers.json")
+        #expect(calls.count > 50)
+        for told in calls {
+            let call = ToolCall(name: told.name, argsJson: told.args.text)
+            let result = await (told.name == "clock_now" ? clock : ours).execute(call)
+            #expect((result.ok ? result.output : nil) == told.answer, "\(call)")
+            #expect(result.error == told.refused, "\(call)")
+        }
+    }
+}
+
 @Suite("Calendar tools", .timeLimit(.minutes(1)))
 struct CalendarToolTests {
     private func kit() -> NativeKit {

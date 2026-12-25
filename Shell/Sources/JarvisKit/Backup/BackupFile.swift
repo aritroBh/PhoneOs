@@ -65,17 +65,7 @@ public enum BackupFile {
     /// returns the file. It is there until `removeShared`.
     public static func share(_ data: Data, name: String, in temporary: URL = FileManager.default.temporaryDirectory) throws(BackupProblem) -> URL {
         do {
-            removeShared(in: temporary)
-            let folder = sharedFolder(in: temporary)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let file = folder.appendingPathComponent(name)
-            #if canImport(Darwin)
-            // Unreadable while the phone is locked, unless an app has it open already.
-            try data.write(to: file, options: [.completeFileProtectionUnlessOpen])
-            #else
-            try data.write(to: file)
-            #endif
-            return file
+            return try copy.write(data, name: name, in: temporary)
         } catch {
             throw .storage(StoredFile.describe(error))
         }
@@ -83,10 +73,8 @@ public enum BackupFile {
 
     /// Removes that copy: when the page goes, and at launch.
     public static func removeShared(in temporary: URL = FileManager.default.temporaryDirectory) {
-        try? FileManager.default.removeItem(at: sharedFolder(in: temporary))
+        copy.remove(in: temporary)
     }
 
-    private static func sharedFolder(in temporary: URL) -> URL {
-        temporary.appendingPathComponent("jarvis-backup", isDirectory: true)
-    }
+    private static let copy = SharedCopy(folder: "jarvis-backup")
 }

@@ -36,7 +36,7 @@ public protocol MicrophoneHardware: Sendable {
 public struct MicrophoneNow: Sendable, Equatable {
     /// It is switched on: iOS shows the orange dot.
     public var isOn: Bool
-    /// Somebody listens to it, and sound comes.
+    /// Somebody listens to it, and its sound has come.
     public var hears: Bool
 
     public init(isOn: Bool, hears: Bool) {
@@ -113,6 +113,8 @@ public final class MicrophoneKeeper<Hardware: MicrophoneHardware>: MicrophoneHol
         var mustClose = false
         /// When sound last came, or began to be waited for.
         var soundAtMs: UInt64 = 0
+        /// Some came since it is given here.
+        var hasSound = false
         /// Behind another app: since when it stands still.
         var standsSinceMs: UInt64?
         /// It was started anew because it heard nothing, and has heard nothing since.
@@ -128,7 +130,6 @@ public final class MicrophoneKeeper<Hardware: MicrophoneHardware>: MicrophoneHol
     static var deafAfterBehind: Duration { .seconds(30) }
     /// Behind another app a microphone that stands still is given up after this long.
     static var lostAfter: Duration { .seconds(3) }
-    static var otherApp: String { "Another app has the microphone." }
 
     private let hardware: Hardware
     private let clock: any MonotonicClock
@@ -187,7 +188,7 @@ public final class MicrophoneKeeper<Hardware: MicrophoneHardware>: MicrophoneHol
     public var now: MicrophoneNow {
         let nowMs = clock.nowMs()
         return state.withLock { s in
-            MicrophoneNow(isOn: s.isOn, hears: s.isOn && s.gives && s.listener != nil
+            MicrophoneNow(isOn: s.isOn, hears: s.isOn && s.hasSound && s.listener != nil
                 && nowMs &- s.soundAtMs < Self.deafAfter.wholeMilliseconds)
         }
     }
@@ -289,6 +290,8 @@ public final class MicrophoneKeeper<Hardware: MicrophoneHardware>: MicrophoneHol
         if !piece.isDead {
             let nowMs = clock.nowMs()
             state.withLock { s in
+                // (A piece may come late, after it was switched off.)
+                s.hasSound = s.gives
                 s.soundAtMs = nowMs
                 s.isRenewed = false
             }
@@ -310,7 +313,8 @@ public final class MicrophoneKeeper<Hardware: MicrophoneHardware>: MicrophoneHol
         try hardware.listen { [weak self] in self?.heard($0) }
         let nowMs = clock.nowMs()
         state.withLock { s in
-            (s.shouldRun, s.isOn, s.gives, s.soundAtMs, s.standsSinceMs) = (true, true, true, nowMs, nil)
+            (s.shouldRun, s.isOn, s.gives, s.hasSound) = (true, true, true, false)
+            (s.soundAtMs, s.standsSinceMs) = (nowMs, nil)
         }
         startWatching()
     }
@@ -318,7 +322,7 @@ public final class MicrophoneKeeper<Hardware: MicrophoneHardware>: MicrophoneHol
     private func nobodyListens() {
         if state.withLock({ $0.staysOn && $0.shouldRun && !$0.isLocked }) {
             hardware.rest()
-            state.withLock { $0.gives = false }
+            state.withLock { ($0.gives, $0.hasSound) = (false, false) }
         } else {
             switchOff()
         }
@@ -334,7 +338,8 @@ public final class MicrophoneKeeper<Hardware: MicrophoneHardware>: MicrophoneHol
         stopWatching()
         state.withLock { s in
             (s.listener, s.failed) = (nil, nil)
-            (s.shouldRun, s.isOn, s.gives, s.isRenewed, s.standsSinceMs) = (false, false, false, false, nil)
+            (s.shouldRun, s.isOn, s.gives, s.hasSound) = (false, false, false, false)
+            (s.isRenewed, s.standsSinceMs) = (false, nil)
         }
     }
 
@@ -391,16 +396,16 @@ public final class MicrophoneKeeper<Hardware: MicrophoneHardware>: MicrophoneHol
         // In front the core starts it anew, and says why when that does not help.
         guard s.isBehind else {
             switchOff()
-            return .failed(s.failed, Self.otherApp)
+            return .failed(s.failed, MicrophoneRefusal.otherApp)
         }
         // There it is the last try, and iOS will hardly allow it.
         hardware.stop()
         guard !s.isRenewed, (try? hardware.listen { [weak self] in self?.heard($0) }) != nil else {
             switchOff()
-            return .lost(Self.otherApp)
+            return .lost(MicrophoneRefusal.otherApp)
         }
         let nowMs = clock.nowMs()
-        state.withLock { ($0.isOn, $0.soundAtMs, $0.isRenewed) = (true, nowMs, true) }
+        state.withLock { ($0.isOn, $0.hasSound, $0.soundAtMs, $0.isRenewed) = (true, false, nowMs, true) }
         return .fine
     }
 
@@ -428,7 +433,10 @@ public final class MicrophoneKeeper<Hardware: MicrophoneHardware>: MicrophoneHol
             return .fine
         }
         let nowMs = clock.nowMs()
-        state.withLock { ($0.isOn, $0.gives, $0.soundAtMs, $0.standsSinceMs) = (true, true, nowMs, nil) }
+        state.withLock { s in
+            (s.isOn, s.gives, s.hasSound) = (true, true, false)
+            (s.soundAtMs, s.standsSinceMs) = (nowMs, nil)
+        }
         if isRecognition {
             // The core starts the next one, on the microphone that runs.
             route.stop()
@@ -467,6 +475,9 @@ public final class MicrophoneKeeper<Hardware: MicrophoneHardware>: MicrophoneHol
 
 public enum MicrophoneRefusal: Error, LocalizedError, Equatable {
     case locked
+
+    /// The reason that is given for a microphone that runs and gives no sound.
+    static let otherApp = "Another app has the microphone."
 
     public var errorDescription: String? { "the phone is locked" }
 }

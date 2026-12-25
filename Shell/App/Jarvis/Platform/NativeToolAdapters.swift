@@ -626,6 +626,17 @@ private final class PlaceReader: NSObject, LocationPort, CLLocationManagerDelega
 private struct PhoneDevice: DevicePort {
     @MainActor
     func state() async -> DeviceState {
+        var state = await battery()
+        // The free space Settings speaks of: with what iOS can clear when it is needed.
+        let storage = try? URL(fileURLWithPath: NSHomeDirectory())
+            .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey])
+        state.freeBytes = storage?.volumeAvailableCapacityForImportantUsage
+        state.totalBytes = storage?.volumeTotalCapacity.map(Int64.init)
+        return state
+    }
+
+    @MainActor
+    func battery() async -> DeviceState {
         let device = UIDevice.current
         // iOS answers only while it watches the battery; afterwards it is as it was.
         let watched = device.isBatteryMonitoringEnabled
@@ -638,14 +649,10 @@ private struct PhoneDevice: DevicePort {
         case .unknown: .unknown
         @unknown default: .unknown
         }
-        // The free space Settings speaks of: with what iOS can clear when it is needed.
-        let storage = try? URL(fileURLWithPath: NSHomeDirectory())
-            .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey])
         return DeviceState(
             // -1 when iOS does not know.
             batteryPercent: device.batteryLevel < 0 ? nil : Int((device.batteryLevel * 100).rounded()),
-            power: power, lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
-            freeBytes: storage?.volumeAvailableCapacityForImportantUsage, totalBytes: storage?.volumeTotalCapacity.map(Int64.init)
+            power: power, lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled, freeBytes: nil, totalBytes: nil
         )
     }
 }

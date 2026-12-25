@@ -17,6 +17,8 @@ final class PhoneWithApps: PhoneRunner, Sendable {
     static let bank = App(id: "com.example.bank", name: "Bank", words: "Balance 1,204.50")
     static let weather = App(id: "com.apple.weather", name: "Weather", words: "12 degrees and rain")
     static let music = App(id: "com.apple.Music", name: "Music", words: "My playlist")
+    /// Where the Home button leads.
+    static let home = App(id: "com.apple.springboard", name: "Home", words: "Dock")
     static let all = [jarvis, messages, bank, weather, music]
 
     /// What happens to a launch of Jarvis's own app.
@@ -33,6 +35,7 @@ final class PhoneWithApps: PhoneRunner, Sendable {
         var calls: [Call] = []
         var lockPolls = 0
         var knowsItsLock = true
+        var unlocksWhenAsked = false
     }
 
     private let state: Mutex<State>
@@ -57,6 +60,9 @@ final class PhoneWithApps: PhoneRunner, Sendable {
 
     func note(_ call: Call) { state.withLock { $0.calls.append(call) } }
     func setLocked(_ locked: Bool) { state.withLock { $0.locked = locked } }
+    /// The owner unlocks it in the moment after it was asked for its lock.
+    func unlockWhenAsked() { state.withLock { $0.unlocksWhenAsked = true } }
+    func setOwnLaunch(_ ownLaunch: OwnLaunch) { state.withLock { $0.ownLaunch = ownLaunch } }
     func isInFront(_ app: App) -> Bool { state.withLock { !$0.locked && $0.front == app } }
     /// The owner opens an app.
     func open(_ app: App) { state.withLock { $0.front = app } }
@@ -67,6 +73,7 @@ final class PhoneWithApps: PhoneRunner, Sendable {
     func lockState() async throws -> DeviceLockState {
         state.withLock { s in
             if s.locked { s.lockPolls += 1 }
+            defer { if s.unlocksWhenAsked { s.locked = false } }
             return s.knowsItsLock ? (s.locked ? .locked : .unlocked) : .unknown
         }
     }
@@ -106,6 +113,7 @@ final class PhoneWithApps: PhoneRunner, Sendable {
         case .isIgnored: return RunnerResult(ok: true, error: nil)
         case .hangs(let latch): await latch.hang()
         }
+        if case .pressKey(key: .home) = command { state.withLock { $0.front = Self.home } }
         if case .launchApp(let id) = command {
             guard let app = Self.all.first(where: { $0.id == id }) else { return RunnerResult(ok: false, error: "no such app") }
             onLaunch?(id)

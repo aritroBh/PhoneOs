@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::backend::{Candidate, Grammar};
-use crate::engine::Engine;
+use crate::engine::{pieces, Engine};
 use crate::forced::Forced;
 use crate::pace::Control;
 use crate::prompt;
@@ -21,6 +21,8 @@ const TINY: &str = "stories260K.gguf";
 const QWEN3: &str = "Qwen3-0.6B-Q4_K_M.gguf";
 /// Attention and recurrent layers mixed, thinks unless told not to.
 const QWEN35: &str = "Qwen3.5-0.8B-UD-Q3_K_XL.gguf";
+/// Attention with a sliding window of 512 tokens, as in Gemma 4.
+const GEMMA3: &str = "gemma-3-270m-it-UD-IQ2_XXS.gguf";
 
 /// Every real vocabulary with the templates whose markers it has; the first one is what the
 /// file's own chat template is.
@@ -205,55 +207,74 @@ fn a_reused_prefix_gives_the_scores_of_a_fresh_evaluation() {
 }
 
 /// A conversation evaluates only its new texts, and what is kept is what evaluating all of it
-/// again gives, also where the memory cannot take anything back.
+/// again gives, also where the memory cannot take anything back or has let go of the oldest
+/// tokens. A new conversation begins from the saved state just as well. (Without one it reuses
+/// more: [`a_reused_prefix_gives_the_scores_of_a_fresh_evaluation`].)
 ///
 /// The other memory gets the same tokens in the same pieces. Other pieces alone move the
 /// scores of these models by up to 1.7 (16 tokens at a time against all in one go).
 #[test]
 fn a_conversation_gives_the_scores_of_a_fresh_evaluation() {
-    for (name, reuse) in [
-        (QWEN3, PrefixReuse::Truncate),
-        (QWEN35, PrefixReuse::SavedState),
+    let sentence = "She looked for the dog in the park. ";
+    for (name, template, reuse, before) in [
+        (QWEN3, Template::ChatMlNoThink, PrefixReuse::Truncate, 0),
+        (QWEN35, Template::ChatMlNoThink, PrefixReuse::SavedState, 0),
+        // Past the window and the room beside it (768 tokens together).
+        (GEMMA3, Template::Gemma, PrefixReuse::SavedState, 30),
     ] {
-        let make = || real(name, Template::ChatMlNoThink, 512);
+        let make = || real(name, template, 1_536);
         let (mut talk, mut fresh) = (make(), make().into_backend());
         let mut turns: Vec<Turn> = Vec::new();
         let mut evaluated = 0;
-        for user in ["Who is Lily?", "Who is sad?", "Why is she sad?"] {
-            let what = format!("{name} after {} turns", turns.len());
+        let mut longest = 0;
+        let users = ["Who is Lily?", "Who is sad?", "Why is she sad?", "Who ran?"];
+        let count = if reuse == PrefixReuse::SavedState {
+            4
+        } else {
+            3
+        };
+        for (i, user) in users.into_iter().take(count).enumerate() {
+            let user = format!("{}{user}", sentence.repeat(before));
+            // The last of four begins anew, without the turns before it.
+            let anew = i == 3;
+            if anew {
+                turns.clear();
+                fresh.clear();
+                evaluated = 0;
+            }
+            let what = format!("{name}, question {i}");
             let request = Request {
                 turns: turns.clone(),
                 max_reply_tokens: 8,
-                ..ask(user)
+                ..ask(&user)
             };
             let reply = talk.generate(&request, &NEVER).unwrap();
             let held = talk.held().to_vec();
             let prompt = reply.prompt_tokens as usize;
-            // Everything that was in the memory is used again: the last prompt and its reply.
-            assert_eq!(reply.reused_tokens as usize, evaluated, "{what}");
-            let read = prompt::build(
-                &fresh,
-                &frame(Template::ChatMlNoThink).unwrap(),
-                SYSTEM,
-                &turns,
-                user,
-            )
-            .unwrap();
+            let frame = frame(template).unwrap();
+            let read = prompt::build(&fresh, &frame, SYSTEM, &turns, &user).unwrap();
             assert_eq!(held[..prompt], read.tokens, "{what}");
+            // Everything that was in the memory is used again, the last prompt and its reply; for
+            // a new conversation the system prompt.
+            let known = if anew { read.fixed } else { evaluated };
+            assert_eq!(reply.reused_tokens as usize, known, "{what}");
             // The state of the second kind is saved after the system prompt.
             let first = (evaluated == 0 && reuse == PrefixReuse::SavedState).then_some(read.fixed);
             for end in first.into_iter().chain(prompt..=held.len()) {
-                let piece = &held[evaluated..end];
-                fresh.evaluate(piece, evaluated, true, NEVER).unwrap();
-                evaluated = end;
+                for piece in pieces(&held[evaluated..end], fresh.batch_tokens()) {
+                    fresh.evaluate(piece, evaluated, true, NEVER).unwrap();
+                    evaluated += piece.len();
+                }
             }
+            longest = longest.max(held.len());
             let scores = talk.backend().scores().unwrap();
             assert_same(scores, fresh.scores().unwrap(), 0.001, &what);
             turns.push(Turn {
-                user: user.to_owned(),
+                user,
                 reply: reply.text,
             });
         }
+        assert!(before == 0 || longest > 800, "{name}: {longest} tokens");
     }
 }
 

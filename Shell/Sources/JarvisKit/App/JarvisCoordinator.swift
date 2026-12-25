@@ -29,6 +29,8 @@ public struct JarvisPaths: Sendable, Equatable {
     public var models: URL { directory.appendingPathComponent("Models", isDirectory: true) }
     /// Which scheduled minutes already fired (`WorkflowScheduler`).
     public var workflowSchedule: URL { directory.appendingPathComponent("workflow-schedule.json") }
+    /// What the owner typed to be done next (`WaitingRequests`).
+    public var waitingRequests: URL { directory.appendingPathComponent("waiting-requests.json") }
     /// One file per run that has not ended (`TaskLedger`).
     public var running: URL { directory.appendingPathComponent("running", isDirectory: true) }
     /// The alarms and timers Jarvis set (`AlarmBook`).
@@ -429,7 +431,7 @@ public final class JarvisCoordinator: Sendable {
         // clock starts at zero in every run. A workflow's step was not asked for just now.
         let askedMs = origin.workflow == nil ? UInt64(max(0, Date().timeIntervalSince1970 * 1_000)) : 0
         let task = TaskSpec(id: UUID().uuidString, text: text, remote: origin.isRemote, voice: origin.isVoice, wantsAnswer: wantsAnswer,
-                            askedMs: askedMs)
+                            fromFile: origin.isFromFile, askedMs: askedMs)
         let screenshots = ScreenshotStore()
         let runner: any PhoneRunner
         let baseModel: any ModelProvider
@@ -509,6 +511,7 @@ public final class JarvisCoordinator: Sendable {
                 // [app catalog] apps `open_app` can name; never listed in a prompt.
                 catalog: selection == .demo ? [] : KnownApps.catalogApps,
                 agentBundleIds: agentBundleIds,
+                frontAppByChance: !entrance.meansFrontApp,
                 skill: skill,
                 adjustPolicy: { [maxLockedWaitOverrideMs, maxOwnerWaitMs] policy in
                     rules.apply(to: &policy)

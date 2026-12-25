@@ -72,8 +72,8 @@ struct BackupServiceTests {
         try old.fill(3)
         let data = try await old.backup()
         try await new.restore(data, BackupChoice.all)
-        for skill in new.skills.skills { try new.skills.setEnabled(true, id: skill.id) }
-        for workflow in new.workflows.workflows { try new.workflows.setEnabled(true, id: workflow.id) }
+        for skill in new.skills.skills { try new.skills.adopt(id: skill.id) }
+        for workflow in new.workflows.workflows { try new.workflows.adopt(id: workflow.id) }
         let once = new.everything
         let opened = try await new.service.open(data, passphrase: BackupPhone.passphrase)
         let preview = try new.service.preview(opened)

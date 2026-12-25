@@ -156,10 +156,15 @@ final class XCUITestPhoneRunner: PhoneRunner {
     private var habitsNoted = 0
     /// The screen's size from the last tree read (for an observation that reads no tree).
     private var lastScreenSize: Size?
-    /// How trees are read; `nil` when this XCTest has no such request, or its answers lack
-    /// something (`checkDirect`). Then with `snapshot()`.
-    private lazy var direct = DirectTree(permission: permission)
+    /// XCTest's client of iOS's accessibility, for questions about processes and points.
+    private lazy var accessibility = DirectTree(permission: permission)
+    /// The same for trees; `nil` when this XCTest has no such request, or its answers lack
+    /// something (`checkDirect`). Then they are read with `snapshot()`.
+    private lazy var direct = accessibility
     private var directIsChecked = false
+    /// What came of the last time limit for a tree, for the notes and the tests.
+    private(set) var requestLimit: RequestLimit?
+    private var limitIsNoted = false
     private var reader = BoundedReader()
     /// The app that was opened last, if it was closed before.
     private var fresh = FreshApp()
@@ -701,8 +706,8 @@ final class XCUITestPhoneRunner: PhoneRunner {
         )
     }
 
-    /// Whether trees come from the direct request, whose time limit holds. For the tests and
-    /// the notes: `false` until the first tree.
+    /// Whether trees come from the direct request (`requestLimit`: whether its time limit holds).
+    /// For the tests and the notes: `false` until the first tree.
     var readsDirectly: Bool { directIsChecked && direct != nil }
 
     /// The tree of an app that is there. Throws a `TreeRequestFailure` when it gives none.
@@ -731,9 +736,15 @@ final class XCUITestPhoneRunner: PhoneRunner {
     }
 
     private func read(_ bundleId: String, _ place: NSObject, _ direct: DirectTree) throws -> RawElement {
-        // XCTest can set the limit itself, so it is set before every tree.
-        if !direct.endRequests(after: directIsChecked ? configuration.answerLimit : Self.firstAnswerLimit) {
-            throw TreeRequestFailure.other("no time limit")
+        // XCTest can set the limit itself, so it is set before every tree. Without one the
+        // request is still the better way: it reads what `snapshot()` cannot, and an app that
+        // hangs is left from outside (`leaveHungApp`).
+        let (limit, undo) = direct.endRequests(after: directIsChecked ? configuration.answerLimit : Self.firstAnswerLimit)
+        defer { undo() }
+        requestLimit = limit
+        if let note = limit.note, !limitIsNoted {
+            limitIsNoted = true
+            pendingCommandNotes.append(note)
         }
         let reading = try reader.read(bundleId, at: place, from: direct.source)
         if reading.requests > 1 { pendingCommandNotes.append("the tree came in \(reading.requests) requests of \(reading.levels) levels") }
@@ -928,12 +939,12 @@ final class XCUITestPhoneRunner: PhoneRunner {
     private func owner(atX x: Double, y: Double, of bundleId: String) -> PointOwner {
         // A point is one of the upright screen here, and of the turned one in an app that lies
         // on its side.
-        guard let direct, let screen = lastScreenSize, screen.height > screen.width else { return .unknown }
+        guard let accessibility, let screen = lastScreenSize, screen.height > screen.width else { return .unknown }
         func process(_ app: String) -> Int32? {
-            direct.place(of: application(app)).flatMap { PrivateCalls.process(of: $0) }
+            accessibility.place(of: application(app)).flatMap { PrivateCalls.process(of: $0) }
         }
-        let hit = direct.process(atX: x, y: y)
-        return PointOwner(hit: hit, app: process(bundleId), springBoard: process(Self.springboard)) { direct.activeProcesses }
+        let hit = accessibility.process(atX: x, y: y)
+        return PointOwner(hit: hit, app: process(bundleId), springBoard: process(Self.springboard)) { accessibility.activeProcesses }
     }
 
     /// The top layer now, read cheaply (queries on the OS's processes; SpringBoard's snapshot
@@ -1289,8 +1300,10 @@ final class XCUITestPhoneRunner: PhoneRunner {
         case .longPress(let x, let y, let ms):
             return send { point(ground, x, y).press(forDuration: Double(ms) / 1_000) }
         case .swipe(let from, let to, _):
-            // At XCTest's own speed; the requested duration is not honoured.
-            return send { drag(ground, from: from, to: to, speed: .default, rest: Touching.rest(from: from, to: to)) }
+            // The requested duration is not honoured.
+            var problem: String?
+            let sent = send { problem = isUpright ? pull(ground, from: from, to: to) : throwPage(ground, from: from, to: to) }
+            return problem.map { RunnerResult.unanswered($0) } ?? sent
         case .typeText(let text):
             return typeText(text, goesOn: goesOn, in: app)
         case .pressKey(let key):
@@ -1440,6 +1453,31 @@ final class XCUITestPhoneRunner: PhoneRunner {
         case false?:
             return fail("no software keyboard and no focused element in \(app.identifierDescription); tap a text field first")
         }
+    }
+
+    /// Pulls the page and lets go of it where the finger stopped (`Touching.pull`). XCTest can do
+    /// that and has no public name for it; without it, and sideways, its own drag is taken.
+    /// Returns what went wrong after the event was sent.
+    private func pull(_ app: XCUIApplication, from: Point, to: Point) -> String? {
+        let limit = Rect.coordinateLimit
+        func clamped(_ p: Point) -> Point { Point(x: p.x.finiteClamped(limit), y: p.y.finiteClamped(limit)) }
+        guard let way = Touching.pull(from: clamped(from), to: clamped(to)) else { return throwPage(app, from: from, to: to) }
+        var why: NSString?
+        switch JarvisMoveFinger(way.flatMap { [$0.x, $0.y, $0.at] }, way.count, &why) {
+        case .done:
+            return nil
+        case .failed:
+            return "the drag was reported as failed (\(why ?? "no reason given"))"
+        default:
+            XCTestHabits.note("a list may run on after a drag (\(why ?? "no reason given"))")
+            return throwPage(app, from: from, to: to)
+        }
+    }
+
+    /// XCTest's own drag at its own speed.
+    private func throwPage(_ app: XCUIApplication, from: Point, to: Point) -> String? {
+        drag(app, from: from, to: to, speed: .default, rest: Touching.rest(from: from, to: to))
+        return nil
     }
 
     private func drag(_ app: XCUIApplication, from: Point, to: Point, speed: XCUIGestureVelocity, rest: Double) {

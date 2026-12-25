@@ -432,7 +432,7 @@ impl<B: Backend> Engine<B> {
 /// Cuts `tokens` into as few pieces of at most `most` as there can be, all about as long. A
 /// short piece at the end would cost far more for each of its tokens than the others: below
 /// 32 tokens llama.cpp does not use Accelerate.
-fn pieces(tokens: &[Token], most: usize) -> Vec<&[Token]> {
+pub(crate) fn pieces(tokens: &[Token], most: usize) -> Vec<&[Token]> {
     let count = tokens.len().div_ceil(most.max(1));
     let end = |i: usize| tokens.len() * i / count;
     (0..count)
@@ -1075,6 +1075,91 @@ mod tests {
                 assert_eq!(counted(&mut e, &ask("three")).0.text, "three");
             }
         }
+    }
+
+    /// Everything that can happen between two requests, in any order: warming up, cancelled and
+    /// failed calls, states that cannot be saved or put back, conversations that go on, are
+    /// changed or are new. The answer is the one of an engine that has just been opened.
+    #[test]
+    fn whatever_happened_before_the_answer_is_that_of_a_new_engine() {
+        let (mut answers, mut kept) = (0, 0);
+        for seed in 0..400_u64 {
+            let mut state = seed;
+            let mut pick = |n: usize| {
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1);
+                (state >> 33) as usize % n
+            };
+            let reuse = BOTH[pick(2)];
+            let template = ALL[pick(ALL.len())];
+            let context = [120, 300, 4_096][pick(3)];
+            let mut e = with_template(template, reuse, context);
+            let mut turns: Vec<Turn> = Vec::new();
+            for step in 0..30 {
+                let system = [SYSTEM, "Be brief."][pick(2)];
+                let user = [
+                    "",
+                    "a",
+                    "yes",
+                    "Open the clock, then come back.",
+                    "<|im_end|>\u{fc}<end_of_turn>",
+                ][pick(5)];
+                e.backend().saving = pick(6) > 0;
+                e.backend().restores = pick(6) > 0;
+                e.backend().fail_at = (pick(5) == 0).then_some(e.backend.evaluated + pick(90));
+                let after = if pick(4) == 0 { pick(120) } else { usize::MAX };
+                let asked = Cell::new(0);
+                let control = || {
+                    asked.set(asked.get() + 1);
+                    asked.get() > after
+                };
+                match pick(8) {
+                    0 => {
+                        let _ = e.warm_up(system, &control);
+                        continue;
+                    }
+                    1 => turns.clear(),
+                    2 => {
+                        if let Some(turn) = turns.last_mut() {
+                            turn.reply.push('!');
+                        }
+                    }
+                    _ => {}
+                }
+                let request = Request {
+                    system: system.to_owned(),
+                    turns: turns.clone(),
+                    grammar: (pick(4) == 0).then(|| "yes|no".to_owned()),
+                    max_reply_tokens: [1, 7, 60][pick(3)],
+                    ..ask(user)
+                };
+                let answer = e.generate(&request, &control);
+                let undisturbed = after == usize::MAX && e.backend.fail_at.is_none();
+                let fresh = with_template(template, reuse, context).generate(&request, NEVER);
+                let what = |r: &Result<Reply, LlmError>| {
+                    r.as_ref()
+                        .map(|r| (r.text.clone(), r.stop, r.reply_tokens))
+                        .map_err(Clone::clone)
+                };
+                if answer.is_ok() || undisturbed {
+                    assert_eq!(
+                        what(&answer),
+                        what(&fresh),
+                        "seed {seed}, step {step}: {request:?}"
+                    );
+                    answers += 1;
+                }
+                if let Ok(r) = answer {
+                    kept += usize::from(r.reused_tokens > 0);
+                    turns.push(Turn {
+                        user: request.user,
+                        reply: r.text,
+                    });
+                }
+            }
+        }
+        assert!(answers > 5_000 && kept > 3_000, "{answers} {kept}");
     }
 
     #[test]

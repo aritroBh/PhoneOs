@@ -16,7 +16,7 @@ use crate::quote::{
     plural, reads_as, shorter, shown_host, shown_id, start_of, Quote, Room, MAX_AMOUNT_CHARS,
     MAX_PLAIN_CHARS, MAX_READ_CHARS,
 };
-use crate::redact::{contains_secret, credential_like_field, redact, redact_screen};
+use crate::redact::{contains_secret, credential_like_field, redact_lines, redact_screen};
 use crate::sanitize::sanitize_screen_text_with_limit;
 use crate::shape::{
     has_number_word, link_shaped, money_shaped, names_someone, number_shaped, owner_words,
@@ -3412,7 +3412,7 @@ const APP_NAME_ROOM: Room = Room {
 /// [`Quote`], which says how much it leaves out.
 pub(crate) fn clean(s: &str, max: usize) -> String {
     // The quotation marks first: the sanitiser shortens runs of what they become.
-    let quoted: String = redact(s)
+    let quoted: String = redact_lines(s)
         .chars()
         .map(|c| match c {
             '"' | '\u{201C}' | '\u{201D}' | '\u{201E}' | '\u{201F}' | '\u{2033}' | '\u{02DD}'
@@ -3790,13 +3790,56 @@ fn heading_word_end(word: &str) -> bool {
     })
 }
 
+/// Where the number that starts with the digit at `from` ends (digits folded to ASCII): its
+/// digits, a `,` or `.` between two of them, and what stands between groups of thousands, one
+/// space of any width or an apostrophe (`12 345,67`, `12’345.67`), behind one to three digits
+/// and before exactly three.
+fn number_end(chars: &[char], from: usize) -> usize {
+    let digit = |i: usize| chars.get(i).is_some_and(char::is_ascii_digit);
+    let mut end = from;
+    // Where the group being read starts; none behind a `,` or `.`.
+    let mut group = Some(from);
+    loop {
+        while digit(end) {
+            end += 1;
+        }
+        let Some(&gap) = chars.get(end) else {
+            return end;
+        };
+        if matches!(gap, ',' | '.') && digit(end + 1) {
+            group = None;
+        } else if (gap.is_whitespace() || crate::text::is_apostrophe(gap))
+            && group.is_some_and(|start| (1..=3).contains(&(end - start)))
+            && (1..=3).all(|k| digit(end + k))
+            && !digit(end + 4)
+        {
+            group = Some(end + 1);
+        } else {
+            return end;
+        }
+        end += 1;
+    }
+}
+
+/// `text` with the digits of every script as ASCII ones, by its characters.
+fn folded(text: &str) -> Vec<char> {
+    text.chars().map(crate::text::fold_digit).collect()
+}
+
 /// Char ranges (start, end) of the amounts in `chars`: words that read as money on their
-/// own ("$500", "500€") or with their neighbour ("USD 500", "500 EUR").
+/// own ("$500", "500€") or with their neighbour ("USD 500", "500 EUR"). A number whose
+/// thousands are grouped by spaces is one word (P42A-1: `12 345,67 EUR` was `345,67 EUR`).
 pub(crate) fn amount_ranges(chars: &[char]) -> Vec<(usize, usize)> {
+    let digits: Vec<char> = chars.iter().map(|c| crate::text::fold_digit(*c)).collect();
     let mut words: Vec<(usize, usize)> = Vec::new();
     let mut start = None;
-    for (i, c) in chars.iter().enumerate() {
-        match (c.is_whitespace(), start) {
+    // Up to where the last number goes.
+    let mut number = 0usize;
+    for (i, c) in digits.iter().enumerate() {
+        if i >= number && c.is_ascii_digit() {
+            number = number_end(&digits, i);
+        }
+        match (c.is_whitespace() && i >= number, start) {
             (false, None) => start = Some(i),
             (true, Some(st)) => {
                 words.push((st, i));
@@ -3809,11 +3852,10 @@ pub(crate) fn amount_ranges(chars: &[char]) -> Vec<(usize, usize)> {
         words.push((st, chars.len()));
     }
     let text =
-        |a: usize, b: usize| -> String { chars.get(a..b).unwrap_or_default().iter().collect() };
+        |a: usize, b: usize| -> String { digits.get(a..b).unwrap_or_default().iter().collect() };
     let mut out: Vec<(usize, usize)> = Vec::new();
     for (k, &(a, b)) in words.iter().enumerate() {
         let word = text(a, b);
-        let word = crate::text::fold_digits(&word);
         let range = if has_money(&word) {
             Some((a, b))
         } else if is_number(&word) {
@@ -3839,12 +3881,11 @@ pub(crate) fn amount_ranges(chars: &[char]) -> Vec<(usize, usize)> {
     out
 }
 
-/// A number as written in a label: digits with `,` or `.` separators.
+/// A number as written in a label ([`number_end`]) and nothing else, but for a `,` or `.` at
+/// either end.
 fn is_number(w: &str) -> bool {
-    let w = crate::text::fold_digits(w);
-    w.chars().any(|c| c.is_ascii_digit())
-        && w.chars()
-            .all(|c| c.is_ascii_digit() || c == ',' || c == '.')
+    let chars = folded(w.trim_matches([',', '.']));
+    chars.first().is_some_and(char::is_ascii_digit) && number_end(&chars, 0) == chars.len()
 }
 
 /// A currency word ("USD", "euros"), trailing punctuation ignored.
@@ -3867,38 +3908,26 @@ fn is_currency_word(w: &str) -> bool {
 }
 
 /// The value of an amount as written ("$1,500.00" → 1500.0, "1.500,50 €" → 1500.5,
-/// "USD 42" → 42.0): its first run of digits and `,`/`.` separators, where the last
-/// separator is the decimal point when one or two digits follow it and every other
-/// separator groups thousands. `None` when it has no digits.
+/// "1 500,50 €" → 1500.5, "USD 42" → 42.0): its first number ([`number_end`]), where the last
+/// `,` or `.` is the decimal point when one or two digits follow it and every other separator
+/// groups thousands. `None` when it has no digits.
 pub(crate) fn amount_value(text: &str) -> Option<f64> {
-    let text = crate::text::fold_digits(text);
-    let run: String = text
-        .chars()
-        .skip_while(|c| !c.is_ascii_digit())
-        .take_while(|c| c.is_ascii_digit() || *c == ',' || *c == '.')
+    let chars = folded(text);
+    let from = chars.iter().position(char::is_ascii_digit)?;
+    let number = chars.get(from..number_end(&chars, from))?;
+    let cents = number
+        .iter()
+        .rposition(|c| matches!(c, ',' | '.'))
+        .filter(|point| (1..=2).contains(&(number.len() - point - 1)));
+    let plain: String = number
+        .iter()
+        .enumerate()
+        .filter_map(|(i, c)| match c {
+            _ if Some(i) == cents => Some('.'),
+            c => c.is_ascii_digit().then_some(*c),
+        })
         .collect();
-    let run = run.trim_end_matches([',', '.']);
-    if run.is_empty() {
-        return None;
-    }
-    let (int_part, frac_part) = match run.rfind([',', '.']) {
-        Some(i) => {
-            let frac = run.get(i.saturating_add(1)..).unwrap_or("");
-            if (1..=2).contains(&frac.len()) {
-                (run.get(..i).unwrap_or(""), frac)
-            } else {
-                (run, "")
-            }
-        }
-        None => (run, ""),
-    };
-    let digits: String = int_part.chars().filter(char::is_ascii_digit).collect();
-    let number = if frac_part.is_empty() {
-        digits
-    } else {
-        format!("{digits}.{frac_part}")
-    };
-    number.parse::<f64>().ok().filter(|v| v.is_finite())
+    plain.parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
 /// Review pass 41 (F2): how many characters of an element's texts the question's own copy of
@@ -4166,7 +4195,7 @@ const SLASH_PERIODS: &[&str] = &[
 
 /// Whether `el` is an on/off switch, and if so whether it is on (`value` "1"/"on"/"true"
 /// or "0"/"off"/"false"; any other value is unknown).
-pub(crate) fn switch_is_on(el: &Element) -> Option<bool> {
+pub fn switch_is_on(el: &Element) -> Option<bool> {
     if !is_switch_like(&el.role) {
         return None;
     }

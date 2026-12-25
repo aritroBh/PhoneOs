@@ -25,8 +25,8 @@ use jarvis_safety::gestures::{finger_direction, GestureKind};
 use jarvis_safety::{signin, unplaced_target, validate_action};
 
 use super::*;
-use crate::question::asks_back;
 use crate::schema::{Drag, Drags};
+use crate::wording::asks_back;
 
 /// In the order of [`Drags`].
 const DIRECTIONS: [Direction; 4] = [
@@ -120,6 +120,13 @@ impl DeadEnds {
                 chosen.counts = TRIES_HERE;
             }
         }
+    }
+
+    /// The step chosen last was given back before it was done (the phone was locked, another app
+    /// or a notification was in front, the screen moved after the owner's yes): nothing came to
+    /// nothing, and it may be what the task needs.
+    pub(super) fn given_back(&mut self) {
+        self.chosen = None;
     }
 
     /// The field the step chosen last was to type into did not take the focus.
@@ -361,7 +368,7 @@ impl Session {
     /// The commands of `action`, if it is [`Self::possible`].
     fn plan_of(&self, action: &Action) -> Option<VecDeque<RunnerCommand>> {
         let screen = &self.current.screen;
-        let stands = (uses_foreground_app(action) && self.own_hidden)
+        let stands = (uses_foreground_app(action) && self.withheld.is_some())
             || unplaced_target(action, screen).is_some()
             || validate_action(action, screen).is_err()
             || (!matches!(action, Action::Tap { .. })

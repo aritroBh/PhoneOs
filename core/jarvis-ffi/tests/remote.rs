@@ -928,6 +928,7 @@ fn client_misuse_and_local_event_errors() {
                     id: "wifi-off".into(),
                     name: "Wi-Fi off".into(),
                     summary: String::new(),
+                    params: vec![],
                 }],
                 workflows: vec![],
             },

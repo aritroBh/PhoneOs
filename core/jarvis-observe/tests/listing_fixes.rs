@@ -1634,3 +1634,520 @@ fn a_point_on_what_floats_over_a_row_is_not_the_rows() {
     );
     assert_eq!(at(&before, 220.0, 610.0), Err("refused"));
 }
+
+// ---- REAL-1: a row that holds a button (docs/reviews/2026-12-24/real-tasks.md) --------------
+
+/// The listed control that a touch at `p` lands on.
+fn lands_on(v: &CompactView, p: Point) -> Option<String> {
+    let found = control_at(p, &v.screen, Some(&tree_of(v)));
+    found.ok().flatten().map(|e| e.label.clone())
+}
+
+/// Contacts' list, some seconds apart: in the second each row holds a button with the photo.
+/// The rows stay, each with its button after it, and nothing they say is said twice. A tap on
+/// a row is on the row, one on the photo on the photo.
+#[test]
+fn real1_a_row_stays_a_row_when_its_photo_has_loaded() {
+    let rows = |c: &CompactView| -> Vec<String> {
+        let cells = c.screen.elements.iter().filter(|e| e.role == Role::Cell);
+        cells.map(|e| e.label.to_lowercase()).collect()
+    };
+    let bare = compact_view(&capture("ios27_tasks/contacts-list-at-first"));
+    let v = compact_view(&capture("ios27_tasks/contacts-list"));
+    let shown = compact_text(&v.screen);
+    assert_eq!(rows(&v), rows(&bare), "{shown}");
+    assert!(rows(&v).contains(&"kate bell, creative consulting".to_owned()));
+    let picker = compact_view(&capture("ios26_probes3/p2-pickers-05-contact-picker-tree"));
+    for (v, people) in [(&v, 8), (&picker, 6)] {
+        let c = &v.screen;
+        let photos: Vec<&Element> = (c.elements.iter())
+            .filter(|e| e.label.starts_with("Contact photo for "))
+            .collect();
+        assert_eq!(photos.len(), people);
+        for photo in photos {
+            let row = c.get(photo.index - 1).unwrap();
+            let name = photo.label.strip_prefix("Contact photo for ").unwrap();
+            assert_eq!(row.role, Role::Cell, "{}", compact_text(c));
+            assert!(row.label.starts_with(name), "{row:?} {photo:?}");
+            let said = |e: &&Element| e.role == Role::StaticText && row.label.contains(&e.label);
+            assert_eq!(c.elements.iter().find(said), None);
+            let Ok(at) = tap_spot(row, c, Some(&tree_of(v)), None) else {
+                assert_eq!(name, "Hank M. Zakroff", "under the toolbar");
+                continue;
+            };
+            assert!(!photo.frame.contains(at));
+            assert_eq!(lands_on(v, at).as_ref(), Some(&row.label));
+            let there = photo.frame.center();
+            assert_eq!(lands_on(v, there).as_ref(), Some(&photo.label));
+        }
+    }
+}
+
+/// Settings' rows are a cell around a button that says the same: one line, the button. A row
+/// around another button is listed, with its own state.
+#[test]
+fn real1_a_button_that_is_the_row_is_listed_alone() {
+    let s = capture("ios27_tasks/settings-language-region");
+    let all = listed(&s);
+    let lines = |words: &str| -> Vec<&String> {
+        let says = |l: &&String| l.contains(words);
+        all.iter().filter(says).collect()
+    };
+    assert_eq!(lines("Region, "), ["Button Region, United States"]);
+    // The cell writes it "1, 234, 567.89".
+    assert_eq!(
+        lines("Number Format"),
+        ["Button Number Format, 1,234,567.89"]
+    );
+    assert_eq!(
+        lines("English"),
+        ["Cell English = iPhone Language", "Button Reorder English"]
+    );
+    assert_eq!(lines("iPhone Language").len(), 1, "{all:#?}");
+}
+
+/// Which rows with a control stay rows, and what is listed of them.
+#[test]
+fn real1_what_is_listed_of_a_row_with_a_control() {
+    let order = "Order 1042, delivered";
+    const ROW: &str = "Cell Order 1042, delivered";
+    let says = |words: &str, inside: Vec<UiNode>| {
+        let mut n = row(100.0, inside);
+        n.label = Some(words.to_owned());
+        listed(&app_screen(vec![n]))
+    };
+    let texts = || {
+        vec![
+            label("Order 1042", 16.0, 110.0),
+            label("delivered", 16.0, 140.0),
+        ]
+    };
+    let with = |more: UiNode| {
+        let mut all = texts();
+        all.push(more);
+        all
+    };
+    let end = r(320.0, 118.0, 44.0, 44.0);
+    let again = || node(Role::Button, "Buy again", end);
+    // The row, then the button under its own name. What is written in the row and what it
+    // does not say itself stays: here a price, which the gate reads.
+    assert_eq!(says(order, with(again())), [ROW, "Button Buy again"]);
+    let mut priced = with(again());
+    priced.push(label("$49.99", 200.0, 110.0));
+    assert_eq!(
+        says(order, priced),
+        [ROW, "StaticText $49.99", "Button Buy again"]
+    );
+    // So does the state of something that the row names.
+    let mut state = group("delivered", r(16.0, 140.0, 80.0, 20.0), Vec::new());
+    state.value = Some("yesterday".into());
+    assert_eq!(
+        says("Order 1042, delivered", vec![state, again()]),
+        [ROW, "Button Buy again", "Other delivered = yesterday"]
+    );
+    // A button without a name does not take the row's: a tap on "Order 1042" was one on it.
+    assert_eq!(
+        says(order, with(UiNode::new(Role::Button, end))),
+        [ROW, "Button "]
+    );
+    // One that is drawn nowhere (iOS keeps some at no size) is none of the row's.
+    let nowhere = node(Role::Button, order, r(0.0, 0.0, 0.0, 0.0)).visible(false);
+    assert_eq!(says(order, with(nowhere)), [ROW]);
+
+    // The control is the row where it says the same, by its label or by what is in it, and
+    // where it lies over all of the row: no point of the row is another one.
+    let inside = |b: UiNode| b.with_children(texts());
+    for button in [
+        node(Role::Button, order, r(16.0, 110.0, 300.0, 60.0)),
+        inside(UiNode::new(Role::Button, r(16.0, 110.0, 300.0, 60.0))),
+        node(Role::Button, "Order 1042 / Delivered", end),
+    ] {
+        assert_eq!(says(order, vec![button]).len(), 1);
+    }
+    let over = node(Role::Button, "Track it", r(0.0, 100.0, 393.0, 78.0));
+    assert_eq!(
+        says(order, vec![over]),
+        ["StaticText Order 1042, delivered", "Button Track it"]
+    );
+    // And where it shows a state or takes a text: the row's words are its name.
+    let mut switch = UiNode::new(Role::Switch, end);
+    switch.value = Some("1".into());
+    assert_eq!(says("Roaming", vec![switch]), ["Switch Roaming = 1"]);
+    let field = UiNode::new(Role::TextField, r(120.0, 118.0, 240.0, 44.0));
+    assert_eq!(says("Name", vec![field]), ["TextField Name"]);
+    // A row of rows is none: each is listed.
+    let card = |t: &str, x: f64| node(Role::Cell, t, r(x, 105.0, 90.0, 70.0));
+    let icon = |x: f64| node(Role::Button, "Open", r(x + 20.0, 110.0, 40.0, 40.0));
+    let cards = vec![
+        card("News", 10.0).with_children(vec![icon(10.0)]),
+        card("Maps", 110.0).with_children(vec![icon(110.0)]),
+    ];
+    assert_eq!(
+        says("News, Maps", cards),
+        ["Cell News", "Button Open", "Cell Maps", "Button Open"]
+    );
+    // Without a label a row is its texts and its button, as before.
+    assert_eq!(
+        listed(&app_screen(vec![row(100.0, with(again()))])),
+        [
+            "StaticText Order 1042",
+            "Button Buy again",
+            "StaticText delivered"
+        ]
+    );
+}
+
+/// In a list of reminders each row starts with the same button: the row names it.
+#[test]
+fn real1_a_row_names_its_button() {
+    let reminder = |words: &str, y: f64| {
+        let done = button("Mark as completed", 10.0, y + 18.0, 44.0, 44.0);
+        let mut n = row(y, vec![done, label(words, 70.0, y + 30.0)]);
+        n.label = Some(words.to_owned());
+        n
+    };
+    let c = compact(&app_screen(vec![
+        reminder("Pay rent", 100.0),
+        reminder("Call Anna", 180.0),
+    ]));
+    let line = render(&c, 1000);
+    assert!(
+        line.contains("Button \"Mark as completed\" for \"Pay rent\""),
+        "{line}"
+    );
+    assert!(line.contains("for \"Call Anna\""), "{line}");
+    assert_eq!(c.elements.len(), 4, "{line}");
+}
+
+// ---- REAL-2: what lies under a bar, and what lies over it -----------------------------------
+
+/// A contact's card on iOS 27.2, as it opens, a moment later, and scrolled.
+const CARDS: [&str; 3] = [
+    "ios27_tasks/contact-card-at-first",
+    "ios27_tasks/contact-card",
+    "ios27_tasks/contact-card-scrolled",
+];
+
+/// The navigation bar stands first in the tree, then the page, with the words "RB" (the
+/// contact's monogram) as large as the screen: they lie under the bar, as everything on the
+/// page does. A tap on "RB" is one beside the card's rows, which lie over it.
+#[test]
+fn real2_a_contact_can_be_left_and_edited() {
+    for name in CARDS {
+        let s = capture(name);
+        let v = compact_view(&s);
+        let shown = compact_text(&v.screen);
+        for label in ["Back", "Edit"] {
+            let e = by_label(&v.screen, label);
+            assert_eq!(tap(&s, label), Ok(e.frame.center()), "{name}: {label}");
+            assert_eq!(v.screen.cues.cover_of(e.index), None, "{name}\n{shown}");
+        }
+        let behind = by_label(&v.screen, "RB");
+        assert_eq!(behind.frame, r(0.0, 0.0, 440.0, 956.0), "{name}");
+        let at = tap_spot(behind, &v.screen, Some(&tree_of(&v)), None).unwrap();
+        let over = |e: &&Element| e.index != behind.index && e.frame.contains(at);
+        assert_eq!(v.screen.elements.iter().find(over), None, "{name}: {at:?}");
+    }
+}
+
+/// The container that UIKit puts a navigation bar and the view of its page into.
+fn navigation(n: &UiNode) -> bool {
+    n.children.iter().any(|c| c.role == Role::NavigationBar)
+}
+
+/// `s` with `view` drawn over everything that the container of the bar holds: as the last view
+/// in it, or beside it.
+fn covered_by(s: &Screen, view: &UiNode, beside: bool) -> Screen {
+    fn put(n: &mut UiNode, view: &UiNode, beside: bool) -> bool {
+        let here = if beside {
+            n.children.iter().any(navigation)
+        } else {
+            navigation(n)
+        };
+        if here {
+            n.children.push(view.clone());
+        }
+        here || n.children.iter_mut().any(|c| put(c, view, beside))
+    }
+    let mut s = s.clone();
+    assert!(put(&mut s.root, view, beside));
+    s
+}
+
+/// What an app or iOS shows over a page with a bar, each over the bar's "Back" and "Edit": the
+/// tap is refused, whether the view is the last one in the bar's own container (a HUD added to
+/// the navigation controller's view) or lies beside that container (a sheet, a cover).
+#[test]
+fn real2_what_lies_over_a_page_covers_its_bar() {
+    let full = r(0.0, 0.0, 440.0, 956.0);
+    let plain = |f: Rect, inside: Vec<UiNode>| group("", f, inside);
+    let scrolling = |f: Rect, inside: Vec<UiNode>| {
+        plain(
+            f,
+            vec![UiNode::new(Role::ScrollView, f).with_children(inside)],
+        )
+    };
+    // Where the sheet of a new message lies on iOS 27.2. Its views have no roles of their own.
+    let sheet = r(0.0, 62.0, 440.0, 894.0);
+    let title = || text("Choose a photo", r(0.0, 62.0, 440.0, 54.0));
+    let row = || node(Role::Button, "All photos", r(0.0, 62.0, 440.0, 60.0));
+    // A cover with a bar and a page of its own.
+    let bar = UiNode::new(Role::NavigationBar, r(0.0, 62.0, 440.0, 54.0)).with_children(vec![
+        node(Role::Button, "Close", r(20.0, 62.0, 44.0, 44.0)),
+        node(Role::Button, "Done", r(361.0, 66.0, 54.0, 36.0)),
+    ]);
+    let own_page = scrolling(full, vec![text("Step 1", r(20.0, 140.0, 400.0, 40.0))]);
+    let views: Vec<(&str, UiNode)> = vec![
+        ("a sheet with a title", plain(sheet, vec![title()])),
+        ("a sheet that scrolls", scrolling(sheet, vec![title()])),
+        ("a sheet with a list", scrolling(sheet, vec![row()])),
+        ("a cover with a bar", plain(full, vec![bar, own_page])),
+        ("a cover that scrolls", scrolling(full, vec![row()])),
+        ("a view that dims the app", group("Loading", full, vec![])),
+        (
+            "one inside another view",
+            plain(full, vec![group("Loading", full, vec![])]),
+        ),
+        (
+            "a button that closes a menu",
+            node(Role::Button, "Close menu", full),
+        ),
+        (
+            "a banner",
+            group("New message from Anna", r(8.0, 59.0, 424.0, 66.0), vec![]),
+        ),
+        (
+            "a menu",
+            UiNode::new(Role::Other("Menu".into()), full).with_children(vec![row()]),
+        ),
+    ];
+    for name in CARDS {
+        let s = capture(name);
+        for (what, view) in &views {
+            for beside in [false, true] {
+                let over = covered_by(&s, view, beside);
+                for label in ["Back", "Edit"] {
+                    let got = tap(&over, label);
+                    assert!(got.is_err(), "{name}, {what} ({beside}): {label} {got:?}");
+                }
+            }
+        }
+        // An alert: only what is in it is listed.
+        let alert = node(Role::Alert, "Delete?", r(60.0, 380.0, 320.0, 180.0))
+            .with_children(vec![node(Role::Button, "OK", r(76.0, 500.0, 288.0, 48.0))]);
+        let asked = compact(&covered_by(&s, &alert, true));
+        assert_eq!(labels(&asked), ["Delete?", "OK"], "{name}");
+        // The place where a notification banner lies (the runner's stand-in, an app's child).
+        let mut banner = s.clone();
+        let mut place = UiNode::new(Role::Button, r(8.0, 59.0, 424.0, 66.0)).hittable(false);
+        place.enabled = false;
+        banner.root.children.push(place);
+        assert!(tap(&banner, "Back").is_err(), "{name}");
+        // A window over the app's.
+        let mut window = s.clone();
+        let over = UiNode::new(Role::Window, full).with_children(vec![views[1].1.clone()]);
+        window.root.children.push(over);
+        assert!(tap(&window, "Back").is_err(), "{name}");
+    }
+}
+
+/// Which views of the page itself give way to its bar: what is as large as the page and says
+/// something, or scrolls. A button over all of the page, something smaller that reaches under
+/// the bar, and anything in a popover keep the point: nothing shows that they are the page.
+#[test]
+fn real2_only_the_page_lies_under_its_bar() {
+    let s = capture(CARDS[1]);
+    let monogram = |n: &UiNode| n.label.as_deref() == Some("RB");
+    let back = |f: &dyn Fn(&mut UiNode)| tap(&changed(&s, monogram, f), "Back");
+    let free = tap(&s, "Back");
+    assert!(free.is_ok());
+    assert_eq!(back(&|n| n.role = Role::Image), free);
+    assert_eq!(back(&|n| n.frame = r(0.0, 40.0, 440.0, 900.0)), free);
+    let rb = || Err("RB".to_owned());
+    assert_eq!(back(&|n| n.role = Role::Button), rb());
+    assert_eq!(back(&|n| n.role = Role::Other("Popover".into())), rb());
+    assert_eq!(back(&|n| n.frame = r(0.0, 0.0, 440.0, 800.0)), rb());
+    assert_eq!(back(&|n| n.frame = r(0.0, 0.0, 380.0, 956.0)), rb());
+    // As large, but most of it elsewhere.
+    assert_eq!(back(&|n| n.frame = r(0.0, -300.0, 440.0, 956.0)), rb());
+    let in_popover = changed(
+        &s,
+        |n| n.children.iter().any(monogram),
+        |n| n.role = Role::Other("Popover".into()),
+    );
+    assert_eq!(tap(&in_popover, "Back"), rb());
+
+    // Without a page that scrolls nothing says that the view after the bar is its page.
+    let still = changed(
+        &s,
+        |n| n.role == Role::CollectionView,
+        |n| n.role = Role::Other("Other".into()),
+    );
+    assert_eq!(tap(&still, "Back"), rb());
+    // What is drawn before the bar is what the bar lies over, and with something drawn between
+    // the bar and the page, the page is any other view: also when a view of no size holds that,
+    // and when it shows nothing (a background looks like a page that is still empty). A view
+    // that is drawn nowhere is none.
+    let small = || text("3 of 9", r(200.0, 130.0, 60.0, 20.0));
+    let plain = |f: Rect| UiNode::new(Role::Other("Other".into()), f);
+    let nowhere = || plain(r(0.0, 0.0, 0.0, 0.0)).visible(false);
+    let background = || plain(r(0.0, 0.0, 440.0, 956.0));
+    let scroller = || UiNode::new(Role::ScrollView, r(0.0, 0.0, 440.0, 956.0));
+    for at in [0, 1] {
+        let with = |view: UiNode| {
+            let s = changed(&s, navigation, |n| n.children.insert(at, view.clone()));
+            tap(&s, "Back")
+        };
+        assert_eq!(with(small()), rb(), "{at}");
+        assert_eq!(with(nowhere().with_children(vec![small()])), rb(), "{at}");
+        assert_eq!(with(background()), rb(), "{at}");
+        assert_eq!(with(scroller()), rb(), "{at}");
+        assert_eq!(with(nowhere()), free, "{at}");
+    }
+}
+
+/// A page can be one text to write in (a note): it takes taps, and lies under the bars at both
+/// edges all the same. The tool bar comes after the page, as iOS 27 lists it.
+#[test]
+fn real2_a_page_that_is_a_text_lies_under_its_bars() {
+    let note = |frame: Rect| {
+        let mut n = UiNode::new(Role::TextView, frame);
+        n.value = Some("Dentist on Tuesday at 10:30.".into());
+        n
+    };
+    let with = |frame: Rect| {
+        let mut s = changed(
+            &capture(CARDS[1]),
+            |n| n.role == Role::CollectionView,
+            |n| *n = note(frame),
+        );
+        let mut done = 0;
+        edit(&mut s.root, &mut |n| {
+            // The last of the tool bars, over the whole screen.
+            if navigation(n) {
+                let tools = n.children.last_mut().unwrap();
+                assert_eq!(tools.role, Role::Toolbar);
+                let glass = r(364.0, 880.0, 48.0, 48.0);
+                tools.children = vec![group(
+                    "",
+                    glass,
+                    vec![node(Role::Button, "New note", r(369.0, 885.0, 38.0, 38.0))],
+                )];
+                done += 1;
+            }
+        });
+        assert_eq!(done, 1);
+        s
+    };
+    let page = with(r(0.0, 0.0, 440.0, 956.0));
+    for label in ["Back", "Edit", "New note"] {
+        let v = compact_view(&page);
+        let middle = by_label(&v.screen, label).frame.center();
+        assert_eq!(tap(&page, label), Ok(middle), "{label}");
+    }
+    // The text itself is tapped where no bar takes the touch.
+    let v = compact_view(&page);
+    let text = v.screen.elements.iter().find(|e| e.role == Role::TextView);
+    assert!(tap_spot(text.unwrap(), &v.screen, Some(&tree_of(&v)), None).is_ok());
+    // One that reaches under the bar and is no page covers it.
+    let small = with(r(0.0, 60.0, 440.0, 90.0));
+    assert!(tap(&small, "Edit").is_err());
+}
+
+// ---- REAL-9: what is only drawn --------------------------------------------------------------
+
+/// The arrow at the end of a row is a disabled `Button "chevron"` in Settings, and the widgets
+/// of the home screen are disabled buttons without a word to the model. Neither is listed, and
+/// nothing else changes: not another line, not the place of a tap.
+#[test]
+fn real9_rows_without_meaning_are_not_listed() {
+    let home = |name: &str| jarvis_safety::home_view(&fixture(name)).unwrap();
+    for (s, drawn) in [
+        (capture("ios27_tasks/settings-language-region"), 7),
+        (fixture("settings_general"), 8),
+        (fixture("settings_about"), 2),
+        (home("springboard_home"), 2),
+    ] {
+        let bare = |n: &UiNode| {
+            let arrow = n.label.as_deref() == Some("chevron");
+            n.role == Role::Button && !n.enabled && (n.label.is_none() || arrow)
+        };
+        // Enabled, each is listed: there may be something to tap.
+        let enabled = changed(&s, bare, |n| n.enabled = true);
+        let line = |(e, spot): (Element, Result<Point, String>)| (e.role, e.label, spot);
+        let mut with: Vec<_> = taps(&enabled).into_iter().map(line).collect();
+        let all = with.len();
+        with.retain(|(_, words, _)| !words.is_empty() && words != "chevron");
+        assert_eq!(all - with.len(), drawn);
+        assert_eq!(taps(&s).into_iter().map(line).collect::<Vec<_>>(), with);
+    }
+}
+
+/// What such a button lies over stays covered: an icon under a widget cannot be tapped.
+#[test]
+fn real9_what_is_only_drawn_still_covers() {
+    let home = fixture("springboard_home");
+    let mut widget = Rect::default();
+    edit(&mut home.root.clone(), &mut |n| {
+        if n.value.as_deref() == Some("Widget") {
+            widget = n.frame;
+        }
+    });
+    assert!(tap(&jarvis_safety::home_view(&home).unwrap(), "Safari").is_ok());
+    let under = changed(
+        &home,
+        |n| n.role != Role::Application && n.label.as_deref() == Some("Safari"),
+        |n| n.frame = widget,
+    );
+    let under = jarvis_safety::home_view(&under).unwrap();
+    assert!(tap(&under, "Safari").is_err());
+}
+
+/// Only what is disabled, a button, and says nothing or an arrow's name. Its row is one
+/// without a button, and is not called after the arrow.
+#[test]
+fn real9_a_button_that_says_something_is_listed() {
+    let at = r(330.0, 118.0, 44.0, 44.0);
+    let button = |words: &str, inside: Vec<UiNode>| {
+        let mut b = node(Role::Button, words, at).with_children(inside);
+        b.enabled = false;
+        b
+    };
+    let image = |words: &str| node(Role::Image, words, at);
+    let shown = |b: UiNode| listed(&app_screen(vec![b]));
+    for arrow in [
+        button("", vec![]),
+        button("chevron", vec![]),
+        button("Chevron.Right", vec![]),
+        button("chevron.forward", vec![]),
+        button("disclosure indicator", vec![]),
+        button("", vec![image("chevron")]),
+        button("chevron", vec![image("chevron.right")]),
+    ] {
+        assert!(shown(arrow.clone()).is_empty(), "{arrow:?}");
+        let mut enabled = arrow.clone();
+        enabled.enabled = true;
+        assert_eq!(shown(enabled).len(), 1, "{arrow:?}");
+        let words = label("Keyboards", 16.0, 120.0);
+        let row = app_screen(vec![row(100.0, vec![words, arrow])]);
+        assert_eq!(listed(&row), ["Cell Keyboards"]);
+    }
+    // "send" is what an app calls its button for itself: grey until something is written.
+    let mut send = button("", vec![]);
+    send.identifier = Some("send".into());
+    let mut count = button("", vec![]);
+    count.value = Some("3".into());
+    let mut tab = button("", vec![]);
+    tab.role = Role::Tab;
+    for says in [
+        button("Send", vec![]),
+        button("", vec![image("Trash")]),
+        button("chevron", vec![label("Next", 330.0, 120.0)]),
+        button("chevron.down", vec![]),
+        send,
+        count,
+        tab,
+    ] {
+        assert_eq!(shown(says.clone()).len(), 1, "{says:?}");
+    }
+}
