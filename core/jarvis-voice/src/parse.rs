@@ -205,9 +205,9 @@ pub fn parse_utterance(text: &str) -> Utterance {
 const BEFORE_NAME: usize = 5;
 
 /// Letters by which a word may be off and still be what the recogniser made of the name, after
-/// a report of the wake-word engine ("jervis", "javis", "darvis"). On synthetic voices a
-/// recogniser wrote the name itself in about seven of eight cases, and within two letters in
-/// nearly all (`jarvis-wake/measure/README.md`).
+/// a report of the wake-word engine ("jervis", "javis", "darvis"). Of synthetic voices near the
+/// phone a recogniser wrote the name itself in 87 % of the cases and within two letters in 94 %,
+/// in 25 false reports never (`jarvis-wake/measure/README.md`).
 const LETTERS_OFF: usize = 2;
 
 /// Reads the transcript of sound in which the wake-word engine has just heard the wake phrase.

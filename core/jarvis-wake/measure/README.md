@@ -63,7 +63,7 @@ Never, from 0.35 on: "Hey Harvey", "Hey, Jarrod", "Hey Marvin, how are you?", "H
 | openWakeWord `hey_jarvis` | non-commercial | | Not usable in a public repository |
 | Alkove Spot 1 | | | Not measured |
 
-The sherpa-onnx rows are at a boost of 2 and a threshold of 0.1, its most willing useful setting, on the first six minutes of four development recordings (53 to 56 phrases each) and on 572 clean clips. With stricter settings it misses more. @@SHERPA
+The sherpa-onnx rows are at a boost of 2 and a threshold of 0.1, its most willing useful setting, on the first six minutes of four development recordings (53 to 56 phrases each) and on 572 clean clips. With stricter settings it misses more. Its false alarms were not counted.
 
 An open-vocabulary spotter is a tiny speech recogniser that looks for the letters of the phrase. It never saw the phrase as such, and a name like "Jarvis" is exactly what a tiny recogniser gets wrong. A network trained on the one phrase is both smaller and much better.
 
@@ -71,25 +71,57 @@ An open-vocabulary spotter is a tiny speech recogniser that looks for the letter
 
 `jarvis-wake` runs that network in plain Rust: 40 mel bands every 10 ms, a step every 80 ms, four Conformer blocks that remember 2.6 s, and a last stage over 1.3 s. The network needs only a few kinds of operation, so the arithmetic is written out in the crate: no dependency, no unsafe code, no allocation while it listens.
 
-**The same numbers as the network's own tools.** `reference.py` runs the same weights with the network's own exporter and onnxruntime. @@REFERENCE `tests/recorded.rs` holds every score of its two recordings to within 0.004.
+**The same numbers as the network's own tools.** `reference.py` runs the same weights with the network's own exporter and onnxruntime. Over ten minutes of each recording of the test set and of music (3.8 hours, 172,500 scores between 0 and 1) the largest difference is 0.0035 and the average one 0.00005; nearly all of it comes from the weights, which are stored here with 16 bits instead of 32. `tests/recorded.rs` holds every score of its two recordings to within 0.004.
 
 **The energy gate** in front lets the network rest while a room is quiet or its noise is steady. The half second before a sound is kept, so that no word is cut, and the network goes on from the room it heard last.
 
 - It loses nothing: near and quiet 1.2 % of the phrases are missed with it and 1.2 % without, far and quiet 1.2 % and 1.2 %, in every noise the same within one point.
 - It saves nearly everything in an empty room (less than 2 % of ten quiet minutes is computed), 42 % in a quiet room where somebody speaks every four seconds, 6 % over everyday sounds, and nothing while somebody talks or music plays.
 
-@@COST
+**What it costs**, on one thread of an Intel Xeon at 2.3 GHz, a server's processor:
+
+- 0.7 % of its time while somebody talks (7.5 thousandths of a second for a second of sound), nothing in a quiet room.
+- 6.8 MB of memory from the start on and no more later, however long it listens.
+
+An iPhone was not measured. Its fast cores do the same work in roughly a third of the time, its economical ones in about the same, so 0.3 to 1 % of one core is an estimate. The microphone that has to be on for it probably costs more; only the phone can say (`docs/spikes/S4-wake-word.md`).
 
 ## Two thresholds, two witnesses
 
-From the lower threshold on (0.5) the engine reports the phrase, from the higher one on (0.8) it is sure. After a report the speech recogniser hears the same sound, from 1.6 s before the end of the phrase on:
+From the lower threshold on (0.5) the engine reports the phrase; when its score reaches the higher one (0.8) within a quarter of a second, it is sure. Then the speech recogniser takes over:
 
-- **Sure:** the exchange opens at once.
-- **Not sure:** it opens only when the recogniser finds the name in the sound too, at most two letters off.
+- **Sure:** the exchange opens at once, and the recogniser hears what follows the phrase.
+- **Not sure:** the recogniser hears the phrase again, from 1.6 s before its end on. The exchange opens only when it finds the name there too, at most two letters off.
 
-@@WITNESS
+`witness.py` measures both with a stand-in for Apple's recogniser (`parakeet-tdt-0.6b-v2`, 0.6 billion weights). On the development half:
 
-The thresholds were chosen on the other half of the recordings (`table.py --half dev`): the lower one where it misses about as little as it ever does (2.1 % on average) and makes about two false reports in an hour of talk, each of which costs four seconds of recogniser and nothing else; the higher one where 12 hours had one false alarm.
+| | reports | the name exactly | at most 2 letters off | the request word for word, when the sound begins at the end of the phrase | with the phrase in front |
+|---|---|---|---|---|---|
+| near, quiet | 344 | 87 % | 94 % | 80 % | 70 % |
+| near, 10 dB of noise | 342 | 59 % | 63 % | 56 % | 47 % |
+| far, quiet | 342 | 77 % | 85 % | 64 % | 49 % |
+| far, 10 dB of noise | 339 | 42 % | 49 % | 39 % | 29 % |
+| false reports, 10 hours | 25 | 0 | 0 | | |
+
+So the text sorts out every false report here, and is a poor witness for correct ones from across a room or over noise. Asking it every time would lose up to half of them; that is why the engine is believed alone when it is sure. And the phrase in front of a request makes the recogniser hear the request worse, so it is there only when it is needed. A tenth of a second too early already costs a few of the requests.
+
+What comes out in the end, on the test half, in percent of the phrases:
+
+| | not reported | reported, not confirmed | **opened** | of them sure |
+|---|---|---|---|---|
+| near, quiet | 1.2 | 1.6 | **97.2** | 96.0 |
+| near, 20 dB | 1.0 | 1.6 | **97.4** | 95.6 |
+| near, 10 dB | 1.2 | 3.7 | **95.1** | 92.7 |
+| near, 5 dB | 1.7 | 6.6 | **91.6** | 90.6 |
+| near, 0 dB | 2.8 | 16.1 | **81.1** | 79.9 |
+| far, quiet | 1.2 | 1.7 | **97.0** | 95.8 |
+| far, 20 dB | 1.2 | 3.8 | **94.9** | 92.7 |
+| far, 10 dB | 3.1 | 7.7 | **89.2** | 88.1 |
+| far, 5 dB | 4.4 | 14.5 | **81.1** | 79.9 |
+| far, 0 dB | 7.9 | 22.4 | **69.8** | 68.2 |
+
+In 10 hours without the phrase one of 21 false reports was sure and opened an exchange; none of the others was confirmed.
+
+The thresholds were chosen on the other half of the recordings (`table.py --half dev`): the lower one where the network misses about as little as it ever does (2.1 % on average) and makes about two false reports in an hour of talk, each of which costs four seconds of recogniser and nothing else; the higher one where 12 hours had one false alarm, because what somebody says after a false opening becomes a task.
 
 ## Repeating it
 
@@ -117,4 +149,4 @@ python ../train/export.py --base hey_livekit.onnx --weights RUN2/last.pt --scale
     --default 0.5 --strict 0.8 --out ../model/hey-jarvis.wake
 ```
 
-`--scale` spreads the network's own scores, which are nearly all close to 0 or 1: its 0.97 becomes 0.8. `make_fixture.py` makes the two recordings of the crate's tests. A graphics chip is not needed: the two stages took @@TRAIN on four processors.
+`--scale` spreads the network's own scores, which are nearly all close to 0 or 1: its 0.97 becomes 0.8. `make_fixture.py` makes the two recordings of the crate's tests. A graphics chip is not needed: the two stages took about an hour and a half on four processors.
