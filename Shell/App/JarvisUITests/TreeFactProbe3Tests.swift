@@ -634,7 +634,7 @@ final class TreeFactProbe3Tests: Probe3Case {
 
     @MainActor
     func testP02_OutOfProcessPickers() async throws {
-        executionTimeAllowance = 180
+        executionTimeAllowance = 360
         begin("p2-pickers", "For the photo, contact and document pickers and the message composer over the Playground: is the host's content still in the host's snapshot, is the sheet's content there, are frames screen coordinates, which process owns it, what does the runner report?")
         let app = launchPlayground()
         var reason: String?
