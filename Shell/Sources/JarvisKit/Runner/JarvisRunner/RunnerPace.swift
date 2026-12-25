@@ -19,6 +19,9 @@ public struct RunnerPace: Sendable {
 
     private var marks: [Mark] = []
 
+    /// How many moments it remembers.
+    var remembered: Int { marks.count }
+
     public init() {}
 
     /// Asked before every look and every command. `used`: the processor time of this process
