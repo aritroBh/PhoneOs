@@ -2974,6 +2974,55 @@ impl World for Contact {
     }
 }
 
+/// "Tell Mom I am late" was done once. A request that says what to write about, instead of what
+/// to write, is the model's: the routine sends its words to Mom.
+#[test]
+fn p42c_16_what_is_described_is_sent_as_the_text() {
+    let chat = || OneChat::new("Mom", Named::NavTitle);
+    let (first, w) = Rig::new(chat(), &[&type_in("Message", "I am late", true), DONE])
+        .run(sends_unasked(), "Tell Mom I am late");
+    assert_eq!(w.book.len(), 1);
+    let sent = |request: &str| {
+        let no = r#"{"action":"fail","reason":"the model decides"}"#;
+        let (r, w) = Rig::new(chat(), &[no]).run_spec(
+            sends_unasked(),
+            TaskSpec::new("t2", request),
+            first.memory.clone(),
+        );
+        assert_eq!(r.requests.is_empty(), !w.book.is_empty());
+        w.book.into_iter().map(|(_, text)| text).next()
+    };
+    // These say the text itself, and are still done without the model.
+    for (request, text) in [
+        ("Tell Mom I love you", "I love you"),
+        ("Tell Mom good luck", "good luck"),
+        ("Tell Mom: The train is late", "The train is late"),
+    ] {
+        assert_eq!(sent(request).as_deref(), Some(text), "{request}");
+    }
+    let wrong: Vec<String> = [
+        "Tell Mom what Bob wrote",
+        "Tell Mom where I am",
+        "Tell Mom how late the train is",
+        "Tell Mom something nice",
+        "Tell Mom a joke",
+        "Tell Mom about the party",
+        "Tell Mom the code I just got",
+        "Tell Mom my address",
+        "Tell Mom to call me",
+        "Tell Mom not to wait",
+        "Tell Mom in ten minutes that I am leaving",
+        "Tell Mom nothing",
+    ]
+    .into_iter()
+    .filter_map(&sent)
+    .collect();
+    assert!(
+        wrong.is_empty(),
+        "sent to Mom, without the model: {wrong:?}"
+    );
+}
+
 /// The call is over, the contact's page is back as it was, and the model calls again.
 #[test]
 fn p42c_12_the_same_call_again() {
