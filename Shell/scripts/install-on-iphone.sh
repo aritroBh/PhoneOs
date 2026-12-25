@@ -168,8 +168,6 @@ check_mac() {
   step "Checking this Mac"
   [ "$(uname -s)" = "Darwin" ] \
     || stop "this is not a Mac." "Run it on a Mac with Xcode, or install the .ipa files instead (docs/INSTALL.md, way B)."
-  command -v python3 >/dev/null 2>&1 \
-    || stop "the Xcode command line tools are missing." "Run: xcode-select --install"
   # One list with everything, so the owner does not meet the gaps one by one.
   local version sdk
   if ! version="$(xcodebuild -version 2>/dev/null)"; then
@@ -194,6 +192,9 @@ check_mac() {
   else
     say "${version%%$'\n'*}: ready."
   fi
+  # There is a python3 on every Mac, but without these tools it only offers to install them.
+  python3 -I -c '' >/dev/null 2>&1 \
+    || stop "Apple's command line tools are missing." "Run: xcode-select --install, and press Install in the window that opens."
   if [ "$mode" != start ]; then get_tools; fi
 }
 

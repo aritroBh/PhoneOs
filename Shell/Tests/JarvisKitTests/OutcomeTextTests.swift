@@ -64,7 +64,8 @@ struct OutcomeTextTests {
     func coreStillWritesThem() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()
-        let sources = try ["core/jarvis-agent/src/session.rs", "core/jarvis-skills/src/run.rs", "Shell/Sources/JarvisKit/Driver/SessionDriver.swift"]
+        let sources = try ["core/jarvis-agent/src/session.rs", "core/jarvis-agent/src/session/routine.rs",
+                           "core/jarvis-skills/src/run.rs", "Shell/Sources/JarvisKit/Driver/SessionDriver.swift"]
             .map { try String(contentsOf: root.appendingPathComponent($0), encoding: .utf8) }.joined()
         for sentence in OwnerText.cores + OwnerText.whole.keys {
             #expect(sources.contains(sentence), "the core no longer writes: \(sentence)")

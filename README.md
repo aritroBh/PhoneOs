@@ -6,11 +6,11 @@ Jarvis uses your iPhone for you. You type or say what you want ("turn on Dark Mo
 - **What it sees stays on the iPhone.** Screens, your words and audio are not sent anywhere, except to what you switch on yourself: a model server you name, or another device of yours that you paired.
 - **It is your own installation.** Jarvis works other apps through Apple's UI test framework, which the App Store does not allow. You sign it with your own Apple ID (a free one is enough) and renew it every 7 days.
 
-**Install it: [docs/INSTALL.md](docs/INSTALL.md)**, with one command on a Mac or from two `.ipa` files.
+**Install it: [docs/INSTALL.md](docs/INSTALL.md)**, with one command on a Mac or from two `.ipa` files. **Use it: [docs/GUIDE.md](docs/GUIDE.md).**
 
 ## Where it stands
 
-Built and tested on Linux and in the iPhone simulator. **It has not run on a real iPhone yet**; one test in Jarvis (Control > Phone test) measures what only the phone can answer and writes one report ([docs/PHONE-TEST.md](docs/PHONE-TEST.md)), and what it cannot do is in [docs/spikes](docs/spikes/README.md). The model that runs on the iPhone itself is being built; until it is there, Jarvis needs a model server you run. Open checks: [docs/QA.md](docs/QA.md).
+Built and tested on Linux and in the iPhone simulator. **It has not run on a real iPhone yet**; one test in Jarvis (Control > Phone test) measures what only the phone can answer and writes one report ([docs/PHONE-TEST.md](docs/PHONE-TEST.md)), and what it cannot do is in [docs/spikes](docs/spikes/README.md). The model that decides runs on the iPhone too: Jarvis downloads it once (Control > On-device model). How fast it is there is part of the same test; a model server of your own also works. Open checks: [docs/QA.md](docs/QA.md).
 
 ## How it is made
 

@@ -171,6 +171,8 @@ final class XCUITestPhoneRunner: PhoneRunner {
     /// The app XCTest is asking something now. Written on the main thread before it hangs with
     /// that app, read from others meanwhile.
     private nonisolated let asked = Mutex<String?>(nil)
+    /// Whether the banner that is up has outlived a wait already (`BannerGate`).
+    private nonisolated let bannerPatience = Mutex(BannerPatience())
 
     /// `permission`: hears the issues XCTest records too, when the test passes them on.
     init(configuration: Configuration = Configuration(), permission: AutomationPermission = AutomationPermission()) {
@@ -377,22 +379,29 @@ final class XCUITestPhoneRunner: PhoneRunner {
         }
         // No event while a notification banner is up (`BannerGate`, run 138: XCUITest holds
         // the event until the banner goes, up to 15 s, then sends it onto whatever is on the
-        // screen): wait for the banner to go (bounded, off the main actor), then answer stale
-        // either way; the caller looks again. A system surface or an alert comes first (run
+        // screen): wait for the banner to go (bounded, off the main actor), then answer that
+        // nothing was done either way; the caller looks again. One that stays until it is swiped
+        // away is waited for once (`BannerPatience`). A system surface or an alert comes first (run
         // 139: Notification Centre's rows have the banner's identifier): no wait, the check
         // next to the gesture decides at once.
         try Task.checkCancellation()
-        if BannerGate.synthesizesEvent(command), await bannerOnlyIsUp() {
+        if BannerGate.synthesizesEvent(command) {
+            guard await bannerOnlyIsUp() else {
+                bannerPatience.withLock { $0.noBanner() }
+                return await act(command, expect: expect)
+            }
             let clock = ContinuousClock()
             let start = clock.now
             var left = false
-            while clock.now - start < configuration.bannerWait {
+            let most = bannerPatience.withLock { $0.wait(configuration.bannerWait) }
+            while clock.now - start < most {
                 try await Task.sleep(for: BannerGate.pollInterval)
                 if !(await bannerIsUp()) {
                     left = true
                     break
                 }
             }
+            bannerPatience.withLock { [left] in $0.waited(left: left) }
             let refusal = BannerGate.refusal(waited: clock.now - start, bannerLeft: left)
             await noteCommand(command, refusal)
             return refusal

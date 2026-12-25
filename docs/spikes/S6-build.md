@@ -17,7 +17,7 @@ Do this first; S1 needs the installed apps. The guide is `docs/INSTALL.md`; foll
 | Every "Stopped:" text, in order (the guide expects four) | |
 | How long the first build took | |
 | Did a step ask for something the script did not mention? | |
-| Bundle ids it chose (`Shell/Config/Local.xcconfig`; leave the team id out) | |
+| Bundle ids it chose (`~/PhoneOs/Shell/Config/Local.xcconfig`; leave the team id out) | |
 | Both apps on the Home Screen; what are they called under their icons? | |
 | Last lines of the script: did the runner open Jarvis? | |
 | "Signed until", first run | |
@@ -41,4 +41,4 @@ Do this first; S1 needs the installed apps. The guide is `docs/INSTALL.md`; foll
 
 Pass: both apps are installed by part A, and the script ended with the runner having opened Jarvis. Part B decides whether a Mac is needed at all.
 
-If it fails: send the "Stopped:" text, the newest file in `Shell/build/iphone/logs`, and `device-facts.txt`. Not more than two tries in a row at the same step.
+If it fails: send the "Stopped:" text, the newest file in `~/PhoneOs/Shell/build/iphone/logs`, and `device-facts.txt`. Not more than two tries in a row at the same step.

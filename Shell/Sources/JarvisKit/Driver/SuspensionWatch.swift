@@ -35,10 +35,12 @@ public final class SuspensionWatch: Sendable {
     /// `clock` must go on while the process is suspended (`SystemMonotonicClock` does).
     ///
     /// `threshold`: ten beats in a row. How late a beat comes on a busy iPhone has not been
-    /// measured. A false alarm costs one more look at the screen; a suspension shorter than
-    /// this is no worse than a slow answer of the runner, which may take 20 s
-    /// (`DriverConfiguration`), and meets the same checks (the core's age limit for a plan,
-    /// the runner's look at the app in front).
+    /// measured, and a false alarm throws away what is going on, a reply of the model included.
+    /// So the beats come from a `StrictTimer` and from the model's own work (`WorkBeat`), and the
+    /// driver ends a run that gets nowhere (`SessionDriver`). A suspension shorter than this is no
+    /// worse than a slow answer of the runner, which may take 20 s (`DriverConfiguration`), and
+    /// meets the same checks (the core's age limit for a plan, the runner's look at the app in
+    /// front).
     public init(clock: any MonotonicClock = SystemMonotonicClock(), beat: Duration = .seconds(1),
                 threshold: Duration = .seconds(10)) {
         self.clock = clock
@@ -69,6 +71,13 @@ public final class SuspensionWatch: Sendable {
             return s.reading
         }
     }
+}
+
+/// Told by work that takes long that Jarvis runs, about once a second. The model on this phone
+/// computes for up to minutes on a thread of its own: a timer that iOS delivers late meanwhile
+/// must not pass for a suspension. The driver sets it for the task that calls the model.
+enum WorkBeat {
+    @TaskLocal static var current: (@Sendable () -> Void)?
 }
 
 /// Asked right before a command's bytes leave for the runner: may it still go? A command is

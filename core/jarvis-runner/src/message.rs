@@ -528,6 +528,7 @@ fn write_result(w: &mut Writer, result: &RunnerResult) -> Result<(), MessageErro
         Some(RunnerFailure::Stale) => 2,
         Some(RunnerFailure::Other) => 3,
         Some(RunnerFailure::Unanswered) => 4,
+        Some(RunnerFailure::BannerStays) => 5,
     });
     Ok(())
 }
@@ -541,6 +542,7 @@ fn read_result(r: &mut Reader<'_>) -> Result<RunnerResult, MessageError> {
         2 => Some(RunnerFailure::Stale),
         3 => Some(RunnerFailure::Other),
         4 => Some(RunnerFailure::Unanswered),
+        5 => Some(RunnerFailure::BannerStays),
         _ => return Err(MessageError::Unknown("failure")),
     };
     Ok(RunnerResult { ok, error, failure })

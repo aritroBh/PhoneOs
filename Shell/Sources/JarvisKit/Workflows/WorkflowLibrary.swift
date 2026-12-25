@@ -164,20 +164,41 @@ public final class WorkflowLibrary: Sendable {
     public var hasLoadIssues: Bool { !loadIssues.isEmpty }
 
     /// Problems that will fail a step when `workflow` runs (missing or disabled skills,
-    /// undeclared or missing values), checked against the skills as they are now.
-    public func warnings(for workflow: Workflow) -> [String] {
+    /// undeclared or missing values), checked against the skills as they are now, and another
+    /// workflow that Shortcuts takes for this one.
+    public func warnings(for workflow: Workflow) -> [String] { warnings(for: workflow, id: workflow.id) }
+
+    /// `id`: under which `workflow` is saved, `nil` when it is not yet.
+    private func warnings(for workflow: Workflow, id: String?) -> [String] {
         let skills = self.skills
-        return state.withLock { s in
+        let steps = state.withLock { s in
             (try? skills.withStore { try s.store.warnings(workflow: workflow, skills: $0) }) ?? []
         }
+        return steps + [sameWord(as: workflow, id: id)].compactMap { $0 }
+    }
+
+    /// Says that another workflow has the word that starts `workflow` from Shortcuts: `find`
+    /// takes one of them, always the same. The word is the key, or the name.
+    private func sameWord(as workflow: Workflow, id: String?) -> String? {
+        guard workflow.enabled, workflow.trigger.startsByItself else { return nil }
+        if case .external(let key) = workflow.trigger, let other = forExternal(key: key).first(where: { $0.id != id }) {
+            return "\u{201C}\(other.name)\u{201D} uses the word \u{201C}\(key)\u{201D} too, and only one of them starts."
+        }
+        let name = workflow.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let other = forExternal(key: name).first(where: { $0.id != id }) {
+            return "\u{201C}\(name)\u{201D} is the word of \u{201C}\(other.name)\u{201D} for Shortcuts. "
+                + "An automation with this name starts that one."
+        }
+        guard workflows.contains(where: { $0.id != id && $0.enabled && $0.trigger.startsByItself && $0.isCalled(name) }) else { return nil }
+        return "Another workflow is called \u{201C}\(name)\u{201D} too. An automation with this name starts only one of them."
     }
 
     /// Warnings for a form that is not saved yet, for the workflow that saving it would make.
     public func warnings(for draft: WorkflowDraft) -> [String] {
         let draft = draft.withKnownValues(of: skills.skills)
         return warnings(for: Workflow(id: draft.id ?? "draft", name: draft.name, enabled: draft.enabled, trigger: draft.trigger.core,
-                               steps: draft.coreSteps, onFailure: draft.onFailure, createdMs: 0, updatedMs: 0,
-                               runs: 0, lastRunMs: nil, lastOutcome: nil))
+                                      steps: draft.coreSteps, onFailure: draft.onFailure, createdMs: 0, updatedMs: 0,
+                                      runs: 0, lastRunMs: nil, lastOutcome: nil), id: draft.id)
     }
 
     /// Enabled workflows whose external trigger has `key`.
@@ -227,7 +248,7 @@ public final class WorkflowLibrary: Sendable {
         guard !trimmed.isEmpty else { return .unknown }
         if let byKey = forExternal(key: trimmed).first { return .starts(byKey) }
         let on = workflows.filter(\.enabled)
-        let named = on.filter { $0.name.compare(trimmed, options: [.caseInsensitive]) == .orderedSame }
+        let named = on.filter { $0.isCalled(trimmed) }
         let meant = named.isEmpty ? on.filter { $0.id == trimmed } : named
         if let one = meant.first(where: \.trigger.startsByItself) { return .starts(one) }
         return meant.first.map(ExternalMatch.startsOtherwise) ?? .unknown
@@ -397,6 +418,11 @@ public final class WorkflowLibrary: Sendable {
         }
     }
 
+}
+
+private extension Workflow {
+    /// Whether it has this name, in capital letters or small ones.
+    func isCalled(_ name: String) -> Bool { self.name.compare(name, options: [.caseInsensitive]) == .orderedSame }
 }
 
 extension Trigger {

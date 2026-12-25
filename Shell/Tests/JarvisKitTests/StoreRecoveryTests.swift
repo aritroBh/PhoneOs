@@ -244,7 +244,7 @@ struct StorageNoticeTests {
         let dir = try directory("notices")
         defer { try? FileManager.default.removeItem(at: dir) }
         let paths = JarvisPaths(directory: dir)
-        let all = [paths.settings, paths.history, paths.memory, paths.skills, paths.workflows, paths.workflowSchedule, paths.remoteAudit]
+        let all = [paths.settings, paths.history, paths.memory, paths.skills, paths.workflows, paths.workflowSchedule, paths.remoteAudit, paths.alarms]
         for url in all { try Data("{damaged".utf8).write(to: url) }
         // A launch reads them all.
         func launch() async -> SettingsGate {
@@ -252,6 +252,7 @@ struct StorageNoticeTests {
             let workflows = WorkflowLibrary(fileURL: paths.workflows, skills: skills)
             _ = WorkflowScheduler(library: workflows, stateURL: paths.workflowSchedule)
             _ = RemoteAuditLog(fileURL: paths.remoteAudit)
+            _ = try? AlarmBook(fileURL: paths.alarms).read()
             let coordinator = JarvisCoordinator(paths: paths, selection: .demo)
             _ = coordinator.ledger.records()
             _ = await FileMemoryStore(fileURL: paths.memory).read()
@@ -298,6 +299,28 @@ struct StorageNoticeTests {
         #expect(ledger.problem == nil)
         #expect(TaskHistoryStore(fileURL: h.coordinator.paths.history).load().map(\.status) == [.success, .success], "not saved once there was room")
         #expect(names(in: h.coordinator.paths.running).isEmpty)
+    }
+
+    @Test("a finished task that could not be saved is saved as soon as there is room, whether or not somebody looks (START-11)")
+    func savedWithoutALook() async throws {
+        let h = AppHarness("history-again")
+        defer { h.cleanUp() }
+        // Room for the file of the run as it begins, and for nothing from then on.
+        guard case .success(let task) = h.center.start("Turn off Wi-Fi") else { Issue.record("refused"); return }
+        try await eventually("the run's file") { !names(in: h.coordinator.paths.running).filter { !$0.hasPrefix(".") }.isEmpty }
+        h.files.setFault { _, call in if case .write = call { .full } else { nil } }
+        #expect(try await value(of: task, "the task").outcome.status == .success)
+        let ledger = h.coordinator.ledger
+        ledger.saveAgain()
+        #expect(ledger.problem != nil, "there is still no room")
+
+        // Room again. Nobody opens Activity and no other task ends; the app looks by itself.
+        h.files.setFault { _, _ in nil }
+        ledger.saveAgain()
+        #expect(ledger.problem == nil)
+        h.kill()
+        let next = AppHarness("history-again", relaunchOf: h)
+        #expect(next.history.map(\.status) == [.success], "a finished task is told as cut off: \(next.history)")
     }
 
     @Test("room for the run's own file but not for the history: the next launch adds the task with its real end")

@@ -212,7 +212,7 @@ struct ControlView: View {
                                 .accessibilityIdentifier("voice.background.footnote")
                         }
                         Text((model.settings.voice.listensBehindOtherApps ? "" : "Jarvis only listens while it is open in front of you. ")
-                            + "A video or another person can also say \u{201C}Hey Jarvis\u{201D}, so a task started by voice asks before it types anything, and only a tap can approve. A locked phone never reads answers aloud.")
+                            + "A video or another person can also say \u{201C}Hey Jarvis\u{201D}, so a task started by voice asks before it types anything, and only a tap can approve. A locked phone never reads answers aloud. Siri keeps to this setting too.")
                             .font(Theme.meta)
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)

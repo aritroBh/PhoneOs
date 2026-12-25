@@ -299,6 +299,10 @@ pub enum RunnerFailure {
     Unanswered,
     /// Any other typed reason.
     Other,
+    /// A notification lies over the app and did not go away while the runner waited for it; it
+    /// was refused and nothing happened. A failed step: only the owner can swipe it away.
+    // Last: UniFFI encodes variants by position.
+    BannerStays,
 }
 
 /// The runner's answer to one command.
@@ -835,6 +839,10 @@ pub struct TaskSpec {
     /// task is a remote one (equally strict).
     #[uniffi(default = false)]
     pub voice: bool,
+    /// The outcome's summary is read for something (a workflow step decides by it): it has
+    /// to come from the screen of this run, also when a learned routine did every step.
+    #[uniffi(default = false)]
+    pub wants_answer: bool,
 }
 
 /// An installed app the agent may open by name.

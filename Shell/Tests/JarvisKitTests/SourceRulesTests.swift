@@ -50,4 +50,13 @@ struct SourceRulesTests {
             .filter { !($0.file == "Jarvis/Views/RemoteControlView.swift" && $0.text.hasSuffix(".fill(Color.white))")) }
         #expect(own.isEmpty, "not in Palette: \(own)")
     }
+
+    /// `withMotion` leaves the movement out while Reduce Motion is on; the pulsing dot in
+    /// `Components` asks for the setting itself.
+    @Test("a screen moves only through withMotion, so Reduce Motion stops it")
+    func motionCanBeReduced() throws {
+        let own = try lines(matching: #"withAnimation\(|\.repeatForever|\.symbolEffect\("#)
+            .filter { !["Jarvis/Design/Theme.swift", "Jarvis/Design/Components.swift"].contains($0.file) }
+        #expect(own.isEmpty, "these also move with Reduce Motion on: \(own)")
+    }
 }

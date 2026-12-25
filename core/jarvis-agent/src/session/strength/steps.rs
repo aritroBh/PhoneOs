@@ -8,7 +8,7 @@ use jarvis_memory::{Flow, FlowAction, FlowStep};
 use jarvis_proto::fixtures::{node, rect, screen, text, IPHONE_SIZE};
 use jarvis_proto::{Policy, Role, RunnerResult, Screen, UiNode};
 
-const SHOP: &str = "com.example.shop";
+pub(super) const SHOP: &str = "com.example.shop";
 const HOME: &str = "com.apple.springboard";
 pub(super) const TAP: Action = Action::Tap { element: 1 };
 
@@ -252,24 +252,8 @@ fn text_field(value: &str) -> UiNode {
 }
 
 fn routine() -> Flow {
-    Flow {
-        id: "f".into(),
-        app_bundle_id: SHOP.into(),
-        intent_key: "order the tickets".into(),
-        steps: vec![FlowStep {
-            fingerprint: None,
-            role: None,
-            label: String::new(),
-            app_bundle_id: SHOP.into(),
-            action: FlowAction::PressHome,
-            screen_hash_before: 0,
-            place: None,
-        }],
-        successes: 1,
-        failures: 0,
-        last_used_ms: 0,
-        retired: false,
-    }
+    let step = FlowStep::new(SHOP, FlowAction::PressHome);
+    Flow::new("order the tickets".into(), SHOP.into(), vec![step])
 }
 
 /// "hello" typed into the field "Name" by the model, or by a saved routine: the session
@@ -292,7 +276,7 @@ fn typed(stage: Stage, saved: bool) -> (Session, Pending) {
 }
 
 /// The last line of the history: its result, and whether it is told as a saved step.
-fn told(s: &Session) -> (String, bool) {
+pub(super) fn told(s: &Session) -> (String, bool) {
     let last = s.history.recent(1);
     last.first()
         .map_or(("".into(), false), |(_, e)| (e.result.clone(), e.replayed))
@@ -323,17 +307,20 @@ fn return_is_judged_by_the_screen_it_was_pressed_on() {
 }
 
 /// The history says which steps a saved routine chose, and a routine ends at a step that
-/// did not go as it was saved. The model's own steps are told as its own.
+/// did not go as it was saved. The model's own steps are told as its own. A step without an
+/// answer may have worked, so it says nothing about the routine; the others count as a miss.
 #[test]
 fn a_saved_step_is_told_as_one_and_ends_the_routine() {
     type End = fn(&mut Session, &Pending);
-    let ends: [(&str, End); 4] = [
-        ("not answered", |s, step| s.record_unanswered(step, true)),
-        ("too old", |s, step| {
+    let ends: [(&str, Fit, End); 4] = [
+        ("not answered", Fit::Unknown, |s, step| {
+            s.record_unanswered(step, true);
+        }),
+        ("too old", Fit::Missed, |s, step| {
             let what = (step.action.clone(), step.source);
             s.stale_failed(0, what.0, what.1, "type".into(), "not done".into());
         }),
-        ("the same again", |s, step| {
+        ("the same again", Fit::Missed, |s, step| {
             // Chosen before on this screen, without any effect.
             let asked = serde_json::to_string(&step.action).unwrap_or_default();
             let tries = Tries {
@@ -343,16 +330,17 @@ fn a_saved_step_is_told_as_one_and_ends_the_routine() {
             s.tries.insert((s.place_for(&step.action), asked), tries);
             s.propose(0, step.action.clone(), step.source);
         }),
-        ("not possible", |s, step| {
+        ("not possible", Fit::Missed, |s, step| {
             s.reject(0, &step.action, step.source, "failed: x");
         }),
     ];
-    for (what, end) in ends {
+    for (what, fit, end) in ends {
         for saved in [false, true] {
             let (mut s, step) = typed(Stage::Whole, saved);
             end(&mut s, &step);
             assert_eq!(told(&s).1, saved, "{what}");
-            assert_eq!(s.replay_diverged, saved, "{what}");
+            let says = if saved { fit } else { Fit::Good };
+            assert_eq!(s.fit, says, "{what}");
             assert!(s.replay.is_none(), "{what}");
         }
     }

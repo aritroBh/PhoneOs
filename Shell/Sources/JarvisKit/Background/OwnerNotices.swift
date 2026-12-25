@@ -7,12 +7,16 @@ public enum OwnerNotice: String, Sendable, CaseIterable {
     /// A question is open and Jarvis is not in front. For an approval and for an answer alike:
     /// which of the two it is would already say something about the task.
     case needsYourOK = "jarvis.needs-your-ok"
-    /// iOS suspended Jarvis in the middle of a run.
+    /// iOS suspended Jarvis in the middle of a run (which then goes on when Jarvis is opened), or
+    /// ended it (which does not): the words are true for both.
     case interrupted = "jarvis.interrupted"
     /// A run began while another app was in front or the phone was locked (an automation, a
     /// paired device): Jarvis is about to use the phone, and iOS lets it start no Live Activity
     /// from there.
     case started = "jarvis.started"
+    /// A notification of another app lies over the app Jarvis works in and does not go away by
+    /// itself: Jarvis touches nothing under it, and only the owner can swipe it away.
+    case inTheWay = "jarvis.in-the-way"
     /// How a run ended while another app was in front or the phone was locked: iOS may drop what
     /// the Live Activity is told from there, its end included.
     case done = "jarvis.done"
@@ -22,7 +26,7 @@ public enum OwnerNotice: String, Sendable, CaseIterable {
     /// The ones that tell of an end.
     static let ends: [OwnerNotice] = [.done, .stopped, .failed]
     /// The ones that tell of a run itself. Only the newest of them is true.
-    static let ofARun: [OwnerNotice] = [.started] + ends
+    static let ofARun: [OwnerNotice] = [.started, .inTheWay] + ends
 
     /// `nil` for a run that goes on.
     static func end(_ phase: RunActivityState.Phase) -> OwnerNotice? {
@@ -40,8 +44,9 @@ public enum OwnerNotice: String, Sendable, CaseIterable {
     public var text: String {
         switch self {
         case .needsYourOK: "Jarvis needs your OK."
-        case .interrupted: "Jarvis was interrupted. Open it to go on."
+        case .interrupted: "Jarvis was interrupted. Open it to see how far it got."
         case .started: "Jarvis started a task. Open it to stop it."
+        case .inTheWay: "A notification is in the way. Swipe it away, then Jarvis goes on."
         case .done: "Jarvis is done."
         case .stopped: "Jarvis stopped."
         case .failed: "Jarvis could not finish."

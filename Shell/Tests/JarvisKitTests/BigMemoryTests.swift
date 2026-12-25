@@ -71,7 +71,8 @@ struct BigMemoryTests {
     func counting() {
         let log = Array(repeating: #"{"task":"t","steps":["# + Array(repeating: #"{"action":"tap","app":"a","ok":true}"#, count: 100).joined(separator: ",")
             + #"],"outcome":"success","summary":"s","started_ms":1,"finished_ms":2,"lock_waits":0,"locked_ms":0}"#, count: 100).joined(separator: ",")
-        let full = memory(routines: (0..<200).map { routine($0, steps: 64) }, more: #","log":{"entries":["# + log + "]}")
+        // 200,000 values in 200 routines: more the core does not store, however long they are.
+        let full = memory(routines: (0..<200).map { routine($0, steps: 110) }, more: #","log":{"entries":["# + log + "]}")
         #expect(MemorySnapshot(json: full).flows.count == 200 && MemorySnapshot(json: full).log.count == 100)
         #expect(!FileMemoryStore.holdsMoreValues(than: FileMemoryStore.maxValues / 2, Data(full.utf8)))
 
