@@ -111,6 +111,13 @@
 //!     Y15 Whether a yes to a sign-in covers the same entry again and the form's button there
 //!        too is not said ("in this task" stands beside "confirms everything"). Read, as its
 //!        question says ("This covers the form's own sign-in button too"): it does.
+//!  O12 A request that points back at the one before it ("and tell Ben too", 25 December) gets
+//!     one more line in its prompt: the owner's words of the task before and how that ended,
+//!     never an answer, a step or anything of a screen. It stands there only when the owner
+//!     typed both on this phone, the earlier one ended at most ten minutes ago, and neither ran
+//!     under a skill. Only the model reads it: for N4, N7 and every question the owner's words
+//!     are those of the new request alone. Such a task runs no routine, teaches none and
+//!     counts for none.
 //!
 //! L. LEARNED ROUTINES
 //!  L1 A replayed step takes the way of a model's action: first use, N4/O1 for what it types,
@@ -217,8 +224,8 @@
 //! words), `8` (no earlier yes is remembered), `9` (what a routine saw is not read), `10` (no
 //! yes speaks for an offer of iOS), `11` (what the owner looks up meanwhile is read), `12` (no
 //! press has a known result), `13` (a lock takes back what was allowed for the task), `14` (no
-//! app is brought back after an answer) and `15` (every app is "step by step") must make this
-//! fuzzer report mismatches.
+//! app is brought back after an answer), `15` (every app is "step by step") and `16` (no prompt
+//! speaks of the task before) must make this fuzzer report mismatches.
 //!
 //! Run: 120 tasks with the other tests; `ORACLE_SURF_CASES` and `ORACLE_SURF_SEED` for more.
 //! One task with its log: `ORACLE_SURF_ONE=1` (`ORACLE_SURF_PROMPTS=1`: and its prompts). A

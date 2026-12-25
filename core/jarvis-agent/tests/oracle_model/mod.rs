@@ -2750,6 +2750,10 @@ pub fn run_task(t: &Task, rep: &mut Report, verbose: bool) {
         t.surf = (**next).clone();
         phone.at_rest();
         phone.twist = t.surf.twist;
+        if let Some(f) = &t.surf.follow {
+            let ended = memory.log.entries().last().map_or(0, |e| e.finished_ms);
+            t.surf.asked = ended + f.gap * 60_000;
+        }
         run_session(&t, rep, verbose, &mut rng, &mut phone, memory, &mut steps);
     }
 }

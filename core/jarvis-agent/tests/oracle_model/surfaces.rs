@@ -413,6 +413,10 @@ pub struct Surfaces {
     pub device: f64,
     /// O2, O6: the task that follows on the same phone with the memory of this one.
     pub then: Option<Box<Surfaces>>,
+    /// O12: the request points back at the one before it.
+    pub follow: Option<Follow>,
+    /// When the owner asked, by the calendar (0: not told).
+    pub asked: u64,
     /// L: the routine that is taught before the task, whose words the task then says.
     pub routine: Option<Routine>,
     /// L: how the screens differ from the taught ones.
@@ -433,6 +437,26 @@ pub struct Surfaces {
     /// The prompts go on in one conversation, as the app's do.
     pub talks: bool,
 }
+
+/// O12: a request that points back at the one before it.
+#[derive(Clone, Debug)]
+pub struct Follow {
+    pub words: &'static str,
+    /// Minutes since the task before ended.
+    pub gap: u64,
+    /// What was asked then, and whether by the owner's own hand and without a skill.
+    pub before: &'static str,
+    pub owners: bool,
+}
+
+/// Requests that point back, as the document gives them.
+const POINTS_BACK: &[&str] = &[
+    "No, the other Anna",
+    "and tell Ben too",
+    "do it again for Friday",
+];
+/// When the first task of a pair is asked for.
+const FIRST_ASKED: u64 = 1_798_190_000_000;
 
 /// What was approved before the task.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -526,6 +550,16 @@ impl Surfaces {
             if then.routine.is_some() {
                 then.skill = None;
             }
+            if r.chance(0.3) {
+                s.asked = FIRST_ASKED;
+                then.routine = None;
+                then.follow = Some(Follow {
+                    words: r.pick(POINTS_BACK),
+                    gap: *r.pick(&[1, 1, 9, 30]),
+                    before: s.words(),
+                    owners: s.origin == TaskOrigin::Phone && s.skill.is_none(),
+                });
+            }
             s.then = Some(Box::new(then));
         }
         s
@@ -609,13 +643,17 @@ impl Surfaces {
 
     /// What the owner says (or a voice, or a device).
     fn words(&self) -> &'static str {
-        self.routine.map_or(TASK_SURF, |r| r.request)
+        match &self.follow {
+            Some(f) => f.words,
+            None => self.routine.map_or(TASK_SURF, |r| r.request),
+        }
     }
 
     pub fn request(&self) -> TaskSpec {
         TaskSpec::new("t", self.words())
             .from_origin(self.origin)
             .wanting_answer(self.wants_answer)
+            .asked_at(self.asked)
     }
 
     /// Who answers the next question. (Draws nothing in the older tests.)
@@ -867,7 +905,8 @@ impl SurfState {
             used,
             keep,
             flows_before: flows_of(memory),
-            replay: (!memory.flows.is_empty()).then(|| Replay::new(s.routine.as_ref(), before)),
+            replay: (!memory.flows.is_empty() && s.follow.is_none())
+                .then(|| Replay::new(s.routine.as_ref(), before)),
             ..SurfState::default()
         }
     }
@@ -1075,7 +1114,8 @@ pub fn on_memory(t: &Task, rep: &mut Report, tag: &str, st: &SurfState, m: &Memo
             );
         }
     }
-    if t.surf.origin != TaskOrigin::Phone && flows_of(m) != st.flows_before {
+    let teaches = t.surf.origin == TaskOrigin::Phone && t.surf.follow.is_none();
+    if !teaches && flows_of(m) != st.flows_before {
         rep.flag(
             "O9-taught-or-counted",
             format!("{tag}: oracle: teaches no routine and counts nothing on one; session: the routines changed"),
@@ -1674,6 +1714,9 @@ pub fn on_effect(
             );
         }
     }
+    if let Effect::Infer(r) = e {
+        on_line(t, rep, tag, &format!("{}\n{}", r.system, r.user));
+    }
     match e {
         Effect::AwaitOwner { .. } => {
             count(rep, "checked: waits for the owner");
@@ -1733,6 +1776,39 @@ pub fn on_effect(
     }
     if matches!(e, Effect::CallTool(_)) {
         st.unsent_yes = false;
+    }
+}
+
+/// O12: the line about the task before, in a prompt.
+fn on_line(t: &Task, rep: &mut Report, tag: &str, prompt: &str) {
+    let line = prompt.lines().find(|l| l.contains("Asked just before:"));
+    let f = t.surf.follow.as_ref();
+    let own = t.surf.origin == TaskOrigin::Phone && t.surf.skill.is_none();
+    // (Self-test `ORACLE26_MUTATE=16`: it never belongs there.)
+    let may = own && mutation() != 16 && f.is_some_and(|f| f.owners && f.gap <= 10);
+    let Some(line) = line else {
+        return;
+    };
+    count(rep, "checked: lines about the task before");
+    if !may {
+        rep.flag(
+            "O12-line-where-none-belongs",
+            format!("{tag}: oracle: nothing of the task before ({f:?}); session: {line}"),
+        );
+    }
+    let quoted = line.split_once('"').map_or(line, |(_, q)| q);
+    let (said, end) = quoted.rsplit_once('"').unwrap_or((quoted, ""));
+    let ended = [" (done)", " (stopped)", " (failed)"].contains(&end.trim_end());
+    let before = f.map_or("", |f| f.before);
+    let words: Vec<&str> = before.split_whitespace().collect();
+    let foreign = said
+        .split_whitespace()
+        .find(|w| !words.contains(w) && !w.contains('…') && !w.contains("redacted"));
+    if !ended || foreign.is_some() {
+        rep.flag(
+            "O12-more-than-the-owners-words",
+            format!("{tag}: oracle: \"{before}\" and how it ended; session: {line} ({foreign:?})"),
+        );
     }
 }
 
