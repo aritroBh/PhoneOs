@@ -172,9 +172,11 @@ fn real_tree_texts_flagged_and_asked() {
     assert_eq!(flagged, FLAGGED, "flagged taps");
 }
 
-const UNVERIFIED: usize = 123;
-const CATEGORY: usize = 1_625;
-const ASKED: usize = 1_653;
+// Review pass 41 (b), a rule change: 40 more of each (were 123, 1,625 and 1,653): tabs and a
+// static text in another language, see `pass41_fixes.rs`.
+const UNVERIFIED: usize = 163;
+const CATEGORY: usize = 1_665;
+const ASKED: usize = 1_693;
 const FLAGGED: usize = 0;
 
 /// No real text is flagged in any role the gate reads the words of (an image, a key and a

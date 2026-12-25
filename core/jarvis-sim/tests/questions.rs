@@ -32,6 +32,12 @@
 //! web content in News (Jarvis cannot tell its parts apart), and to News, which can tell
 //! when Jarvis waits, looks or acts`. Its sources are unchanged.
 //!
+//! Review pass 41: 164 questions, still 164; four changed (re-blessed after review, a rule
+//! change, F2): a cut quote says how many characters it leaves out — `login_wrong_password`,
+//! both modes: `under "Incorrect … Try again." (50 not shown)`; `news_dense_page`, both modes:
+//! `Tap "Harbour bridge repairs will … updates expected later today" (131 characters not
+//! shown)`.
+//!
 //! Native tools and the first use of links and tools: the 36 scenarios above ask the same 164
 //! questions, byte for byte (none of them opens a link or calls a tool). Eight scenarios were
 //! added (`tool_*`, `open_link`) with 33 lines, 15 structured and 18 runner-text: 197 in all.
@@ -51,6 +57,13 @@
 //! show. In the same two scenarios the question before "Sign in" now ends with `Fields:
 //! Password (hidden)`: that the password field is filled in is known since then, and that it
 //! goes out with the form is the owner's to know. The other 195 lines are unchanged.
+//!
+//! Review pass 41 on those: 4 more changed (F4), `tool_calendar_delete` in both modes — the
+//! values of the call in quotes, `(day: "2026-03-05", title: "Dentist")` — and `tool_no_app` in
+//! both modes — what the tool says of itself in quotes, `What it does: "Where the phone is …"`.
+//! On the sign-ins 8 more: the account and the site stand in quotes in the six questions that name
+//! them, and what Jarvis typed itself does in `Fields: Email: "alex@example.com"` of the two
+//! `login_*` scenarios on runner text.
 //!
 //! `JARVIS_BLESS_QUESTIONS=1` rewrites the snapshot; never do that to make this pass: a
 //! changed question is a behaviour change to review.

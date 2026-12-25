@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use jarvis_agent::Session;
 use jarvis_memory::MemoryStore;
-use jarvis_observe::{compact, compact_view, render};
+use jarvis_observe::{compact, compact_view, estimate_tokens, render};
 use jarvis_proto::fixtures::random::Rng;
 use jarvis_proto::fixtures::{rect, IPHONE_SIZE};
 use jarvis_proto::{
@@ -350,18 +350,41 @@ fn change(p: &mut Page, r: &mut Rng, next: &mut u64) -> bool {
 
 // ---- driving a session --------------------------------------------------------------------
 
-fn session(r: &mut Rng) -> Session {
+/// The most tokens a template puts around a turn and its reply (Qwen3.5).
+const MARKS: u32 = 14;
+
+/// A task in another script than the Latin one, where a character can be a token of its own:
+/// more than the estimate has for it. (Without spaces, so that every character is one.)
+const IN_HINDI: &str = "सामानटोकरीमेंडालोऔरसूचीदेखो";
+
+/// The model's window, and what the estimate lacks for every copy of the task (tokens).
+struct Room {
+    window: u32,
+    lacking: u32,
+}
+
+/// A session, and the room it has.
+fn session(r: &mut Rng) -> (Session, Room) {
     let mut config = SessionConfig::default();
     config.policy.first_use_approval = false;
     config.policy.max_steps = 1_000;
     config.policy.max_consecutive_failures = 1_000;
     config.policy.max_duration_ms = u64::MAX;
     // From a window that holds a few turns to one that holds them all.
-    config.model.context_tokens = *r.pick(&[2_600, 4_096, 16_384]);
+    let window = *r.pick(&[2_600, 4_096, 16_384]);
+    config.model.context_tokens = window;
     // A long text to type gets a longer reply, and leaves the conversation less room.
-    let text = "Put the groceries in the basket. ".repeat(*r.pick(&[1, 1, 30, 55]));
+    let (text, lacking) = if r.chance(20) {
+        let characters = u32::try_from(IN_HINDI.chars().count()).unwrap();
+        let lacking = characters - estimate_tokens(IN_HINDI);
+        (IN_HINDI.to_owned(), lacking)
+    } else {
+        let times = *r.pick(&[1, 1, 30, 55]);
+        ("Put the groceries in the basket. ".repeat(times), 0)
+    };
     let task = TaskSpec::new("t", text);
-    Session::new(config, task, MemoryStore::new()).conversing()
+    let session = Session::new(config, task, MemoryStore::new()).conversing();
+    (session, Room { window, lacking })
 }
 
 fn look(screen: &Screen) -> Event {
@@ -398,6 +421,8 @@ fn whole(screen: &Screen) -> Told {
 /// * the turns add up to exactly the screen in front (every row, its state and its place);
 /// * a number never means another control than the one it was given to, from the first prompt
 ///   to the last, also after the conversation started afresh;
+/// * the fixed prompt is the same in every request of a task, what was said is said again word
+///   for word, and all of it fits the window together with the reply;
 /// * a tap on a number lands on that control, and a number that is gone sends nothing;
 /// * the progress names the row of the last action by that number;
 /// * each request goes on from the one before, or starts afresh;
@@ -411,7 +436,8 @@ fn a_number_never_means_another_control_and_the_turns_add_up_to_the_screen() {
         let mut r = Rng::new(seed);
         let mut next = 0u64;
         let mut p = page(&mut r, &mut next);
-        let mut s = session(&mut r);
+        let (mut s, room) = session(&mut r);
+        let mut fixed: Option<String> = None;
         // The control each number was given to.
         let mut meant: BTreeMap<u32, u64> = BTreeMap::new();
         let mut last: Option<(ModelRequest, String)> = None;
@@ -449,6 +475,22 @@ fn a_number_never_means_another_control_and_the_turns_add_up_to_the_screen() {
                 }
                 Effect::Confirm(_) => Event::phone_decision(true),
                 Effect::Infer(request) => {
+                    let system = fixed.get_or_insert_with(|| request.system.clone());
+                    assert_eq!(request.system, *system, "seed {seed}");
+                    // The template puts its marks around every turn. A short task stands
+                    // at the end of every turn, and at the start of the first.
+                    let mut used = estimate_tokens(&request.system) + room.lacking;
+                    for t in &request.turns {
+                        used += estimate_tokens(&t.user) + estimate_tokens(&t.reply);
+                        used += MARKS + room.lacking;
+                    }
+                    used += estimate_tokens(&request.user) + MARKS + room.lacking;
+                    used += request.max_tokens;
+                    assert!(
+                        used <= room.window,
+                        "seed {seed}: {used} tokens with the reply, for a window of {}",
+                        room.window
+                    );
                     let view = compact_view(&tree);
                     let known = told(&request);
                     let expected = whole(&tree);
@@ -571,7 +613,7 @@ fn the_last_try_of_a_model_that_fails_is_a_whole_prompt() {
     let mut next = 0;
     let p = page(&mut r, &mut next);
     let (tree, _) = screen(&p);
-    let mut s = session(&mut r);
+    let (mut s, _) = session(&mut r);
     let mut now = 0;
     let mut step = |e: Event| {
         now += 10;
@@ -620,7 +662,7 @@ fn a_prompt_whose_reply_was_lost_is_not_gone_on_from() {
         let (second_page, _) = screen(&page(&mut r, &mut next));
         let texts = |t: &Told| t.rows.iter().map(|r| r.1.clone()).collect::<Vec<_>>();
         assert_ne!(texts(&whole(&first_page)), texts(&whole(&second_page)));
-        let mut s = session(&mut r);
+        let (mut s, _) = session(&mut r);
         let mut now = 0;
         // The next request; whatever stands between is looks at `tree` and commands that work.
         let mut request = |first: Event, tree: &Screen| {
@@ -661,7 +703,7 @@ fn an_answer_is_told_once_and_a_fresh_prompt_has_it_beside_the_task() {
     let mut next = 0;
     let p = page(&mut r, &mut next);
     let (tree, _) = screen(&p);
-    let mut s = session(&mut r);
+    let (mut s, _) = session(&mut r);
     let mut now = 0;
     // The next request; whatever stands between is looks and commands that work.
     let mut request = |first: Event| {

@@ -38,13 +38,13 @@ struct BackupRestoreTests {
         #expect(preview.skills.count == phones.old.skills.skills.count)
         #expect(new.everything == empty && phones.changed == 0)
 
-        restore.restore()
+        await restore.restore()
         guard case .done(let result) = restore.step else { throw WrongStep(step: "\(restore.step)") }
         #expect(result.skills.map(\.id) == new.skills.skills.map(\.id) && !result.skills.isEmpty && result.routines == 0)
         #expect(phones.changed == 1)
         // Another touch does nothing more.
         let once = new.everything
-        restore.restore()
+        await restore.restore()
         await restore.unlock(BackupPhone.passphrase)
         await restore.open(.success(Data()))
         #expect(restore.step == .done(result) && new.everything == once && phones.changed == 1)
@@ -67,7 +67,7 @@ struct BackupRestoreTests {
             let restore = BackupRestore(service: phones.new.service) { Issue.record("nothing changed") }
             await restore.open(file)
             #expect(restore.step == .ended(problem.message))
-            restore.restore()
+            await restore.restore()
             await restore.unlock(BackupPhone.passphrase)
             #expect(restore.step == .ended(problem.message))
         }
@@ -90,14 +90,49 @@ struct BackupRestoreTests {
         let name = try #require(old.skills.skills.first).name
         try new.skills.save(SkillDraft(name: name, triggers: ["meanwhile"], instructions: "The phone's."))
         let before = new.everything
-        restore.restore()
+        await restore.restore()
         #expect(new.everything == before && phones.changed == 0)
         #expect(restore.problem == BackupProblem.outdated(try preview(restore)).message && restore.previews == 2)
         #expect(restore.choice.loosened.isEmpty && !restore.choice.routines && !restore.choice.pastTasks && restore.choice.skills)
-        restore.restore()
+        await restore.restore()
         guard case .done = restore.step else { throw WrongStep(step: "\(restore.step)") }
         #expect(!new.gate.settings.relaxedCategories.contains(.delete) && new.skills.skills.count == old.skills.skills.count)
         #expect(new.skills.skills.first { $0.name == name }?.instructions == "The phone's.")
+    }
+
+    @Test("settings from a file that let Jarvis do more take the owner, the rest does not (SEC-16)")
+    func owner() async throws {
+        for isThere in [false, true] {
+            let phones = Phones()
+            defer { phones.cleanUp() }
+            let (old, new, restore) = (phones.old, phones.new, phones.restore)
+            try old.fill(25)
+            var bold = old.gate.settings
+            bold.relaxedCategories = [.delete]
+            try old.gate.save(bold)
+            let file = try await old.backup()
+            await restore.open(.success(file))
+            let shown = try preview(restore)
+            restore.choice.loosened = ["asks.delete"]
+            new.owner.locks(isThere: isThere)
+            // There is no way past the question.
+            let opened = try await new.service.open(file, passphrase: nil)
+            #expect(throws: BackupProblem.notOwner) { try new.service.restore(opened, shown: shown, choice: restore.choice) }
+            #expect(new.owner.asked.isEmpty)
+
+            let before = new.everything
+            await restore.restore()
+            #expect(new.owner.asked == [OwnerCheck.Reason.restore.text])
+            if !isThere {
+                #expect(new.everything == before && phones.changed == 0)
+                #expect(restore.step == .preview(shown) && restore.problem == OwnerCheck.refusedText)
+                restore.choice.loosened = []
+                await restore.restore()
+            }
+            guard case .done = restore.step else { throw WrongStep(step: "\(restore.step) \(restore.problem ?? "")") }
+            #expect(new.gate.settings.relaxedCategories == (isThere ? [.delete] : []) && new.owner.asked.count == 1)
+            #expect(new.skills.skills.count == old.skills.skills.count)
+        }
     }
 
     @Test("while a task runs, or when a save fails, nothing happens and it can be tried again")
@@ -109,15 +144,15 @@ struct BackupRestoreTests {
         await restore.open(.success(try await phones.old.backup()))
         let shown = try preview(restore)
         new.busy = true
-        restore.restore()
+        await restore.restore()
         #expect(restore.problem == BackupProblem.busy.message && restore.step == .preview(shown))
         new.busy = false
         new.files.setFault { _, _ in .full }
-        restore.restore()
+        await restore.restore()
         #expect(restore.problem?.hasSuffix("Nothing was changed.") == true && restore.step == .preview(shown))
         #expect(phones.changed == 0 && new.everything.values.allSatisfy(\.isEmpty))
         new.files.setFault { _, _ in nil }
-        restore.restore()
+        await restore.restore()
         guard case .done = restore.step else { throw WrongStep(step: "\(restore.step)") }
         #expect(restore.problem == nil && phones.changed == 1)
     }
@@ -153,7 +188,7 @@ struct BackupItemTests {
         func step(_ step: Step) -> String {
             switch step {
             case .runSkill(let id, _, _): preview.skillName(id) { _ in nil } ?? "?"
-            case .notify(let text): text
+            case .notify(let text, _): text
             default: "?"
             }
         }

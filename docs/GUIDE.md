@@ -43,6 +43,8 @@ Before a step that sends, posts, calls, pays, buys, deletes, or changes a settin
 
 Control > **How careful**: "Step by step" asks before every action that changes something. In **Apps** you set it for one app: Trusted, Guarded, Step by step, or Denied. Jarvis never opens a denied app; Wallet starts as denied.
 
+When you let Jarvis do more or ask less, let a device in or make a backup, iOS asks for Face ID or your passcode first, so nobody else can do it with your unlocked iPhone. More careful is always one touch.
+
 ## What it never does
 
 It never enters a password, a passcode, a code from a message or card details, and keeps none. At a sign-in it stops and says so: sign in yourself, with Face ID, a passkey or a saved password, and it goes on.
@@ -55,7 +57,7 @@ iOS lets no app work on a locked iPhone. A task waits up to 30 minutes for you t
 
 - **Learned tasks.** When a task went well, Jarvis remembers the steps and is faster next time. It still asks at the same points.
 - **Skills** are tasks with a name and a phrase, for example "text {person} {message}". Make one with +, or save a finished task as a skill in Activity.
-- **Workflows** do several tasks in a row and start by hand, with a phrase, at a time or from Shortcuts. **Times only work while Jarvis is open.** One that passed without a run stands in Activity, and the workflow's card has Run now. For one that always works, make an automation in the Shortcuts app that runs "Run Jarvis workflow".
+- **Workflows** do several tasks in a row and start by hand, with a phrase, at a time or from Shortcuts. **Times only work while Jarvis is open.** One that passed without a run stands in Activity, and the workflow's card has Run now. With "Say what came out" on a Notify step the notification has the answer of the task before it ("Weather: 12 degrees, rain"), as long as iOS hides previews on the locked iPhone. For one that always works, make an automation in the Shortcuts app that runs "Run Jarvis workflow". Before a workflow that starts by itself (or a task from another device) takes the iPhone out of your hand, a notification says so, 10 seconds ahead, with a button Stop.
 
 ## Without the screen
 
@@ -63,11 +65,11 @@ Control > **Connections**: Calendar, Reminders, Contacts, alarms, and Shortcuts 
 
 ## From another device
 
-Control > **Remote control**, same Wi-Fi, while Jarvis is open on this iPhone. Pair with a code, compare the six digits on both. You decide per device whether it may start tasks, read what Jarvis writes, or watch a drawing of the screen; never pictures, passwords or the lock screen. Paying, buying, deleting, sign-ins and account changes are always approved on this iPhone. A task from another device asks before every Shortcut, and also where you have switched a question off.
+Control > **Remote control**, same Wi-Fi, while Jarvis is open on this iPhone. Pair with a code, compare the six digits on both. Jarvis tells you of every device that was let in; one you do not know, remove there. You decide per device whether it may start tasks, read what Jarvis writes, or watch a drawing of the screen; never pictures, passwords or the lock screen. Paying, buying, deleting, sign-ins and account changes are always approved on this iPhone. A task from another device asks before every Shortcut, and also where you have switched a question off.
 
 ## What is kept
 
-On this iPhone only: your rules, skills, workflows, learned tasks, and the last 200 tasks with how they ended (Activity). Touch one there to read its answer again and, for the last 50, what Jarvis did step by step. Those steps name the buttons and fields it used; what was typed or answered is there only as a length. Pictures of the screen are never stored. Control > **Backup** makes one file of it (the past tasks only when you switch them on, and without their steps); make one before the 7 days of the signature are over.
+On this iPhone only: your rules, skills, workflows, learned tasks, and the last 200 tasks with how they ended (Activity). Touch one there to read its answer again and, for the last 50, what Jarvis did step by step. Those steps name the buttons and fields it used; what was typed or answered is there only as a length. Pictures of the screen are never stored. A password, code or card number in your words or in an answer is not kept either: "(hidden)" stands there, or the whole entry is called "A private task". Hold a past task, or open it, to delete it; "Delete all past tasks" is at the end of Activity. Control > **Backup** makes one file of it (the past tasks only when you switch them on, and without their steps); make one before the 7 days of the signature are over.
 
 ## When something goes wrong
 

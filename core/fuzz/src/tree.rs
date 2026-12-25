@@ -324,6 +324,17 @@ pub fn outline(root: &UiNode) -> String {
 pub fn hide_secrets(root: &mut UiNode) {
     let mut stack = vec![root];
     while let Some(n) = stack.pop() {
+        // A fuzzer learns the word itself and writes it elsewhere.
+        for text in [
+            &mut n.label,
+            &mut n.value,
+            &mut n.identifier,
+            &mut n.placeholder,
+        ] {
+            if let Some(t) = text.as_mut().filter(|t| t.contains(SECRET)) {
+                *t = t.replace(SECRET, "");
+            }
+        }
         if n.role == Role::SecureTextField {
             n.secure = true;
         }

@@ -71,11 +71,14 @@ extension AppModel {
         }
         backgroundSceneChanged(phase)
         voiceSceneChanged(phase)
+        background.onStartsAt = { [weak self] in self?.startsAt = $0 }
         background.start()
         if !launch.playground {
-            let taps = NoticeTaps { [weak self] in self?.noticeTapped() }
+            let taps = NoticeTaps(opened: { [weak self] in self?.noticeTapped() },
+                                  stopped: { [weak self] in self?.background.stop(run: $0) })
             links.noticeTaps = taps
             UNUserNotificationCenter.current().delegate = taps
+            SystemNotices.announceStop()
         }
         // Every change comes from where it is made: the broker's next question, the settings'
         // `didSet`, `mirrorVoice`.

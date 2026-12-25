@@ -182,6 +182,10 @@ pub enum Step {
     Notify {
         /// The text.
         text: String,
+        /// After the text it says what the last task answered ("Weather: 12 degrees, rain"), or
+        /// that the task did not work. Off (also when absent from JSON): the text alone.
+        #[serde(default, skip_serializing_if = "is_false")]
+        with_result: bool,
     },
     /// Wait.
     Wait {
@@ -411,7 +415,7 @@ impl Workflow {
                 Step::AskOwner { question } => {
                     check_text(&at("question"), question, MAX_STEP_TEXT_CHARS)?;
                 }
-                Step::Notify { text } => check_text(&at("text"), text, MAX_STEP_TEXT_CHARS)?,
+                Step::Notify { text, .. } => check_text(&at("text"), text, MAX_STEP_TEXT_CHARS)?,
                 Step::Wait { ms } => {
                     if *ms == 0 || *ms > MAX_WAIT_STEP_MS {
                         return Err(field(

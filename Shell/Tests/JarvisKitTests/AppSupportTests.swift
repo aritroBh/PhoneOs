@@ -101,6 +101,100 @@ struct SettingsTests {
         #expect(settings.trust(for: "com.apple.Preferences") == nil)
     }
 
+    /// The core's own answer for each of `apps` under `settings`.
+    private func core(_ settings: JarvisSettings, _ apps: [String]) throws -> [TrustLevel] {
+        var policy = try defaultPolicy()
+        settings.apply(to: &policy)
+        return try backupAppLevels(policy: policy, apps: apps).map(\.level)
+    }
+
+    /// Typed by hand under "Or by app ID", in small letters; later the row with the right id was
+    /// set to Denied. The list had two rows, and the core went by the first.
+    @Test("an app whose id was typed in other capitals is one app: one row, and Denied there is Denied")
+    func typedInOtherCapitals() throws {
+        var settings = JarvisSettings()
+        settings.addApp("com.apple.maps", name: "", level: .guarded)
+        settings.addApp(" COM.Apple.Maps ", name: "Maps", level: .guarded)
+        #expect(settings.appTrust.count == JarvisSettings.defaultAppTrust.count + 1, "it is there already")
+
+        func rows() -> [AppAccess] {
+            AppAccessCatalog.make(settings: settings, knownApps: KnownApps.common, tools: [])
+                .filter { $0.bundleId.lowercased() == "com.apple.maps" }
+        }
+        let row = try #require(rows().first)
+        #expect(rows().count == 1 && row.bundleId == "com.apple.Maps" && row.name == "Maps" && row.trust == .guarded, "\(rows())")
+        settings.setTrust(.denied, for: row.bundleId, name: row.name)
+        #expect(rows().map(\.trust) == [.denied])
+        #expect(settings.trust(for: "com.apple.Maps") == .denied && settings.trust(for: "com.apple.maps.beta") == .denied)
+        #expect(try core(settings, ["com.apple.Maps", "com.apple.maps"]) == [.denied, .denied])
+        // And it can be loosened again.
+        settings.setTrust(.trusted, for: row.bundleId, name: row.name)
+        #expect(rows().map(\.trust) == [.trusted])
+        #expect(try core(settings, ["com.apple.Maps"]) == [.trusted])
+
+        // The catalog's search and the names know it, too.
+        let found = AppDirectory(settings: JarvisSettings(appTrust: [AppTrust(bundleIdPrefix: "net.whatsapp.whatsapp", name: "Chat", level: .denied)]),
+                                 knownApps: KnownApps.common, tools: [], coreDeniedApps: [])
+        #expect(found.lists("net.whatsapp.WhatsApp") && !found.lists("ph.telegra.Telegraph"))
+        #expect(found.name(of: "net.whatsapp.WhatsApp") == "Chat" && found.names["net.whatsapp.WhatsApp"] == "Chat")
+        #expect(found.apps.first?.bundleId == "net.whatsapp.WhatsApp" && found.apps.first?.trust == .denied)
+        // An id only a tool names is spelled as the tool has it, and the tool is found.
+        let shop = ToolSpecs.spec(name: "shop_order", description: "order", tier: .shortcut, app: "com.example.Shop")
+        let typed = JarvisSettings(appTrust: [AppTrust(bundleIdPrefix: "com.example.shop", name: "com.example.shop", level: .guarded)])
+        let shops = AppAccessCatalog.make(settings: typed, knownApps: [], tools: [shop])
+        #expect(shops.map(\.bundleId) == ["com.example.Shop"] && shops.map(\.appActions) == [["shop_order"]] && shops[0].trust == .guarded)
+    }
+
+    /// A settings file written before the ids were compared without regard to capitals.
+    @Test("a file that holds one app twice is read with one entry, the stricter")
+    func readAsOne() throws {
+        func read(_ entries: [(String, String, TrustLevelOption)]) throws -> [AppTrust] {
+            let settings = JarvisSettings(appTrust: entries.map { AppTrust(bundleIdPrefix: $0.0, name: $0.1, level: $0.2) })
+            return try JSONDecoder().decode(JarvisSettings.self, from: JSONEncoder().encode(settings)).appTrust
+        }
+        for looser in [TrustLevelOption.trusted, .guarded, .stepByStep, .denied] {
+            let typed = ("com.apple.maps", "com.apple.maps", looser), real = ("com.apple.Maps", "Maps", TrustLevelOption.denied)
+            let denied = [AppTrust(bundleIdPrefix: "com.apple.Maps", name: "Maps", level: .denied)]
+            #expect(try read([typed, real]) == denied && read([real, typed]) == denied, "\(looser)")
+        }
+        #expect(try read([("com.x.*", "X", .trusted), ("com.y", "Y", .guarded), ("COM.X\u{200B}", "x", .stepByStep)])
+            == [AppTrust(bundleIdPrefix: "com.y", name: "Y", level: .guarded), AppTrust(bundleIdPrefix: "COM.X\u{200B}", name: "x", level: .stepByStep)])
+        // The core refuses a denied app by the names of its entries: none of them goes.
+        let two = try read([("com.apple.maps", "Karten", .denied), ("com.apple.Maps", "Maps", .denied), ("com.apple.MAPS", "karten", .denied)])
+        #expect(two.map(\.name) == ["Karten", "Maps"])
+        #expect(try read([("com.apple.maps", "Karten", .guarded), ("com.apple.Maps", "Maps", .denied)]).map(\.name) == ["Maps"])
+        // Different apps stay as they are, in their order.
+        #expect(try read([("com.b", "B", .denied), ("com.a", "A", .trusted), ("com.b.a", "BA", .trusted)]).map(\.name) == ["B", "A", "BA"])
+    }
+
+    @Test("what the Apps screen shows for an app is what the core applies to it", arguments: 1...300)
+    func shownIsApplied(seed: UInt64) throws {
+        var n = SeededNumbers(seed)
+        let ids = ["com", "com.example", "com.example.shop", "com.example.Shop", "COM.example.shop.*", "com.example.shop\u{200B}", "com.example.shop.lite",
+                   "com.apple.maps", "com.apple.Maps", "com.apple", "net.whatsapp.whatsapp", "com.lastpass.iLastPass", "com.Apple.Music"]
+        var settings = JarvisSettings(policyMode: Bool.random(using: &n) ? .guarded : .stepByStep, appTrust: [])
+        for _ in 0..<Int.random(in: 0...6, using: &n) {
+            settings.appTrust.append(AppTrust(bundleIdPrefix: ids.randomElement(using: &n)!, name: "x", level: TrustLevelOption.allCases.randomElement(using: &n)!))
+        }
+        let mode: TrustLevel = settings.policyMode == .guarded ? .guarded : .stepByStep
+        func check(_ why: String) throws {
+            let rows = AppAccessCatalog.make(settings: settings, knownApps: KnownApps.common + [AppInfo(bundleId: "com.example.shop.lite", name: "Lite")], tools: [],
+                                             coreDeniedApps: try defaultPolicy().deniedApps)
+            #expect(Set(rows.map { $0.bundleId.lowercased() }).count == rows.count, "\(why)")
+            let shown = rows.map { $0.deniedByCore ? TrustLevel.denied : $0.trust?.core ?? mode }
+            #expect(try core(settings, rows.map { AppTrust.key($0.bundleId) }) == shown, "\(why)\n\(rows.map(\.bundleId))\n\(settings.appTrust)")
+        }
+        try check("as set")
+        // The owner's touch on any row does what it says there.
+        for _ in 0..<3 {
+            let rows = AppAccessCatalog.make(settings: settings, knownApps: KnownApps.common, tools: [])
+            let row = rows.randomElement(using: &n)!, level = TrustLevelOption.allCases.randomElement(using: &n)!
+            settings.setTrust(level, for: row.bundleId, name: row.name)
+            #expect(settings.trust(for: row.bundleId) == level)
+            try check("\(row.bundleId) set to \(level)")
+        }
+    }
+
     @Test("the store returns defaults for a missing or corrupt file and saves atomically")
     func store() throws {
         let dir = tempDirectory()

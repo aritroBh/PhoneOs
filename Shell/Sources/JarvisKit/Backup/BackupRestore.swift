@@ -34,6 +34,8 @@ public final class BackupRestore: Identifiable {
     /// The file while it waits for its passphrase.
     @ObservationIgnored private var locked: Data?
     @ObservationIgnored private var opened: OpenedBackup?
+    /// iOS's page is up.
+    @ObservationIgnored private var isAsking = false
 
     /// `changed`: a restore has replaced Jarvis's files; whoever shows what was in them reads
     /// them again.
@@ -82,20 +84,28 @@ public final class BackupRestore: Identifiable {
         step = .preview(preview)
     }
 
-    /// Restores what `choice` takes. When the phone has changed since the preview was made,
-    /// nothing happens and there is a new one: what lets Jarvis do more has to be switched on
-    /// again there.
-    public func restore() {
-        guard case .preview(let preview) = step, let backup = opened else { return }
+    /// Restores what `choice` takes, after iOS's check of the owner when that lets Jarvis do
+    /// more. When the phone has changed since the preview was made, nothing happens and there is
+    /// a new one: what lets Jarvis do more has to be switched on again there.
+    public func restore() async {
+        guard case .preview(let preview) = step, let backup = opened, !isAsking else { return }
         problem = nil
+        let choice = choice
+        isAsking = true
+        let isOwner = await service.isOwner(taking: choice, from: preview)
+        isAsking = false
+        guard isOwner else {
+            problem = BackupProblem.notOwner.message
+            return
+        }
         do {
             let result = try service.restore(backup, shown: preview, choice: choice)
             opened = nil
             step = .done(result)
             changed()
         } catch .outdated(let now) {
-            choice.loosened = []
-            choice.routines = false
+            self.choice.loosened = []
+            self.choice.routines = false
             previews += 1
             step = .preview(now)
             problem = BackupProblem.outdated(now).message
