@@ -191,6 +191,19 @@ public final class TaskCenter {
     /// the phone, right before it looks at the screen: tells the owner and returns when they had
     /// the time to stop it (`Entrance.tellFirst`). `nil`: nobody is told, and nothing waits.
     var tellFirst: (@MainActor @Sendable (UnaskedRun) async -> Told)?
+    /// Called right before a run opens Jarvis's own app (`Entrance.opensItself`).
+    var opensItself: (@MainActor @Sendable () async -> Void)?
+
+    /// A run that is over, before anybody has been told.
+    enum Ending: Sendable {
+        /// A task that is not a workflow's.
+        case task(Session, TaskRunOutcome)
+        case workflow(WorkflowSlot, WorkflowOutcome)
+    }
+
+    /// Waited for before the end of a run is announced, while it still counts as running
+    /// (`BackgroundRunning` sets it): Jarvis's own page can come to the front with the result.
+    var beforeEnding: (@MainActor @Sendable (Ending) async -> Void)?
     private var observers: [UUID: @MainActor (Event) -> Void] = [:]
     private var observerOrder: [UUID] = []
 
@@ -327,13 +340,15 @@ public final class TaskCenter {
         let attention = attention
         let settings = settings()
         let beforeLeaving = beforeLeaving
-        let entrance = Entrance(unasked: current.unasked, startsOnOwnPage: current.startsOnOwnPage, tellFirst: tellFirst)
+        let entrance = Entrance(unasked: current.unasked, startsOnOwnPage: current.startsOnOwnPage, tellFirst: tellFirst,
+                                opensItself: opensItself)
         return Task { @MainActor [weak self] () -> TaskRunOutcome in
             let outcome = await coordinator.run(task: current.text, settings: settings, skill: current.skill, origin: current.origin,
                                                 wantsAnswer: current.wantsAnswer, human: broker, attention: attention,
                                                 beforeLeaving: beforeLeaving, entrance: entrance) { _ = sink.yield($0) }
             sink.finish()
             await consumer.value
+            if current.origin.workflow == nil { await self?.beforeEnding?(.task(current, outcome)) }
             self?.sessionEnded(current, outcome)
             return outcome
         }

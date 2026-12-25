@@ -55,7 +55,7 @@ extension AppModel {
         return BackgroundRunning(center: center, ports: ports, settings: { [weak self] in self?.settings ?? JarvisSettings() },
                                  stopRun: { [weak self] in self?.stop() },
                                  workflowNotified: { [weak self] in self?.workflowRunner.progress?.notes.isEmpty == false },
-                                 model: phoneModels.runtime)
+                                 model: phoneModels.runtime, away: away)
     }
 
     /// At the end of `init`.
