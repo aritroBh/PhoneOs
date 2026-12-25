@@ -55,9 +55,11 @@ impl Session {
     ///   the owner allowed a sign-in every step is held to its screen: that yes covers a
     ///   button too, and is not to be stretched along with this one.
     ///
-    /// Nor may it ask anything here, unless another question was to follow this answer
-    /// (`ApprovalLook::asks_next`): that one is then asked about the control where it is now,
-    /// written on this screen like every question, and its answer holds for this screen alone.
+    /// So nobody is to be asked about the step itself, neither there (`Pending::asked`) nor
+    /// here. Only where another question was to follow this answer (`ApprovalLook::asks_next`)
+    /// may it ask here: that one is then asked about the control where it is now, written on
+    /// this screen like every question, and its answer holds for this screen alone. When it was
+    /// to follow and nothing asks here any more, the step is not sent.
     pub(super) fn found_again(&self, look: &ApprovalLook) -> Option<(Action, Prepared)> {
         let asked = &look.pending;
         let answered = look.approved.as_ref();
@@ -88,7 +90,7 @@ impl Session {
         let control = self.current.screen.get(*target)?.frame;
         let mut prepared = self.prepare(&action, asked.source).ok()?;
         let step = match &mut prepared {
-            Prepared::Execute(step) => step,
+            Prepared::Execute(step) if asked.asked.is_none() => step,
             Prepared::Confirm(step, _) if look.asks_next.is_some() => step,
             _ => return None,
         };

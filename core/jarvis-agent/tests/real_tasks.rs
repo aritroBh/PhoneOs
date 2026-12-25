@@ -712,15 +712,30 @@ fn a_step_that_would_be_asked_about_on_the_new_screen_is_not_done() {
     assert_refused(&first_use(&with_first("Total $49.00")), "a price came in");
     let harmless = with_first("New");
     assert_pressed(&first_use(&harmless), &harmless, "Continue");
-    // The other way round: they said yes to a payment, and the price is gone.
-    let priced = with_first("Total $49.00");
+    // The other way round: the price, further down, is gone.
+    let with_last = |last: &str| {
+        let list = ["Welcome", "Monday", "Milk and eggs", "Your list"];
+        let mut r = list.to_vec();
+        r.extend(["Button:Continue", "Help", last]);
+        page_of(&r)
+    };
+    let (priced, free) = (with_last("Total $49.00"), with_last("Thank you"));
+    let reply = tap(&priced, "Continue");
+    // They said yes to the payment.
     let mut p = Phone1::new(config(), "Do it");
-    let question = p.yes(&priced, &tap(&priced, "Continue"));
-    assert_ne!(question.category, RiskCategory::None);
-    assert_refused(
-        &came(&p.looks(&harmless)),
-        "another question than was answered",
-    );
+    let question = p.yes(&priced, &reply);
+    assert_ne!(question.category, RiskCategory::FirstUse);
+    let why = "another question than was answered";
+    assert_refused(&came(&p.looks(&free)), why);
+    // They said yes to the app, and would have been asked about the payment next.
+    let mut p = Phone1::new(first_use_config(), "Do it");
+    let question = p.yes(&priced, &reply);
+    assert_eq!(question.category, RiskCategory::FirstUse);
+    assert_refused(&came(&p.looks(&free)), "the question that was due");
+    // Without a price nothing else was due, and what stands at the end is no matter.
+    let (free, later) = (with_last("Thank you"), with_last("See you"));
+    let came = after_yes(first_use_config(), &free, &reply, &later);
+    assert_pressed(&came, &later, "Continue");
     // What was read in Messages may reach the shop. The advertisement is somebody else's.
     let asked = page_of(&["Welcome", "Button:Orders", "Button:Lists", "Button:Help"]);
     let rows_then = [
