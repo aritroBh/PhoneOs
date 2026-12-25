@@ -367,9 +367,9 @@ extension SettingsChange {
         var names = Set(simple.changes(on: old).filter(\.loosens).map(\.id))
 
         if new.appTrust != old.appTrust {
-            let apps = BackupSettings.levels(old.appTrust + new.appTrust).map(\.bundleIdPrefix)
-            // An id stands for the apps below it too, and the core reads one without a dot as a
-            // name: both are looked up.
+            let apps = BackupSettings.levels(old.appTrust + new.appTrust).map { BackupSettings.id($0.bundleIdPrefix) }
+            // A level can count for the app itself and not for those below its id, or for them
+            // too, and the core reads an id without a dot as a name: both are looked up.
             let all = apps + apps.map { "\($0).0" }
             if let before = BackupSettings.levels(of: all, under: old), let after = BackupSettings.levels(of: all, under: new) {
                 for (app, levels) in zip(apps + apps, zip(before, after)) where levels.1.level.freedom > levels.0.level.freedom {
