@@ -44,6 +44,7 @@ enum GalleryScreens {
         .start("approval-delete", .tap("ask.suggestion.1"), .tap("confirm.approve"), .waitText("confirm.category", contains: "Delete"), .ready("confirm.approve")),
         .then("approval-full-screen", .tap("confirm.preview"), .wait("confirm.preview.close")),
         .then("run-declined", .tap("confirm.preview.close"), .tap("confirm.decline"), .wait("run.status")),
+        .start("approval-long", with: ["-jarvis-ask-long-question"], pages: true, .ready("confirm.approve")),
         .start("question", .type("Ask me which network to turn off", into: "ask.composer"), .tap("ask.send"), .wait("question.text")),
         .then("question-typing", .type("The guest network", into: "question.field")),
     ]
@@ -208,7 +209,7 @@ enum GalleryScreens {
 
     /// What the smallest iPhone pictures too (`ScreenGallerySmallUITests`), by name.
     static let onSmallPhone: Set<String> = [
-        "ask", "ask-heard", "run-done", "approval-delete", "question-typing", "skill-details", "workflow-details", "workflow-editor-steps",
+        "ask", "ask-heard", "run-done", "approval-delete", "approval-long", "question-typing", "skill-details", "workflow-details", "workflow-editor-steps",
         "apps-details", "control", "connections-used", "controller-pair", "activity", "away-explained",
     ]
 

@@ -1022,6 +1022,11 @@ final class AppModel: ObservableObject {
         viewer.screen(id: preview.screenId)
     }
 
+    /// For the screen gallery (`GalleryStates.asksLongQuestion`).
+    func askLongQuestion() {
+        Task { [broker] in _ = try? await broker.decide(ExampleData.longQuestion) }
+    }
+
     /// "Show the real screen when Jarvis asks". Turning it off drops a held frame at once.
     func setApprovalScreenshots(_ on: Bool) {
         settings.approvalScreenshots = on
