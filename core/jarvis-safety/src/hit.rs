@@ -15,10 +15,14 @@
 //! shown frame, a drawn raw node ([`ScreenTree::nodes`]) whose on-screen frame contains the
 //! point and that is not the target nor an ancestor of it contests the point when:
 //!
-//! 1. it is a **control** ([`takes_taps`]), enabled or disabled, in either document order
-//!    (an unlabelled `Cell` is a container, not a control). A control **nested inside the
-//!    target** contests too (a card `Button "Wool socks"` holding `Button "Buy now $25.00"`
-//!    at its centre: a tap there lands on the nested button, which is never listed), except
+//! 1. it is a **control** ([`takes_taps`]), enabled or disabled, in either document order. A
+//!    `Cell` without a label, as most rows are, counts when it holds something to see or to
+//!    press, and where it lies on top: over a control listed before it, and over whatever takes
+//!    no taps itself (*what takes the tap*, below). Not over what is listed after it: the
+//!    buttons a swiped row shows lie over the rows. A
+//!    control **nested inside the target** contests too (a card `Button "Wool socks"`
+//!    holding `Button "Buy now $25.00"` at its centre: a tap there lands on the nested
+//!    button, which is never listed), except
 //!    the target's own refined inner control: a descendant of the same role whose frame
 //!    holds the target's listed frame (1 pt tolerance) and whose label is compatible with
 //!    the target's (absent, or equal ignoring case), which is how compaction refines a
@@ -44,7 +48,7 @@
 //!    alerts, sheets).
 //!
 //! Nothing else contests: unlabelled `Other` nodes, windows, scroll/table/collection/web
-//! views, unlabelled cells and bars never cover a point by themselves.
+//! views, empty cells and bars never cover a point by themselves.
 //!
 //! * **What gives way** (review of 2026-12-24, OBS-1, OBS-2, OBS-4, OBS-20). A node never
 //!   contests a target that is, or is inside, the raw node it yields to
@@ -69,6 +73,12 @@
 //!   could be tapped wherever the list stood. The row under such a control is contested by
 //!   it as before, and so is a control listed before the page: what comes later may be a
 //!   sheet over it.
+//! * **What takes the tap** (review pass 42, P42B-1, P42B-16). iOS gives a text, a picture or a
+//!   group no touches: they go through to what lies there. So a tap meant for one floats over
+//!   no page and gives way to every row, but for the parts of a row, whose tap is the row's.
+//!   (A text field in the page gives way all the same: a tap merely focuses it.) A control
+//!   that sticks out of a view that holds it gets no touches there either, and floats over
+//!   nothing ([`inside_its_views`]). A drag moves what lies there and may start on any.
 //! * **What a scroll view does not show** (review of 2026-12-24, OBS-7, OBS-17). A row above
 //!   or below the edge of its list takes no touch: it is refused at every point
 //!   ([`CoveredBy::OutOfView`], decided by `jarvis_observe` from the frames of the scroll
@@ -131,6 +141,9 @@
 //! Without the raw tree's nodes (hand-built screens) the listed controls stand in, enabled
 //! or not, either order. The rules the fixture sweep measured side by side are the other
 //! [`OccluderRule`] variants ([`tap_spot_under`]); acting always uses [`OCCLUDER_RULE`].
+
+use std::cell::OnceCell;
+use std::cmp::Ordering;
 
 use jarvis_proto::{BarNode, CompactScreen, CoverKind, Element, Point, RawNode, Role};
 
@@ -711,6 +724,26 @@ struct Aim<'a> {
     /// The raw nodes of what is listed inside the target or after it, ascending, when a tap is
     /// meant for a target that takes no taps itself (*groups* in the module docs); else empty.
     parts: Vec<u32>,
+    /// The touch is given to the target, or to the row it is part of (*what takes the tap* in
+    /// the module docs).
+    takes: bool,
+    /// [`inside_its_views`], looked up at most once and only where it decides.
+    held: OnceCell<bool>,
+}
+
+/// Whether `target` lies inside every drawn view that holds it, within a point. iOS gives a
+/// control no touches where it sticks out of one.
+pub fn inside_its_views(target: &Element, tree: &ScreenTree<'_>) -> bool {
+    let f = target.frame;
+    let views = tree.ancestors(target).into_iter();
+    views.filter_map(|a| raw_node(tree, a)).all(|view| {
+        let v = view.frame;
+        v.is_empty()
+            || (f.x >= v.x - NEST_TOLERANCE
+                && f.y >= v.y - NEST_TOLERANCE
+                && f.max_x() <= v.max_x() + NEST_TOLERANCE
+                && f.max_y() <= v.max_y() + NEST_TOLERANCE)
+    })
 }
 
 impl<'a> Aim<'a> {
@@ -721,6 +754,8 @@ impl<'a> Aim<'a> {
             own: tree.and_then(|t| t.source(target)),
             offer: screen.cues.offer_of(target.index).is_some(),
             parts: Vec::new(),
+            takes: true,
+            held: OnceCell::new(),
         }
     }
 
@@ -730,16 +765,35 @@ impl<'a> Aim<'a> {
         if let (false, Some(t), Some(own)) = (takes_taps(&target.role), tree, aim.own) {
             aim.parts = t.sources.iter().copied().filter(|n| *n > own).collect();
             aim.parts.sort_unstable();
+            aim.takes = raw_node(t, own).is_some_and(|n| n.in_cell || takes_taps(&n.role));
         }
         aim
     }
+
+    /// Whether the target floats over `n`, which scrolls in a page listed before it.
+    fn floats_over(&self, n: &RawNode, tree: &ScreenTree<'_>) -> bool {
+        let held = || inside_its_views(self.target, tree);
+        (self.takes || n.role.is_text_input()) && *self.held.get_or_init(held)
+    }
+}
+
+/// Most nodes read in a row without a label for something to see or to press; one with more
+/// before the first counts as holding it.
+const MAX_BLANK_NODES: usize = 64;
+
+/// Whether the row `n`, which has no label, holds something the owner sees or presses. (The top
+/// of a contact's card on iOS 27 is a `Cell` around groups that say nothing.)
+fn holds_something(n: &RawNode, tree: &ScreenTree<'_>) -> bool {
+    let from = tree.nodes.partition_point(|k| k.node <= n.node);
+    let after = tree.nodes.get(from..).unwrap_or_default().iter();
+    let mut inside = after.take_while(|k| tree.node_inside(k.node, n.node));
+    let shown = |k: &RawNode| k.text || k.role == Role::Image || takes_taps(&k.role);
+    inside.by_ref().take(MAX_BLANK_NODES).any(shown) || inside.next().is_some()
 }
 
 /// Whether raw node `n` contests a point for `aim` under `rule` (see the module docs).
 fn contests(n: &RawNode, aim: &Aim<'_>, tree: &ScreenTree<'_>, rule: OccluderRule) -> bool {
     let target = aim.target;
-    // 1. A control, enabled or not, either order (an unlabelled cell is a container).
-    let control = takes_taps(&n.role) && !(n.role == Role::Cell && !n.text);
     if let Some(t) = aim.own {
         if t == n.node || tree.node_inside(t, n.node) {
             // The target itself, or an ancestor of it.
@@ -750,17 +804,27 @@ fn contests(n: &RawNode, aim: &Aim<'_>, tree: &ScreenTree<'_>, rule: OccluderRul
         {
             return false;
         }
-        if n.page_end.is_some_and(|end| t >= end) {
-            // It scrolls in a page, and the target is listed after that page: it floats.
+        if n.page_end.is_some_and(|end| t >= end) && aim.floats_over(n, tree) {
             return false;
         }
-        if tree.node_inside(n.node, t) {
-            // Inside the target: only a nested control contests (rule v3), never the
-            // target's own refined inner control; and in a group what is listed inside it.
-            let nested = control && !refined_inner(n, target);
-            return rule == OccluderRule::LabelledNested
-                && (nested || aim.parts.binary_search(&n.node).is_ok());
-        }
+    }
+    // Drawn after the target's subtree.
+    let later = || {
+        aim.own.is_none_or(|t| {
+            let end = usize::try_from(t).ok().and_then(|i| tree.ends.get(i));
+            n.node >= end.copied().unwrap_or(0)
+        })
+    };
+    // 1. A control, enabled or not, either order; a row without a label only on top.
+    let bare_row = n.role == Role::Cell && !n.text;
+    let on_top = || (!aim.takes || later()) && holds_something(n, tree);
+    let control = takes_taps(&n.role) && (!bare_row || on_top());
+    if aim.own.is_some_and(|t| tree.node_inside(n.node, t)) {
+        // Inside the target: only a nested control contests (rule v3), never the target's own
+        // refined inner control; and in a group what is listed inside it.
+        let nested = control && !refined_inner(n, target);
+        return rule == OccluderRule::LabelledNested
+            && (nested || aim.parts.binary_search(&n.node).is_ok());
     }
     // 2. The keyboard: its subtree and the prediction bar's, either order.
     if control || (n.keyboard && !aim.offer) {
@@ -774,15 +838,7 @@ fn contests(n: &RawNode, aim: &Aim<'_>, tree: &ScreenTree<'_>, rule: OccluderRul
         return false;
     }
     // 3. Labelled content drawn after the target's subtree.
-    let after = aim.own.is_none_or(|t| {
-        let end = usize::try_from(t)
-            .ok()
-            .and_then(|i| tree.ends.get(i))
-            .copied()
-            .unwrap_or(0);
-        n.node >= end
-    });
-    if !n.text || !after || n.role == Role::Keyboard || is_container(&n.role) {
+    if !n.text || !later() || n.role == Role::Keyboard || is_container(&n.role) {
         return false;
     }
     let own_label = aim.own.is_some_and(|t| {
@@ -936,12 +992,7 @@ fn blocker_among<'n>(
             .filter(|n| n.keyboard || yields(n.node, t));
         return match ask {
             Ask::Whether => found.next(),
-            Ask::Which => found.min_by(|a, b| {
-                b.keyboard
-                    .cmp(&a.keyboard)
-                    .then(a.frame.area().total_cmp(&b.frame.area()))
-                    .then(a.node.cmp(&b.node))
-            }),
+            Ask::Which => found.min_by(|a, b| named_first(a, b)),
         }
         .map(Blocker::Node);
     }
@@ -960,6 +1011,16 @@ fn blocker_among<'n>(
                 && tree.is_none_or(|t| t.source(e).is_none_or(|n| yields(n, t)))
         })
         .map(|e| Blocker::Cover(CoveredBy::Control(e.index)))
+}
+
+/// The order in which nodes that take the same point are named as the cover: the keyboard, then
+/// the smallest, then one with words before one of the same size without.
+fn named_first(a: &RawNode, b: &RawNode) -> Ordering {
+    b.keyboard
+        .cmp(&a.keyboard)
+        .then(a.frame.area().total_cmp(&b.frame.area()))
+        .then(b.text.cmp(&a.text))
+        .then(a.node.cmp(&b.node))
 }
 
 /// Those of `drawn` that could contain any of `points`, in the same order: those whose
@@ -1021,17 +1082,20 @@ pub fn tap_spot_under(
 ///
 /// `near` holds positions in `tree.nodes`, ascending: at least those of every drawn node
 /// whose frame reaches the target's. No other node contains one of the target's points, so
-/// leaving them out changes only how long the answer takes.
+/// leaving them out changes only how long the answer takes. `held`: [`inside_its_views`] of the
+/// target, when the caller has looked it up.
 pub fn cover_near(
     target: &Element,
     screen: &CompactScreen,
     tree: &ScreenTree<'_>,
     near: &[u32],
+    held: Option<bool>,
 ) -> Option<CoverKind> {
     let drawn = near
         .iter()
         .filter_map(|i| usize::try_from(*i).ok().and_then(|i| tree.nodes.get(i)));
-    let aim = Aim::tap(target, screen, Some(tree));
+    let mut aim = Aim::tap(target, screen, Some(tree));
+    aim.held = held.map_or_else(OnceCell::new, OnceCell::from);
     let by = spot_among(OCCLUDER_RULE, &aim, screen, Some(tree), None, Some(drawn)).err()?;
     Some(match by {
         Some(Blocker::Cover(CoveredBy::Bar(bar))) => match bar {
@@ -1222,12 +1286,7 @@ pub mod reference {
                 .iter()
                 .filter(|n| n.frame.contains(p) && contests(n, aim, t, rule))
                 .filter(|n| n.keyboard || yields(n.node, t))
-                .min_by(|a, b| {
-                    b.keyboard
-                        .cmp(&a.keyboard)
-                        .then(a.frame.area().total_cmp(&b.frame.area()))
-                        .then(a.node.cmp(&b.node))
-                })
+                .min_by(|a, b| named_first(a, b))
                 .map(|n| cover_of(n, aim, t));
         }
         screen
