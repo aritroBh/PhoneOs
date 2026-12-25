@@ -17,8 +17,14 @@ use common::*;
 use jarvis_memory::MemoryStore;
 use jarvis_observe::{compact_view, CompactView};
 use jarvis_proto::fixtures::{node, rect, screen, text};
-use jarvis_proto::{CompactScreen, Element, Point, Role, RunnerCommand, Screen, UiNode};
-use jarvis_safety::{point_is_clear, tap_spot, Covered, ScreenTree};
+use jarvis_proto::{
+    Action, CompactScreen, Element, Point, Policy, RiskCategory, Role, RunnerCommand, Screen,
+    UiNode,
+};
+use jarvis_safety::{
+    evaluate_sheeted, home_view, observed_places, point_is_clear, tap_spot, Covered, Decision,
+    ScreenSource, ScreenTree,
+};
 
 /// What `ios` (the observe tests' parser) uses to print a compact screen.
 fn compact_text(c: &CompactScreen) -> String {
@@ -36,10 +42,46 @@ fn tree(v: &CompactView) -> ScreenTree<'_> {
     }
 }
 
+/// What a session decides about `action` on `s`, nothing read before and the app's first use
+/// over: only the press itself can ask.
+fn decide(action: &Action, s: &Screen) -> Decision {
+    let policy = Policy {
+        first_use_approval: false,
+        ..Policy::default()
+    };
+    let s = home_view(s).unwrap_or_else(|| s.clone());
+    let v = compact_view(&s);
+    let documents = Some((&v.webviews[..], &v.ends[..], &v.sources[..]));
+    let share = observed_places(&s, &v.screen, ScreenSource::Typed, documents).share_sheet();
+    evaluate_sheeted(
+        &policy,
+        action,
+        &v.screen,
+        None,
+        ScreenSource::Typed,
+        Some(&tree(&v)),
+        &[],
+        &["help me with this screen"],
+        false,
+        false,
+        Some(share),
+    )
+}
+
 fn element(v: &CompactView, label: &str) -> Element {
     let e = v.screen.elements.iter().find(|e| e.label == label);
     e.unwrap_or_else(|| panic!("no element {label:?}: {:#?}", v.screen.elements))
         .clone()
+}
+
+/// What a tap on the element labelled `label` is asked as (`None`: it is sent unasked).
+fn asked(s: &Screen, label: &str) -> Option<RiskCategory> {
+    let element = element(&compact_view(s), label).index;
+    match decide(&Action::Tap { element }, s) {
+        Decision::Allow => None,
+        Decision::Confirm(r) => Some(r.category),
+        Decision::Deny(why) => panic!("{label:?} is refused: {why}"),
+    }
 }
 
 /// Where the tap for the element labelled `label` goes.
@@ -115,6 +157,7 @@ fn list(role: Role, frame: jarvis_proto::Rect, rows: Vec<UiNode>) -> UiNode {
     UiNode::new(role, frame).with_children(rows)
 }
 
+const WHOLE: jarvis_proto::Rect = rect(0.0, 0.0, 393.0, 852.0);
 const PAGE: jarvis_proto::Rect = rect(0.0, 100.0, 393.0, 700.0);
 
 // ------------------------------------------------------------------ rows over a control (P42B-1)
@@ -336,4 +379,83 @@ fn what_takes_taps_floats_over_a_page() {
     );
     let at = spot(&floating(suggested), "Anna Miller");
     assert!(at.is_ok(), "{at:?}");
+}
+
+// ------------------------------------------------------------------ a button in a card (P42B-18)
+
+/// The card "Wool socks", one large button, with a button in it that has no label.
+fn card(inner: UiNode) -> Screen {
+    let card = node(Role::Button, "Wool socks", rect(16.0, 600.0, 361.0, 50.0));
+    app(vec![card.with_children(vec![inner])])
+}
+
+fn trash(at: jarvis_proto::Rect) -> UiNode {
+    let button = UiNode::new(Role::Button, at).with_identifier("trash");
+    button.hittable(true)
+}
+
+/// The listing gave the card the place of its trash button, and the tap was sent unasked.
+#[test]
+fn a_card_is_not_its_trash_button() {
+    let at = rect(320.0, 605.0, 40.0, 40.0);
+    let p = spot(&card(trash(at)), "Wool socks").unwrap();
+    assert!(!at.contains(p), "the tap for \"Wool socks\" goes to {p:?}");
+    assert_eq!(asked(&card(trash(at)), "Wool socks"), None);
+}
+
+/// Where the trash button fills the card, or lies in one that says nothing, the tap is on it.
+#[test]
+fn a_tap_that_reaches_a_trash_button_asks() {
+    let whole = rect(16.0, 600.0, 361.0, 50.0);
+    assert_eq!(
+        asked(&card(trash(whole)), "Wool socks"),
+        Some(RiskCategory::Delete)
+    );
+    let inner = trash(rect(320.0, 605.0, 40.0, 40.0));
+    let nameless = UiNode::new(Role::Button, whole).with_children(vec![inner]);
+    assert_eq!(asked(&app(vec![nameless]), ""), Some(RiskCategory::Delete));
+}
+
+/// The same button seen from within, with a label or without an identifier, stays one control:
+/// the tap goes to the inner one, the only one that does something.
+#[test]
+fn a_wrapper_stays_the_button_in_it() {
+    let at = rect(320.0, 605.0, 40.0, 40.0);
+    let bare = UiNode::new(Role::Button, at).hittable(true);
+    let named = trash(at).with_label("Wool socks");
+    for inner in [bare, named] {
+        assert_eq!(spot(&card(inner), "Wool socks"), Ok(at.center()));
+    }
+}
+
+// ------------------------------------------------------------------ a popover in a page (P42B-21)
+
+/// `page` with two children: a popover with "Back" in it, and a button `region` large that has
+/// the identifier iOS gives the region around a popover.
+fn popover_in(page: UiNode, region: jarvis_proto::Rect) -> UiNode {
+    let back = node(Role::Button, "Back", rect(16.0, 600.0, 361.0, 50.0));
+    let pay = node(Role::Button, "Pay $49.99", region);
+    page.with_children(vec![
+        group(rect(16.0, 560.0, 361.0, 100.0), vec![back]),
+        pay.with_identifier("PopoverDismissRegion"),
+    ])
+}
+
+/// The region around a popover is known by its identifier outside of pages only: a page can set
+/// any. That holds for the two things that a web view or a list holds directly, too.
+#[test]
+fn a_region_of_a_popover_in_a_page_covers() {
+    let plain = popover_in(group(WHOLE, Vec::new()), WHOLE);
+    assert!(spot(&app(vec![plain.clone()]), "Back").is_ok());
+    let small = popover_in(group(WHOLE, Vec::new()), rect(0.0, 500.0, 393.0, 300.0));
+    let in_page = |role: Role| popover_in(UiNode::new(role, WHOLE), WHOLE);
+    for (what, page) in [
+        ("a web view", in_page(Role::WebView)),
+        ("a scroll view", in_page(Role::ScrollView)),
+        ("a list", in_page(Role::Table)),
+        ("deeper in a page", list(Role::WebView, WHOLE, vec![plain])),
+        ("smaller than the screen", small),
+    ] {
+        assert!(spot(&app(vec![page]), "Back").is_err(), "{what}");
+    }
 }

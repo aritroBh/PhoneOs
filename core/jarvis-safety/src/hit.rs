@@ -870,7 +870,7 @@ fn contests(n: &RawNode, aim: &Aim<'_>, tree: &ScreenTree<'_>, rule: OccluderRul
 /// Whether raw node `n` (inside the target) is the target's own refined inner control: the
 /// same role, a frame holding the target's listed frame (compaction gives a wrapper the
 /// frame of the same control nested in it), and a label compatible with the target's.
-fn refined_inner(n: &RawNode, target: &Element) -> bool {
+pub(crate) fn refined_inner(n: &RawNode, target: &Element) -> bool {
     let (f, t) = (n.frame, target.frame);
     let holds = t.x >= f.x - NEST_TOLERANCE
         && t.y >= f.y - NEST_TOLERANCE

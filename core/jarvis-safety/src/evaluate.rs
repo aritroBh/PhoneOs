@@ -3007,8 +3007,9 @@ fn alert_role(role: &Role, springboard: bool) -> bool {
 
 /// Audit of real trees (C2): the riskiest category the SF Symbol identifiers
 /// (`RawNode::symbol`, [`crate::identifier_symbol_risk`]) of the control `action` presses or
-/// drags give — its own raw node's and those of the images inside it (an icon-only
-/// button's image child: `Button id=… > Image "Löschen" id=trash`). `None` without the raw
+/// drags give — its own raw node's, those of the images inside it (an icon-only
+/// button's image child: `Button id=… > Image "Löschen" id=trash`) and those of the control in
+/// it that a tap on it reaches (P42B-18). `None` without the raw
 /// tree, for any other action, and when no identifier names a risky symbol. One pass over
 /// the control's subtree's drawn nodes (in node order), only when a decision is made.
 fn symbol_identifier_risk(
@@ -3037,7 +3038,7 @@ fn symbol_identifier_risk(
         .unwrap_or_default()
         .iter()
         .take_while(|n| n.node == own || n.node < end)
-        .filter(|n| n.node == own || n.role == Role::Image)
+        .filter(|n| n.node == own || n.role == Role::Image || crate::hit::refined_inner(n, el))
         .filter_map(|n| n.symbol)
         .fold(RiskCategory::None, crate::phrases::max_risk)
 }

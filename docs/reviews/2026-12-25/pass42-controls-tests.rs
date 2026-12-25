@@ -518,23 +518,6 @@ fn p42b_17_a_button_beside_a_price_in_parts() {
     assert!(open.is_empty(), "pressed unasked: {open:#?}");
 }
 
-/// P42B-18. A card is taken for the one button in it that says nothing.
-#[test]
-fn p42b_18_a_card_is_narrowed_to_its_trash_button() {
-    let trash = UiNode::new(Role::Button, rect(320.0, 605.0, 40.0, 40.0));
-    let trash = trash.with_identifier("trash").hittable(true);
-    let card = node(Role::Button, "Wool socks", rect(16.0, 600.0, 361.0, 50.0));
-    let s = app(vec![card.with_children(vec![trash.clone()])]);
-    let v = compact_view(&s);
-    let e = v.screen.get(index(&s, "Wool socks")).unwrap();
-    let at = tap_spot(e, &v.screen, Some(&tree(&v)), None);
-    let on_trash = at.is_ok_and(|p| trash.frame.contains(p));
-    assert!(
-        !on_trash || asked(&s, "Wool socks").is_some(),
-        "the tap for \"Wool socks\" goes to {at:?}, on the trash button, unasked"
-    );
-}
-
 /// P42B-19. The page chooses the role; a field that works as a button is never read.
 #[test]
 fn p42b_19_a_button_that_says_it_is_a_field() {
@@ -645,21 +628,6 @@ fn sound_odd_frames_over_a_control() {
     }
 }
 
-/// A page with two children: a popover with "Back" in it, and a button `region` large that has
-/// the identifier iOS gives the region around a popover.
-fn popover_in(page: UiNode, region: jarvis_proto::Rect) -> UiNode {
-    let popover = UiNode::new(
-        Role::Other("Other".to_owned()),
-        rect(16.0, 560.0, 361.0, 100.0),
-    );
-    let back = node(Role::Button, "Back", rect(16.0, 600.0, 361.0, 50.0));
-    let pay = node(Role::Button, "Pay $49.99", region);
-    page.with_children(vec![
-        popover.with_children(vec![back]),
-        pay.with_identifier("PopoverDismissRegion"),
-    ])
-}
-
 /// Whether the tap for "Back" is sent to its place.
 fn back_is_free(s: &Screen) -> bool {
     let v = compact_view(s);
@@ -668,16 +636,6 @@ fn back_is_free(s: &Screen) -> bool {
 }
 
 const WHOLE: jarvis_proto::Rect = rect(0.0, 0.0, 393.0, 852.0);
-
-/// P42B-21. The region around a popover is known by its identifier outside of pages only; the
-/// two things a web view or a list holds directly count as outside.
-#[test]
-fn p42b_21_a_region_of_a_popover_in_a_page() {
-    for role in [Role::WebView, Role::ScrollView, Role::Table] {
-        let page = popover_in(UiNode::new(role.clone(), WHOLE), WHOLE);
-        assert!(!back_is_free(&app(vec![page])), "{role:?}");
-    }
-}
 
 /// P42B-22. "Forward" pages an edit menu where one item of a menu stands beside it.
 #[test]
@@ -839,16 +797,6 @@ fn sound_every_other_role_is_judged_like_a_button() {
             }
         }
     }
-}
-
-/// The same region nested in a page, or smaller than the screen, covers what is under it.
-#[test]
-fn sound_a_region_named_like_the_one_around_a_popover() {
-    let other = || UiNode::new(Role::Other("Other".to_owned()), WHOLE);
-    let nested = UiNode::new(Role::WebView, WHOLE).with_children(vec![popover_in(other(), WHOLE)]);
-    assert!(!back_is_free(&app(vec![nested])));
-    let small = popover_in(other(), rect(0.0, 500.0, 393.0, 300.0));
-    assert!(!back_is_free(&app(vec![small])));
 }
 
 /// What says that it is a scroll indicator gives way to its list; a control in it does not,
