@@ -825,6 +825,19 @@ pub enum RuleTarget {
     Person,
 }
 
+/// The words that close a sheet something was chosen or filled in on, as the whole label: they
+/// keep the choice, and what the page behind the sheet says is not about them. (On a sheet that
+/// only asks something they answer it, as "Yes" does.)
+pub const CLOSES_A_CHOICE_PHRASES: &[Phrase] = &[
+    p("done", RiskCategory::None),
+    p("save", RiskCategory::None),
+    p("apply", RiskCategory::None),
+    p("update", RiskCategory::None),
+    p("next", RiskCategory::None),
+    p("open", RiskCategory::None),
+    p("finish", RiskCategory::None),
+];
+
 /// What stands on the controls of Phone and FaceTime that call nobody, as the whole label. (A
 /// row is never one of them by its words: a caller chooses the name that is shown there.)
 pub const CALLS_NOBODY_PHRASES: &[Phrase] = &[
@@ -1068,6 +1081,7 @@ pub(crate) fn all_tables() -> Vec<&'static [Phrase]> {
         SETTINGS_ACTION_PHRASES,
         NAVIGATION_PHRASES,
         CALLS_NOBODY_PHRASES,
+        CLOSES_A_CHOICE_PHRASES,
         PRICE_VERB_PHRASES,
         SHARE_SAFE_PHRASES,
         WHOLE_LABEL_PHRASES,

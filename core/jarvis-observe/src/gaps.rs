@@ -15,7 +15,7 @@
 
 use std::collections::HashMap;
 
-use jarvis_proto::{Element, NarrowText, UiNode};
+use jarvis_proto::{Element, HiddenText, NarrowText, UiNode};
 use jarvis_safety::is_narrow_space;
 
 use crate::compact::is_secure;
@@ -96,13 +96,23 @@ impl Gaps {
 }
 
 /// What the elements listed from the tree `root` say with their narrow gaps in them, for each
-/// that has one. (What a text field holds is its content, not its name.)
-pub(crate) fn narrow_texts(root: &UiNode, elements: &[Element]) -> Vec<NarrowText> {
+/// that has one. (What a text field holds is its content, not its name.) The gaps of `hidden`,
+/// which only the gate reads, are put back in place.
+pub(crate) fn narrow_texts(
+    root: &UiNode,
+    elements: &[Element],
+    hidden: &mut [HiddenText],
+) -> Vec<NarrowText> {
     let gaps = Gaps::of(root);
     if gaps.0.is_empty() {
         return Vec::new();
     }
     let put_back = |t: Option<&str>| t.and_then(|t| gaps.put_back(t));
+    for h in hidden {
+        if let Some(label) = put_back(Some(&h.label)) {
+            h.label = label;
+        }
+    }
     elements
         .iter()
         .filter_map(|e| {

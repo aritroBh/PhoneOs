@@ -159,6 +159,39 @@ pub struct ScreenCues {
     /// so not part of any serialised form.
     #[serde(skip)]
     pub narrow: Vec<NarrowText>,
+    /// What stands on the screen but is not listed, because it cannot be touched now
+    /// ([`HiddenBy`]). Only the safety gate reads it: it says what a control does whose own
+    /// words do not. Screen text that is not masked: never shown, stored or sent, as
+    /// [`Self::narrow`].
+    #[serde(skip)]
+    pub hidden: Vec<HiddenText>,
+}
+
+/// Why something on the screen is not listed ([`ScreenCues::hidden`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HiddenBy {
+    /// It lies under the keyboard. It counts as what is listed does: the page is the same as
+    /// without a keyboard.
+    Keyboard,
+    /// It is on the page behind a sheet that only asks something: texts and buttons, nothing to
+    /// choose or fill in. It counts for a control whose own words say nothing ("Yes", "OK").
+    Question,
+    /// It is on the page behind another sheet: one with rows, switches, a field, a picker. It
+    /// counts likewise, but not for the word that closes such a sheet ("Done", "Apply").
+    Sheet,
+}
+
+/// What an element would say that is on the screen but not listed ([`ScreenCues::hidden`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HiddenText {
+    /// What it is hidden by.
+    pub by: HiddenBy,
+    /// The role it would be listed with.
+    pub role: Role,
+    /// Its label.
+    pub label: String,
+    /// Its value (never a secure field's).
+    pub value: Option<String>,
 }
 
 /// What a listed element says with its narrow gaps in it ([`ScreenCues::narrow`]); `None` for a

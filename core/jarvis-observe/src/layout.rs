@@ -779,6 +779,14 @@ impl<'a> Layout<'a> {
         enough(&vis, &frame).then_some(vis)
     }
 
+    /// Whether `frame` would be shown ([`Layout::shown_frame`]) if no keyboard were up.
+    pub fn under_keyboard(&self, frame: Rect) -> bool {
+        let there = self.on_screen(frame).filter(|_| !frame.is_empty());
+        self.occluder
+            .is_some_and(|kb| there.is_some_and(|vis| kb.intersects(&vis) && enough(&vis, &frame)))
+            && self.shown_frame(frame).is_none()
+    }
+
     /// Visits every non-excluded node of `root` in depth-first pre-order with what is known
     /// of it ([`Visit`]: depth, shown, drawn, quiet, keyboard window). Iterative: any depth.
     pub fn walk(&self, root: &'a UiNode, mut f: impl FnMut(&'a UiNode, Visit)) {

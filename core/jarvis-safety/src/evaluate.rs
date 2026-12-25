@@ -1981,8 +1981,10 @@ pub fn evaluate_sheeted(
 ) -> Decision {
     // What is drawn is what is judged (`crate::unseen`).
     let hidden = crate::unseen::hidden_risk(action, screen);
-    let (listed, listed_tree) = (screen, tree);
-    as_judged!(screen, tree);
+    as_drawn!(screen, tree);
+    let listed = screen;
+    let gapped = crate::unseen::with_gaps(screen);
+    let screen = &*gapped;
     // Review pass 36 (F8): every classification of this screen during the decision is
     // worked out once (the point's target, each control's category, the context counts).
     let _look = crate::classify::look_scope(screen);
@@ -2362,6 +2364,8 @@ pub fn evaluate_sheeted(
                 notes.push(handoff_note(&place_name(screen)));
             }
             notes.extend(round3_question_notes(action, screen, tree));
+            // The same screen, but for the gaps in its texts.
+            let _look = crate::classify::look_scope(listed);
             let mut request = ConfirmRequest::from_rows(
                 category,
                 // Review pass 40 (F2): the flag's reason as the gate read it above.
@@ -2370,7 +2374,7 @@ pub fn evaluate_sheeted(
                     listed,
                     category,
                     source,
-                    listed_tree,
+                    tree,
                     typed,
                     &notes,
                     readings.unreadable.map(|c| c.why),
