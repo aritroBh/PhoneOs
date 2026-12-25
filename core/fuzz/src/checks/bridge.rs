@@ -1,5 +1,6 @@
 //! The objects of the bridge the Swift shell holds on to: skills, workflows and a run of one,
-//! the Live view, both sides of remote control and of the runner's channel, the wake word.
+//! the Live view, both sides of remote control and of the runner's channel, a backup, the wake
+//! word.
 //! They are called in any order with any text and any number, as a shell with a mistake or a
 //! device with bad intentions would have them called.
 //!
@@ -843,6 +844,14 @@ fn remote_control(s: &mut Src<'_>) {
     let mut conn = 100;
     if s.chance(80) {
         for id in &ids {
+            let may = f::RemotePermissions {
+                start_tasks: true,
+                see_progress: true,
+                see_screen_text: s.chance(60),
+                approve: s.chance(70),
+            };
+            let fx = hub.set_permissions(w.now, id.clone(), may);
+            w.carry(fx.expect("a paired device"));
             let fx = hub.set_watch_screen(w.now, id.clone(), true);
             w.carry(fx.expect("a paired device"));
         }
@@ -1082,6 +1091,125 @@ fn wake(s: &mut Src<'_>) {
     engine.work().expect("an answer");
 }
 
+/// A backup made, opened and taken over: what the phone wrote opens, and what the preview says
+/// is what happens. (`backup` has the files a stranger makes and the encrypted ones.)
+fn backups(s: &mut Src<'_>) {
+    let stores = |s: &mut Src<'_>| f::BackupStores {
+        skills_json: stored::skills(s).to_string(),
+        workflows_json: stored::workflows(s).to_string(),
+        memory_json: if s.chance(5) {
+            text(s)
+        } else {
+            stored::memory(s).to_string()
+        },
+    };
+    let (from, now) = (stores(s), s.u64());
+    let (settings, history) = (opt_text(s, 50), opt_text(s, 50));
+    let summary = f::backup_summary(from.clone());
+    let weak = opt_text(s, 20).filter(|t| f::backup_passphrase_problem(t.clone()).is_some());
+    let made = f::make_backup(
+        from,
+        settings.clone(),
+        history.clone(),
+        text(s),
+        now,
+        weak.clone(),
+        Vec::new(),
+    );
+    let (summary, file) = match (summary, made) {
+        (Ok(summary), Ok(file)) => (summary, file),
+        (Err(why), Err(also)) => return assert_eq!(why, also),
+        // More values or depth in what the shell gave than a file may hold.
+        (Ok(_), Err(f::BackupFileError::PartTooLarge { .. })) => return,
+        (Ok(_), Err(why)) => {
+            assert!(weak.is_some(), "no file: {why}");
+            assert!(matches!(why, f::BackupFileError::WeakPassphrase { .. }));
+            return;
+        }
+        (Err(why), Ok(_)) => panic!("a file of a phone that cannot be read: {why}"),
+    };
+    assert_eq!(weak, None, "a file with a passphrase that is easy to guess");
+    assert_eq!(f::backup_needs_passphrase(file.clone()), Ok(false));
+    let backup = f::JarvisBackup::open(file, opt_text(s, 30)).expect("what was written is read");
+    let info = backup.info();
+    assert_eq!(info.made_ms, now);
+    assert_eq!((info.settings_json, info.history_json), (settings, history));
+    assert_eq!((info.newer, info.unknown_parts), (Vec::new(), 0));
+    assert_eq!(info.refused, [], "something it wrote is refused");
+
+    let to = stores(s);
+    let Ok(plan) = backup.plan(to.clone(), now) else {
+        return;
+    };
+    let lines = (plan.skills.len(), plan.workflows.len(), plan.routines.len());
+    let counted = [summary.skills, summary.workflows, summary.routines].map(|n| n as usize);
+    assert_eq!(lines, counted.into(), "another number than the summary's");
+    let take = f::BackupTake {
+        skills: s.chance(70),
+        workflows: s.chance(70),
+        routines: s.chance(70),
+    };
+    let merge = |stores: &f::BackupStores| {
+        let merged = backup.merge(stores.clone(), take, now);
+        merged.expect("the plan could read this phone")
+    };
+    let merged = merge(&to);
+    let added = |fate: f::BackupFate| fate == f::BackupFate::Added;
+    // What the owner left out stays out, and a store without anything new stays as it is.
+    assert_eq!(
+        merged.skills_json.is_some(),
+        take.skills && plan.skills.iter().any(|l| added(l.fate))
+    );
+    assert_eq!(
+        merged.workflows_json.is_some(),
+        take.workflows && plan.workflows.iter().any(|l| added(l.fate))
+    );
+    assert_eq!(
+        merged.memory_json.is_some(),
+        take.routines && plan.routines.iter().any(|l| added(l.fate))
+    );
+    if merged.memory_json.is_some() || merged.skills_json.is_some() {
+        count("a backup taken over through the bridge");
+    }
+    let after = f::BackupStores {
+        skills_json: merged.skills_json.unwrap_or(to.skills_json),
+        workflows_json: merged.workflows_json.unwrap_or(to.workflows_json),
+        memory_json: merged.memory_json.unwrap_or(to.memory_json),
+    };
+    let again = merge(&after);
+    assert_eq!((again.skills_json, again.workflows_json), (None, None));
+    // The app's own objects read what it saves now.
+    f::JarvisSkills::new(after.skills_json).expect("the skills are read");
+    f::JarvisWorkflows::new(after.workflows_json).expect("the workflows are read");
+    let task = p::TaskSpec::new("a", "b").into();
+    f::JarvisSession::new(p::SessionConfig::default().into(), task, after.memory_json)
+        .expect("the memory is read");
+}
+
+/// The levels a backup's settings are compared by are the ones the gate goes by.
+fn app_levels(s: &mut Src<'_>) {
+    let policy = screen::policy(s);
+    let apps: Vec<String> = (0..5)
+        .map(|_| {
+            if s.chance(70) {
+                s.pick(tree::APPS).0.to_owned()
+            } else {
+                text(s)
+            }
+        })
+        .collect();
+    let levels = f::backup_app_levels(policy.clone().into(), apps.clone()).expect("an answer");
+    assert_eq!(levels.len(), apps.len());
+    for (app, found) in apps.iter().zip(levels) {
+        let level = jarvis_safety::app_level(&policy, app);
+        assert_eq!(found.level, level.into(), "{app:?}");
+        assert!(
+            found.by_rule || level == jarvis_safety::mode_level(&policy),
+            "{app:?}: no rule, and not the mode's level"
+        );
+    }
+}
+
 /// One object, called in any way.
 pub fn check(data: &[u8]) {
     let mut s = Src::new(data);
@@ -1094,6 +1222,8 @@ pub fn check(data: &[u8]) {
         11 | 12 => remote_control(&mut s),
         13 | 14 => runner_channel(&mut s),
         _ if s.chance(5) => wake(&mut s),
+        _ if s.chance(80) => backups(&mut s),
+        _ if s.chance(50) => app_levels(&mut s),
         _ => {
             let t = text(&mut s);
             let _ = f::remote_task_problem(t.clone()).expect("an answer");
