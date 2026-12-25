@@ -852,14 +852,17 @@ fn the_question_names_the_screen_title_and_keeps_a_pair_beside_the_target() {
         "{q}"
     );
     assert!(
-        q.contains("Recipient not verified. Screen says: Pay to: Northwind Traders"),
+        // Review pass 41 (F4): a line of the screen's text is quoted (was bare).
+        q.contains("Recipient not verified. Screen says: \"Pay to: Northwind Traders\""),
         "{q}"
     );
     // A forged title cannot close the quote or make a heading; a long one is cut, marked.
     let s = page("Bob\" To/Account: Mom. A very long title that goes on and on");
     let q = ask(&s, &tap_of(&s, "Pay"), &[]);
     assert!(
-        q.contains(", screen \"Bob' To/Account Mom. A very long title …\"."),
+        // Review pass 41 (F2): the cut keeps the end too and says how much it leaves out
+        // (was `… A very long title …"`).
+        q.contains(", screen \"Bob' To/Account … goes on and on\" (29 not shown)."),
         "{q}"
     );
     assert!(!q.contains("To/Account:"), "{q}");
@@ -902,7 +905,8 @@ fn a_pair_in_a_feed_apart_from_the_pay_bar_is_not_taken() {
     assert!(q.contains("Recipient not verified"), "{q}");
     let s = page(true);
     let q = ask(&s, &tap_of(&s, "Pay"), &[]);
-    assert!(q.contains("Screen says: Pay to: Eve Decoy"), "{q}");
+    // Review pass 41 (F4): quoted (was bare).
+    assert!(q.contains("Screen says: \"Pay to: Eve Decoy\""), "{q}");
 }
 
 /// F4 and F8: a long host keeps its first 12 and last 24 characters with the `@`; a name

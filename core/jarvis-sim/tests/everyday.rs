@@ -474,6 +474,11 @@ fn the_task_set_is_complete() {
 /// Every task passes with its script, and the owner is asked exactly the questions pinned in
 /// `fixtures/everyday_questions.txt` (`JARVIS_BLESS_EVERYDAY=1` rewrites it; a changed
 /// question is a behaviour change to review, as for the built-in tasks).
+///
+/// Review pass 41: 117 questions, still 117; 18 changed (reviewed; F2, F4): a cut says how many
+/// characters it leaves out (`under "No Printer Found, … on this network." (32 not shown)`), and
+/// a text of the page that is more than a plain name and an amount stands in quotes
+/// (`"XL, 8 min away, 6 seats, €52.00"`, `'Location or Video Call' (empty)`).
 #[test]
 fn every_script_passes_and_asks_the_pinned_questions() {
     let setup = RunSetup::default();
