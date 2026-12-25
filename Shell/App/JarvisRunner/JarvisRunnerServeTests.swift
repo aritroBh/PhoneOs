@@ -1,3 +1,4 @@
+import CallKit
 import Foundation
 import XCTest
 import JarvisCore
@@ -39,6 +40,14 @@ final class JarvisRunnerServeTests: XCTestCase {
         return ["XCTestSessionIdentifier", "XCTestConfigurationFilePath"].contains { !(environment[$0] ?? "").isEmpty }
     }
 
+    /// Whether a call goes on, on the phone, in FaceTime or in an app whose calls iOS shows as its
+    /// own. Nothing else about it is asked.
+    @MainActor
+    private final class Calls {
+        private let observer = CXCallObserver()
+        var isOneGoingOn: Bool { observer.calls.contains { !$0.hasEnded } }
+    }
+
     @MainActor
     func testServeUntilStopped() async throws {
         try XCTSkipUnless(
@@ -53,6 +62,7 @@ final class JarvisRunnerServeTests: XCTestCase {
         let permission = JarvisRunnerStart.permission
         let runner = XCUITestPhoneRunner(permission: permission)
         let screen = JarvisRunnerStart.screen
+        let calls = Calls()
         RunnerLog.say("the test has begun, started by \(Self.startedByXcode ? "Xcode" : "itself")")
         let host = RunnerHost(
             ids: JarvisUnderTest.ids,
@@ -73,7 +83,8 @@ final class JarvisRunnerServeTests: XCTestCase {
                 // Kinds and reasons only: never the key, a tree, typed text or a URL.
                 RunnerLog.say(String(describing: event))
             },
-            startedMs: ProcessorTime.processStartedMs()
+            startedMs: ProcessorTime.processStartedMs(),
+            isInCall: { await calls.isOneGoingOn }
         )
         screen.openJarvis = { Task { await host.openJarvis() } }
 

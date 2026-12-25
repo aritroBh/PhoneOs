@@ -456,9 +456,9 @@ pub enum Effect {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         then: Vec<Effect>,
     },
-    /// The keyboard goes to another input of the screen.
+    /// The keyboard goes to another input of the screen, or away.
     Focus {
-        /// Its id (template).
+        /// Its id (template); empty: the keyboard goes away.
         id: String,
     },
     /// Effects once this much simulated time has passed.
