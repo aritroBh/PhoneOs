@@ -4,7 +4,7 @@ One reviewer attacked what landed on 24 December in this area, across the border
 
 | Id | Severity | Finding | State |
 |---|---|---|---|
-| PRIV-1 | medium | A password or card number in a task is kept as typed in Jarvis's history, stands in Activity and under "Try one", and the owner cannot delete it | reported |
+| PRIV-1 | medium | A password or card number in a task is kept as typed in Jarvis's history, stands in Activity and under "Try one", and the owner cannot delete it | fixed in `385b341c` (`PastTasksTests`, `a_deleted_task_leaves_the_log_and_nothing_else`) |
 | PRIV-2 | medium | One-time codes in the form Apple and many banks send them are not masked: the model and watching devices get them | reported |
 | PRIV-3 | medium | A device that may only "Watch the screen layout" gets the words on the screen too: names, messages, amounts, and what Jarvis types | fixed in `3df63eb8`: the words come only with "See what Jarvis sees" |
 | PRIV-4 | medium | Deleting a Learned skill does not make Jarvis forget it: the same words still run the old routine, without the model | fixed in e5330e5c (`skillsRoutines`, `skillStaysOnAFullDisk`) |

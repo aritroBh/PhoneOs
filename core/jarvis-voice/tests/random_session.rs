@@ -163,14 +163,26 @@ fn check(p: &Phone, event: &VoiceEvent, before: usize) {
             || matches!(status.phase, VoicePhase::TaskRunning { .. });
         assert!(reason, "listens in {:?} for no reason", status.phase);
     }
-    // (Behind another app it is kept while Jarvis will listen again by itself.)
-    let kept =
-        p.scene == AppScene::Background && p.audio_active && !(p.locked || away || p.in_a_call);
+    // (With the setting it is kept while Jarvis will listen again by itself.)
+    let kept = p.listens_behind() && p.audio_active && !(p.locked || p.in_a_call);
     assert!(
         kept || p.audio_active == (p.listens() || p.speaks()),
         "the audio session: listens {}, speaks {}",
         p.listens(),
         p.speaks()
+    );
+    // The orange dot: the microphone runs for somebody who listens, or until the next try.
+    assert!(
+        !p.mic || p.listens() || kept,
+        "the microphone is on for nobody"
+    );
+    assert!(
+        !(p.mic && status.needs_owner),
+        "the microphone is on, and Jarvis says that it does not listen"
+    );
+    assert!(
+        !p.listens() || p.mic,
+        "Jarvis says that it listens, and the microphone is off"
     );
     // The row.
     if let VoicePhase::Confirming { text } = &status.phase {
@@ -518,6 +530,10 @@ impl Day {
             36 => {
                 let settings = self.settings();
                 self.p.change_settings(settings);
+            }
+            37 if self.p.mic && self.rng.once_in(4) => {
+                self.p.microphone_is_lost();
+                assert!(self.p.session.status().needs_owner || !self.p.settings.wake_word);
             }
             37 => self.p.send(VoiceEvent::RouteChanged),
             38 => {

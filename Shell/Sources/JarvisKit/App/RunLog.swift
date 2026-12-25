@@ -100,6 +100,18 @@ public struct RunLog: Sendable, Equatable {
 
     private static let noAnswer = "Not answered"
 
+    /// `lines` of a run of `task` (the words as the owner said them) as they may stand in a file:
+    /// a question or a control's name can have a code in it, or say again what is private in the
+    /// words (`keptTask`).
+    static func safeToKeep(_ lines: [Line], of task: String) -> [Line] {
+        guard let texts = try? keptTask(words: task, answers: lines.map(\.text)).answers, texts.count == lines.count else { return [] }
+        return zip(lines, texts).map { line, text in
+            var line = line
+            line.text = text == OwnerText.hiddenText ? "A step with something private in it" : OwnerText.masked(text)
+            return line
+        }
+    }
+
     /// "12 characters": all that is said of a text.
     static func length(of text: String) -> String { text.count == 1 ? "1 character" : "\(text.count) characters" }
 }
@@ -161,6 +173,9 @@ public struct RunLogStore: Sendable {
             return entries.count != before
         }
     }
+
+    /// All past tasks were deleted.
+    public func removeAll() throws { try StoredFile.removeWithCopies(fileURL, files: files) }
 
     /// Reads, changes and writes as one. `body` returns whether there is something to write.
     private func change(_ body: (inout [Entry]) -> Bool) throws {

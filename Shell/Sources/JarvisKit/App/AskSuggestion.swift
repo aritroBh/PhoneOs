@@ -8,12 +8,13 @@ public struct AskSuggestion: Sendable, Equatable {
     public let isLearned: Bool
 
     /// The `count` newest different tasks of `history`. A touch on one starts it as the owner's
-    /// own words, so nobody else's are offered; and a workflow's name is no task.
+    /// own words, so nobody else's are offered, and none with something hidden in them; and a
+    /// workflow's name is no task.
     /// `memoryJSON`: the text `routines` were read from.
     public static func recent(_ history: [TaskRecord], routines: [MemorySnapshot.LearnedFlow], memoryJSON: String,
                               count: Int = 3) -> [AskSuggestion] {
         var tasks: [String] = []
-        for record in history where record.isOwnersOwnTask && !tasks.contains(record.task) {
+        for record in history where record.isOwnersOwnTask && record.hidesWords != true && !tasks.contains(record.task) {
             tasks.append(record.task)
             if tasks.count == count { break }
         }
