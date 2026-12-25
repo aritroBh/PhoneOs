@@ -50,6 +50,7 @@ struct RunView: View {
         .padding(.top, 20)
         .padding(.bottom, 12)
         .screenBackground(underBars: false)
+        .questionWaits()
         .ownerPrompts(active: model.showingRun)
         // The model screen, for the offer on the result.
         .setupPages(active: model.showingRun && live.result != nil)

@@ -342,6 +342,9 @@ struct QuestionSheet: View {
                     .accessibilityIdentifier("question.send")
             }
         }
+        // Half an answer is there again when the question was put aside and comes back.
+        .onAppear { answer = model.answerDraft.words(for: prompt.id) }
+        .onChange(of: answer) { _, words in model.answerDraft.keep(words, for: prompt.id) }
     }
 }
 

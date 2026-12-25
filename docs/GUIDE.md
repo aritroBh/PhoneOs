@@ -38,7 +38,8 @@ Before a step that sends, posts, calls, pays, buys, deletes, or changes a settin
 - **Read what stands there, not what you asked for.** The text on a page comes from others, and a model makes mistakes.
 - Only a touch on this iPhone says yes. A voice never does.
 - **Decline** if anything is wrong. Jarvis then looks for another way or ends.
-- No answer within 10 minutes counts as no.
+- To look something up first, swipe the question down. It waits: touch "Jarvis waits for your answer" at the top of the page.
+- Without an answer within 10 minutes the task ends.
 - It also asks the first time it works in an app.
 
 Control > **How careful**: "Step by step" asks before every action that changes something. In **Apps** you set it for one app: Trusted, Guarded, Step by step, or Denied. Jarvis never opens a denied app; Wallet starts as denied.

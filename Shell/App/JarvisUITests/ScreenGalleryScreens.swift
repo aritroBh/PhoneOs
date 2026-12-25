@@ -46,7 +46,8 @@ enum GalleryScreens {
         .then("run-declined", .tap("confirm.preview.close"), .tap("confirm.decline"), .wait("run.status")),
         .start("approval-long", with: ["-jarvis-ask-long-question"], pages: true, .ready("confirm.approve")),
         .start("question", .type("Ask me which network to turn off", into: "ask.composer"), .tap("ask.send"), .wait("question.text")),
-        .then("question-typing", .type("The guest network", into: "question.field")),
+        .then("question-put-aside", .pullDown("question.text"), .wait("question.waits")),
+        .then("question-typing", .tap("question.waits"), .type("The guest network", into: "question.field")),
     ]
 
     static let skills: [GalleryScreen] = [

@@ -106,10 +106,11 @@ extension AppModel {
     }
 
     /// The owner tapped one of Jarvis's notifications: what it is about is on the screen of
-    /// what runs, a question as its sheet.
+    /// what runs, a question as its sheet, also one they had put aside.
     private func noticeTapped() {
         if awayPhase != .off { exitAway() }
         showWhatRuns()
+        bringQuestionBack()
     }
 
     private func showWhatRuns() {

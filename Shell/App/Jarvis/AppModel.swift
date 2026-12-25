@@ -196,7 +196,12 @@ final class AppModel: ObservableObject {
     /// holds the logic.
     var viewer: LiveViewModel { run.viewer }
     var viewerTimeline: CoreViewerTimeline { run.timeline }
-    private(set) var prompt: HumanPrompt?
+    /// What Jarvis asks, and whether the owner has put it aside.
+    private(set) var question = OpenQuestion()
+    /// The question that is open, put aside or not.
+    var prompt: HumanPrompt? { question.prompt }
+    /// Half an answer in words, for when its sheet comes back. No view is drawn anew for it.
+    @ObservationIgnored var answerDraft = AnswerDraft()
     private(set) var history: [TaskRecord] = []
     /// `history` as Activity lists it, and the tasks Ask offers from it.
     private(set) var activity = ActivityList()
@@ -1027,13 +1032,19 @@ final class AppModel: ObservableObject {
     private func showQuestion() {
         let pending = broker.pending
         if pending == nil { arrival.forget() }
-        guard !arrival.isComplete(pending) else { return update(\.prompt, to: pending) }
+        guard !arrival.isComplete(pending) else { return follow(pending) }
         Task { [weak self] in
             try? await Task.sleep(for: QuestionArrival.patience)
             // Answered, or another one: that has its own turn.
             guard let self, self.broker.pending == pending else { return }
-            self.update(\.prompt, to: pending)
+            self.follow(pending)
         }
+    }
+
+    private func follow(_ pending: HumanPrompt?) {
+        var next = question
+        next.follow(pending)
+        update(\.question, to: next)
     }
 
     /// What Jarvis did in the run that ended, for the task's page in Activity.
@@ -1181,14 +1192,19 @@ final class AppModel: ObservableObject {
     func reply(_ prompt: HumanPrompt, _ text: String) { broker.reply(prompt.id, text) }
     func answer(_ prompt: HumanPrompt, yes: Bool) { broker.answerYesNo(prompt.id, yes: yes) }
 
-    /// The sheet was swiped away: a confirmation is declined; a question stays unanswered
-    /// (the driver stops the run rather than invent an answer); a yes/no is a no.
-    func dismissPrompt(_ prompt: HumanPrompt) {
-        switch prompt {
-        case .confirm: broker.decline(prompt.id)
-        case .question: broker.withdraw(prompt.id)
-        case .yesNo: broker.answerYesNo(prompt.id, yes: false)
-        }
+    /// The sheet of a question went without an answer (swiped down): the question stays open, and
+    /// a row on every page opens it again (`QuestionWaits`).
+    func putAside(_ id: HumanPrompt.ID) {
+        var next = question
+        next.putAside(id)
+        update(\.question, to: next)
+    }
+
+    /// The owner wants to answer the question they put aside.
+    func bringQuestionBack() {
+        var next = question
+        next.bringBack()
+        update(\.question, to: next)
     }
 
     // MARK: - Skills

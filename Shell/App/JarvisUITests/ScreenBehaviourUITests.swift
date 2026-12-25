@@ -82,6 +82,58 @@ final class ScreenBehaviourUITests: QATestCase {
         XCTAssertFalse(app.staticTexts["run.title"].exists, "the run is still in front")
     }
 
+    /// GAP-18: swiping Jarvis's question down, to look something up first, ended the whole task.
+    @MainActor
+    func testAQuestionSwipedDownWaitsForItsAnswer() {
+        let app = launch()
+        let suggestion = app.buttons["ask.suggestion.0"]
+        require(suggestion, "a task to start", in: app)
+        suggestion.tap()
+        let approve = app.buttons["confirm.approve"]
+        requireEnabled(approve, "the first-use question", timeout: 30, in: app)
+        XCTAssertTrue(app.pullSheetDown(by: app.staticTexts["confirm.title"]), "the sheet stayed")
+
+        let row = app.buttons["question.waits"]
+        require(row, "the row about the question", in: app)
+        XCTAssertEqual(row.label, "Jarvis waits for your answer")
+        XCTAssertFalse(app.staticTexts["run.status"].waitForExistence(timeout: 3), "the task ended without an answer")
+        XCTAssertTrue(app.buttons["run.stop"].isHittable, "there is no Stop")
+        row.tap()
+        requireEnabled(approve, "the question again", timeout: 20, in: app)
+        approve.tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 10), "the row stayed after the answer")
+        let status = app.staticTexts["run.status"]
+        require(status, "the end of the task", timeout: 30, in: app)
+        XCTAssertEqual(status.label, "Done")
+    }
+
+    /// The same for a question in words: half an answer is still there.
+    @MainActor
+    func testHalfAnAnswerIsThereAgain() {
+        let app = launch()
+        let composer = app.textFields["ask.composer"]
+        require(composer, "Ask's field", in: app)
+        composer.tap()
+        composer.typeText("Ask me which network to turn off")
+        app.buttons["ask.send"].tap()
+        let field = app.textFields["question.field"]
+        require(field, "the question", timeout: 30, in: app)
+        field.tap()
+        field.typeText("The guest")
+        XCTAssertTrue(app.pullSheetDown(by: app.staticTexts["question.text"]), "the sheet stayed")
+
+        let row = app.buttons["question.waits"]
+        require(row, "the row about the question", in: app)
+        row.tap()
+        require(field, "the question again", timeout: 20, in: app)
+        XCTAssertEqual(field.value as? String, "The guest", "what was typed is gone")
+        app.buttons["question.stop"].tap()
+        let status = app.staticTexts["run.status"]
+        require(status, "the end of the task", timeout: 30, in: app)
+        XCTAssertEqual(status.label, "Stopped")
+        XCTAssertFalse(row.exists, "the row stayed after Stop")
+    }
+
     /// The question comes up over Stop, with Approve where a finger on its way to Stop lands. It
     /// cannot be used for a moment; Decline can at once.
     @MainActor
