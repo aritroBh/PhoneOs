@@ -47,6 +47,7 @@ mod budget;
 mod classify;
 mod compat;
 mod confine;
+mod drawn;
 mod evaluate;
 mod first_use;
 mod flow;
@@ -56,6 +57,7 @@ mod hit;
 mod lang;
 mod norm;
 mod phrases;
+mod quote;
 mod redact;
 mod sanitize;
 mod sets;
@@ -68,6 +70,7 @@ mod strength;
 extern crate self as jarvis_safety;
 mod text;
 mod validate;
+mod words;
 
 pub use actuation::touches_screen;
 pub use app::{
@@ -86,7 +89,7 @@ pub use classify::classify;
 pub fn cannot_be_read(action: &jarvis_proto::Action, screen: &jarvis_proto::CompactScreen) -> bool {
     classify::cannot_be_read(action, screen)
 }
-pub use classify::Unreadable;
+pub use classify::{CannotRead, TextPart, Unreadable};
 /// Review pass 40 (F2): why [`cannot_be_read`] holds (`None` when it does not): what the
 /// question for such an action says first (`unreadable_warning`).
 pub fn unreadable_cause(
@@ -95,18 +98,38 @@ pub fn unreadable_cause(
 ) -> Option<Unreadable> {
     classify::unreadable_cause(action, screen)
 }
+/// Review pass 41 (F3): what [`cannot_be_read`] means: why, whose text and which part of it.
+pub fn cannot_read(
+    action: &jarvis_proto::Action,
+    screen: &jarvis_proto::CompactScreen,
+) -> Option<CannotRead> {
+    classify::cannot_read(action, screen)
+}
+/// Review pass 41 (F4): whether the display name of an app may stand without quotes in a
+/// sentence of Jarvis's: one to three words of ASCII letters and digits, none of them a word
+/// a question writes itself. A question shows any other name in quotes, with the bundle id
+/// beside it, or the bundle id alone.
+pub fn plain_app_name(name: &str) -> bool {
+    quote::plain_app_name(name)
+}
+/// Review pass 41 (F4): outside text for a question, in quotes: cleaned (no `"` inside), at
+/// most about `max` characters of it, and how many a cut leaves out after the closing quote.
+pub fn quoted_text(text: &str, max: usize) -> String {
+    evaluate::quoted(text, max)
+}
 pub use confine::check_confinement;
 pub use evaluate::egress_owned_by;
 pub use evaluate::{
     classify_from, egress_owned, evaluate, evaluate_confined, evaluate_egress, evaluate_flowing,
     evaluate_from, evaluate_owned, evaluate_sheeted, evaluate_with, first_use_app,
-    first_use_request, flow_note, flow_note_fit, flow_note_into, flow_note_kinds, flow_request,
-    handoff_note, heading_like_name, in_alert, not_owner_note, owner_gave_url, paste_note,
-    presumed_submit, presumed_submit_owned, question_noted, question_noted_unreadable,
-    question_with, recipient_field_name, return_question, return_question_noted,
-    return_question_noted_unreadable, return_summary, sensitive_note, strong_recipient_field_name,
-    summarize, summary_for, summary_with, unreadable_warning, verb_of, Decision, ScreenSource,
-    ScreenTree, TypedText, FLOW_NAMES_BUDGET, INCOMPLETE_SCREEN_WARNING,
+    first_use_request, flow_note, flow_note_fit, flow_note_in, flow_note_into, flow_note_kinds,
+    flow_request, handoff_note, heading_like_name, in_alert, leaves_out, names_the_flow,
+    not_owner_note, owner_gave_url, paste_note, presumed_submit, presumed_submit_owned,
+    question_noted, question_noted_unreadable, question_with, recipient_field_name,
+    return_question, return_question_noted, return_question_noted_unreadable, return_summary,
+    sensitive_note, shown_app_name, shown_place, strong_recipient_field_name, summarize,
+    summary_for, summary_with, unreadable_warning, verb_of, Decision, FlowRoom, ScreenSource,
+    ScreenTree, TypedText, FLOW_NAMES_BUDGET, INCOMPLETE_SCREEN_WARNING, MAX_SUMMARY_CHARS,
     MAX_UNREADABLE_WARNING_CHARS, QUESTION_HEADINGS, QUESTION_KEYWORDS, QUESTION_MARKERS,
     RECIPIENT_FIELD_HEADS, RECIPIENT_FIELD_NEGATIVES, RECIPIENT_FIELD_QUALIFIERS,
     RECIPIENT_FIELD_STRONG_HEADS, RECIPIENT_FIELD_WEAK_HEADS, UNREADABLE_CONTROL_WARNING,

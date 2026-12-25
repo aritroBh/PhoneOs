@@ -24,7 +24,7 @@ use jarvis_proto::{
 
 use crate::actuation::{actuation, Actuation};
 use crate::app::is_springboard;
-use crate::evaluate::clean;
+use crate::evaluate::{clean, quoted};
 use crate::phrases::{match_label, Phrase, CODE_FIELD_PHRASES, PASSWORD_FIELD_PHRASES};
 use crate::redact::CODE_MASK;
 use crate::text::tokens;
@@ -95,8 +95,10 @@ pub struct Suggestion {
     pub site: Option<String>,
 }
 
-/// Longest account or site name kept from a suggestion, in characters.
+/// Longest account or site name shown of a suggestion, in characters.
 const MAX_NAME_CHARS: usize = 80;
+/// Longest one read: longer than any name, so that a question counts what it does not show.
+const MAX_READ_NAME_CHARS: usize = 2_000;
 
 /// The bar's buttons that open a list of everything saved instead of filling one entry in:
 /// choosing there is the owner's.
@@ -153,6 +155,16 @@ impl Suggestion {
         }
     }
 
+    /// [`Self::what`] in a question to the owner: the account's name in quotes, about `max`
+    /// characters of it, and how many a cut leaves out. An app that draws such a bar itself
+    /// writes that name, and nothing of an app's stands among Jarvis's own words.
+    pub fn asked(&self, max: usize) -> String {
+        match &self.account {
+            Some(a) => format!("the {} for {}", self.kind.name(), quoted(a, max)),
+            None => format!("the {}", self.kind.name()),
+        }
+    }
+
     /// The label the suggestion is listed under: [`Self::what`], as a thing on the screen.
     pub fn label(&self) -> String {
         let what = self.what();
@@ -189,7 +201,7 @@ pub fn offer_touched(action: &Action, screen: &CompactScreen) -> Option<u32> {
 /// `alex@example.com, acme.example`, `alex@example.com, Passkey`.
 fn names(label: &str) -> (Option<String>, Option<String>) {
     let cut = |s: &str| -> Option<String> {
-        let s: String = s.trim().chars().take(MAX_NAME_CHARS).collect();
+        let s: String = s.trim().chars().take(MAX_READ_NAME_CHARS).collect();
         let w = tokens(&s).join(" ");
         (!w.is_empty() && !matches!(w.as_str(), "passkey" | "password" | "saved password"))
             .then_some(s)
