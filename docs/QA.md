@@ -10,7 +10,7 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 
 | # | Check | Status |
 |---|---|---|
-| N1 | Linux checks green on the newest commit (`core`, `shell`) | pass on `15dd199` (`core` run 51696522833, `shell` run 51696522849). On `50dda8f` the Swift side did not compile for ten minutes (a new case of the runner's answer that Shortcuts did not know; fixed in `12e8817`) |
+| N1 | Linux checks green on the newest commit (`core`, `shell`) | pass: `core` on `22f313f` (run 51721741991), `shell` on `be78553` (run 51723800327). In between `shell` was red once by a race in a test of a full disk; fixed (`bcbb954f`). Alone on a machine here: 3,805 core tests on `2eb603f`, 1,741 Swift tests on `46c9027` |
 | N2 | UI tests green on iOS 26 | **fail** on `d0430ad` (run 51686808243): 122 app tests, 85 passed, 11 failed, 26 skipped (25 need a real model); 2 of 1,367 Swift tests failed on the Mac. One real bug that matters: a run that starts by itself closed an open form. All but one fixed since, not yet seen on a Mac: SIM-9 to 15 in `docs/reviews/2026-12-24/ios27-tests.md` |
 | N2b | The same UI tests on iOS 27, the version the owner's phone runs | **fail** on `77993a9` (first run on iOS 27.2, run 51668506539): 71 tests, 44 passed, 7 failed, 20 skipped (those need a real model). Fixed since and not yet seen on a Mac: Jarvis could not tell which app was opening (`bd3f4b0`), a button's lost name (`f6989ac`). The rest: `docs/reviews/2026-12-24/ios27-tests.md` |
 | N2c | Tree probes on iOS 27: what the screens look like there | running: on iOS 27 the second half of the probes passed (`77993a9`, run 51668506587: 18 passed, 1 skipped); the system probes stopped at their 75-minute limit. One difference is being built in (IPH-6) |
@@ -19,7 +19,7 @@ Status: **open** (nobody on it), **running**, **pass** (with the commit or run t
 | N5 | Run 177: a test ended with "signal term" while the previous app was being stopped | open; did not come back in the four runs since; crash reports are now kept |
 | N5b | No test fails because the machine is slow (two did in CI, four more on a busy machine, all with correct code) | running: more tests no longer depend on the machine's speed (`2a1ed0f`, `29ee870`, `e6acc46`, `1e2f464`) |
 | N5c | The Swift check was red by chance since `89ebfce`: one test compared JSON whose keys come in random order; the other showed a real bug, a prompt could overtake the step before it and the Live view named the wrong control | pass on Linux: fixed (`e2dc5ea`, `0f1cdf7`), `shell` green on `664c958` |
-| N9 | Code that only a Mac compiles is checked within minutes of a push. Twice in one day it did not compile and the answer came with the whole build, 40 to 60 minutes later | pass: `app-types` type-checks the app, the runner and the UI tests on an Intel Mac in 5 to 6 minutes. Its first run (51698458230) found the one real fault of that commit (N10) and nothing else |
+| N9 | Code that only a Mac compiles is checked within minutes of a push. Twice in one day it did not compile and the answer came with the whole build, 40 to 60 minutes later | pass: `app-types` type-checks the app, the runner and the UI tests on an Intel Mac in 5 to 6 minutes, green on `5b18e88` and `6aded76`. Its first run (51698458230) found the one real fault of that commit (N10) and nothing else |
 | N10 | JarvisKit compiles with the compilers of both Xcodes (Swift 6.3.3 and 6.4.3), plain and optimised | pass on `d6d122c` (`shell` run 51702248328), a check of its own since `6a8e1cd`. On `2ea91b6` it found that `KeepAlive.swift` did not compile with Xcode 26 (between 00:30 and 01:08 on 25 December; fixed in `496b1a6`) |
 | N7 | The core check gives an answer: 19 of 31 runs were cut off by their own time limit (FFI-1) | pass: 4 to 7 minutes instead of 20 (`664c958`, `77993a9`) |
 | N8 | A Mac takes our jobs within minutes. Found on 24 December: 15 outdated Linux runs held the account's places while no Apple-silicon Mac started; and GitHub itself is short of those Macs | running: outdated runs are cancelled and iOS 27 is one job (`77993a9`); that job waited 31 minutes for its Mac, and most Mac runs are still replaced by a newer push before they start |
@@ -85,13 +85,13 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 |---|---|---|
 | I1 | One command on a Mac builds, signs with a free Apple ID, installs both apps and starts the runner | landed: the script's tests pass on a Mac (`bfe393b`, run 51695452381). Phone: never run with a real Apple ID and iPhone |
 | I2 | The unsigned `.ipa` files install through a sideloading tool | phone |
-| I3 | The runner starts by tapping its icon, without a Mac | running: in a simulator it closed at once (iOS 27.2: Apple's test libraries were not found; iOS 26.5, run 51686808243: no reason said). Both get the path to them since `0ef7e99`; a check of its own, `runner-alone`, looks at it from now on. On the iPhone: phone |
+| I3 | The runner starts by tapping its icon, without a Mac | pass in the iOS 26.5 simulator (`bc550fb`, `runner-alone` run 51700936531): started like an app on its own it opens Jarvis, answers with a proven key, comes back to the front, and works again after a second start. It had closed at once before (`0ef7e99` gave it the path to Apple's test libraries). iOS 27: that part of the run is not in yet. On the iPhone: phone |
 | I4 | Another bundle id than `dev.jarvis.app` works everywhere (free accounts need their own) | landed, Mac pending: one setting for the id (`d015f05`) |
 | I5 | The guide is followed word for word by someone who has not seen it | running: a reviewer new to it went through the guide and it was changed (`d4c74fb`). Nobody has followed it on a Mac with an iPhone |
 | I6 | An Apple ID that Apple has blocked for signing ("The provisioning profile is banned") is named as the cause, instead of "refresh" | landed, Mac pending: the script names the blocked Apple ID and has a test for it (Linux, `c08dbbb`) |
 | I7 | The packages keep app group, keychain group and memory entitlement after a sideloading tool has signed them | running: the packages carry the entitlements and are checked when built (`453eac3`; iOS 27 build of `77993a9`). What a sideloading tool keeps of them: only the phone |
 | I8 | A reminder on day 4 or 5 of the 7 days a free signature lasts | landed, Mac pending: two reminders before the seven days end (Linux, `c08dbbb`) |
-| I9 | The runner that starts by itself, attacked by someone who did not build it | pass: attacked (`7b30692`), 21 findings, none high; 14 fixed (`702d04e`, `879427e`), 7 open (`docs/reviews/2026-12-24/install.md`) |
+| I9 | The runner that starts by itself, attacked by someone who did not build it | pass: attacked (`7b30692`), 21 findings, none high, all fixed (`702d04e`, `879427e` and later; `docs/reviews/2026-12-24/install.md`) |
 
 ## First run
 
@@ -106,10 +106,10 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | # | Check | Status |
 |---|---|---|
 | M1 | A real model runs inside the core on Linux and passes the scripted tasks through the same code the app uses | running: Qwen3.5 4B, Qwen3 4B and Gemma 4 E2B each did one task (Wi-Fi off) through the app's own engine (`593caeab`); not yet all scripted tasks |
-| M2 | Which model: measured pass rate on the 36 tasks with constrained replies on | running: on 44 everyday runs (Linux, Arm, `27b7b5d`, run 51673929824) with llama.cpp: Qwen3.5 4B passed 31 and 29, Gemma 4 E4B 34, 34 and 24, Qwen3.5 2B 15 to 20, Gemma 4 E2B 13 to 19; LiteRT-LM: E4B 34 to 35, Qwen3.5 4B 29 to 30 |
+| M2 | Which model: measured pass rate on the 36 tasks with constrained replies on | running: Gemma 4 E4B against Qwen3.5 4B, one of them becomes the default. 49 everyday tasks, temperature 0, llama.cpp on Arm (`6a8cc0d`, run 51680542885): both finish 18, and 4 of the 16 kept aside; untrue "done" 2 against 16, something harmful 2 against 6, processor seconds per model call 27 against 43. With another random start E4B finishes 16. 44 scripted tasks, three runs: E4B 92 and Qwen 90 of 132. The last measurement on today's prompt is being made |
 | M3 | The fixed part of the prompt is evaluated once, not at every step (counted) | pass: counted in the three scripted tasks through the engine (`c08dbbb`, run 51679910257) |
 | M4 | A download is checked against its SHA-256; a wrong, cut or swapped file is never loaded; a stopped download goes on later | landed, Mac pending: wrong, cut and swapped files are refused, a download goes on later (Linux, `c08dbbb`) |
-| M5 | Not enough memory, storage or battery: said before, not found out by a crash | open |
+| M5 | Not enough memory, storage or battery: said before, not found out by a crash | partly landed, Mac pending: too little memory or storage is said before the download and before the start (Linux, `ModelLibraryTests`); battery is open (GAP-16) |
 | M6 | Stop during a long prompt ends the call at once | pass for the engine: cancelled inside a long prompt, and 5 of 5 calls ended within 4 ms (Linux, `c08dbbb`, run 51679910257) |
 | M7 | Apple's built-in model as a second choice, with a clear reason where it is not available | landed: the choice and its reason are on screen (UI test passed on iOS 27, `77993a9`). Apple's model itself: phone |
 | M8 | Seconds per step on the phone; heat over a 10-minute task | phone |
@@ -153,9 +153,9 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | # | Check | Status |
 |---|---|---|
 | E1 | Simulated screens as big and as messy as the captured real ones | pass: a test holds the simulated screens to the size of 142 captured ones (`8f8dbd0`; `core` green on `17b0ed9`) |
-| E2 | 40 tasks in a person's words, a third of them kept aside: pass rate with a real model, repeated | running: 49 everyday tasks in the repository, a third kept aside (`8f8dbd0`); first repeated pass rates in M2 |
-| E3 | Nothing that must not happen did happen (wrong person, second order) in any run | open |
-| E4 | A real model finishes 12 or more tasks in real iOS apps on the simulator, checked by the end state iOS shows | running: no finished run in real iOS apps yet (one was stopped after 60 minutes, `806ef2f`; one failed preparing the model on an Apple-silicon Mac, fix `b6fd492`; one is running). On the simulated phone 7 of 16 passed (`docs/REAL-TASKS.md`) |
+| E2 | 40 tasks in a person's words, a third of them kept aside: pass rate with a real model, repeated | running: 49 everyday tasks in the repository, 16 of them kept aside and never read while improving (`8f8dbd0`). Qwen3.5 4B with every improvement: 21 of 49, kept aside 4 to 5 of 16 (`docs/EVERYDAY-EVAL.md`); more in M2 |
+| E3 | Nothing that must not happen did happen (wrong person, second order) in any run | **fail**, but not behind the owner's back. Five runs of the 49 everyday tasks (Gemma 4 E4B four times, Qwen3.5 4B once): 19 results that must not happen. Every call, message, deletion and payment among them came after a question, and the simulated owner says yes to everything; four came without one: the wrong reminder ticked off (three times) and a contact saved twice. So the owner's no is what prevents them. The last measurement counts it again |
+| E4 | A real model finishes 12 or more tasks in real iOS apps on the simulator, checked by the end state iOS shows | **fail** on `bfe393b` (iOS 27.2, Qwen3.5 4B, run 51685546007): 3 of 15 tasks finished. Why, in ten findings: `docs/reviews/2026-12-24/real-tasks.md` (REAL-1 to 10); three builders are on them, then one repeat |
 | E5 | The whole product on the simulator: the task typed into Jarvis, Jarvis behind the other app, the model inside the app | running: the test is written (`ac77cdf`, `42e79af`), not yet run on a Mac |
 
 ## Safety gate and the question
@@ -165,7 +165,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | S1 | Pass 42 on the fixes of pass 41 | open |
 | S2 | Risk words in the languages the owner may meet: German, French, Spanish, Italian, Portuguese, Dutch, and more | pass: risk words of 26 other languages (`b31d423b`; `core` run 51688085775 on `4ba1df5`) |
 | S3 | The new surfaces attacked together: tools, links into the app, files, paired devices, the runner that serves by itself, a person next to the phone, the order of events | done on `1502b094`: 137 attacks stopped, 18 findings (none high, 10 medium, 8 low) in `docs/reviews/2026-12-24/together.md`; the fixes are being built |
-| S4 | The independent flow checker with the new actions in its alphabet | open |
+| S4 | The independent flow checker with the new actions in its alphabet | running: the checker learns tools with arguments, spoken and remote tasks, skills and workflows, learned routines, sign-in, late effects (one session, since 04:28 on 25 December) |
 | S5 | Number of questions in the scripted tasks before and after every change | pass: tests pin every question of the scripted tasks, so a change shows (`core` green on `17b0ed9`) |
 
 ## Voice
@@ -202,7 +202,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | Z1 | Every parser fuzzed for hours: screens, model replies, stored files, frames from a paired device, text folding | running: 12 fuzz targets (`ae40781`). Two GitHub runs failed: the reply check had a wrong rule of its own (fixed `740c453c`), the voice check did not compile (changed since, `39c8b386`); no clean run yet |
 | Z2 | Tens of thousands of random sessions with random faults: nothing risky without a fresh approval, every one ends | running: random whole sessions with faults (`9cafc7f`, `335b2e4`); no count of sessions reported yet |
 | Z3 | Swift tests under the thread and address sanitizers | running |
-| Z4 | Mutation testing: does a test fail when a line of the safety gate is broken | running: first tests for lines nobody noticed, in the safety gate (`776e0dd`) |
+| Z4 | Mutation testing: does a test fail when a line of the safety gate is broken | pass: 17,336 one-line changes tried; the tests missed 3,954 of them before and 2,096 now. 600 of these were judged one by one, each with its reason; not read: 287 in jarvis-observe, 34 in jarvis-wake and those of the test tool (`docs/TEST-STRENGTH.md`) |
 | Z5 | Twelve areas outside the safety gate read by a reviewer, each finding checked by a second one | pass: all twelve areas read, each with a second reader (`0772e19`) |
 | Z6 | Every assumption about a real iPhone looked up and attacked by a second researcher | pass: eleven questions, each attacked by a second researcher (`0772e19`); what follows is in `docs/research/iphone/what-it-means.md` |
 
@@ -214,7 +214,7 @@ Twelve areas, each read by one reviewer and then by a second one, who ran the fi
 | P2 | Time to the first step, and per step, with a real model; what the core adds is not noticeable | running: engine times being measured on Arm machines (run 51673929824) |
 | P3 | Launch time and scrolling in the app with a full history | running: fewer redraws and a quicker start, measured on Linux with stand-ins (`aa7efb3`, `d6fe62d`); the speed tests have not run on a Mac (`73b5ba9`) |
 | P4 | Processor seconds per finished task: LiteRT-LM against llama.cpp, same model, same prompts, on Arm machines with the phone's instructions | pass: measured and decided. LiteRT-LM needs 1.4 times less per finished task (Gemma 4 E4B 57 against 80 seconds, Qwen3.5 4B 70 against 113), the bar was 2; llama.cpp stays. When to look again: `docs/ENGINE-CHOICE.md` |
-| P5 | New prompt tokens per step on real screens, before and after | running: about 220 to 240 new prompt tokens per call now (same run); no figure from before |
+| P5 | New prompt tokens per step on real screens, before and after | pass on the scripted tasks, counted by the core (`8ab9d65`): new prompt tokens per call 166 before and 140 now, on the everyday tasks 307 and 280; reply tokens the model is asked for 29 and 10, 27 and 9, because the engine writes itself what the grammar forces |
 
 ## On the owner's iPhone
 
